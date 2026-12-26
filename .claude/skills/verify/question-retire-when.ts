@@ -143,6 +143,19 @@ try {
     await service.deliverQuestionAnswers();
     const notices = links.inputs.list(task.id).filter(input => input.message.includes('Do not ask again'));
     assert.equal(notices.length, 1, JSON.stringify(store.questionAnswers.list('relay')));
+    const held = store.askQuestion('held-action', 'ask', { ...cards.action, sourceSession, todoId: task.id }, Date.now());
+    store.questionAnswers.bind(held.id, task.id, sourceSession);
+    const questionId = held.id;
+    assert((await rpc('neo.question.hold', { questionId, held: true, requestId: crypto.randomUUID() })).ok);
+    assert((await rpc('neo.question.discard', { questionId, reason: 'Cancelled' })).ok);
+    await service.deliverQuestionAnswers(questionId);
+    await service.deliverQuestionAnswers();
+    const closed = store.getQuestion(questionId)!;
+    assert.equal(closed.state, 'retired');
+    assert.equal(closed.answer, null);
+    assert.equal(closed.action?.outcome, undefined);
+    assert.equal(links.inputs.list(task.id).filter(input => input.message.includes('declined to answer question held-action')).length, 1);
+    console.log('PASS: held desktop action declined, one worker notice, no input outcome');
     console.log('PASS: cancelled cards without answers, one notice each:', Object.keys(cards).length);
   } else if (process.argv.includes('--file-verdict')) {
     const path = check.params.path;
@@ -480,6 +493,14 @@ exit 1
     writeFileSync(join(run, 'bin/gh'), `#!/bin/sh
 if [ "$*" = "api --hostname github.com --paginate --slurp repos/example/project/issues/78/labels" ]; then
   exec cat "${labels}"
+fi
+if [ "$1 $2 $3 $4 $5" = "pr view ${url} --json url,headRefOid,state" ]; then
+  echo '{"url":"${url}","headRefOid":"${head}","state":"OPEN"}'
+  exit 0
+fi
+if [ "$*" = "pr view ${url} --json body,files,labels,changedFiles,headRefOid,baseRefOid" ]; then
+  echo '{"body":"![View](https://example.org/view.png)","files":[{"path":"README.md"}],"labels":[],"changedFiles":1}'
+  exit 0
 fi
 exit 1
 `, { mode: 0o700 });
