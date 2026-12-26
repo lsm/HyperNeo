@@ -55,6 +55,8 @@ export const en = {
   'providers.unreachable': 'Unreachable',
   'providers.refused': 'Key refused',
   'providers.off': 'Off',
+  'providers.needed': 'Neo needs an AI provider',
+  'providers.addAction': 'Add',
   'providers.title': 'AI providers',
   'providers.add': 'Add one',
   'providers.unavailable': 'Unavailable',

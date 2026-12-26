@@ -56,6 +56,8 @@ export const zhHans: Record<keyof typeof en, string> = {
   'providers.unreachable': '无法连接',
   'providers.refused': '密钥被拒绝',
   'providers.off': '已关闭',
+  'providers.needed': 'Neo 需要一个 AI 服务商',
+  'providers.addAction': '添加',
   'providers.title': 'AI 服务商',
   'providers.add': '添加一个',
   'providers.unavailable': '暂不可用',

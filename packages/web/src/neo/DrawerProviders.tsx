@@ -221,7 +221,8 @@ function ProviderDetail({
 export function useDrawerProviders(
   open: boolean,
   connection: ConnectionState,
-  onShowConnection: () => void
+  onShowConnection: () => void,
+  openProviders = false
 ) {
   const [records, setRecords] = useState<EnrichedProvider[]>();
   const [view, setView] = useState<string | null>(null);
@@ -229,6 +230,9 @@ export function useDrawerProviders(
   const hub = open && connection === 'connected' ? connectionManager.getHubIfConnected() : null;
   useEffect(() => {
     if (!open) setView(null);
+    else if (openProviders) setView('');
+  }, [open, openProviders]);
+  useEffect(() => {
     if (!hub) {
       setRecords(undefined);
       return;
