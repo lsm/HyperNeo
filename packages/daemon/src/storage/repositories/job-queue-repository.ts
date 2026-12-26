@@ -501,10 +501,6 @@ export class JobQueueRepository {
       .get(jobId, claimToken);
   }
 
-  cancelForSession(sessionId: string, queue: string = 'message_delivery'): number {
-    return this.cancelForSessionWithMessages(sessionId, queue).length;
-  }
-
   cancelForSessionWithMessages(sessionId: string, queue: string = 'message_delivery'): string[] {
     return withBusyRetry(() =>
       this.db.transaction(() => {
@@ -578,22 +574,6 @@ export class JobQueueRepository {
               AND status IN ('pending', 'processing')`
         )
         .run(runAt, sessionId)
-    );
-    return result.changes > 0;
-  }
-
-  rescheduleDelivery(sessionId: string, messageUuid: string, runAt: number): boolean {
-    const result = withBusyRetry(() =>
-      this.db
-        .prepare(
-          `UPDATE job_queue
-              SET status = 'pending', run_at = ?, started_at = NULL, heartbeat_at = NULL
-            WHERE queue = 'message_delivery'
-              AND json_extract(payload, '$.sessionId') = ?
-              AND json_extract(payload, '$.messageUuid') = ?
-              AND status IN ('pending', 'processing')`
-        )
-        .run(runAt, sessionId, messageUuid)
     );
     return result.changes > 0;
   }

@@ -8,7 +8,6 @@ export interface RateLimitManualRetryDb {
   getJobQueueRepo?: () =>
     | {
         getActiveDeliveryMessageUuid?: (sessionId: string) => string | null;
-        rescheduleDelivery?: (sessionId: string, messageUuid: string, runAt: number) => boolean;
         rescheduleSessionDeliveries?: (sessionId: string, runAt: number) => boolean;
       }
     | null

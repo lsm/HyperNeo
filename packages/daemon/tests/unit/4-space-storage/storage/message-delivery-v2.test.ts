@@ -790,13 +790,13 @@ describe('repo — payload-match dequeue + requeueAllProcessing (#2587/#2593)', 
     ).toBe(true);
   });
 
-  it('cancelForSession deletes pending+processing jobs for the session, leaves others (#3672)', async () => {
+  it('cancelForSessionWithMessages deletes pending+processing jobs for the session, leaves others (#3672)', async () => {
     await deliverMessage(repo, SESSION, 'a', { origin: 'chat' });
     await deliverMessage(repo, SESSION, 'b', { origin: 'chat' });
     await deliverMessage(repo, 'other-session', 'c', { origin: 'chat' });
     repo.dequeue(MESSAGE_DELIVERY, 1);
-    const n = repo.cancelForSession(SESSION);
-    expect(n).toBe(2);
+    const cancelled = repo.cancelForSessionWithMessages(SESSION);
+    expect(cancelled.sort()).toEqual(['a', 'b']);
     const remaining = repo.listJobs({ queue: MESSAGE_DELIVERY, limit: 10 });
     expect(remaining).toHaveLength(1);
     expect((remaining[0].payload as { sessionId: string }).sessionId).toBe('other-session');

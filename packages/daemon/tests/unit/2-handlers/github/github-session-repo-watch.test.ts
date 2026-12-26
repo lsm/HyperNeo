@@ -391,16 +391,6 @@ describe('unreferenced session watches', () => {
     ]);
     expect(github.repo.listPollingRepos('space-1').map((row) => row.repo)).toEqual(['dropped']);
   });
-
-  test('a subscription references its repo by topic, case-insensitively and literally', () => {
-    const db = new BunDatabase(':memory:');
-    installBaseline(db, 'session_event_subscriptions');
-    const subs = new SessionEventSubscriptionRepository(db);
-    subs.upsert({ sessionId: 's1', topic: 'github/Acme/my_repo/pull_request/7.*' });
-    expect(subs.referencesRepo('acme', 'MY_REPO')).toBe(true);
-    expect(subs.referencesRepo('acme', 'myxrepo')).toBe(false);
-    expect(subs.referencesRepo('acme', 'my')).toBe(false);
-  });
 });
 
 describe('githubRepoOfTopic', () => {

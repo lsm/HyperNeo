@@ -319,9 +319,6 @@
   "packages/daemon/src/lib/session/session-reads.ts": {
     "db": 2
   },
-  "packages/daemon/src/lib/short-id-allocator.ts": {
-    "db": 4
-  },
   "packages/daemon/src/lib/space-module-loader.ts": {
     "io": 1
   },
@@ -456,7 +453,7 @@
     "db": 6
   },
   "packages/daemon/src/storage/repositories/job-queue-repository.ts": {
-    "db": 120
+    "db": 118
   },
   "packages/daemon/src/storage/repositories/mcp-audit-log-repository.ts": {
     "db": 2
@@ -549,7 +546,7 @@
     "db": 4
   },
   "packages/daemon/src/storage/repositories/session-event-subscription-repository.ts": {
-    "db": 10
+    "db": 8
   },
   "packages/daemon/src/storage/repositories/session-list-live-read.ts": {
     "db": 4

@@ -1,8 +1,3 @@
-export const SHORT_ID_PREFIX = {
-  TASK: 't',
-  GOAL: 'g',
-} as const;
-
 export function formatShortId(prefix: string, counter: number): string {
   return `${prefix}-${counter}`;
 }

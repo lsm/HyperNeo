@@ -452,8 +452,6 @@
 288	packages/daemon/tests/unit/2-handlers/rpc/space-mcp-handlers.test.ts
 30	packages/daemon/tests/unit/2-handlers/rpc/system-handlers.test.ts
 300	packages/daemon/tests/unit/2-handlers/rpc/workspace-handlers.test.ts
-8	packages/daemon/tests/unit/2-handlers/short-id/allocator.test.ts
-10	packages/daemon/tests/unit/2-handlers/short-id/multi-tenant.test.ts
 5	packages/daemon/tests/unit/2-handlers/short-id/utils.test.ts
 7003	packages/daemon/tests/unit/4-space-storage/agent-memory-repository.test.ts
 20	packages/daemon/tests/unit/4-space-storage/agent-memory-transformers.test.ts

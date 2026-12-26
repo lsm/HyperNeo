@@ -73,13 +73,6 @@ class CompatStatement<TRow = unknown, TParams extends unknown[] = unknown[]> {
     );
   }
 
-  get sourceSQL(): string {
-    return this.stmt.sourceSQL;
-  }
-  get expandedSQL(): string {
-    return this.stmt.expandedSQL;
-  }
-
   private rawIterate(args: unknown[]): IterableIterator<TRow> {
     return this.stmt.iterate(
       ...(CompatStatement.bindArgs(args) as unknown as [])
@@ -98,9 +91,6 @@ class CompatStatement<TRow = unknown, TParams extends unknown[] = unknown[]> {
 
   setReadBigInts(enabled: boolean): void {
     this.stmt.setReadBigInts(enabled);
-  }
-  setAllowBareNamedParameters(enabled: boolean): void {
-    this.stmt.setAllowBareNamedParameters(enabled);
   }
 }
 
