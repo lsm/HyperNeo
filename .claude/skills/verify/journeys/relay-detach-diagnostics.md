@@ -1,7 +1,7 @@
 # Relay phone detach diagnostics
 
 Run [Relay v1 pairing and session](relay-endpoint-v1.md). When the phone app
-restarts, the proof must print a `stream_restarted` detach with an acknowledgment
+restarts, the proof must print a `stream_generation_changed` detach with an acknowledgment
 age in milliseconds or null when no send completed. The age measures the last
 successful application send acknowledgment, not every SDK heartbeat. The
 acknowledgment timeout is 30,000 ms. The SDK does not expose its retry timing or

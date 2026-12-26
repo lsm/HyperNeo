@@ -94,7 +94,7 @@ function openPhone(options: PhoneOptions) {
       onData: (chunk) => phone.receive(Buffer.from(chunk)),
       onRestart() {
         if (ended) return;
-        phone.detach('stream_restarted');
+        phone.detach('stream_generation_changed');
         phone = connect();
         onStream();
       },

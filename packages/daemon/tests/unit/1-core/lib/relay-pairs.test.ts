@@ -442,7 +442,7 @@ describe('startRelayPairs', () => {
       expect.objectContaining({
         message: 'Relay phone detached',
         metadata: expect.objectContaining({
-          reason: 'stream_restarted',
+          reason: 'stream_generation_changed',
           lastAcknowledgmentAgeMs: null,
         }),
       })

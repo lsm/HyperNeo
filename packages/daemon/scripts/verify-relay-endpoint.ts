@@ -379,7 +379,7 @@ await signIn(grant.credential);
 await echo(20);
 const restarted = marks.find(
   ({ message, metadata }) =>
-    message === 'Relay phone detached' && metadata.reason === 'stream_restarted'
+    message === 'Relay phone detached' && metadata.reason === 'stream_generation_changed'
 );
 assert(restarted, 'Missing stream restart diagnostic');
 assert(
