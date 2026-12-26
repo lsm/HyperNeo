@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import type { MessageContent, MessageHub, Session } from '@hyperneo/shared';
 import type { SDKMessage } from '@hyperneo/shared/sdk';
 import { AgentSession } from '../../../../src/lib/agent/agent-session';
@@ -2108,5 +2108,85 @@ describe('AgentSession task-notification requery (incident replay)', () => {
     ).clearTaskNotificationRequeryTimer();
     detachedSession.queryPromise = null;
     detachedSession.messageQueue.stop();
+  });
+
+  describe('which parked re-query checks probe again during limit recovery', () => {
+    const blockers = {
+      'a processing turn': async () => {
+        agentSession.stateManager.getState = () => ({
+          status: 'processing',
+          messageId: 'turn',
+          phase: 'streaming',
+        });
+      },
+      'a queued follow-up': async () => {
+        activeDeliveryUuids.add('follow-up');
+      },
+      'a busy SDK': async () => {
+        await agentSession.onSDKMessage(buildSessionStateChangedMessage('running'));
+      },
+    };
+
+    const limitRecovery = () => {
+      (
+        agentSession as unknown as { rateLimitWatchdog: { isRecoveryPending: () => boolean } }
+      ).rateLimitWatchdog = { isRecoveryPending: () => true };
+    };
+
+    const probesDuring = async (run: () => Promise<void>): Promise<number> => {
+      const timers = spyOn(globalThis, 'setTimeout');
+      try {
+        await run();
+        return timers.mock.calls.filter(([, delay]) => delay === 1000).length;
+      } finally {
+        timers.mockRestore();
+      }
+    };
+
+    for (const [name, block] of Object.entries(blockers)) {
+      it(`parks without a probe when the timer fires into ${name}`, async () => {
+        process.env.HYPERNEO_TASK_NOTIFICATION_REQUERY_BASE_DELAY_MS = '50';
+        const probes = await probesDuring(async () => {
+          await agentSession.onSDKMessage(buildHollowTaskNotificationResult());
+          await block();
+          limitRecovery();
+          await new Promise((resolve) => setTimeout(resolve, 120));
+        });
+
+        expect(probes).toBe(0);
+        expect(continueCalls()).toBe(0);
+      });
+
+      const expected = name === 'a processing turn' ? 1 : 0;
+      it(`schedules ${expected} probe(s) when the restart ends in ${name}`, async () => {
+        const ensureQueryStarted = mock(async () => {
+          await block();
+          limitRecovery();
+          return 'started' as const;
+        });
+        (
+          agentSession as unknown as {
+            lifecycleManager: {
+              ensureQueryStarted: typeof ensureQueryStarted;
+              executeDeferredRestartIfPending: () => Promise<void>;
+            };
+          }
+        ).lifecycleManager = {
+          ensureQueryStarted,
+          executeDeferredRestartIfPending: async () => {},
+        };
+        agentSession.queryPromise = null;
+        agentSession.messageQueue.stop();
+
+        const probes = await probesDuring(async () => {
+          await agentSession.onSDKMessage(buildHollowTaskNotificationResult());
+          await settleRequery();
+        });
+
+        expect(ensureQueryStarted).toHaveBeenCalledTimes(1);
+        expect(probes).toBe(expected);
+        expect(continueCalls()).toBe(0);
+      });
+    }
   });
 });

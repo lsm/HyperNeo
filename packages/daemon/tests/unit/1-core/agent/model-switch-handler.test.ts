@@ -434,6 +434,78 @@ describe('ModelSwitchHandler', () => {
           });
         }
       }
+      const orderings = [
+        {
+          name: 'idle switch announces before rewriting history',
+          active: false,
+          defer: false,
+          expected: ['budget original', 'announced original'],
+        },
+        {
+          name: 'restart announces, stops, then rewrites history before the budget check',
+          active: true,
+          defer: false,
+          expected: ['announced original', 'stopped original', 'budget stripped'],
+        },
+        {
+          name: 'deferred start announces, stops, then rewrites history',
+          active: true,
+          defer: true,
+          expected: ['announced original', 'stopped original'],
+        },
+      ];
+
+      for (const ordering of orderings) {
+        it(ordering.name, async () => {
+          mockSession.workspacePath = '/test/workspace';
+          const transcript = getSDKSessionFilePath('/test/workspace', mockSession.sdkSessionId!);
+          mkdirSync(dirname(transcript), { recursive: true });
+          writeFileSync(
+            transcript,
+            `${JSON.stringify({
+              type: 'assistant',
+              message: {
+                role: 'assistant',
+                content: [
+                  { type: 'thinking', thinking: 'Private reasoning', signature: 'old-provider' },
+                ],
+              },
+            })}\n`
+          );
+          const events: string[] = [];
+          const note = (step: string) => {
+            const history = readFileSync(transcript, 'utf8').includes('Private reasoning')
+              ? 'original'
+              : 'stripped';
+            events.push(`${step} ${history}`);
+          };
+          emitSpy.mockImplementation(async () => note('announced'));
+          restartSpy.mockImplementation(async (options?: { beforeStart?: () => Promise<void> }) => {
+            note('stopped');
+            await options?.beforeStart?.();
+          });
+          handler = createHandler({
+            queryObject: ordering.active ? createContext().queryObject : null,
+            lifecycleManager: {
+              restart: restartSpy,
+              stop: async () => note('stopped'),
+            } as unknown as QueryLifecycleManager,
+            reevaluateContextBudgetAfterModelSwitch: async () => note('budget'),
+          });
+
+          const result = await handler.switchModel(
+            VALID_MODEL,
+            'anthropic',
+            false,
+            undefined,
+            ordering.defer
+          );
+
+          expect(result.success).toBe(true);
+          expect(events).toEqual(ordering.expected);
+          expect(readFileSync(transcript, 'utf8')).not.toContain('Private reasoning');
+        });
+      }
     });
 
     describe('when query not started', () => {
