@@ -1,4 +1,3 @@
-import superpipe, { type PipelineAPI } from 'superpipe';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { SdkBodyCopyTerminalError } from './sdk-message-body-backup.ts';
@@ -40,19 +39,10 @@ type Options = {
 };
 
 type Facts = { done: boolean; dbBytes: number; freeBytes: number };
-const preflight = (superpipe({})('sdkBodyCopyPreflight') as PipelineAPI)
-  .input(['facts'])
-  .pipe(
-    ({ done, dbBytes, freeBytes }: Facts) =>
-      done
-        ? ('complete' as const)
-        : Number.isFinite(freeBytes) && freeBytes >= 2 * dbBytes
-          ? ('run' as const)
-          : ('refused' as const),
-    ['facts'],
-    'status'
-  )
-  .end('status') as (facts: Facts) => 'complete' | 'run' | 'refused';
+function preflight({ done, dbBytes, freeBytes }: Facts): 'complete' | 'run' | 'refused' {
+  if (done) return 'complete';
+  return Number.isFinite(freeBytes) && freeBytes >= 2 * dbBytes ? 'run' : 'refused';
+}
 
 function markSdkBodyCopyDone(db: Database): 'done' | 'locked' {
   const busy = (db.prepare('PRAGMA busy_timeout').get() as { timeout: number }).timeout;

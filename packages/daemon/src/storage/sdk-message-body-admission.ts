@@ -1,5 +1,4 @@
 import { runtimeWorkerUrl } from '../lib/runtime-worker-url.ts';
-import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from './sqlite-compat.ts';
 
 const modes = new WeakMap<Database, boolean>();
@@ -11,27 +10,19 @@ export function applySdkBodyWriteMode(db: Database, args: unknown): void {
   if (typeof mode === 'boolean') modes.set(db, mode);
 }
 
-const decide = (superpipe({})('sdkSideBodyStartup') as PipelineAPI)
-  .input(['facts'])
-  .pipe(
-    ({
-      complete,
-      reversed,
-      missing,
-    }: {
-      complete: boolean;
-      reversed: boolean;
-      missing: boolean;
-    }) =>
-      reversed ? 'copy_reversed' : !complete ? 'copy_incomplete' : missing ? 'body_missing' : null,
-    ['facts'],
-    'reason'
-  )
-  .end('reason') as (facts: {
+function decide({
+  complete,
+  reversed,
+  missing,
+}: {
   complete: boolean;
   reversed: boolean;
   missing: boolean;
-}) => string | null;
+}): string | null {
+  if (reversed) return 'copy_reversed';
+  if (!complete) return 'copy_incomplete';
+  return missing ? 'body_missing' : null;
+}
 
 function copyFacts(db: Database) {
   const markers = db
@@ -69,12 +60,7 @@ export async function selectSdkBodyWriteMode(db: Database): Promise<SdkBodyWrite
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
     }
   }
-  const reason =
-    decide({
-      complete,
-      reversed,
-      missing,
-    }) ?? null;
+  const reason = decide({ complete, reversed, missing });
   modes.set(db, reason === null);
   return { mode: reason === null ? 'side-only' : 'dual-write', reason };
 }
