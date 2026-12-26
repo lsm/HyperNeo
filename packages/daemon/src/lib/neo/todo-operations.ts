@@ -911,35 +911,26 @@ export function createNeoTodoOperations(
   const completion = (plan: TodoPlan) =>
     plan.patch.state === 'done' ? readNeoTodoCompletion(packs(), plan.todo) : null;
   const cards = (plan: { todo: NeoTodo }) => todos.listQuestions(plan.todo.askId);
+  const latestTodo = ({ todo }: TodoPlan) =>
+    requireNeoOpenTodo(todos.getTodo(todo.id), todos.getMatter(todo.askId));
+  const recheck = (draft: NeoTodo, { todo }: TodoPlan) =>
+    planNeoTodoDraft(draft, packs(), todos.listTodos(todo.askId), !!sessions.readRef(todo.id));
   const withCheck = (plan: TodoPlan, input: EditPlan): Gate<TodoPlan> => {
     if (!input.addUrls && !input.check) return { value: plan };
     const requested = { ...plan.todo, check: input.check ?? plan.todo.check };
     const pack = packs().find((pack) => pack.id === requested.check?.pack)?.todos;
     const appended = input.addUrls ? pack?.addUrls?.(requested, input.addUrls) : null;
     const check = appended ?? input.check;
-    if (!check)
-      return {
-        value: {
-          ...plan,
-          records: [
-            `check_urls_unsupported: URLs recorded without changing the check: ${input.addUrls?.join(', ')}`,
-          ],
-        },
-      };
-    const accepted = planNeoTodoDraft(
+    const unsupported = `check_urls_unsupported: URLs recorded without changing the check: ${input.addUrls?.join(', ')}`;
+    if (!check) return { value: { ...plan, records: [unsupported] } };
+    const accepted = recheck(
       { ...plan.todo, check, instruction: input.instruction ?? plan.todo.instruction },
-      packs(),
-      todos.listTodos(plan.todo.askId),
-      !!sessions.readRef(plan.todo.id)
+      plan
     );
     if ('reason' in accepted) return accepted;
     const records = [
       ...(accepted.value.records ?? []),
-      ...(input.addUrls && !appended
-        ? [
-            `check_urls_unsupported: URLs recorded without changing the check: ${input.addUrls.join(', ')}`,
-          ]
-        : []),
+      ...(input.addUrls && !appended ? [unsupported] : []),
       ...(input.doneWhen
         ? [
             `done_when_regenerated: doneWhen supplied with a check edit was replaced by the check's wording.`,
@@ -958,10 +949,7 @@ export function createNeoTodoOperations(
     const checked = plan.todo;
     const pausing = (input?.hold ?? input?.wait) != null;
     if (input?.addUrls || input?.check || input?.hold !== undefined || input?.wait !== undefined) {
-      const latest = requireNeoOpenTodo(
-        todos.getTodo(plan.todo.id),
-        todos.getMatter(plan.todo.askId)
-      );
+      const latest = latestTodo(plan);
       if ('reason' in latest) return latest.reason;
       const clear = requireNeoHoldCardClear(
         latest.value,
@@ -978,10 +966,7 @@ export function createNeoTodoOperations(
       plan = rebased.value;
     }
     if (plan.patch.state === 'done' || plan.patch.blockedBy === 'check') {
-      const latest = requireNeoOpenTodo(
-        todos.getTodo(plan.todo.id),
-        todos.getMatter(plan.todo.askId)
-      );
+      const latest = latestTodo(plan);
       if ('reason' in latest) return latest.reason;
       if (!sameNeoTodoCheck(checked, input?.addUrls || input?.check ? plan.todo : latest.value))
         return {
@@ -992,12 +977,7 @@ export function createNeoTodoOperations(
       if ('reason' in answered) return answered.reason;
     }
     if (plan.patch.check) {
-      const accepted = planNeoTodoDraft(
-        plan.todo,
-        packs(),
-        todos.listTodos(plan.todo.askId),
-        !!sessions.readRef(plan.todo.id)
-      );
+      const accepted = recheck(plan.todo, plan);
       if ('reason' in accepted) return accepted.reason;
     }
     const todo = await controls.recompute(plan.todo, plan.patch);

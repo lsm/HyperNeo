@@ -226,6 +226,9 @@ export const expectedReportLanguage = (configured: LanguageSetting | undefined) 
 const APPROVAL_WAITING =
   'approval_waiting: your approval request still waits for its card, and this question would replace it. End the turn and wait, or report again without question and options.';
 
+const sameRef = (found: WorkRef | null | undefined, ref: WorkRef) =>
+  found?.adapter === ref.adapter && found.id === ref.id && found.daemon === ref.daemon;
+
 export async function stageNeoWorkerQuestion(
   store: NeoAskTodoRepository,
   sessions: NeoTodoSessionRepository,
@@ -248,9 +251,7 @@ export async function stageNeoWorkerQuestion(
     return todo &&
       store.getMatter(todo.askId)?.status === 'open' &&
       ['doing', 'blocked'].includes(todo.state) &&
-      assigned?.adapter === ref.adapter &&
-      assigned.id === ref.id &&
-      assigned.daemon === ref.daemon
+      sameRef(assigned, ref)
       ? todo
       : null;
   };
@@ -371,10 +372,7 @@ export function createNeoWorkerQuestionWriter(
     .pipe(
       async (ref: WorkRef) => {
         const source = await readSource(ref);
-        return source &&
-          source.adapter === ref.adapter &&
-          source.id === ref.id &&
-          source.daemon === ref.daemon
+        return source && sameRef(source, ref)
           ? { value: source }
           : fail('source_session_unavailable: no readable reporting worker.');
       },
@@ -431,14 +429,7 @@ export function createNeoWorkerQuestionWriter(
           }
           const todo = store.getTodo(input.todoId);
           const assigned = sessions.readRef(input.todoId);
-          if (
-            !todo ||
-            !['doing', 'blocked'].includes(todo.state) ||
-            !assigned ||
-            assigned.adapter !== ref.adapter ||
-            assigned.id !== ref.id ||
-            assigned.daemon !== ref.daemon
-          )
+          if (!todo || !['doing', 'blocked'].includes(todo.state) || !sameRef(assigned, ref))
             return null;
           if (store.getMatter(todo.askId)?.status !== 'open') {
             rejection = 'ask_settled: this ask is no longer open.';
@@ -523,11 +514,6 @@ const Text = z.string().trim().min(1);
 
 const ArchiveRefs = z.object({ refs: z.array(WorkRefSchema).min(1).max(50) });
 const Artifacts = z
-  .array(z.union([ArtifactRefSchema, PublicHandoffReference]))
-  .max(16)
-  .readonly()
-  .optional();
-const QuestionOutputArtifacts = z
   .array(z.union([ArtifactRefSchema, PublicHandoffReference]))
   .max(16)
   .readonly()
@@ -736,7 +722,7 @@ export const NeoQuestionSchema = z.object({
   discardAction: z.literal(true).optional(),
   retireWhen: TodoCheck.optional(),
   sourceSession: WorkerOpenSourceSchema.optional(),
-  artifacts: QuestionOutputArtifacts,
+  artifacts: Artifacts,
   todoId: z.string().nullable().optional(),
   document: z.string().nullable().optional(),
   replyTo: z.array(z.uuid()).optional(),
@@ -1341,6 +1327,15 @@ export function createNeoQuestionOperations(
       return { reason: { ok: true, question: projectNeoCardActions(question) } };
     });
   };
+  const replayed = <T>(
+    reply: { context: NeoCardReplyContext | null; mutationId: string },
+    value: T
+  ) => {
+    const existing = reply.context
+      ? store.cardReplyQuestion(reply.context.conversationId, reply.mutationId)
+      : null;
+    return existing ? { reason: { ok: true, question: existing } } : { value };
+  };
   const ask = (superpipe({ isRelay })('neo.question.ask') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(
@@ -1454,12 +1449,7 @@ export function createNeoQuestionOperations(
       'reply'
     )
     .pipe(
-      (reply: { context: NeoCardReplyContext | null; mutationId: string }) => {
-        const existing = reply.context
-          ? store.cardReplyQuestion(reply.context.conversationId, reply.mutationId)
-          : null;
-        return existing ? { reason: { ok: true, question: existing } } : { value: null };
-      },
+      (reply: { context: NeoCardReplyContext | null; mutationId: string }) => replayed(reply, null),
       'reply',
       'result:outcome'
     )
@@ -1533,12 +1523,8 @@ export function createNeoQuestionOperations(
       'result:outcome'
     )
     .pipe(
-      (plan: QuestionPlan, reply: { context: NeoCardReplyContext | null; mutationId: string }) => {
-        const existing = reply.context
-          ? store.cardReplyQuestion(reply.context.conversationId, reply.mutationId)
-          : null;
-        return existing ? { reason: { ok: true, question: existing } } : { value: plan };
-      },
+      (plan: QuestionPlan, reply: { context: NeoCardReplyContext | null; mutationId: string }) =>
+        replayed(reply, plan),
       ['outcome', 'reply'],
       'result:outcome'
     )

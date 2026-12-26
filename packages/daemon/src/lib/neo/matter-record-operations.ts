@@ -127,6 +127,9 @@ const OpenResult = z.union([
 ]);
 
 const refuseProposal = (reason: string): Rejection => ({ ok: false, reason });
+const proposalTodosRefusal = refuseProposal(
+  'proposal_todos: open the proposal without todos and wait for human approval.'
+);
 const desktopAppRefusal = refuseProposal('desktop_apps_need_new_card: a new card is required.');
 
 const proposalReceipt = (questionId: string): ProposalReceipt => ({
@@ -231,13 +234,7 @@ export function createNeoMatterRecordOperations(
     .pipe(
       (facts: { priorMatter: NeoAsk | null }, input: z.infer<typeof Open>) =>
         input.todos.length && !facts.priorMatter
-          ? {
-              reason: {
-                ok: false as const,
-                reason:
-                  'proposal_todos: open the proposal without todos and wait for human approval.',
-              },
-            }
+          ? { reason: proposalTodosRefusal }
           : { value: facts },
       ['proposalFacts', 'input'],
       'result:outcome'
@@ -368,10 +365,7 @@ export function createNeoMatterRecordOperations(
           input.todos.length &&
           (!current || (current.status === 'open' && refreshed?.hasQuestion))
         )
-          return {
-            ok: false,
-            reason: 'proposal_todos: open the proposal without todos and wait for human approval.',
-          };
+          return proposalTodosRefusal;
         if (current && !input.replaces && input.sourcePlan !== (current.sourcePlan ?? null))
           return {
             ok: false,
@@ -485,18 +479,15 @@ export function createNeoMatterRecordOperations(
         const own = new Set(
           recorded.filter((todo) => todo.askId === matter.id).map((todo) => todo.id)
         );
+        const destination = (title: string, after: string[]) =>
+          planNeoTodoDestination(store, { sessionId, title, askId: matter.id, after });
         for (const [index, todo] of drafts.entries()) {
           const after = todo.after.flatMap((ref) =>
             typeof ref === 'number' ? (rows[ref]?.id ?? []) : ref
           );
           const followsBatch = after.length < todo.after.length;
           if (rows[index] || (followsBatch && after.every((id) => own.has(id)))) continue;
-          const planned = await planNeoTodoDestination(store, {
-            sessionId,
-            title: todo.title,
-            askId: matter.id,
-            after,
-          });
+          const planned = await destination(todo.title, after);
           if ('reason' in planned) return planned.reason;
         }
         for (const [index, todo] of drafts.entries()) {
@@ -504,14 +495,7 @@ export function createNeoMatterRecordOperations(
           const after = todo.after.map((ref) =>
             typeof ref === 'number' ? (ref < index ? (ids[ref] ?? `#${ref}`) : `#${ref}`) : ref
           );
-          const placement = row
-            ? null
-            : await planNeoTodoDestination(store, {
-                sessionId,
-                title: todo.title,
-                askId: matter.id,
-                after,
-              });
+          const placement = row ? null : await destination(todo.title, after);
           if (placement && 'reason' in placement) return placement.reason;
           const added = placement
             ? await recordNeoTodoAdmission(
@@ -548,33 +532,47 @@ export function createNeoMatterRecordOperations(
     caller: OperationCaller
   ) => Promise<OpenReceipt>;
 
-  const recordOutcome = (superpipe({})('neo.matter.outcome') as PipelineAPI)
-    .input(['input', 'caller'])
-    .pipe(
-      (caller: OperationCaller) =>
-        caller.source === 'mcp'
-          ? requireNeoMatterSession(caller, isNeoSession)
-          : {
-              reason: {
-                ok: false as const,
-                reason: 'neo_required: the owning Neo records the discussion outcome.',
-              },
+  const neoSession = (caller: OperationCaller) => requireNeoMatterSession(caller, isNeoSession);
+  const owned = (pipeline: PipelineAPI, session: (caller: OperationCaller) => unknown) =>
+    pipeline
+      .input(['input', 'caller'])
+      .pipe(session, 'caller', 'result:outcome')
+      .pipe(
+        async (input: { askId: string }) =>
+          requireNeoOpenAsk(await store.read('getMatter', input.askId)),
+        'input',
+        'result:outcome'
+      )
+      .pipe(
+        (matter: NeoAsk, caller: OperationCaller) =>
+          requireNeoMatterOwner(matter, caller, isNeoSession),
+        ['outcome', 'caller'],
+        'result:outcome'
+      );
+  const written = async (
+    matterId: string,
+    receipt: Omit<LegacyMatterReceipt, 'ok'> | null,
+    change: string
+  ): Promise<LegacyMatterReceipt | Rejection> => {
+    if (receipt) return { ok: true, ...receipt };
+    const current = requireNeoOpenAsk(await store.read('getMatter', matterId));
+    return 'reason' in current
+      ? current.reason
+      : { ok: false, reason: `ask_changed: retry the ${change}.` };
+  };
+
+  const recordOutcome = owned(
+    superpipe({})('neo.matter.outcome') as PipelineAPI,
+    (caller: OperationCaller) =>
+      caller.source === 'mcp'
+        ? neoSession(caller)
+        : {
+            reason: {
+              ok: false as const,
+              reason: 'neo_required: the owning Neo records the discussion outcome.',
             },
-      'caller',
-      'result:outcome'
-    )
-    .pipe(
-      async (input: z.infer<typeof Outcome>) =>
-        requireNeoOpenAsk(await store.read('getMatter', input.askId)),
-      'input',
-      'result:outcome'
-    )
-    .pipe(
-      (matter: NeoAsk, caller: OperationCaller) =>
-        requireNeoMatterOwner(matter, caller, isNeoSession),
-      ['outcome', 'caller'],
-      'result:outcome'
-    )
+          }
+  )
     .pipe(
       (matter: NeoAsk): Gate<NeoAsk> =>
         matter.focusedSession
@@ -589,17 +587,12 @@ export function createNeoMatterRecordOperations(
       'result:outcome'
     )
     .pipe(
-      async (
-        matter: NeoAsk,
-        input: z.infer<typeof Outcome>
-      ): Promise<LegacyMatterReceipt | Rejection> => {
-        const receipt = await store.saveFocusedOutcome(matter, input.outcome, Date.now());
-        if (receipt) return { ok: true, ...receipt };
-        const current = requireNeoOpenAsk(await store.read('getMatter', matter.id));
-        return 'reason' in current
-          ? current.reason
-          : { ok: false, reason: 'ask_changed: retry the discussion outcome.' };
-      },
+      async (matter: NeoAsk, input: z.infer<typeof Outcome>) =>
+        written(
+          matter.id,
+          await store.saveFocusedOutcome(matter, input.outcome, Date.now()),
+          'discussion outcome'
+        ),
       ['outcome', 'input'],
       'outcome'
     )
@@ -608,39 +601,14 @@ export function createNeoMatterRecordOperations(
     caller: OperationCaller
   ) => Promise<LegacyMatterReceipt | Rejection>;
 
-  const setTopic = (superpipe({})('neo.matter.topic') as PipelineAPI)
-    .input(['input', 'caller'])
+  const setTopic = owned(superpipe({})('neo.matter.topic') as PipelineAPI, neoSession)
     .pipe(
-      (caller: OperationCaller) => requireNeoMatterSession(caller, isNeoSession),
-      'caller',
-      'result:outcome'
-    )
-    .pipe(
-      async (input: z.infer<typeof TopicInput>) =>
-        requireNeoOpenAsk(await store.read('getMatter', input.askId)),
-      'input',
-      'result:outcome'
-    )
-    .pipe(
-      (matter: NeoAsk, caller: OperationCaller) =>
-        requireNeoMatterOwner(matter, caller, isNeoSession),
-      ['outcome', 'caller'],
-      'result:outcome'
-    )
-    .pipe(
-      async (
-        matter: NeoAsk,
-        input: z.infer<typeof TopicInput>
-      ): Promise<LegacyMatterReceipt | Rejection> => {
-        const receipt = await store.editMatter(matter, 'topic', input.topic, Date.now());
-        if (!receipt) {
-          const current = requireNeoOpenAsk(await store.read('getMatter', matter.id));
-          return 'reason' in current
-            ? current.reason
-            : { ok: false, reason: 'ask_changed: retry the topic edit.' };
-        }
-        return { ok: true, ...receipt };
-      },
+      async (matter: NeoAsk, input: z.infer<typeof TopicInput>) =>
+        written(
+          matter.id,
+          await store.editMatter(matter, 'topic', input.topic, Date.now()),
+          'topic edit'
+        ),
       ['outcome', 'input'],
       'outcome'
     )
@@ -649,39 +617,14 @@ export function createNeoMatterRecordOperations(
     caller: OperationCaller
   ) => Promise<LegacyMatterReceipt | Rejection>;
 
-  const setDoneWhen = (superpipe({})('neo.matter.doneWhen') as PipelineAPI)
-    .input(['input', 'caller'])
+  const setDoneWhen = owned(superpipe({})('neo.matter.doneWhen') as PipelineAPI, neoSession)
     .pipe(
-      (caller: OperationCaller) => requireNeoMatterSession(caller, isNeoSession),
-      'caller',
-      'result:outcome'
-    )
-    .pipe(
-      async (input: z.infer<typeof DoneWhenInput>) =>
-        requireNeoOpenAsk(await store.read('getMatter', input.askId)),
-      'input',
-      'result:outcome'
-    )
-    .pipe(
-      (matter: NeoAsk, caller: OperationCaller) =>
-        requireNeoMatterOwner(matter, caller, isNeoSession),
-      ['outcome', 'caller'],
-      'result:outcome'
-    )
-    .pipe(
-      async (
-        matter: NeoAsk,
-        input: z.infer<typeof DoneWhenInput>
-      ): Promise<LegacyMatterReceipt | Rejection> => {
-        const receipt = await store.editMatter(matter, 'done_when', input.doneWhen, Date.now());
-        if (!receipt) {
-          const current = requireNeoOpenAsk(await store.read('getMatter', matter.id));
-          return 'reason' in current
-            ? current.reason
-            : { ok: false, reason: 'ask_changed: retry the goal edit.' };
-        }
-        return { ok: true, ...receipt };
-      },
+      async (matter: NeoAsk, input: z.infer<typeof DoneWhenInput>) =>
+        written(
+          matter.id,
+          await store.editMatter(matter, 'done_when', input.doneWhen, Date.now()),
+          'goal edit'
+        ),
       ['outcome', 'input'],
       'outcome'
     )
@@ -692,11 +635,7 @@ export function createNeoMatterRecordOperations(
 
   const mergeTopic = (superpipe({})('neo.topic.merge') as PipelineAPI)
     .input(['input', 'caller'])
-    .pipe(
-      (caller: OperationCaller) => requireNeoMatterSession(caller, isNeoSession),
-      'caller',
-      'result:merged'
-    )
+    .pipe(neoSession, 'caller', 'result:merged')
     .pipe(
       async (input: z.infer<typeof TopicMerge>) => ({
         ok: true as const,
@@ -721,17 +660,13 @@ export function createNeoMatterRecordOperations(
     status === 'done'
       ? neoAskPlanGap(matterId, family, { noChangeNeeded, implementationKinds })
       : null;
+  const snapshot = (matterId: string) =>
+    settlement.gateway.call(neoMatterSettlementReads, 'snapshot', matterId);
   const settle = (superpipe({})('neo.matter.settle') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(
-      async (input: MatterSettlementInput) => {
-        const snapshot = await settlement.gateway.call(
-          neoMatterSettlementReads,
-          'snapshot',
-          input.matterId
-        );
-        return requireNeoMatterSettlement(snapshot, input);
-      },
+      async (input: MatterSettlementInput) =>
+        requireNeoMatterSettlement(await snapshot(input.matterId), input),
       'input',
       'result:outcome'
     )
@@ -761,11 +696,7 @@ export function createNeoMatterRecordOperations(
           else if (context?.ref && !context.adopted) stopped.push(todo.title);
         }
         if (failed.length) {
-          const current = await settlement.gateway.call(
-            neoMatterSettlementReads,
-            'snapshot',
-            input.matterId
-          );
+          const current = await snapshot(input.matterId);
           if ('ok' in current) return current;
           return {
             ok: false,
@@ -774,11 +705,7 @@ export function createNeoMatterRecordOperations(
             }, and those sessions may still run.`,
           };
         }
-        const fresh = await settlement.gateway.call(
-          neoMatterSettlementReads,
-          'snapshot',
-          input.matterId
-        );
+        const fresh = await snapshot(input.matterId);
         if ('ok' in fresh) return fresh;
         const family = await store.read('listFamilyTodos', input.matterId);
         const late = doneMatterGap(input, family, await readNeoImplementations(packs()));
