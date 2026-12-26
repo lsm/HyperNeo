@@ -70,7 +70,7 @@ describe('planNeoDriverSettlement', () => {
     });
   });
 
-  test('a send that just landed anchors the card and waits for the next refresh to settle', () => {
+  test('a send that just landed anchors the card and waits while the work runs', () => {
     const plan = planNeoDriverSettlement(
       work,
       evidence({
@@ -93,6 +93,7 @@ describe('planNeoDriverSettlement', () => {
         sent: { inputBefore: 4, opening: work.instruction, receipt },
         outcome: status({
           status: 'done',
+          recentInputs: [{ at: 151, text: work.instruction }],
           inputEvidence: {
             receipt,
             state: 'observed',
