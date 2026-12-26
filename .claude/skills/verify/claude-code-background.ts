@@ -96,7 +96,7 @@ try {
   assert.equal(launch[0], workspace);
   assert.match(
     launch[1],
-    /^--bg -n TEST background worker --model claude-opus-5-5 --effort medium -- Synthetic first message/
+    /^--bg -n TEST background worker --remote-control TEST background worker --model claude-opus-5-5 --effort medium -- Synthetic first message/
   );
   const ref = started.value.ref;
   const stop = () => invoke<Result<{ stopped: boolean }>>('work.stop', { ref });
