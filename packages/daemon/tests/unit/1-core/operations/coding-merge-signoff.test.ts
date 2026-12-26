@@ -75,6 +75,29 @@ describe('the coding merge sign-off card', () => {
       expect(held(path)).toBe(false);
   });
 
+  test('keeps both sides when one label fills the preview limit', () => {
+    const root = `https://github.com/o/r/blob/${head}`;
+    for (const [first, last] of [
+      ['Before', 'After'],
+      ['After', 'Before'],
+    ]) {
+      const body = [...Array(7).fill(first), last]
+        .map((label, index) => `[${label}](${root}/${index}.png)`)
+        .join('\n');
+      expect(
+        codingMergeNeedsOnlySignoff(url, { ...facts, files: ['HomeView.swift'], body }, policy)
+      ).toBe(true);
+      expect(signoffImages(url, body, 'comparison').map((image) => image.path)).toEqual([
+        '0.png',
+        '1.png',
+        '2.png',
+        '3.png',
+        '4.png',
+        '7.png',
+      ]);
+    }
+  });
+
   test('plain comparison links become preview inputs in table order', () => {
     const root = `https://github.com/o/r/blob/${head}`;
     const body = [

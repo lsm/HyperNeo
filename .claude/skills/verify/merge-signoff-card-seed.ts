@@ -43,6 +43,8 @@ try {
     stub('blobs/' + id, {sha: id, encoding: 'base64', size: bytes.length, content: bytes.toString('base64')});
     return {path, mode: '100644', type: 'blob', size: bytes.length, sha: id};
   });
+  const extra = Array.from({length: 5}, (_, i) => 'old' + i + '.png');
+  entries.push(...extra.map(path => ({ ...entries[0], path })));
   stub('commits/' + sha, {sha, tree: {sha: tree}});
   stub('trees/' + tree, {sha: tree, truncated: false, tree: entries});
   writeFileSync(run + '/bin/gh', [
@@ -78,8 +80,12 @@ try {
     assert.equal(await request(body.replace('Before | After', headers)), 'screenshots');
     assert.equal(store.listQuestions(ask.id).length, 0);
   }
-  assert.equal(await request(body), true);
+  const grouped = extra.map(path => `[Before](${root}/${path})`).concat(body).join('\n');
+  assert.equal(await request(grouped), true);
   const [legacy] = store.listQuestions(ask.id);
+  assert.equal(legacy.artifacts?.length, 6);
+  assert.equal(legacy.artifacts?.at(-1)?.title, 'After — new.png');
+  console.log('Six Before links followed by After: 6 previews including After.');
   db.prepare('UPDATE neo_questions SET artifacts_json = ?, retire_when_json = ? WHERE id = ?')
     .run(JSON.stringify(legacy.artifacts?.slice(0, 1)), JSON.stringify({
       ...legacy.retireWhen, params: { urls: [url], head },
