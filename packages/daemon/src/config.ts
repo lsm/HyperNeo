@@ -1,6 +1,6 @@
 import { loggerOverridesFor } from '@hyperneo/shared';
 import {
-  CONFIG_FILE_CATALOG,
+  configFileCatalog,
   configFilePath,
   daemonDbPath,
   loadDaemonConfig,
@@ -75,7 +75,7 @@ export function getConfig(overrides?: ConfigOverrides): Config {
   const loaded = loadDaemonConfig(
     configFilePath(getDataDir()),
     environment,
-    CONFIG_FILE_CATALOG,
+    configFileCatalog(),
     readConfigFileOnce,
     publishConfigNotices
   );

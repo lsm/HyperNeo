@@ -44,6 +44,31 @@ describe('DaemonExtensions', () => {
   });
 });
 
+describe('DaemonExtensions.describe', () => {
+  it('adds the notes of each extension to the operations it names and leaves the rest alone', () => {
+    const find = { name: 'work.find', description: 'Find work.' } as unknown as OperationDefinition;
+    const send = { name: 'work.send', description: 'Send.' } as unknown as OperationDefinition;
+    const extensions = new DaemonExtensions(db);
+    expect(extensions.describe([find, send])).toEqual([find, send]);
+    extensions.register({ id: 'a', operationNotes: { 'work.find': 'A note.' } });
+    extensions.register({ id: 'b', operationNotes: { 'work.find': 'B note.' } });
+    expect(extensions.describe([find, send]).map((entry) => entry.description)).toEqual([
+      'Find work.\nA note.\nB note.',
+      'Send.',
+    ]);
+  });
+});
+
+describe('DaemonExtensions.completedJobMaxAgesMs', () => {
+  it('joins the retention every extension registers for its own queues', () => {
+    const extensions = new DaemonExtensions(db);
+    expect(extensions.completedJobMaxAgesMs()).toEqual({});
+    extensions.register({ id: 'a', completedJobMaxAgesMs: { 'a.scan': 1 } });
+    extensions.register({ id: 'b', completedJobMaxAgesMs: { 'b.scan': 2 } });
+    expect(extensions.completedJobMaxAgesMs()).toEqual({ 'a.scan': 1, 'b.scan': 2 });
+  });
+});
+
 describe('DaemonExtensions.stop', () => {
   it('stops every extension and reports the ones that failed', async () => {
     const stopped: string[] = [];

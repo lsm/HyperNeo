@@ -86,7 +86,7 @@ describe('space adapter start, status and stop', () => {
 
   const ref = (id: string) => ({ adapter: 'space', id });
   const rpc = { source: 'rpc' as const };
-  const space = { machine: 'imac', spaceId: 'sp1', name: 'dev-neokai' };
+  const space = { machine: 'imac', location: 'space:sp1', name: 'dev-neokai' };
 
   test('status names the first input of a task as its start receipt once it has one', async () => {
     const status = async () => {

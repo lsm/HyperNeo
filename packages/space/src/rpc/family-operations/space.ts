@@ -1,3 +1,4 @@
+import type { Session } from '@hyperneo/shared';
 import type { OperationDefinition } from '../../../../daemon/src/lib/operations/registry.ts';
 import { resolveSessionSpaceId } from '../../session-resolution/space-caller-scope.ts';
 import { registerAgentOperations } from './agents.ts';
@@ -12,6 +13,7 @@ import { registerExternalEventOperations } from './external-events.ts';
 import { registerGoalOperations } from './goals.ts';
 import { registerMessagingOperations } from './messaging.ts';
 import { registerScheduleOperations } from './schedule.ts';
+import { spaceSessionOwnership } from '../../session/ownership.ts';
 import { registerSpaceSessionOperations } from './session.ts';
 import type { SpaceFamilyContext } from './space-context.ts';
 import { registerSpaceOperations } from './spaces.ts';
@@ -28,8 +30,11 @@ export function createSpaceScopeHooks(
     hasDirectWorkerProvenance: context.hasDirectWorkerProvenance,
     resolveDirectWorker: context.resolveDirectWorker,
   };
+  const storedSpaceId = (session: Session) =>
+    resolveSessionSpaceId(session, scopeDeps) ?? session.context?.spaceId;
   return {
     sessionSpaceId: (session) => resolveSessionSpaceId(session, scopeDeps),
+    sessionOwnership: (session) => spaceSessionOwnership(session, storedSpaceId(session)),
     liveSession: (sessionId) => context.taskAgentManager?.getCachedAgentSessionById(sessionId),
     isRuntimeSettingsPreparing: (sessionId) =>
       context.taskAgentManager.isRuntimeSettingsPreparing(sessionId),
@@ -38,8 +43,7 @@ export function createSpaceScopeHooks(
     allowsSessionSettings: (caller, target, access) =>
       allowsSpaceSessionSettings(caller, target, access, {
         getSession: scopeDeps.getSession,
-        sessionSpaceId: (session) =>
-          resolveSessionSpaceId(session, scopeDeps) ?? session.context?.spaceId,
+        sessionSpaceId: storedSpaceId,
       }),
   };
 }

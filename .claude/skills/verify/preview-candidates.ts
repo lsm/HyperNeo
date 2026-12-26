@@ -1,3 +1,4 @@
+import './register-space-schema.ts';
 import assert from 'node:assert/strict';
 import { existsSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

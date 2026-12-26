@@ -1,3 +1,4 @@
+import { workAdapterTraits } from '../../storage/schema/extensions.ts';
 import type { Provider } from '@hyperneo/shared/provider';
 import { readAccess, UsageBalanceSchema } from '../providers/usage-access.ts';
 import type { ModelInfo } from '@hyperneo/shared';
@@ -608,7 +609,12 @@ async function requireFreeWorker<Value>(
 ): Promise<{ value: Value } | { reason: SendResult }> {
   const todoId = 'message' in input && caller.role === 'neo' ? input.todoId : undefined;
   const queue = deps.todoWorker;
-  if (!todoId || !queue || input.ref.adapter === 'space' || queue.on(todoId, input.ref))
+  if (
+    !todoId ||
+    !queue ||
+    workAdapterTraits(input.ref.adapter).directInput ||
+    queue.on(todoId, input.ref)
+  )
     return { value: route };
   const status = routeStatus(input, deps);
   if ('reason' in status) return { value: route };
@@ -1938,7 +1944,7 @@ function isOrdinaryInput(
   return (
     'message' in input &&
     caller.role === 'neo' &&
-    input.ref.adapter !== 'space' &&
+    !workAdapterTraits(input.ref.adapter).directInput &&
     input.mode !== 'steer' &&
     enabled
   );

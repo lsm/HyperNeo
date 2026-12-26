@@ -295,7 +295,7 @@ export function matchHyperneoSessions(
 }
 
 export function skipSpaceQuery(query: FindQuery): { value: FindQuery } | { reason: PlaceGroup[] } {
-  return query.spaceId ? { reason: [] } : { value: query };
+  return query.location ? { reason: [] } : { value: query };
 }
 
 function insideNeo(folder: string | null, root: string): boolean {
@@ -875,7 +875,7 @@ export function createHyperneoAdapter(deps: HyperneoAdapterDeps): WorkAdapter {
       runHyperneoFind(
         query,
         deps,
-        query.text && !query.spaceId ? await deps.searchChats(query.text) : []
+        query.text && !query.location ? await deps.searchChats(query.text) : []
       ),
     sessions: () => runHyperneoSessionSnapshot(deps),
     rename: deps.sessions.rename

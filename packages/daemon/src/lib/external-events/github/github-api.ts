@@ -13,7 +13,7 @@ export class GitHubApiError extends Error {
 export function gitHubPollingHeaders(token: string | undefined): Record<string, string> {
   const headers: Record<string, string> = {
     Accept: 'application/vnd.github+json',
-    'User-Agent': 'HyperNeo-Space-GitHub/1.0',
+    'User-Agent': 'HyperNeo-GitHub/1.0',
     'X-GitHub-Api-Version': '2022-11-28',
   };
   if (token) headers.Authorization = `Bearer ${token}`;

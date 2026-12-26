@@ -1,4 +1,5 @@
 import { getConfig } from './src/config.ts';
+import { loadExtensionSettings } from './src/lib/space-module-loader.ts';
 import { createDaemonApp } from './src/app.ts';
 import { emitStructuredLogEvent, withConsoleLogCaptureSuppressed } from './src/lib/logger.ts';
 import { installProcessFatalLogging } from './src/lib/process-fatal-logger.ts';
@@ -18,6 +19,7 @@ installProcessFatalLogging({ flush: flushFatalLogs });
 
 secureDataRoot(getDataDir(), { log: console.log });
 
+await loadExtensionSettings();
 const config = getConfig();
 
 let app: Awaited<ReturnType<typeof createDaemonApp>>;

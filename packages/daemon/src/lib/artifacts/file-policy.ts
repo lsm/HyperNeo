@@ -1,7 +1,7 @@
 import type { ArtifactRefusal } from '@hyperneo/shared/types/artifact-file';
 import { posix } from 'node:path';
 import { isLocalUser } from '../operations/caller.ts';
-import type { OperationCaller } from '../operations/registry.ts';
+import { admitsCallerRole, type OperationCaller } from '../operations/registry.ts';
 import { secretName } from '../secret-file-name.ts';
 
 export interface ArtifactContext {
@@ -74,7 +74,7 @@ export function authorizeArtifactCaller(
     caller.source === 'mcp' && caller.role === 'neo' && caller.sessionId === binding.neoSessionId;
   const worker =
     caller.source === 'mcp' &&
-    ['workflow_worker', 'direct_task_worker'].includes(caller.role ?? '') &&
+    admitsCallerRole(['artifacts'], caller.role) &&
     caller.sessionId === binding.workerSessionId;
   return isLocalUser(caller) || neo || worker ? { value: binding } : refused('unavailable');
 }

@@ -97,7 +97,7 @@ describe('createCopilotDiscovery.find', () => {
     ).find;
     const byText = await find({ text: 'heron', folder: '/repo', includeClosed: false, limit: 20 });
     expect(byText.flatMap((group) => group.work.map((work) => work.ref.id))).toEqual(['match']);
-    expect(await find({ spaceId: 'space-1', includeClosed: false, limit: 20 })).toEqual([]);
+    expect(await find({ location: 'space:space-1', includeClosed: false, limit: 20 })).toEqual([]);
   });
 });
 

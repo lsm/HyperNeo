@@ -1,9 +1,7 @@
 import { runGhJson } from '../../../../daemon/src/lib/github/gh-lookup-helpers.ts';
 import type { SpawnFn } from '../../../../daemon/src/lib/runtime-spawn/index.ts';
-import type {
-  ConnectorContext,
-  ConnectorOutcome,
-} from '../../../../daemon/src/lib/github/connectors/connector.ts';
+import type { ConnectorOutcome } from '../../../../daemon/src/lib/github/connectors/connector.ts';
+import type { ConnectorContext } from './connector.ts';
 
 interface ReviewThreadsPage {
   nodes: Array<{ id?: string; isResolved: boolean; comments: { nodes: Array<{ url: string }> } }>;

@@ -7,21 +7,17 @@ import type { AgentSession } from '../agent/agent-session.ts';
 import {
   defineOperation,
   type OperationCaller,
-  type OperationCallerRole,
   type OperationDefinition,
   type OperationPolicy,
 } from '../operations/registry.ts';
 
-const READ_ROLES: readonly OperationCallerRole[] = ['long_term_agent', 'workflow_worker', 'neo'];
-const READ_POLICY: OperationPolicy = { safetyClass: 'read', roles: READ_ROLES };
-
-export type SessionOwnership = 'ordinary' | 'project' | 'space-task' | 'space-agent' | 'neo';
+const READ_POLICY: OperationPolicy = { safetyClass: 'read', roles: ['settings.read', 'neo'] };
 
 export type RuntimeSettingsReadReason = 'session_not_found';
 
 export interface RuntimeSettings {
   readonly sessionId: string;
-  readonly ownership: SessionOwnership;
+  readonly ownership: string;
   readonly live: boolean;
   readonly queryActive: boolean;
   readonly model: string | null;
@@ -33,7 +29,7 @@ export interface RuntimeSettings {
 export interface RuntimeSettingsReadDependencies {
   readonly getLiveSession: (sessionId: string) => AgentSession | null;
   readonly getSession: (sessionId: string) => Session | null;
-  readonly sessionSpaceId: (session: Session) => string | undefined;
+  readonly extensionOwnership: (session: Session) => string | undefined;
   readonly allowsAgentCaller: (
     caller: OperationCaller,
     target: Session,
@@ -43,13 +39,10 @@ export interface RuntimeSettingsReadDependencies {
 
 export function classifySessionOwnership(
   session: Session,
-  sessionSpaceId: (session: Session) => string | undefined
-): SessionOwnership {
+  extensionOwnership: (session: Session) => string | undefined
+): string {
   if (session.id.startsWith('neo:')) return 'neo';
-  if (session.id.includes(':task:')) return 'space-task';
-  if (session.worktree) return 'project';
-  if (sessionSpaceId(session)) return 'space-agent';
-  return 'ordinary';
+  return extensionOwnership(session) ?? (session.worktree ? 'project' : 'ordinary');
 }
 
 type RuntimeSettingsFailure = { ok: false; reason: RuntimeSettingsReadReason };
@@ -96,7 +89,7 @@ function projectRuntimeSettings(
   const provider = session.config?.provider ?? null;
   return {
     sessionId,
-    ownership: classifySessionOwnership(session, deps.sessionSpaceId),
+    ownership: classifySessionOwnership(session, deps.extensionOwnership),
     live: live !== null,
     queryActive: live ? live.isQueryActiveOrStarting() : false,
     model: session.config?.model ?? null,
@@ -136,7 +129,9 @@ const RuntimeSettingsReadInputSchema = z.object({ sessionId: z.string().min(1) }
 
 const RuntimeSettingsSchema = z.object({
   sessionId: z.string(),
-  ownership: z.enum(['ordinary', 'project', 'space-task', 'space-agent', 'neo']),
+  ownership: z
+    .string()
+    .describe('ordinary, project, neo, or a type a loaded extension names for its own sessions.'),
   live: z.boolean(),
   queryActive: z.boolean(),
   model: z.string().nullable(),
@@ -160,7 +155,7 @@ export function createSessionRuntimeSettingsReadOperations(
       description:
         'Read the effective runtime settings of a session: model, provider, thinking level, ' +
         'whether the session is live, whether its query is active (a turn in flight or starting), ' +
-        'its ownership type (ordinary, project, space-task, space-agent, neo), and the thinking ' +
+        'its ownership type (ordinary, project, neo, or one a loaded extension names), and the thinking ' +
         'levels its provider supports. Read-only: it never mutates a session, its config, or its query. ' +
         'Neo and local RPC/internal callers may read any session. Another agent may read only what ' +
         'a loaded extension allows: a refused session and a missing one are both reported as ' +

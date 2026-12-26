@@ -32,7 +32,7 @@ describe('GitHub Space settings read extraction', () => {
   });
   afterEach(() => db.close());
   const legacy = (key: string) => [
-    repo.isSpaceEnabled(key),
+    repo.isScopeEnabled(key),
     repo.getPollingIntent(key),
     repo.getFilterCurrentUser(key),
   ];
@@ -105,7 +105,7 @@ describe('GitHub Space settings read extraction', () => {
       r.readGitHubFilterCurrentUser(db, 'missing'),
     ]).toEqual([true, false, true]);
     expect([
-      repo.isSpaceEnabled('missing'),
+      repo.isScopeEnabled('missing'),
       repo.getPollingIntent('missing'),
       repo.getFilterCurrentUser('missing'),
     ]).toEqual([true, false, true]);

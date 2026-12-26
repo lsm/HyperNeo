@@ -31,7 +31,7 @@ async function userNamedPath(
 
 async function otherPlaceRefusal(place: Place, remote?: RemoteDaemons): Promise<Rejected | null> {
   const { daemon, folder, codeIdentity } = place;
-  if (!remote || !daemon || !folder || place.spaceId || !codeIdentity?.startsWith('git:'))
+  if (!remote || !daemon || !folder || place.location || !codeIdentity?.startsWith('git:'))
     return reject(
       'invalid_place',
       'A different place requires an exact path named by the user in chat. Omit place for the shared home; never invent a folder under home.'
@@ -86,7 +86,7 @@ export function neoStartPlace(deps: {
       input.todoId &&
       input.place?.name === 'Home' &&
       !input.place.folder &&
-      !input.place.spaceId &&
+      !input.place.location &&
       !input.place.toolProject &&
       !input.place.codeIdentity &&
       !input.place.repoName &&

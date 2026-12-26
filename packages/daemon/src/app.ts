@@ -1591,7 +1591,9 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     );
     jobProcessor.register(
       JOB_QUEUE_CLEANUP,
-      createCleanupHandler(jobQueue, (params) => cleanupJobsInBatches(db.gateway, params))
+      createCleanupHandler(jobQueue, extensions.completedJobMaxAgesMs(), (params) =>
+        cleanupJobsInBatches(db.gateway, params)
+      )
     );
     registerMailboxJobs({
       jobQueue,

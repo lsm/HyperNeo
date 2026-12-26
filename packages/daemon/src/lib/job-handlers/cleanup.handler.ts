@@ -5,25 +5,22 @@ import type {
   JobCleanup,
   JobQueueRepository,
 } from '../../storage/repositories/job-queue-repository.ts';
-import { JOB_QUEUE_CLEANUP, LONG_HORIZON_AGENT_REMINDER_FIRE } from '../job-queue-constants.ts';
+import { JOB_QUEUE_CLEANUP } from '../job-queue-constants.ts';
 
 const ONE_HOUR_MS = 60 * 60 * 1000;
 const DEFAULT_MAX_AGE_MS = 7 * 24 * ONE_HOUR_MS;
 const NEXT_RUN_DELAY_MS = ONE_HOUR_MS;
 
-const QUEUE_COMPLETED_MAX_AGE_MS: Record<string, number> = {
-  [LONG_HORIZON_AGENT_REMINDER_FIRE]: ONE_HOUR_MS,
-};
-
 export function createCleanupHandler(
   jobQueue: JobQueueRepository,
+  completedMaxAgesMs: Readonly<Record<string, number>>,
   cleanup?: (params: JobCleanup) => Promise<number>
 ) {
   return async (_job: Job): Promise<{ deletedJobs: number; nextRunAt: number }> => {
     const now = Date.now();
     const params = {
       beforeMs: now - DEFAULT_MAX_AGE_MS,
-      completed: Object.entries(QUEUE_COMPLETED_MAX_AGE_MS).map(([queue, maxAgeMs]) => ({
+      completed: Object.entries(completedMaxAgesMs).map(([queue, maxAgeMs]) => ({
         queue,
         beforeMs: now - maxAgeMs,
       })),
