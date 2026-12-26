@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import type { Session } from '@hyperneo/shared';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,6 +10,9 @@ import type {
 import { setupRPCHandlers } from '../../../../src/lib/rpc-handlers';
 import { DaemonExtensions } from '../../../../src/lib/extensions/contract.ts';
 import type { OperationRegistry } from '../../../../src/lib/operations/registry.ts';
+import { Logger } from '../../../../src/lib/logger.ts';
+import { JobQueueProcessor } from '../../../../src/storage/job-queue-processor.ts';
+import { NEO_ANSWER_JOB } from '../../../../src/storage/repositories/neo-question-answer-repository.ts';
 import { Database } from '../../../../src/storage/index';
 import { createReactiveDatabase } from '../../../../src/storage/reactive-database';
 
@@ -51,6 +54,7 @@ function session(id: string, parentSessionId: string | null): Session {
 
 describe('setupRPCHandlers without an extension', () => {
   let db: Database;
+  let processor: JobQueueProcessor;
   let dbPath: string;
   let setup: RPCHandlerSetupResult;
   let provider: (() => OperationRegistry) | undefined;
@@ -62,6 +66,7 @@ describe('setupRPCHandlers without an extension', () => {
     db = new Database(dbPath);
     const reactiveDb = createReactiveDatabase(db);
     await db.initialize(reactiveDb);
+    processor = new JobQueueProcessor(db.getJobQueueRepo(), { maxConcurrent: 8, db: db.gateway });
     handlers = new Map();
     deleted = [];
     const messageHub = noopProxy({
@@ -98,7 +103,7 @@ describe('setupRPCHandlers without an extension', () => {
       externalEventExtensionContext: noopProxy(),
       db,
       jobQueue: db.getJobQueueRepo(),
-      jobProcessor: noopProxy(),
+      jobProcessor: processor,
       messageDeliveryProcessor: noopProxy(),
       reactiveDb,
       liveQueries: noopProxy(),
@@ -115,6 +120,28 @@ describe('setupRPCHandlers without an extension', () => {
       } finally {
         rmSync(dirname(dbPath), { recursive: true, force: true });
       }
+    }
+  });
+
+  it('reports the card and cause when an answer follow-up exhausts retries', async () => {
+    const jobs = db.getJobQueueRepo();
+    const job = jobs.enqueue({
+      queue: NEO_ANSWER_JOB,
+      payload: { questionId: 'missing-card' },
+      maxRetries: 0,
+    });
+    const warn = spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+    try {
+      await processor.tick();
+      await processor.stop();
+      expect(jobs.getJob(job.id)?.status).toBe('dead');
+      expect(warn).toHaveBeenCalledWith('Card answer follow-up failed', {
+        questionId: 'missing-card',
+        jobId: job.id,
+        error: 'Missing card for saved answer',
+      });
+    } finally {
+      warn.mockRestore();
     }
   });
 
