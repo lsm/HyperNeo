@@ -1,6 +1,8 @@
 import { readThinkingLevel } from '@hyperneo/shared';
 import type { ContextInfo, ModelInfo, SessionConfig, Thinking } from '@hyperneo/shared';
 import {
+  deepSeekThinking,
+  usesDeepSeekThinking,
   isOxapHarness,
   oxapCodexDefaultThinking,
   oxapThinkingOptions,
@@ -69,7 +71,16 @@ export default function SessionStatusBar({
   const defaultThinking =
     (harness === 'oxap-codex' && oxapCodexDefaultThinking(currentModelInfo)) || 'off';
   const options = oxapThinkingOptions(harness, currentModelInfo);
-  const picked = thinkingLevelProp === undefined ? undefined : readThinkingLevel(thinkingLevelProp);
+  const saved = thinkingLevelProp === undefined ? undefined : readThinkingLevel(thinkingLevelProp);
+  const picked =
+    saved &&
+    usesDeepSeekThinking(
+      harness,
+      currentModelInfo?.provider ?? provider,
+      currentModelInfo?.id ?? _currentModel
+    )
+      ? deepSeekThinking(saved)
+      : saved;
   const currentThinking = options.some(({ value }) => value === picked)
     ? (picked ?? defaultThinking)
     : defaultThinking;

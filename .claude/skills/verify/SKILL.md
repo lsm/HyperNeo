@@ -10,6 +10,8 @@ its web UI. Lint, types and unit tests are not proof. Every helper named here
 lives next to this file in `.claude/skills/verify/`. Run commands from the repo
 root of your worktree.
 
+For DeepSeek plan checks, verify [the thinking level at session open](journeys/deepseek-thinking.md).
+
 For standalone Mac builds, check [native embeddings and desktop health](journeys/mac-release-embeddings.md).
 
 For a version bump, check [release version metadata](journeys/release-version-metadata.md).
@@ -788,6 +790,8 @@ For proposals with todos, check [approval before dispatch](journeys/proposal-tod
 For proposals without todos, check [matter title reads](journeys/matter-title-read.md).
 
 For proposal buttons before a matter exists, follow [standalone cards in chat](journeys/standalone-chat.md).
+
+For a slow card answer, check [daemon recovery](journeys/question-answer-recovery.md) and [web refresh](journeys/question-answer-latency.md).
 
 For proposal answers and their read-only cards, follow [proposal answers in chat](journeys/standalone-proposal-answer-records.md).
 

@@ -878,6 +878,25 @@ describe('OpenAI Chat Completions bridge server', () => {
   });
 
   describe('thinking forwarding', () => {
+    it('preserves OpenCode DeepSeek effort on the outgoing chat request', () => {
+      const model = 'deepseek-v4-pro';
+      const build = (effort: string) =>
+        _openAIChatBridgeTesting.buildChatRequest(
+          { model, messages: [], thinking: { type: 'adaptive' }, output_config: { effort } },
+          model,
+          true,
+          false,
+          true,
+          false,
+          undefined,
+          undefined,
+          'opencode'
+        );
+      expect(build('max').reasoning_effort).toBe('max');
+      expect(build('medium').reasoning_effort).toBe('high');
+      expect(build('off').thinking).toEqual({ type: 'disabled' });
+    });
+
     it('maps Anthropic thinking budgets to OpenAI reasoning_effort', () => {
       const map = _openAIChatBridgeTesting.thinkingToReasoningEffort;
       expect(map(undefined)).toBeUndefined();

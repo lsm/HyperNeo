@@ -1,6 +1,9 @@
 import type { GlobalSettings, ProviderRecord, SessionConfig, Thinking } from '@hyperneo/shared';
 import {
   isOxapHarness,
+  isDeepSeekHarness,
+  DEEPSEEK_EFFORTS,
+  deepSeekThinking,
   copilotAdapter,
   isOxapModelLocked,
   OXAP_HARNESSES,
@@ -210,6 +213,10 @@ export function thinkingRefusal(
       : `OXAP Codex model ${model ?? 'selection'} does not publish support for this thinking level.`;
   }
   if (thinking === 'off') return undefined;
+  if (isDeepSeekHarness(harness))
+    return DEEPSEEK_EFFORTS.some((level) => level === thinking)
+      ? undefined
+      : 'OXAP DeepSeek accepts off, low, high or max.';
   const row = oxapHarness(harness);
   return row.thinking ? undefined : `${row.label} does not take a thinking level.`;
 }
@@ -221,6 +228,8 @@ export function startEffort(
 ): string {
   try {
     const engine = engineForProvider(providerId, record);
+    const level = parseThinking(effort);
+    if (isDeepSeekHarness(engine) && level) return deepSeekThinking(level);
     return isOxapHarness(engine) && !oxapHarness(engine).thinking ? 'off' : effort;
   } catch {
     return effort;
@@ -233,6 +242,10 @@ export function oxapModelSwitchRefusal(
   model: string | undefined,
   thinkingLevel = config.thinkingLevel
 ): string | undefined {
+  if (isDeepSeekHarness(config.harness) && thinkingLevel !== config.thinkingLevel) {
+    if (nativeSessionId) return 'Start a new DeepSeek chat to change the thinking level.';
+    return thinkingRefusal(config.harness, thinkingLevel, model);
+  }
   if (
     model !== undefined &&
     model !== config.model &&

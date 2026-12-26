@@ -1,5 +1,5 @@
 import type { ModelInfo, ThinkingEffort } from '@hyperneo/shared';
-import { THINKING_EFFORTS } from '@hyperneo/shared';
+import { DEEPSEEK_EFFORTS } from '@hyperneo/shared/types/oxap-harnesses';
 import type {
   ListRemoteModelsOptions,
   ModelTier,
@@ -58,7 +58,7 @@ export class DeepSeekProvider extends CuratedModelsProvider implements Provider 
         releaseDate: '2026-04-24',
       },
     ],
-    { thinkingModes: 'granular' }
+    { thinkingModes: 'granular', effortLevels: [...DEEPSEEK_EFFORTS] }
   );
 
   private static readonly DISCOVERED_MODEL_CONTEXT_WINDOW = 128_000;
@@ -143,6 +143,7 @@ export class DeepSeekProvider extends CuratedModelsProvider implements Provider 
     );
     return {
       ...staticModel,
+      effortLevels: [...DEEPSEEK_EFFORTS],
       id: staticModel?.id ?? model.id,
       name: model.name ?? staticModel?.name ?? model.id,
       alias: staticModel?.alias ?? model.id,
@@ -183,7 +184,7 @@ export class DeepSeekProvider extends CuratedModelsProvider implements Provider 
   }
 
   getModelEffortLevels(): ThinkingEffort[] {
-    return [...THINKING_EFFORTS];
+    return [...DEEPSEEK_EFFORTS];
   }
 
   buildSdkConfig(modelId: string, sessionConfig?: ProviderSessionConfig): ProviderSdkConfig {

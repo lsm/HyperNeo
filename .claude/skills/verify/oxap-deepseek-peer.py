@@ -64,6 +64,8 @@ for line in sys.stdin:
     if method == "initialize":
         assert request["params"]["provider"] == provider
         model = request["params"]["model"]
+        with open("verify-efforts", "a") as efforts:
+            print(request["params"].get("reasoningEffort"), file=efforts)
         assert request["params"]["cwd"] == os.getcwd()
         emit(id=request["id"], result={
             "serverInfo": {"name": "deepseek-harness-sdk-runtime", "version": "0.0.1"}
