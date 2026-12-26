@@ -524,8 +524,8 @@ export class QueryRunner {
     return this.failures.latchedUntil();
   }
 
-  deliveryFailureRetryAt() {
-    return this.failures.deliveryRetryAt();
+  deliveryFailureRetryAt(admittedAt?: number) {
+    return this.failures.deliveryRetryAt(admittedAt);
   }
 
   private notifyToolInventory(): void {

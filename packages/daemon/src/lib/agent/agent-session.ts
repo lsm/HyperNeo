@@ -3343,7 +3343,8 @@ export class AgentSession
     claimGuard?: () => boolean,
     signal?: AbortSignal,
     observer?: MessageDeliveryAttemptObserver,
-    steer?: boolean
+    steer?: boolean,
+    admittedAt?: number
   ): Promise<DriveTurnOutcome> {
     return this.admitDelivery({
       messageUuid,
@@ -3352,6 +3353,7 @@ export class AgentSession
       signal,
       observer,
       steer,
+      admittedAt,
     });
   }
 
@@ -3436,6 +3438,7 @@ export class AgentSession
     signal?: AbortSignal;
     observer?: MessageDeliveryAttemptObserver;
     steer?: boolean;
+    admittedAt?: number;
   }): Promise<DeliveryOutcome> {
     type DeliveryAdmissionResult =
       | DeliveryOutcome
@@ -3547,7 +3550,7 @@ export class AgentSession
 
           const latchedUntil =
             this.queryRunner instanceof QueryRunner
-              ? this.queryRunner.deliveryFailureRetryAt()
+              ? this.queryRunner.deliveryFailureRetryAt(args.admittedAt)
               : null;
           if (latchedUntil !== null) {
             return { outcome: 'blocked', retryAt: latchedUntil, reason: 'query_failure_cooldown' };

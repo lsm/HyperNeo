@@ -75,10 +75,17 @@ export class QueryFailureGovernor {
     return this.activeFailure()?.retryAt ?? null;
   }
 
-  deliveryRetryAt() {
+  deliveryRetryAt(admittedAt?: number) {
     const episode = this.activeFailure();
-    if (episode && isSdkStartupTimeout(episode.error)) throw new QueryFailureCapError(episode);
-    return episode?.retryAt ?? null;
+    if (!episode) return null;
+    if (
+      admittedAt !== undefined &&
+      admittedAt < episode.retryAt - QUERY_FAILURE_COOLDOWN_MS &&
+      isSdkStartupTimeout(episode.error)
+    ) {
+      throw new QueryFailureCapError(episode);
+    }
+    return episode.retryAt;
   }
 
   assertOpen() {
