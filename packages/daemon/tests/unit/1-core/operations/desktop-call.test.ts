@@ -200,6 +200,9 @@ describe('desktop worker messages', () => {
     role: 'desktop' | 'worker' = 'desktop',
     driverTools?: DesktopDriverTool[]
   ) => {
+    const delivery: { reply: { kind: string; reason?: string } } = {
+      reply: { kind: 'accepted' },
+    };
     const sent: Record<string, unknown>[] = [];
     const calls: Record<string, unknown>[] = [];
     const outcome = {
@@ -224,11 +227,11 @@ describe('desktop worker messages', () => {
           name: 'message.send',
           description: 'send',
           inputSchema: z.looseObject({}),
-          resultSchema: z.object({ kind: z.literal('accepted') }),
+          resultSchema: z.looseObject({ kind: z.string() }),
           policy: { safetyClass: 'mutate', roles: ['direct_task_worker'] },
           execute: async (input) => {
             sent.push(input);
-            return { kind: 'accepted' as const };
+            return delivery.reply;
           },
         }),
         defineOperation({
@@ -250,7 +253,7 @@ describe('desktop worker messages', () => {
       undefined,
       driverTools
     );
-    return { calls, sent, tools, schemas, outcome };
+    return { calls, sent, tools, schemas, outcome, delivery };
   };
 
   test('both tools take only text and lists of text', () => {
@@ -300,6 +303,25 @@ describe('desktop worker messages', () => {
       },
     ]);
     expect(await ask()).toMatchObject({ isError: true });
+  });
+
+  test('a request refused for its window says what to do and can be asked again', async () => {
+    const { sent, tools, delivery } = openWorker();
+    const ask = () => tools.get('ask_permission')!({ summary: 'Pay' });
+    await tools.get('click')!(target);
+    delivery.reply = { kind: 'refused', reason: 'action_ui_tree_revision_required' };
+    expect(await ask()).toMatchObject({
+      isError: true,
+      content: [{ text: expect.stringContaining('do the input again with the element_token') }],
+    });
+    delivery.reply = { kind: 'refused', reason: 'payment_not_verified' };
+    expect(await ask()).toMatchObject({
+      isError: true,
+      content: [{ text: 'payment_not_verified' }],
+    });
+    delivery.reply = { kind: 'accepted' };
+    expect(await ask()).not.toHaveProperty('isError');
+    expect(sent).toHaveLength(3);
   });
 
   test('a worker that calls the desktop through invoke asks the same way', async () => {
