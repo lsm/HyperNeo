@@ -30,5 +30,5 @@ the exact registered bytes. Forged ID/title/daemon replacement attempts must be
 refused without retiring the original question. Home-conflict `document` stays
 independent. Stop the daemon and close the headless browser after verification.
 
-Focused suites: neo-questions, neo-question-confirmation,
+Focused suites: neo-questions,
 migration-450-neo-question-artifacts, NeoArtifactTaps and NeoAskTodos.

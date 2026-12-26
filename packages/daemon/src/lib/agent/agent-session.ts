@@ -2259,10 +2259,6 @@ export class AgentSession
     this.syncRuntimeMcpServersToActiveQuery('replace', Object.keys(mcpServers));
   }
 
-  setRuntimeMcpServers(mcpServers: Record<string, McpServerConfig>): void {
-    this.replaceAllRuntimeMcpServers(mcpServers);
-  }
-
   mergeRuntimeMcpServers(additional: Record<string, McpServerConfig>): void {
     const existing = this.session.config?.mcpServers ?? {};
     this.session.config = {
@@ -2418,10 +2414,6 @@ export class AgentSession
 
   isQueryActiveOrStarting(): boolean {
     return Boolean(this.queryObject || this.queryPromise || this.messageQueue.isRunning());
-  }
-
-  getFirstMessageReceived(): boolean {
-    return this.firstMessageReceived;
   }
 
   getSessionData(): Session {
@@ -3128,10 +3120,6 @@ export class AgentSession
           `${error instanceof Error ? error.message : String(error)}`
       );
     }
-  }
-
-  async onSlashCommandsFetched(): Promise<void> {
-    await this.slashCommandManager.fetchAndCache();
   }
 
   async onInitSlashCommands(commands: string[]): Promise<void> {

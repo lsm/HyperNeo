@@ -13,12 +13,10 @@ helper owns a synthetic daemon database and local Git repositories with no
 provider credentials, model listener, real GitHub repository or live daemon.
 
 It first binds a synthetic root Neo session to the default data-directory Neo
-folder, initializes the home there and confirms the `work.find` RPC folds a
+folder and confirms the `work.find` RPC folds a
 child session into that root. After a daemon restart it repoints the same root
 session row's `workspace_path` at the synthetic relocated folder and requires:
 
-- the `neo.home.init` and `neo.home.read` RPCs resolve and read documents
-  under the relocated root;
 - the `work.find` RPC folds the relocated child session into the relocated
   root while leaving the old default child session in its own place;
 - project mirroring creates no project for the relocated repository;

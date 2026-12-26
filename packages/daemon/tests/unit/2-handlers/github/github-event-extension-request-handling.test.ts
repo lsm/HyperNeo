@@ -29,6 +29,24 @@ const FEEDS = through('pulls');
 
 const PAGE_2 = URLS.checks7.replace(/1$/, '2');
 
+const DEFERRED = 'GitHub rate limit detected — deferring next poll';
+
+function bucket(overrides: Record<string, unknown> = {}) {
+  return [
+    'info',
+    'GitHub polling credential bucket',
+    {
+      repo: 'acme/widgets',
+      credentialSource: 'GITHUB_TOKEN',
+      limit: null,
+      resource: 'unknown',
+      remaining: 5000,
+      status: 200,
+      ...overrides,
+    },
+  ];
+}
+
 type Site = 'comments' | 'checks7' | 'detail7' | 'reviews7' | 'reactions7';
 const SITES: Site[] = ['comments', 'checks7', 'detail7', 'reviews7', 'reactions7'];
 
@@ -66,19 +84,20 @@ function respond(url: string, reply: Reply): Response {
   });
 }
 
-let warnings: unknown[][];
+let logs: unknown[][];
 let spies: Array<{ mockRestore(): void }>;
 let timeouts: number[];
 
 beforeEach(() => {
-  warnings = [];
+  logs = [];
   timeouts = [];
   const realTimeout = AbortSignal.timeout.bind(AbortSignal);
   spies = [
-    spyOn(Logger.prototype, 'warn').mockImplementation((...args: unknown[]) => {
-      warnings.push(args);
-    }),
-    spyOn(Logger.prototype, 'info').mockImplementation(() => {}),
+    ...(['log', 'error', 'warn', 'info', 'debug', 'trace'] as const).map((level) =>
+      spyOn(Logger.prototype, level).mockImplementation((...args: unknown[]) => {
+        logs.push([level, ...args]);
+      })
+    ),
     spyOn(AbortSignal, 'timeout').mockImplementation((ms: number) => {
       timeouts.push(ms);
       return realTimeout(ms);
@@ -199,7 +218,7 @@ describe('GitHub polling request content', () => {
       );
     }
     expect(timeouts).toEqual(ALL.map(() => 30_000));
-    expect(warnings).toEqual([]);
+    expect(logs).toEqual([bucket()]);
     expect(result.error).toBeNull();
     expect(result.partial).toBeNull();
     expect(result.reactionsMarked).toBe(true);
@@ -226,7 +245,6 @@ describe.each(SITES)('GitHub polling failure handling at %s', (site) => {
     expect(result.partial ?? result.error).toBe(message);
     expect(result.backoffSeconds).toBe(0);
     expect(result.reactionsMarked).toBe(false);
-    expect(warnings).toEqual([]);
   });
 
   test('records the trimmed response body, cut to 160 characters', async () => {
@@ -254,12 +272,6 @@ describe.each(SITES)('GitHub polling failure handling at %s', (site) => {
     expect(Math.abs(result.backoffSeconds - seconds)).toBeLessThanOrEqual(1);
     expect(result.partial ?? result.error).toBe(site === 'comments' ? null : INCOMPLETE);
     expect(result.reactionsMarked).toBe(false);
-    expect(warnings).toEqual([
-      [
-        'GitHub rate limit detected — deferring next poll',
-        expect.objectContaining({ status: reply.status, retryAfter: true }),
-      ],
-    ]);
   });
 
   test('waits for the reset time when the primary quota is spent', async () => {
@@ -274,6 +286,100 @@ describe.each(SITES)('GitHub polling failure handling at %s', (site) => {
     expect(result.asked).toEqual(stopsAt[site]);
     expect(result.backoffSeconds).toBeGreaterThan(290);
     expect(result.backoffSeconds).toBeLessThanOrEqual(300);
+  });
+});
+
+describe.each(SITES)('GitHub polling logs at %s', (site) => {
+  const first = site === 'comments';
+  const limits = { 'X-RateLimit-Limit': '5000', 'X-RateLimit-Resource': 'core' };
+
+  test.each<[string, Reply]>([
+    ['a network error', { throws: new Error('down') }],
+    ['an HTTP error', { status: 500, text: 'down' }],
+    ['a permission 403', { status: 403, text: 'Resource not accessible' }],
+  ])('logs nothing but the credential bucket on %s', async (_label, reply) => {
+    await poll({ [site]: reply });
+
+    const status = first && reply.status ? reply.status : 200;
+    expect(logs).toEqual([bucket({ status })]);
+  });
+
+  test.each<[string, Reply, number, boolean, number | 'unknown']>([
+    ['429 with quota left', { status: 429 }, 60, true, 500],
+    ['429 without a quota header', { status: 429 }, 60, true, 'unknown'],
+    ['403 secondary limit text', { status: 403, text: 'secondary rate limit' }, 60, true, 500],
+    ['403 with Retry-After', { status: 403, headers: { 'Retry-After': '120' } }, 120, true, 500],
+    ['403 with spent quota', { status: 403 }, 300, false, 0],
+  ])(
+    'logs every field of the deferral for %s',
+    async (_label, reply, seconds, retryAfter, left) => {
+      const reset = Math.floor(Date.now() / 1000) + 300;
+      const startedAt = Date.now();
+      await poll({
+        [site]: {
+          ...reply,
+          headers: {
+            ...limits,
+            ...reply.headers,
+            'X-RateLimit-Remaining': left === 'unknown' ? '' : String(left),
+            ...(left === 0 ? { 'X-RateLimit-Reset': String(reset) } : {}),
+          },
+        },
+      });
+
+      const fields = { limit: 5000, resource: 'core' };
+      const seen = first
+        ? bucket({ ...fields, status: reply.status, remaining: left === 'unknown' ? null : left })
+        : bucket();
+      expect(logs).toEqual([
+        seen,
+        [
+          'warn',
+          DEFERRED,
+          {
+            ...fields,
+            status: reply.status,
+            credentialSource: 'GITHUB_TOKEN',
+            remaining: left,
+            retryAfter,
+            resetAt: expect.any(String),
+            nextPollInMs: expect.any(Number),
+          },
+        ],
+      ]);
+      const warned = logs[1][2] as { resetAt: string; nextPollInMs: number };
+      const resetAt = left === 0 ? reset * 1000 : startedAt + seconds * 1000;
+      expect(Math.abs(Date.parse(warned.resetAt) - resetAt)).toBeLessThan(2_000);
+      expect(Math.abs(warned.nextPollInMs - seconds * 1000)).toBeLessThan(2_000);
+    }
+  );
+
+  test('logs the deferral of a successful reply that leaves low quota', async () => {
+    const conflict = { state: 'open', mergeable: false, mergeable_state: 'dirty' };
+    await poll({
+      [site]: {
+        headers: { 'X-RateLimit-Remaining': '5' },
+        ...(site === 'detail7' ? { body: conflict } : {}),
+      },
+    });
+
+    expect(logs).toEqual([
+      first ? bucket({ remaining: 5 }) : bucket(),
+      [
+        'warn',
+        DEFERRED,
+        {
+          status: 200,
+          credentialSource: 'GITHUB_TOKEN',
+          remaining: 5,
+          limit: null,
+          resource: 'unknown',
+          retryAfter: false,
+          resetAt: 'unknown',
+          nextPollInMs: 60_000,
+        },
+      ],
+    ]);
   });
 });
 
