@@ -201,6 +201,11 @@ html:not([data-palette="apricot"]) .neo-recommended {
   background-color: color-mix(in srgb, var(--mono-action) 12%, transparent);
 }
 
+html:not([data-palette="apricot"]) .session-composer:has(> textarea:focus) {
+  border-color: transparent;
+  transition-property: background-color;
+}
+
 /* Topic colours are inline styles. */
 html:not([data-palette="apricot"]) [data-topic-swatch] {
   color: var(--mono-mid) !important;
