@@ -198,6 +198,7 @@ export interface NeoSnapshot {
   standingRuleSources?: Record<string, NeoRuleSource>;
   omitted?: { asks?: number };
   working?: NeoWorkingSession[];
+  providerNotice?: string;
   todoAsks?: NeoAskEntry[];
   answeredCards?: NeoAnsweredCard[];
   standaloneQuestions?: Extract<NeoQuestion, { sessionId: string }>[];
@@ -266,6 +267,7 @@ export interface NeoWorkingSession {
 
 export interface NeoWorkingEvent {
   working: NeoWorkingSession[];
+  providerNotice?: string;
 }
 
 export type NeoResult<T> = T | { ok: false; reason: string };

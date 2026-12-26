@@ -763,6 +763,8 @@ For Space overview and list requests, check [task visibility](journeys/space-tas
 
 For session watcher reads, follow [model hold refreshes](journeys/watch-working.md).
 
+For Neo's first message without a provider, check [the provider notice](journeys/neo-provider-notice.md).
+
 For live working-list changes, follow [session events](journeys/working-events.md).
 
 For external event history, check [delivery lookups](journeys/session-delivery-lookups.md).

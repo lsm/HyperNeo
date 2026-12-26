@@ -224,6 +224,7 @@ const SnapshotOk = z.object({
     )
     .optional(),
   omitted: z.object({ asks: z.number().int().optional() }).optional(),
+  providerNotice: z.string().optional(),
   working: z.array(NeoWorkingSessionSchema).max(100).optional(),
   packPreferences: z.array(PackSettingSchema).optional(),
   preferences: z
@@ -792,7 +793,7 @@ export function createNeoOperations(
           ...page,
           ...(cursor === undefined ? todoAsks.filter((entry) => entry.ask.status !== 'open') : []),
         ];
-    const working = await service.runDbOp(neoWorkingReads, {});
+    const { working, providerNotice } = await service.runDbOp(neoWorkingReads, {});
     const remaining = Math.max(0, open.length - page.length);
     const more = {
       ...(remaining > 0 && last
@@ -892,6 +893,7 @@ export function createNeoOperations(
       ...(!detailed && Object.keys(more).length ? { more } : {}),
       ...(unlisted > 0 ? { omitted: { asks: unlisted } } : {}),
       packRows: packRows.filter(({ rows }) => rows.length > 0),
+      ...(providerNotice ? { providerNotice } : {}),
       working: working.slice(0, 100),
     };
   }

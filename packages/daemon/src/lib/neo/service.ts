@@ -364,7 +364,8 @@ export class NeoService {
     this.sessionWatcher = new NeoSessionWatcher({
       db,
       defaultSessionId: () => this.defaultSessionId(),
-      working: () => this.runDbOp(neoWorkingReads, { includeFrontActivity: true }),
+      working: async () =>
+        (await this.runDbOp(neoWorkingReads, { includeFrontActivity: true })).working,
       announceSessionNoticeGroup: (group) => hub.event('neo.session.notices', { group }),
       seen: new NeoSessionSeenRepository(db.getDatabase()),
       announceSessionNotice: (notice) => hub.event('neo.session.notice', notice),
@@ -697,7 +698,7 @@ export class NeoService {
         const key = neoWorkingKey(working);
         if (key === this.workingKey) return;
         this.workingKey = key;
-        void hub.event('neo.working', { working } satisfies NeoWorkingEvent);
+        void hub.event('neo.working', working satisfies NeoWorkingEvent);
       } catch (error) {
         this.log.warn('Neo working list not sent', error);
       }
