@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { type NeoWorkerBlocker, recordWorkerBlocker } from '../../lib/neo/worker-blocker.ts';
 import type { WorkRef } from '../../lib/drivers/types.ts';
 import { type RecoveredStart, recoverNeoTodoStart } from './neo-todo-start-recovery.ts';
@@ -33,6 +34,11 @@ type Start = {
   todo: NeoTodo;
   ask: NeoAsk;
   target: Extract<NeoDriverTarget, { verb: 'start' | 'send' }>;
+};
+export const TARGET_CHANGED = 'placement_changed: the target changed during selection.';
+export type StartSelection = {
+  target: Start['target'];
+  routing: ReturnType<typeof neoTodoStartRouting>;
 };
 export type StartPromotion = {
   routing: Record<string, unknown>;
@@ -205,7 +211,7 @@ const recompute = (superpipe({})('neo.todo.runner-state') as PipelineAPI)
 ) => State;
 
 const claim = (superpipe({})('neo.todo.claim-start-state') as PipelineAPI)
-  .input(['store', 'sessions', 'id', 'now', 'trackerHold', 'promotion'])
+  .input(['store', 'sessions', 'id', 'now', 'trackerHold', 'promotion', 'selection'])
   .pipe(
     (store: NeoAskTodoRepository, sessions: NeoTodoSessionRepository, id: string) => {
       const todo = store.getTodo(id);
@@ -241,9 +247,16 @@ const claim = (superpipe({})('neo.todo.claim-start-state') as PipelineAPI)
       sessions: NeoTodoSessionRepository,
       plan: Start,
       now: number,
-      promotion: StartPromotion | undefined
+      promotion: StartPromotion | undefined,
+      selection: StartSelection | undefined
     ) => {
       const routing = neoTodoStartRouting(plan.todo);
+      if (
+        selection &&
+        (!isDeepStrictEqual(selection.target, plan.target) ||
+          !isDeepStrictEqual(selection.routing, routing))
+      )
+        return { reason: { ok: false as const, reason: TARGET_CHANGED } };
       if ((promotion && !routing?.harder && !routing?.pending) || (routing?.pending && !promotion))
         return {
           reason: {
@@ -261,7 +274,7 @@ const claim = (superpipe({})('neo.todo.claim-start-state') as PipelineAPI)
         value: { ...plan, target: promotion.target, todo: store.updateTodo(todo, { named }, now) },
       };
     },
-    ['store', 'sessions', 'outcome', 'now', 'promotion'],
+    ['store', 'sessions', 'outcome', 'now', 'promotion', 'selection'],
     'result:outcome'
   )
   .pipe((plan: Start) => ({ ok: true as const, ...plan }), 'outcome', 'outcome')
@@ -271,7 +284,8 @@ const claim = (superpipe({})('neo.todo.claim-start-state') as PipelineAPI)
   id: string,
   now: number,
   trackerHold: string | null,
-  promotion?: StartPromotion
+  promotion?: StartPromotion,
+  selection?: StartSelection
 ) => Claim;
 
 class NeoTodoRunnerState {
@@ -314,9 +328,15 @@ class NeoTodoRunnerState {
       changed: this.changed,
     };
   }
-  claim(id: string, now: number, trackerHold: string | null = null, promotion?: StartPromotion) {
+  claim(
+    id: string,
+    now: number,
+    trackerHold: string | null = null,
+    promotion?: StartPromotion,
+    selection?: StartSelection
+  ) {
     return {
-      ...claim(this.store, this.sessions, id, now, trackerHold, promotion),
+      ...claim(this.store, this.sessions, id, now, trackerHold, promotion, selection),
       changed: this.changed,
     };
   }
