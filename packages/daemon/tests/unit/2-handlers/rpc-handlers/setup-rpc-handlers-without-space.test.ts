@@ -12,6 +12,7 @@ import { DaemonExtensions } from '../../../../src/lib/extensions/contract.ts';
 import type { OperationRegistry } from '../../../../src/lib/operations/registry.ts';
 import { Logger } from '../../../../src/lib/logger.ts';
 import { JobQueueProcessor } from '../../../../src/storage/job-queue-processor.ts';
+import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { NEO_ANSWER_JOB } from '../../../../src/storage/repositories/neo-question-answer-repository.ts';
 import { Database } from '../../../../src/storage/index';
 import { createReactiveDatabase } from '../../../../src/storage/reactive-database';
@@ -143,6 +144,39 @@ describe('setupRPCHandlers without an extension', () => {
     } finally {
       warn.mockRestore();
     }
+  });
+
+  it('tells the owner why a queued approval failed and leaves the card open', async () => {
+    const store = new NeoAskTodoRepository(db.getDatabase());
+    const card = store.askQuestion(
+      'approval',
+      { sessionId: 'neo' },
+      {
+        kind: 'choice',
+        text: 'Approve?',
+        options: ['Yes', 'No'],
+        multiple: false,
+        yesLabel: null,
+        noLabel: null,
+      },
+      Date.now()
+    );
+    const jobs = db.getJobQueueRepo();
+    const job = store.questionAnswers.enqueue(card.id, {
+      answer: ['Yes'],
+      check: { pack: 'test', kind: 'previous', params: {} },
+    });
+    await processor.tick();
+    await processor.stop();
+    expect(jobs.getJob(job.id)?.status).toBe('dead');
+    expect(store.getQuestion(card.id)).toMatchObject({ state: 'open', answer: null });
+    expect(jobs.listActiveByPayload('mailbox', { 'to.sessionId': 'neo' })).toMatchObject([
+      {
+        payload: {
+          message: { message: { content: expect.stringContaining('card_policy_changed') } },
+        },
+      },
+    ]);
   });
 
   it('gives sessions no hooks', () => {
