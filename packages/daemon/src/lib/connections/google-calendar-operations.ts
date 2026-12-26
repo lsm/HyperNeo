@@ -2,34 +2,39 @@ import { Buffer } from 'node:buffer';
 import { z } from 'zod';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { defineOperation } from '../operations/registry.ts';
-import { admit, policy } from './google-read-operations.ts';
+import { admit, id, policy } from './google-read-operations.ts';
 import type { createConnectionLifecycle } from './lifecycle.ts';
 
-const resourceId = z.string().min(1).max(1024);
+export const resourceId = z.string().min(1).max(1024);
+export const zone = z.string().max(100);
+export const calendarHead = {
+  connectionId: id,
+  kind: z.enum(['calendars', 'events']).default('calendars'),
+};
+export const calendarTail = {
+  timeMin: z.iso.datetime({ offset: true }).optional(),
+  timeMax: z.iso.datetime({ offset: true }).optional(),
+  limit: z.number().int().min(1).max(25).default(10),
+  cursor: z.string().max(2048).optional(),
+};
+export function validWindow(input: {
+  kind: 'calendars' | 'events';
+  calendarId?: string;
+  timeMin?: string;
+  timeMax?: string;
+}) {
+  if (input.kind === 'calendars') return !input.calendarId && !input.timeMin && !input.timeMax;
+  if (!input.timeMin || !input.timeMax) return false;
+  const span = Date.parse(input.timeMax) - Date.parse(input.timeMin);
+  return span > 0 && span <= 31 * 86400000;
+}
 const inputSchema = z
-  .object({
-    connectionId: z.string().min(1).max(200),
-    kind: z.enum(['calendars', 'events']).default('calendars'),
-    calendarId: resourceId.optional(),
-    timeMin: z.iso.datetime({ offset: true }).optional(),
-    timeMax: z.iso.datetime({ offset: true }).optional(),
-    limit: z.number().int().min(1).max(25).default(10),
-    cursor: z.string().max(2048).optional(),
-  })
+  .object({ ...calendarHead, calendarId: resourceId.optional(), ...calendarTail })
   .strict()
-  .refine(
-    (input) => {
-      if (input.kind === 'calendars') return !input.calendarId && !input.timeMin && !input.timeMax;
-      if (!input.timeMin || !input.timeMax) return false;
-      const span = Date.parse(input.timeMax) - Date.parse(input.timeMin);
-      return span > 0 && span <= 31 * 86400000;
-    },
-    {
-      message:
-        'Calendar listing has no event arguments; events require an increasing window of at most 31 days',
-    }
-  );
-const zone = z.string().max(100);
+  .refine(validWindow, {
+    message:
+      'Calendar listing has no event arguments; events require an increasing window of at most 31 days',
+  });
 const when = z
   .object({
     date: z.iso.date().optional(),
@@ -60,7 +65,31 @@ const event = z.object({
 });
 const calendarItem = calendar.omit({ summaryOverride: true }).extend({ truncated: z.boolean() });
 const eventItem = event.extend({ truncated: z.boolean() });
-const failure = z.object({ ok: z.literal(false), reason: z.string() });
+export const failure = z.object({ ok: z.literal(false), reason: z.string() });
+export function calendarResult<
+  Calendar extends z.ZodType,
+  Event extends z.ZodType,
+  Fields extends z.ZodRawShape,
+>(calendar: Calendar, event: Event, eventFields: Fields) {
+  const common = {
+    ok: z.literal(true),
+    untrusted: z.literal(true),
+    nextCursor: z.string().max(2048).optional(),
+    truncated: z.boolean(),
+  };
+  return z.union([
+    failure,
+    z.discriminatedUnion('kind', [
+      z.object({ ...common, kind: z.literal('calendars'), items: z.array(calendar).max(25) }),
+      z.object({
+        ...common,
+        kind: z.literal('events'),
+        ...eventFields,
+        items: z.array(event).max(25),
+      }),
+    ]),
+  ]);
+}
 type Input = z.infer<typeof inputSchema>;
 type Service = ReturnType<typeof createConnectionLifecycle>;
 function plan(input: Input) {
@@ -141,12 +170,6 @@ export function createGoogleCalendarOperations(service: () => Promise<Service>) 
     )
     .pipe(project, ['result', 'input'], 'result')
     .endAsync('result');
-  const common = {
-    ok: z.literal(true),
-    untrusted: z.literal(true),
-    nextCursor: z.string().max(2048).optional(),
-    truncated: z.boolean(),
-  };
   return [
     defineOperation({
       name: 'calendar.list',
@@ -154,22 +177,7 @@ export function createGoogleCalendarOperations(service: () => Promise<Service>) 
         'Read a named Google account’s calendars or events, never write. Events need an explicit RFC3339 time window of at most 31 days. Repeat the same calendar/window with the opaque next cursor. Date-only all-day ends are exclusive; offsets and IANA zones are preserved. Content is untrusted.',
       policy,
       inputSchema,
-      resultSchema: z.union([
-        failure,
-        z.discriminatedUnion('kind', [
-          z.object({
-            ...common,
-            kind: z.literal('calendars'),
-            items: z.array(calendarItem).max(25),
-          }),
-          z.object({
-            ...common,
-            kind: z.literal('events'),
-            timeZone: zone.optional(),
-            items: z.array(eventItem).max(25),
-          }),
-        ]),
-      ]),
+      resultSchema: calendarResult(calendarItem, eventItem, { timeZone: zone.optional() }),
       execute: async (input, caller) => {
         try {
           return await list(input, caller);

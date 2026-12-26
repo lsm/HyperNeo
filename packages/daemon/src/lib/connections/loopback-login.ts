@@ -1,4 +1,5 @@
 import { randomBytes, createHash } from 'node:crypto';
+import { z } from 'zod';
 import {
   createHttpWsServer,
   type ServerHandle,
@@ -14,6 +15,24 @@ export type LoginOutcome =
       tokens: { accessToken: string; refreshToken?: string; expiresAt: number; scopes: string[] };
     }
   | FailedLogin;
+export const codeToken = z.object({
+  access_token: z.string().min(1),
+  refresh_token: z.string().min(1).optional(),
+  expires_in: z.number().positive().max(86400),
+  scope: z.string().max(6000),
+  token_type: z.literal('Bearer'),
+  id_token: z.string().min(1),
+});
+export type CodeToken = z.infer<typeof codeToken>;
+export type CodeExchange<Client, Result> = (
+  code: string,
+  verifier: string,
+  redirectUri: string,
+  nonce: string,
+  client: Client,
+  fetchImpl: typeof fetch,
+  signal: AbortSignal
+) => Promise<Result>;
 type Proof = { state: string; nonce: string; challenge: string };
 
 export async function startLoopbackLogin<Success extends { ok: true }>(options: {
