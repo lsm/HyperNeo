@@ -32,6 +32,7 @@ type Mention = { field: string; start: number; end: number; item: MediaItem };
 
 const VIDEO = /\.(?:mp4|mov|m4v|webm)$/i;
 const IMAGE = /\.(?:png|jpe?g|webp|gif|svg)$/i;
+const NAMES_MEDIA = /\.(?:mp4|mov|m4v|webm|png|jpe?g|webp|gif|svg)/i;
 
 const MARKUP = /!?\[([^\]\n]*)\]\(\s*<?([^)\s>]+)>?[^)]*\)|<img\b[^>]*?\bsrc=(["'])(.*?)\3[^>]*>/gi;
 const FENCE =
@@ -51,6 +52,7 @@ function markupMention(url: string, caption: string): MediaItem | null {
 export function collectMedia({ fields, media }: MediaPresentInput) {
   const mentions: Mention[] = [];
   for (const [field, text] of Object.entries(fields)) {
+    if (!NAMES_MEDIA.test(text)) continue;
     const fences = [...text.matchAll(FENCE)].map((m) => [m.index, m.index + m[0].length]);
     const fenced = (at: number) => fences.some(([from, to]) => at >= from && at < to);
     const found: Mention[] = [];
