@@ -162,6 +162,8 @@ const oversizedWorkMessage = (message: string): string | null => {
 };
 const TARGET_WAIT = 'Waiting for a session: ';
 
+type StartTarget = Extract<NeoDriverTarget, { verb: 'start' }>;
+
 export interface NeoTodoRunnerDeps {
   write: RunDbOp;
   queueFollowUp?: (
@@ -172,6 +174,7 @@ export interface NeoTodoRunnerDeps {
     continuation?: boolean
   ) => Promise<string>;
   workerTemplate?: (ref: WorkRef) => string | undefined;
+  fitStart?: (target: StartTarget) => StartTarget;
   memories?: (query: string) => Promise<readonly NeoMemory[]>;
   workerNames?: () => NeoWorkerNameSource | undefined;
   workerCompact?: WorkerCompact;
@@ -349,7 +352,7 @@ export function requireNeoTodoRetryable(read: {
     return record(todo, `ask_settled: this ask is ${read.ask.status}; no work was dispatched.`);
   if (read.interrupted)
     return fail(
-      'start_uncertain: the start failed after the driver may have opened a session; find it with work.find before starting again.'
+      'start_uncertain: the start failed after the driver may have opened a session; find it with work.find first. If no session is open for it, continue this todo with noSession: true.'
     );
   if (!neoTodoFailed(todo) || !target || !['start', 'send'].includes(target.verb))
     return record(
@@ -728,6 +731,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         };
       }
     }
+    if (target.verb === 'start') target = deps.fitStart?.(target) ?? target;
     const status = target.verb === 'send' ? await refreshIdentity(todo.id, target.ref, ask) : null;
     const prepare = deps.packs().find((pack) => pack.id === todo.check?.pack);
     const exclusions =
@@ -2405,8 +2409,12 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     if (step.kind === 'resume') await resumeLimited(todo, ask, todo.wait!.since, resume);
   };
 
-  const retry = async (todoId: string, automatic = false, message?: string) => {
-    const gate = requireNeoTodoRetryable(read(todoId));
+  const retry = async (todoId: string, automatic = false, message?: string, noSession = false) => {
+    const facts = read(todoId);
+    const gate = requireNeoTodoRetryable({
+      ...facts,
+      interrupted: facts.interrupted && !noSession,
+    });
     if ('reason' in gate) return gate.reason;
     if (automatic) sessions.recordRetry(todoId);
     else sessions.clearRetries(todoId);
@@ -2603,7 +2611,8 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     },
     proceed: (todoId: string, message: string) => proceed(todoId, message),
     stop,
-    retry: (todoId: string, message?: string) => retry(todoId, false, message),
+    retry: (todoId: string, message?: string, noSession?: boolean) =>
+      retry(todoId, false, message, noSession),
     async checkNow(
       selection: readonly string[] | { questionId: string },
       warn: (message: string, error: unknown) => void

@@ -1028,7 +1028,7 @@ export function createNeoOperations(
         : undefined;
     },
     proceed: (todoId, message) => service.todoRunner.proceed(todoId, message),
-    retry: (todoId, message) => service.todoRunner.retry(todoId, message),
+    retry: (todoId, message, noSession) => service.todoRunner.retry(todoId, message, noSession),
     stop: (todo) => service.todoRunner.stop(todo),
     readWorkerStatus: (todoId) => service.todoRunner.readWorkerStatus(todoId),
   };
