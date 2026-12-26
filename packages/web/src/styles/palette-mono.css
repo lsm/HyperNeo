@@ -189,8 +189,8 @@ html[data-palette="mono"]
   background: var(--control-fill);
 }
 
-/* The thinking bulb draws its own yellows. */
-html[data-palette="mono"] [data-thinking-level] {
+/* The thinking bulb and diagrams draw their own colours. */
+html[data-palette="mono"] :is([data-thinking-level], .mermaid, iframe[title="Mermaid diagram"]) {
   filter: grayscale(1);
 }
 
