@@ -11,7 +11,7 @@ ACLs. This design does not touch them; the migration below decides when they cha
 - **Caller identity.** Every RPC caller becomes the local human. `rpc-adapter.ts:24` stamps `principal: 'local'`, which passes `requireLocalUser` and the inline `principal === 'local'` gates. About 200 raw `onRequest` handlers take no caller at all.
 - **Peer daemons.** A peer daemon attaches by a bare `ws://`/`wss://` URL with no token (`remote-daemons/registry.ts:22`), and the receiving daemon treats its calls as the local human.
 - **Session door.** The unix socket `session-door.sock` is created under a briefly scoped `0177` umask, so it starts at `0600`; the prior process umask is restored immediately after bind. It takes the sender session from the request body.
-- **GitHub webhook.** The only route with real authentication: `POST /webhook/github/space` checks an HMAC signature.
+- **GitHub webhook.** The only route with real authentication: `POST /webhook/github/space` checks an HMAC signature. Space registers it, so it exists only with Space on.
 
 ## Threat model
 

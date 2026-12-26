@@ -212,7 +212,7 @@ try {
   assert.deepEqual(evidence.spaceOff, { sessionRepo: true, spaceRepo: false });
   assert.match(String(evidence.refusedWatch), /No handler for method/);
   assert.deepEqual(evidence.missingOff, REQUESTS);
-  assert.equal((evidence.webhookOff as { status: number }).status, 401);
+  assert.equal((evidence.webhookOff as { status: number }).status, 404);
   assert.equal((evidence.unknownPath as { status: number }).status, 404);
   assert.equal(evidence.spaceRowUnchanged, true);
 
