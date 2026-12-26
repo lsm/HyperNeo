@@ -15,7 +15,7 @@ import { neoTodoMutationReads } from './neo-todo-mutation-planning.ts';
 import { queueNeoRequestReply } from '../../lib/neo/request-todo.ts';
 import { NeoTodoSessionRepository } from './neo-todo-session-repository.ts';
 import { neoDoneByDoer } from '../../lib/neo/todo-remaining.ts';
-import { neoPlanCheckReads } from './neo-plan-check-worker.ts';
+import { neoPlanCheckReads, neoPlanCheckWrites } from './neo-plan-check-worker.ts';
 import { SessionScheduleCreator } from './session-schedule-create-write.ts';
 
 type Planner = InstanceType<typeof neoTodoMutationReads.Repository>;
@@ -95,7 +95,10 @@ const commit = (superpipe({})('neo.todo.commit-mutation') as PipelineAPI)
         plan.patch.state === 'done'
           ? new neoPlanCheckReads.Repository(db).remaining(plan.todo.id)
           : null;
-      const byDoer = facts && neoDoneByDoer({ todo: plan.todo, ...facts });
+      const { doneWhen } = plan.linksOnly
+        ? new NeoAskTodoRepository(db).getTodo(plan.todo.id)!
+        : plan.todo;
+      const byDoer = facts && neoDoneByDoer({ todo: { ...plan.todo, doneWhen }, ...facts });
       const closedByHand = args.input.kind === 'done' && args.input.reason;
       if (!byDoer || (closedByHand && byDoer.kind !== 'done')) return { value: plan };
       return byDoer.kind === 'done'
@@ -154,6 +157,11 @@ const commit = (superpipe({})('neo.todo.commit-mutation') as PipelineAPI)
         neoTodosAfterWrites(family, [plan, ...(plan.removal?.writes ?? [])])
       );
       if (frozen) return { ok: false, reason: frozen };
+      if (plan.linksOnly)
+        new neoPlanCheckWrites.Repository(db).keepRemainingAnswer(
+          todos.getTodo(plan.todo.id)!,
+          plan.patch.doneWhen!
+        );
       const committed =
         plan.todo.state === 'removed'
           ? {
