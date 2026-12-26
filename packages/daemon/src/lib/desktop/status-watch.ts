@@ -1,4 +1,5 @@
-import { statSync, watch, type FSWatcher } from 'node:fs';
+import { watch, type FSWatcher } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
@@ -70,15 +71,16 @@ export function startDesktopStatusWatch(
   let pending = false;
   let closed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const rearm = (directories: string[]) => {
+  const rearm = async (directories: string[]) => {
     const wanted = new Map<string, number>();
-    for (const path of directories) {
-      try {
-        wanted.set(path, statSync(path).ino);
-      } catch {
-        continue;
-      }
-    }
+    await Promise.all(
+      directories.map((path) =>
+        stat(path).then(
+          ({ ino }) => wanted.set(path, ino),
+          () => undefined
+        )
+      )
+    );
     for (const [path, entry] of watchers) {
       if (wanted.get(path) === entry.ino) continue;
       entry.watcher.close();
@@ -116,7 +118,7 @@ export function startDesktopStatusWatch(
         );
         if (closed) break;
         const directories = Object.keys(view).map((worker) => join(workersDir, worker));
-        if (rearm([workersDir, ...directories])) pending = true;
+        if (await rearm([workersDir, ...directories])) pending = true;
       }
     })()
       .catch((error) => logger.warn('Desktop status watch failed', error))

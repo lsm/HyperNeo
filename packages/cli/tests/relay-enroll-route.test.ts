@@ -76,6 +76,23 @@ describe('CLI server routes', () => {
     expect(await response.json()).toEqual({ error: expect.any(String) });
   });
 
+  test.each([
+    ['/neo-peer/pair', { code: 'unknown-invitation' }, 'invalid_invite'],
+    [
+      '/neo-peer/message',
+      { requestId: 'f7442ce0-4357-4ac0-ad53-e604c57f12d4', content: 'Hello' },
+      'invalid_credential',
+    ],
+  ])('POST %s reaches the Neo peer authorization check', async (path, body, error) => {
+    const response = await fetch(`http://127.0.0.1:${port}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error });
+  });
+
   test('POST /webhook/github/space reaches the GitHub webhook handler', async () => {
     const response = await fetch(`http://127.0.0.1:${port}/webhook/github/space`, {
       method: 'POST',

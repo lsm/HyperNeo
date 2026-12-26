@@ -1,13 +1,5 @@
-import {
-  closeSync,
-  constants,
-  fsyncSync,
-  fstatSync,
-  lstatSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-} from 'node:fs';
+import { closeSync, constants, fsyncSync, lstatSync, mkdirSync, openSync } from 'node:fs';
+import { lstat, open } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
@@ -37,14 +29,11 @@ type Options = {
   dataDir?: string;
   readIdentity?: (pid: number) => Promise<ProcessIdentity | null>;
 };
-function missing(path: string): boolean {
-  try {
-    lstatSync(path);
-    return false;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'ENOENT';
-  }
-}
+const missing = (path: string): Promise<boolean> =>
+  lstat(path).then(
+    () => false,
+    (error: NodeJS.ErrnoException) => error.code === 'ENOENT'
+  );
 function pidGone(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -92,13 +81,13 @@ function latch(dataDir: string, worker: string): string {
   syncDirectory(directory);
   return directory;
 }
-function recorded(directory: string): Driver {
-  const fd = openSync(
+async function recorded(directory: string): Promise<Driver> {
+  const file = await open(
     join(directory, 'driver.json'),
     constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
   );
   try {
-    const stat = fstatSync(fd);
+    const stat = await file.stat();
     if (
       !stat.isFile() ||
       stat.uid !== process.getuid?.() ||
@@ -107,9 +96,9 @@ function recorded(directory: string): Driver {
       stat.size > 16384
     )
       throw new Error('Invalid desktop driver record.');
-    return Record.parse(JSON.parse(readFileSync(fd, 'utf8')));
+    return Record.parse(JSON.parse(await file.readFile('utf8')));
   } finally {
-    closeSync(fd);
+    await file.close();
   }
 }
 async function askApp(dataDir: string, worker: string) {
@@ -140,7 +129,7 @@ async function stopDriver(worker: string, options: Options) {
     }
     const directory = latch(dataDir, worker);
     await askApp(dataDir, worker);
-    const driver = recorded(directory);
+    const driver = await recorded(directory);
     const readIdentity = options.readIdentity ?? readProcessIdentity;
     const signal = async (kind: 'SIGTERM' | 'SIGKILL') => {
       if (!same(await readIdentity(driver.pid), driver.startedAt)) return false;
@@ -157,13 +146,13 @@ async function stopDriver(worker: string, options: Options) {
       if (!pidGone(driver.pid) && !(await signal('SIGKILL'))) return UNCONFIRMED;
     }
     for (let attempt = 0; attempt < 50; attempt++) {
-      const current = recorded(directory);
+      const current = await recorded(directory);
       if (current.pid !== driver.pid || !same(current.startedAt, driver.startedAt))
         return UNCONFIRMED;
       if (
         pidGone(driver.pid) &&
-        missing(join(directory, 'starting')) &&
-        !missing(join(directory, 'stopped'))
+        (await missing(join(directory, 'starting'))) &&
+        !(await missing(join(directory, 'stopped')))
       )
         return STOPPED;
       await sleep(20);

@@ -1,5 +1,6 @@
 import { resolveOperationRegistry } from './registry.ts';
 import {
+  emitStructuredLogEvent,
   ErrorCode,
   MessageHubHandlerError,
   type CallContext,
@@ -21,6 +22,27 @@ export function createOperationRpcHandler(
     if (!parsed.success) {
       throw new MessageHubHandlerError(parsed.error.message, ErrorCode.INVALID_PARAMS);
     }
+    let onQuestionKind: CallerIdentity['onQuestionKind'];
+    if (parsed.data.name === 'neo.question.answer') {
+      let cardKind = 'unknown';
+      onQuestionKind = (kind) => {
+        if (kind === 'choice' || kind === 'yesno' || kind === 'reply') cardKind = kind;
+      };
+      context.onReply = (elapsedMs, result) => {
+        const ok = (result as { ok?: boolean } | undefined)?.ok;
+        emitStructuredLogEvent({
+          level: 'info',
+          source: 'logger',
+          module: 'hyperneo:daemon:operations',
+          args: ['neo.question.answer.reply'],
+          metadata: {
+            cardKind,
+            elapsedMs: Math.round(elapsedMs * 100) / 100,
+            outcome: ok === true ? 'accepted' : ok === false ? 'rejected' : 'error',
+          },
+        });
+      };
+    }
     const caller = await resolveCaller(context);
     const outcome = await invokeOperation(
       resolveOperationRegistry(registry),
@@ -28,6 +50,7 @@ export function createOperationRpcHandler(
       parsed.data.input,
       {
         ...caller,
+        ...(onQuestionKind && { onQuestionKind }),
         source: 'rpc',
         clientId: context.clientId,
         principal: LOCAL_RPC_PRINCIPAL,
