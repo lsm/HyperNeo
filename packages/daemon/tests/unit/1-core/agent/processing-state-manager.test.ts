@@ -30,7 +30,7 @@ describe('ProcessingStateManager', () => {
   }
 
   beforeEach(() => {
-    updateSessionMock = mock(() => {});
+    updateSessionMock = mock(async () => 'written');
     emitMock = mock(async () => {});
     mockDb = createMockDb();
     mockInternalEventBus = createMockInternalEventBus();
@@ -1110,11 +1110,11 @@ describe('ProcessingStateManager', () => {
     });
 
     test('publishes an idle notice only after readers can see the saved state', async () => {
-      const write = Promise.withResolvers<void>();
+      const write = Promise.withResolvers<'written'>();
       updateSessionMock.mockImplementationOnce(() => write.promise);
       const waiting = manager.setProviderNotice('Waiting for a provider');
       expect(emitMock).not.toHaveBeenCalled();
-      write.resolve();
+      write.resolve('written');
       await waiting;
       expect(manager.getState()).toEqual({
         status: 'idle',
