@@ -865,6 +865,26 @@ export class SessionLifecycle {
     return cleanup;
   }
 
+  async cancelSessionDeliveries(sessionId: string): Promise<void> {
+    const failedDbIds = await teardownSessionDeliveries(sessionId, {
+      db: this.db,
+      internalEventBus: this.internalEventBus,
+      settleSkipped: (sid, messageUuid) =>
+        (this.sessionCache.has(sid) ? this.sessionCache.get(sid) : null)?.settleSkippedDelivery(
+          messageUuid
+        ) ?? Promise.resolve(),
+    });
+    if (failedDbIds.length > 0) {
+      await this.internalEventBus
+        .publish('messages.statusChanged', {
+          sessionId,
+          messageIds: failedDbIds,
+          status: 'failed',
+        })
+        .catch(() => {});
+    }
+  }
+
   archiveResources(
     sessionId: string,
     trigger: ArchiveResourcesTrigger
@@ -915,23 +935,7 @@ export class SessionLifecycle {
     completedPhases.push('db-mark-archived');
 
     try {
-      const failedDbIds = await teardownSessionDeliveries(sessionId, {
-        db: this.db,
-        internalEventBus: this.internalEventBus,
-        settleSkipped: (sid, messageUuid) =>
-          (this.sessionCache.has(sid) ? this.sessionCache.get(sid) : null)?.settleSkippedDelivery(
-            messageUuid
-          ) ?? Promise.resolve(),
-      });
-      if (failedDbIds.length > 0) {
-        await this.internalEventBus
-          .publish('messages.statusChanged', {
-            sessionId,
-            messageIds: failedDbIds,
-            status: 'failed',
-          })
-          .catch(() => {});
-      }
+      await this.cancelSessionDeliveries(sessionId);
       completedPhases.push('delivery-cancel');
     } catch (error) {
       releaseComplete = false;
@@ -1050,23 +1054,7 @@ export class SessionLifecycle {
         }
       }
       try {
-        const failedDbIds = await teardownSessionDeliveries(sessionId, {
-          db: this.db,
-          internalEventBus: this.internalEventBus,
-          settleSkipped: (sid, messageUuid) =>
-            (this.sessionCache.has(sid) ? this.sessionCache.get(sid) : null)?.settleSkippedDelivery(
-              messageUuid
-            ) ?? Promise.resolve(),
-        });
-        if (failedDbIds.length > 0) {
-          await this.internalEventBus
-            .publish('messages.statusChanged', {
-              sessionId,
-              messageIds: failedDbIds,
-              status: 'failed',
-            })
-            .catch(() => {});
-        }
+        await this.cancelSessionDeliveries(sessionId);
         completedPhases.push('delivery-cancel');
       } catch (error) {
         this.logger.error(`[SessionLifecycle] deleteResources: delivery cancel failed:`, error);
