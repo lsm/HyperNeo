@@ -24,6 +24,7 @@ export function admitsCallerRole(
 }
 
 export interface OperationCaller {
+  readonly onAnswerStage?: (stage: 'wait' | 'lookup' | 'write' | 'other') => void;
   readonly onQuestionKind?: (
     kind: import('@hyperneo/shared/types/neo-ask').NeoQuestionKind
   ) => void;

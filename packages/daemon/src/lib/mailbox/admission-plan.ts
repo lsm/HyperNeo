@@ -34,16 +34,16 @@ export interface MailboxAdmissionPlan {
   };
 }
 
-function deterministicUuid(entryId: string): AdmissionMessage['uuid'] {
+export function deterministicMailboxUuid(entryId: string): string {
   const digest = createHash('sha256').update(entryId).digest('hex');
-  return `mbox-${digest.slice(0, 8)}-${digest.slice(8, 12)}-${digest.slice(12, 16)}-${digest.slice(16, 20)}-${digest.slice(20, 32)}` as AdmissionMessage['uuid'];
+  return `mbox-${digest.slice(0, 8)}-${digest.slice(8, 12)}-${digest.slice(12, 16)}-${digest.slice(16, 20)}-${digest.slice(20, 32)}`;
 }
 
 export function projectAdmissionMessage(
   entry: SessionMailboxEntry,
   synthetic: boolean
 ): AdmissionMessage {
-  const uuid = entry.messageUuid ?? deterministicUuid(entry.id);
+  const uuid = entry.messageUuid ?? deterministicMailboxUuid(entry.id);
   return {
     ...entry.message,
     uuid: uuid as AdmissionMessage['uuid'],

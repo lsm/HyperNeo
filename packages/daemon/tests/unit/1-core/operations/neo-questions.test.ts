@@ -137,12 +137,28 @@ test('logs one content-free timing per answer reply including refusals and RPC e
     expect(await answer(input)).toMatchObject({ ok: false });
     await expect(answer({})).rejects.toThrow();
     await client.request('operation.invoke', { name: 'neo.question.get', input: { questionId } });
-    const common = { argTypes: ['string'], elapsedMs: expect.any(Number) };
+    const duration = expect.any(Number);
+    const common = {
+      argTypes: ['string'],
+      elapsedMs: duration,
+      waitMs: duration,
+      lookupMs: duration,
+      writeMs: duration,
+      otherMs: duration,
+      sendMs: duration,
+      maxLagMs: duration,
+    };
     expect(timings).toEqual([
       { ...common, cardKind: 'reply', outcome: 'accepted' },
       { ...common, cardKind: 'reply', outcome: 'rejected' },
-      { ...common, cardKind: 'unknown', outcome: 'error' },
+      { ...common, cardKind: 'unknown', outcome: 'error', lookupMs: 0, writeMs: 0 },
     ]);
+    for (const row of timings as Record<string, number>[]) {
+      const stages = [row.waitMs, row.lookupMs, row.writeMs, row.otherMs, row.sendMs];
+      expect(Math.min(...stages, row.maxLagMs)).toBeGreaterThanOrEqual(0);
+      expect(Math.abs(stages.reduce((sum, ms) => sum + ms, 0) - row.elapsedMs)).toBeLessThan(0.031);
+    }
+    expect(timings[1]).toMatchObject({ writeMs: 0 });
   } finally {
     off();
     client.cleanup();

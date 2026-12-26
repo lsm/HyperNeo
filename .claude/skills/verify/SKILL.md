@@ -108,6 +108,8 @@ For project cleanup access, check [cleanup session bindings](journeys/cleanup-se
 For the nightly Desktop sweep, check [the sweep line in review delivery](journeys/nightly-desktop-sweep.md).
 
 For mailbox retries, check [P2 handoff batching](journeys/neo-attention-mailbox-handoffs.md).
+For mailbox entries without a message UUID, check [fallback identity](journeys/mailbox-fallback-identity.md).
+
 For nightly wake delivery, check [the mailbox recipient](journeys/nightly-wake-recipient.md).
 For nightly workspace discovery, check [local project identities](journeys/nightly-identity-folders.md).
 For project cleanup, check [project history](journeys/cleanup-project-history.md).
@@ -825,7 +827,7 @@ For proposals without todos, check [matter title reads](journeys/matter-title-re
 
 For proposal buttons before a matter exists, follow [standalone cards in chat](journeys/standalone-chat.md).
 
-For per-call server times, check [card answer logs](journeys/card-answer-logs.md).
+For per-call server times, check [card answer logs](journeys/card-answer-logs.md) and [stage attribution](journeys/card-answer-stages.md).
 For a card answered during a snapshot, check [wake reads](journeys/card-answer-wakes.md).
 
 For a card answered during a todo sweep, check [concurrent answers](journeys/card-answer-sweep.md).

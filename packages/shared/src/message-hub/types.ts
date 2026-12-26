@@ -19,6 +19,8 @@ export type MessageHandler = (message: HubMessage, direction: 'in' | 'out') => v
 export type ConnectionStateHandler = (state: ConnectionState, error?: Error) => void;
 
 export interface CallContext {
+  readonly receivedAtMs?: number;
+  onSending?: () => void;
   onReply?: (elapsedMs: number, result: unknown) => void;
 
   messageId: string;

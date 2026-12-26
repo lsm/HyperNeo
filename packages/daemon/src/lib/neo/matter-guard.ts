@@ -61,7 +61,9 @@ export function createNeoMatterGuard(holds: Holds, find: MatterLookups): Operati
       (reads && changer.by !== 'neo')
     )
       return { value: await run() };
+    caller.onAnswerStage?.('lookup');
     const matters = await mattersNamedIn(input, caller, find);
+    caller.onAnswerStage?.('wait');
     if (reads) {
       for (const id of matters) holds.read(id);
       return { value: await run() };

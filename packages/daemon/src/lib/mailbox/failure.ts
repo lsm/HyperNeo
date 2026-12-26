@@ -1,6 +1,5 @@
 import { sdkMailboxFailure } from '../../storage/repositories/sdk-message-transactions.ts';
 import { fillPrompt, MAILBOX_DELIVERY_FAILED } from '@hyperneo/prompts';
-import { createHash } from 'node:crypto';
 import type { MessageOrigin } from '@hyperneo/shared';
 import type { SDKMessage, SDKUserMessage } from '@hyperneo/shared/sdk';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -12,7 +11,8 @@ import { mailboxDeliveryReads } from '../../storage/repositories/mailbox-deliver
 import type { MessageDeliveryPayload } from '../agent/message-delivery.ts';
 import { canonicalJson, normalizePromptForComparison } from '../agent/prompt-comparison.ts';
 import { emitStructuredLogEvent } from '../logger.ts';
-import { projectAdmissionMessage, type SessionMailboxEntry } from './admission-plan.ts';
+import type { SessionMailboxEntry } from './admission-plan.ts';
+import { deterministicMailboxUuid, projectAdmissionMessage } from './admission-plan.ts';
 import { parseAddress, renderAddress } from './address.ts';
 import { handoffPromptToMailbox } from './handoff.ts';
 import {
@@ -88,10 +88,7 @@ function emitUuidConflictSkip(target: SessionFailureTarget, entryId: string): vo
   } catch {}
 }
 
-export function deterministicMailboxUuid(entryId: string): string {
-  const digest = createHash('sha256').update(entryId).digest('hex');
-  return `mbox-${digest.slice(0, 8)}-${digest.slice(8, 12)}-${digest.slice(12, 16)}-${digest.slice(16, 20)}-${digest.slice(20, 32)}`;
-}
+export { deterministicMailboxUuid };
 
 export function sessionFailureTarget(entry: MailboxEntry | null): SessionFailureTarget | null {
   if (entry?.to.kind !== 'session') return null;

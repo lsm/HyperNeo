@@ -1858,7 +1858,9 @@ export function createNeoQuestionOperations(
     .pipe((caller: OperationCaller) => requireLocalUser(caller), 'caller', 'result:outcome')
     .pipe(
       (input: z.infer<typeof Answer>, caller: OperationCaller) => {
+        caller.onAnswerStage?.('lookup');
         const question = store.getQuestion(input.questionId);
+        caller.onAnswerStage?.('other');
         if (question) caller.onQuestionKind?.(question.kind);
         const approving =
           question?.action?.confirm && [input.answer].flat()[0] === question.options?.[0];
@@ -1870,36 +1872,45 @@ export function createNeoQuestionOperations(
       'result:outcome'
     )
     .pipe(
-      ({ question, answer }: { question: NeoQuestion; answer: NeoQuestionAnswer }) =>
-        store.inTransaction(() => {
-          const decision = neoCardPolicy(policies(), { kind: 'answer', question });
-          if (decision?.kind === 'reject') {
-            if (decision.retire)
-              store.retireCheckedQuestion(
-                question,
-                question.retireWhen ?? null,
-                decision.reason,
-                Date.now()
-              );
-            return fail(decision.reason);
-          }
-          let receipt = question;
-          const pending = decision?.kind === 'standalone';
-          if (pending) {
-            if (store.getQuestion(question.id)?.state !== 'open') return fail(QUESTION_CLOSED);
-          } else {
-            const saved = saveAnswer(question, answer);
-            if ('reason' in saved) return saved;
-            receipt = saved.value.question;
-          }
-          const job = store.questionAnswers.enqueue(
-            question.id,
-            pending ? { answer, check: question.retireWhen } : undefined
-          );
-          if (!job) return fail('answer_pending: this card is already being checked.');
-          return { value: { ok: true, accepted: true, jobId: job.id, question: receipt } };
-        }),
-      'outcome',
+      (
+        { question, answer }: { question: NeoQuestion; answer: NeoQuestionAnswer },
+        caller: OperationCaller
+      ) => {
+        caller.onAnswerStage?.('write');
+        try {
+          return store.inTransaction(() => {
+            const decision = neoCardPolicy(policies(), { kind: 'answer', question });
+            if (decision?.kind === 'reject') {
+              if (decision.retire)
+                store.retireCheckedQuestion(
+                  question,
+                  question.retireWhen ?? null,
+                  decision.reason,
+                  Date.now()
+                );
+              return fail(decision.reason);
+            }
+            let receipt = question;
+            const pending = decision?.kind === 'standalone';
+            if (pending) {
+              if (store.getQuestion(question.id)?.state !== 'open') return fail(QUESTION_CLOSED);
+            } else {
+              const saved = saveAnswer(question, answer);
+              if ('reason' in saved) return saved;
+              receipt = saved.value.question;
+            }
+            const job = store.questionAnswers.enqueue(
+              question.id,
+              pending ? { answer, check: question.retireWhen } : undefined
+            );
+            if (!job) return fail('answer_pending: this card is already being checked.');
+            return { value: { ok: true, accepted: true, jobId: job.id, question: receipt } };
+          });
+        } finally {
+          caller.onAnswerStage?.('other');
+        }
+      },
+      ['outcome', 'caller'],
       'result:outcome'
     )
     .endAsync('outcome') as (
@@ -2065,7 +2076,10 @@ export function createNeoQuestionOperations(
         }),
       ]),
       policy: { safetyClass: 'human_only' },
-      execute: async (input, caller) => answer(input, caller),
+      execute: async (input, caller) => {
+        caller.onAnswerStage?.('other');
+        return answer(input, caller);
+      },
     }),
     defineOperation({
       name: 'neo.question.recordReply',
