@@ -2694,8 +2694,8 @@ describe('QueryOptionsBuilder', () => {
       }
     });
 
-    it('maps DeepSeek levels onto its effort scale', () => {
-      mockSession.config.provider = 'deepseek';
+    it.each(['deepseek', 'opencode'])('maps DeepSeek levels via %s', (provider) => {
+      mockSession.config.provider = provider;
       mockSession.config.model = 'deepseek-v4-pro';
       for (const [level, effort] of [
         ['low', 'low'],

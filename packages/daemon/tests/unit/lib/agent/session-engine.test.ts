@@ -240,6 +240,33 @@ describe('rankAvailableLines', () => {
     expect(fallback?.effort).toBe('max');
   });
 
+  it('preserves granular defaults and route choices without an enumerated scale', async () => {
+    const model = {
+      ...DeepSeekProvider.MODELS[0],
+      id: 'other',
+      provider: 'opencode',
+      effortLevels: undefined,
+    };
+    const pack = {
+      id: 'route',
+      describe: 'route',
+      instructions: () => null,
+      routeLines: () => [{ provider: model.provider, model: model.id, effort: 'high' }],
+    };
+    const rank = (thinkingModes: 'off' | 'granular', packs: (typeof pack)[]) =>
+      rankAvailableLines('plan-check', [{ ...model, thinkingModes }], packs, model.id, null);
+    expect((await rank('granular', [])).fallback?.effort).toBe('medium');
+    expect((await rank('granular', [pack])).fallback?.effort).toBe('high');
+    expect((await rank('off', [pack])).fallback?.effort).toBe('off');
+    const deepseek = { ...DeepSeekProvider.MODELS[0], provider: 'opencode' };
+    expect(oxapThinkingOptions('sdk', deepseek).map(({ value }) => value)).toEqual([
+      'off',
+      'low',
+      'high',
+      'max',
+    ]);
+  });
+
   it('starts checks with a supported effort or the no-thinking identity', async () => {
     const [pro, flash] = DeepSeekProvider.MODELS;
     const plain = { ...pro, id: 'plain', provider: 'anthropic-copilot', effortLevels: [] };

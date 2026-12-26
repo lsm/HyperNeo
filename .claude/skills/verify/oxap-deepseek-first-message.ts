@@ -506,7 +506,7 @@ async function verify() {
   }
   await assert.rejects(hub.request('session.thinking.set', {
     sessionId, level: thinkingLevel === 'max' ? 'low' : 'max',
-  }), /thinking level/);
+  }), /Start a new DeepSeek chat to change the thinking level/);
   assert.equal(app.db.getSession(sessionId)?.config.thinkingLevel, thinkingLevel);
   const nativeEfforts = readFileSync(join(workspace, 'verify-efforts'), 'utf8').trim().split('\n');
   assert.deepEqual([...new Set(nativeEfforts)], [inherited ? 'high' : thinkingLevel]);
