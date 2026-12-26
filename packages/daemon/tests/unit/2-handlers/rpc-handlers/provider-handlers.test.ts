@@ -145,7 +145,6 @@ function createMockCredentialManager(): ProviderCredentialManager {
     removeCredentials: mock(async (providerId: string) => {
       store.delete(providerId);
     }),
-    migrateFromEnv: mock(async () => false),
   } as unknown as ProviderCredentialManager;
 }
 

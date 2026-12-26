@@ -23,7 +23,6 @@ import { recordOfAnotherLogin } from './claude-login.ts';
 import { CLAUDE_TURN_INPUT, driveClaudeTurn } from './claude-worker-turn.ts';
 import { runLagPhase } from '../event-loop-activity.ts';
 import { workStartPreparation, type WorkExecutionPreparer } from './start-preparation.ts';
-import type { createClaudeDesktopModsDriver } from './claude-desktop-mods-driver.ts';
 import {
   CLAUDE_DESKTOP_PREPARE,
   CLAUDE_DESKTOP_RELAY,
@@ -61,7 +60,6 @@ import type {
   WorkRef,
   WorkStatus,
   WorkSummary,
-  WorkWithdrawal,
   ArchiveAdmission,
   ArchiveInputCheck,
 } from './types.ts';
@@ -169,7 +167,6 @@ export interface ClaudeLiveSession {
 export interface ClaudeDesktopAdapterDeps {
   language?: () => 'en' | 'zh-Hans';
   readInput?: WorkAdapter['readInput'];
-  mods?: NonNullable<ReturnType<typeof createClaudeDesktopModsDriver>>['ready'];
   admitInbox?: (context: WorkCallContext) => Gate<string>;
   sendInbox?: (
     sessionId: string,
@@ -1881,39 +1878,6 @@ const runClaudeDesktopSend = (superpipe({})('claude-desktop-send-work') as Pipel
   context?: WorkCallContext
 ) => Promise<Result<WorkDelivery>>;
 
-type ModsAction = { kind: 'queue' | 'withdraw'; value: string } | { kind: 'stop' };
-async function invokeDesktopMods(
-  record: ClaudeDesktopRecord & { cliSessionId: string },
-  action: ModsAction,
-  context: WorkCallContext,
-  deps: ClaudeDesktopAdapterDeps
-) {
-  const mods = await deps.mods;
-  if (!mods)
-    return reject(
-      'unsupported',
-      'The configured Desktop mods bridge is unavailable; inspect daemon logs.'
-    );
-  return action.kind === 'stop'
-    ? mods.stop(record.cliSessionId, context)
-    : action.kind === 'queue'
-      ? mods.queue(record.cliSessionId, action.value, context)
-      : mods.withdraw(record.cliSessionId, action.value, context);
-}
-const runClaudeDesktopMods = (superpipe({})('claude-desktop-mods-work') as PipelineAPI)
-  .input(['ref', 'action', 'context', 'deps', 'cache'])
-  .pipe(loadClaudeDesktopRecords, ['deps', 'cache'], 'records')
-  .pipe(requireClaudeRecord, ['ref', 'records'], 'result:outcome')
-  .pipe(requireOpenClaudeRecord, 'outcome', 'result:outcome')
-  .pipe(invokeDesktopMods, ['outcome', 'action', 'context', 'deps'], 'outcome')
-  .endAsync('outcome') as (
-  ref: WorkRef,
-  action: ModsAction,
-  context: WorkCallContext,
-  deps: ClaudeDesktopAdapterDeps,
-  cache: ClaudeRecordCache
-) => Promise<Result<WorkDelivery | WorkWithdrawal | { stopped: boolean }>>;
-
 export function selectClaudeStartFolder(
   request: StartRequest,
   deps: ClaudeDesktopAdapterDeps
@@ -2291,41 +2255,7 @@ export function createClaudeDesktopAdapter(deps: ClaudeDesktopAdapterDeps): Work
     },
     supportsStartPreparation: !!deps.prepareExecution,
     permissionModes: NEO_WORKER_PERMISSION_MODES,
-    capabilities: [
-      'find',
-      'start',
-      'send',
-      'steer',
-      'status',
-      'turns',
-      'archive',
-      'unarchive',
-      ...(deps.mods ? (['queue', 'stop', 'withdraw'] as const) : []),
-    ],
-    ...(deps.mods
-      ? {
-          queue: (ref: WorkRef, text: string, context: WorkCallContext) =>
-            runClaudeDesktopMods(
-              ref,
-              { kind: 'queue', value: text },
-              context,
-              deps,
-              cache
-            ) as Promise<Result<WorkDelivery>>,
-          stop: (ref: WorkRef, context: WorkCallContext) =>
-            runClaudeDesktopMods(ref, { kind: 'stop' }, context, deps, cache) as Promise<
-              Result<{ stopped: boolean }>
-            >,
-          withdraw: (ref: WorkRef, id: string, context: WorkCallContext) =>
-            runClaudeDesktopMods(
-              ref,
-              { kind: 'withdraw', value: id },
-              context,
-              deps,
-              cache
-            ) as Promise<Result<WorkWithdrawal>>,
-        }
-      : {}),
+    capabilities: ['find', 'start', 'send', 'steer', 'status', 'turns', 'archive', 'unarchive'],
     find: async (query) =>
       runClaudeDesktopFind(
         query,

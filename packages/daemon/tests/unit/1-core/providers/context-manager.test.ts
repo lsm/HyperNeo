@@ -530,112 +530,6 @@ describe('ProviderContextManager', () => {
     });
   });
 
-  describe('context buildSdkOptions', () => {
-    it('should merge provider env vars with base options', async () => {
-      const session: Session = {
-        id: 'test-session',
-        title: 'Test',
-        workspacePath: '/test',
-        createdAt: new Date().toISOString(),
-        lastActiveAt: new Date().toISOString(),
-        status: 'active',
-        config: {
-          model: 'glm-4',
-          maxTokens: 8192,
-          temperature: 1.0,
-          provider: 'glm',
-        },
-        metadata: {
-          messageCount: 0,
-          totalTokens: 0,
-          inputTokens: 0,
-          outputTokens: 0,
-          totalCost: 0,
-          toolCallCount: 0,
-        },
-      };
-
-      const context = manager.createContext(session);
-      const options = await context.buildSdkOptions({
-        maxTokens: 4096,
-        env: { CUSTOM_VAR: 'value' },
-      });
-
-      expect(options.model).toBe('claude-4');
-      expect(options.maxTokens).toBe(4096);
-      expect(options.env).toEqual(
-        expect.objectContaining({
-          CUSTOM_VAR: 'value',
-          ANTHROPIC_BASE_URL: 'https://mock.api.com',
-        })
-      );
-    });
-
-    it('should override model with SDK model ID', async () => {
-      const session: Session = {
-        id: 'test-session',
-        title: 'Test',
-        workspacePath: '/test',
-        createdAt: new Date().toISOString(),
-        lastActiveAt: new Date().toISOString(),
-        status: 'active',
-        config: {
-          model: 'glm-4',
-          maxTokens: 8192,
-          temperature: 1.0,
-          provider: 'glm',
-        },
-        metadata: {
-          messageCount: 0,
-          totalTokens: 0,
-          inputTokens: 0,
-          outputTokens: 0,
-          totalCost: 0,
-          toolCallCount: 0,
-        },
-      };
-
-      const context = manager.createContext(session);
-      const options = await context.buildSdkOptions({
-        model: 'original-model',
-      });
-
-      expect(options.model).toBe('claude-4');
-    });
-
-    it('should not include env if empty', async () => {
-      const session: Session = {
-        id: 'test-session',
-        title: 'Test',
-        workspacePath: '/test',
-        createdAt: new Date().toISOString(),
-        lastActiveAt: new Date().toISOString(),
-        status: 'active',
-        config: {
-          model: 'claude-3-opus',
-          maxTokens: 8192,
-          temperature: 1.0,
-          provider: 'anthropic',
-        },
-        metadata: {
-          messageCount: 0,
-          totalTokens: 0,
-          inputTokens: 0,
-          outputTokens: 0,
-          totalCost: 0,
-          toolCallCount: 0,
-        },
-      };
-
-      const context = manager.createContext(session);
-      const options = await context.buildSdkOptions({
-        maxTokens: 4096,
-      });
-
-      expect(options.env).toBeUndefined();
-    });
-  });
-
   describe('getProvider', () => {
     it('should return provider by ID', () => {
       const provider = manager.getProvider('anthropic');
@@ -721,7 +615,7 @@ describe('ProviderContextManager', () => {
       expect(manager.createContext(anthropicSession).provider.id).toBe('anthropic');
     });
 
-    it('should build sdk options with copilot env vars', async () => {
+    it('should carry copilot env vars', async () => {
       const session: Session = {
         id: 'copilot-sdk',
         title: 'Test',
@@ -746,11 +640,9 @@ describe('ProviderContextManager', () => {
       };
 
       const context = manager.createContext(session);
-      const options = await context.buildSdkOptions({ maxTokens: 4096 });
 
-      expect(options.env).toBeDefined();
-      expect(options.env?.ANTHROPIC_BASE_URL).toBe('https://copilot.api.com');
-      expect(options.env?.ANTHROPIC_AUTH_TOKEN).toBe('copilot-token');
+      expect(context.sdkConfig.envVars.ANTHROPIC_BASE_URL).toBe('https://copilot.api.com');
+      expect(context.sdkConfig.envVars.ANTHROPIC_AUTH_TOKEN).toBe('copilot-token');
     });
   });
 
@@ -821,7 +713,7 @@ describe('ProviderContextManager', () => {
       expect(manager.createContext(session).provider.id).toBe('anthropic-codex');
     });
 
-    it('should build sdk options with codex env vars', async () => {
+    it('should carry codex env vars', async () => {
       const session: Session = {
         id: 'codex-sdk',
         title: 'Test',
@@ -846,10 +738,9 @@ describe('ProviderContextManager', () => {
       };
 
       const context = manager.createContext(session);
-      const options = await context.buildSdkOptions({ maxTokens: 4096 });
 
-      expect(options.env?.ANTHROPIC_BASE_URL).toBe('https://codex.api.com');
-      expect(options.env?.ANTHROPIC_AUTH_TOKEN).toBe('codex-token');
+      expect(context.sdkConfig.envVars.ANTHROPIC_BASE_URL).toBe('https://codex.api.com');
+      expect(context.sdkConfig.envVars.ANTHROPIC_AUTH_TOKEN).toBe('codex-token');
     });
   });
 

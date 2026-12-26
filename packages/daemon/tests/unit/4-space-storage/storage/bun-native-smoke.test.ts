@@ -142,7 +142,6 @@ const proofs = [
   ['bun-shared-reader-probe'],
   ['bun-gateway-probe'],
   ['bun-event-job-probe'],
-  ['bun-outbox-probe'],
   ['bun-todo-receipt-probe'],
   ['bun-claim-lock-probe'],
   ['bun-todo-incident-probe'],
@@ -207,7 +206,7 @@ describe('Bun native proof matrix registration', () => {
       const result = f.invoke();
       expect(result.status).toBe(0);
       expect(result.stdout).toContain('106 legacy helpers');
-      expect(result.stdout).toContain('138 proof cases');
+      expect(result.stdout).toContain('137 proof cases');
       expect(f.sequence()).toEqual(cases);
       const homes = [];
       for (const [name, ...mode] of proofs) {
@@ -230,7 +229,6 @@ describe('Bun native proof matrix registration', () => {
               'bun-shared-reader-probe',
               'bun-gateway-probe',
               'bun-event-job-probe',
-              'bun-outbox-probe',
               'bun-todo-receipt-probe',
               'bun-claim-lock-probe',
               'bun-todo-incident-probe',
@@ -248,7 +246,7 @@ describe('Bun native proof matrix registration', () => {
         expect(existsSync(tmp)).toBe(false);
         expect(existsSync(data)).toBe(false);
       }
-      expect(new Set(homes).size).toBe(138);
+      expect(new Set(homes).size).toBe(137);
     } finally {
       f.cleanup();
     }
@@ -264,7 +262,6 @@ describe('Bun native proof matrix registration', () => {
     'bun-shared-reader-probe',
     'bun-gateway-probe',
     'bun-event-job-probe',
-    'bun-outbox-probe',
     'bun-todo-receipt-probe',
     'bun-claim-lock-probe',
     'bun-todo-incident-probe',

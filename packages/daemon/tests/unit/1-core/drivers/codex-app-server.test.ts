@@ -10,6 +10,7 @@ import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WebSocketServer } from 'ws';
+import { selectCodexConfiguration } from '../../../../src/lib/drivers/codex-start-configuration.ts';
 import {
   type CodexAppServer,
   compactCodexThread,
@@ -351,7 +352,7 @@ describe('connectCodexAppServer', () => {
     const { path, seen } = await listen();
     const client = await connectCodexAppServer(path);
     try {
-      expect(await client.selectConfiguration?.({ model: 'sol 6.1' })).toMatchObject({
+      expect(await selectCodexConfiguration({ model: 'sol 6.1' }, client)).toMatchObject({
         ok: false,
         reason: 'unreachable',
       });
