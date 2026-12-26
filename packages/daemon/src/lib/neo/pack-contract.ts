@@ -240,7 +240,8 @@ export type NeoCardPolicyRequest =
         input?: string;
       };
     }
-  | { kind: 'answer' | 'sweep' | 'withdraw'; question: NeoQuestion };
+  | { kind: 'answer' | 'sweep'; question: NeoQuestion }
+  | { kind: 'withdraw'; question: NeoQuestion; reply?: string };
 
 export type NeoCardPolicyRejection = { kind: 'reject'; reason: string; retire?: true };
 

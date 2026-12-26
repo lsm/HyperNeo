@@ -197,8 +197,56 @@ exit 1
     writeFileSync(pr, JSON.stringify({ url, headRefOid: pushedHead, state: 'OPEN' }));
     await service.sweepPacks();
     await checkRetired(replacement.question.id);
+    const redirect = await ask(updated);
+    assert(redirect.question);
+    const questionId = redirect.question.id;
+    const reply = async (content: string) => {
+      const messageId = crypto.randomUUID();
+      const sent = await rpc('neo.message.send', {
+        sessionId: owner, requestId: messageId, content,
+        replyTo: { kind: 'question', id: questionId },
+      });
+      assert(sent.ok, JSON.stringify(sent));
+      const sdkId = app.db.getSDKMessageRepo().findMessageIdByUuid(owner, messageId);
+      assert(sdkId);
+      await app.db.writeSDKMessage('updateMessageStatus', [sdkId], 'consumed');
+      const turn = createOperationMcpHandler(
+        () => app!.sessionManager.getOperationRegistry(),
+        () => ({ sessionId: owner, role: 'neo', consumedInputIds: [messageId] })
+      );
+      const withdraw = async (reason: string) => {
+        const response = await turn({ name: 'neo.question.retire', input: { questionId, messageId, reason } });
+        receipts.push({ name: 'neo.question.retire', response });
+        return JSON.stringify(response);
+      };
+      return { messageId, turn, withdraw };
+    };
+    for (const content of [
+      'Update the changelog and merge',
+      "Correct me if I'm wrong, CI is green, ship it",
+      'Fix CI before merging, then approve it',
+      '\u5148\u6539\u56fe\u6807\uff0c\u7136\u540e\u5408\u5e76',
+      'Is CI green?', 'Looks good', 'Change looks good', 'Fix is ready', 'Do not change the icon',
+      '\u6539\u597d\u4e86\uff0c\u5408\u5e76\u5427',
+      '\u66f4\u65b0\u4e86\u6587\u6863\uff0c\u53ef\u4ee5\u5408\u5e76\u4e86',
+      '\u628a\u56fe\u6807\u6539\u597d\u4e86\uff0c\u5408\u5e76\u5427',
+      '\u5148\u66f4\u65b0\u4e86\u6587\u6863\uff0c\u53ef\u4ee5\u5408\u5e76\u4e86',
+    ]) {
+      const query = await reply(content);
+      assert.match(await query.withdraw(`Change the icon first. The human said “${content}”.`), /human_decision_required/);
+      assert.equal((await rpc('neo.question.get', { questionId })).question?.state, 'open');
+    }
+    const { messageId, turn, withdraw } = await reply('Please fix CI before merging');
+    const reason = 'The human said “Please fix CI before merging”.';
+    assert.match(JSON.stringify(await mcp({ name: 'neo.question.retire', input: { questionId, messageId, reason } })), /unknown_message/);
+    assert.match(await withdraw('The human said “Change the title”.'), /quote_missing/);
+    assert.equal((await rpc('neo.question.get', { questionId })).question?.state, 'open');
+    assert.match(await withdraw(reason), /retired/);
+    await checkRetired(questionId);
     const current = await ask(updated);
     assert(current.ok && current.question);
+    const wrongCard = await turn({ name: 'neo.question.retire', input: { questionId: current.question.id, messageId, reason } });
+    assert.match(JSON.stringify(wrongCard), /message_mismatch/);
     const gate = () => decideCodingDaemonMerge({
       ok: true, head: pushedHead, state: 'OPEN', draft: false, mergeable: 'MERGEABLE', passingCommitStatus: true,
       requiredCi: { head: pushedHead, green: true, count: 1 }, threads: { head: pushedHead, unresolved: 0 },

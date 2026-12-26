@@ -92,6 +92,26 @@ const PullRequestHead = codingMergeGithubSchemas.Head.extend({
   state: z.enum(['OPEN', 'CLOSED', 'MERGED']),
 });
 
+const consent =
+  /\b(?:merg(?:e[ds]?|ing)|approv(?:e[ds]?|als?|ing)|sign(?:s|ed|ing)?[ -]?off|ship(?:s|ped|ping)?|green[ -]?light(?:s|ed|ing)?|go[ -]ahead)\b|\u5408[\u5e76\u4f75]|\u6279\u51c6/iu;
+
+function requestsRevision(reply: string) {
+  const words = reply.trim();
+  const beforeMerge = /\bbefore\s+(?:the\s+)?merg(?:e|ing)\b|\u5408[\u5e76\u4f75]\u524d/giu;
+  if (/[?\uff1f]/u.test(words) || consent.test(words.replace(beforeMerge, ' '))) return false;
+  const english =
+    /^(?:please[,\s]+)?(?:first[,\s]+)?(?:change|fix|revise|update|replace|remove|add|adjust|rename|redesign|rework|correct)\s+(\S+)/iu;
+  const object = english.exec(words)?.[1];
+  if (object)
+    return !/^(?:is|was|has|had|will|would|can|could|should|does|did|looks|sounds|seems|works|worked|passed|failed|landed|merged|done|ready|complete|completed|already|still|now|approved)\b/iu.test(
+      object
+    );
+  const chinese =
+    /^(?:(?:\u8bf7|\u8acb)\s*(?:\u5148)?|\u5148|(?=\u628a)|(?=(?:\u6539|\u6362|\u63db)\u4e00\u4e0b))\s*(?:\u628a[^,\uff0c\u3002\n]+)?(?:\u6539|\u6362|\u63db|\u4fee|\u8c03\u6574|\u8abf\u6574|\u66f4\u65b0|\u5220\u9664|\u522a\u9664|\u6dfb\u52a0)\s*\S/u;
+  const completed = /^[^,\uff0c\u3002!;\uff01\uff1b\n]*\u4e86/u;
+  return chinese.test(words) && !completed.test(words);
+}
+
 function matchApproval(identity: MergeConfirmation, question: NeoQuestion) {
   if (question.cause !== NEO_BUTTON_ONLY && question.cause !== NEO_CARD_BUTTON_ONLY) return null;
   const check = mergeCardCheck(question);
@@ -195,8 +215,6 @@ function ordinaryChoice(
     ),
   ].sort();
   if (!urls.length) return null;
-  const consent =
-    /\b(?:merg(?:e[ds]?|ing)|approv(?:e[ds]?|als?|ing)|sign(?:s|ed|ing)?[ -]?off|ship(?:s|ped|ping)?|green[ -]?light(?:s|ed|ing)?|go[ -]ahead)\b|\u5408[\u5e76\u4f75]|\u6279\u51c6/iu;
   if (
     nonApprovalPurpose &&
     !consent.test(nonApprovalPurpose) &&
@@ -288,9 +306,18 @@ export function codingMergeCardPolicy(
   const { question } = request;
   const check = mergeCardCheck(question);
   if (!check) return null;
-  if (request.kind === 'withdraw')
-    return question.cause === CODING_MERGE_SIGNOFF ? { kind: 'withdraw' } : null;
   const identity = mergeConfirmation(check);
+  if (request.kind === 'withdraw') {
+    if (question.cause === CODING_MERGE_SIGNOFF) return { kind: 'withdraw' };
+    return identity &&
+      question.cause === NEO_CARD_BUTTON_ONLY &&
+      question.sessionId &&
+      !question.askId &&
+      request.reply &&
+      requestsRevision(request.reply)
+      ? { kind: 'withdraw' }
+      : null;
+  }
   if (!identity) return request.kind === 'answer' ? missingIdentity : null;
   if (question.cause !== NEO_PLAN_SIGNOFF && tracking.plansForPr?.(identity.url).length)
     return { ...reject('plan_signoff_is_daemon_owned'), retire: true };

@@ -793,6 +793,46 @@ test('standalone approvals follow one current revision per session and PR withou
     const other = await ask('a', 'other');
     const unrelated = await ask('a', 'neo', url + '1');
     const first = await ask('a');
+    const question = store.getQuestion(first)!;
+    const withdraw = { kind: 'withdraw', question } as const;
+    expect(codingMergeCardPolicy(tracking, withdraw)).toBeNull();
+    for (const reply of [
+      'Is CI green?',
+      'Looks good',
+      'Change looks good',
+      'Fix is ready',
+      'Update was merged',
+      'Fix already landed',
+      'Do not change the icon',
+      'Update the changelog and merge',
+      "Correct me if I'm wrong, CI is green, ship it",
+      'Fix CI before merging, then approve it',
+      '\u5148\u6539\u56fe\u6807\uff0c\u7136\u540e\u5408\u5e76',
+      'Change it?',
+      '\u6539\u597d\u4e86\uff0c\u5408\u5e76\u5427',
+      '\u66f4\u65b0\u4e86\u6587\u6863\uff0c\u53ef\u4ee5\u5408\u5e76\u4e86',
+      '\u628a\u56fe\u6807\u6539\u597d\u4e86\uff0c\u5408\u5e76\u5427',
+      '\u5148\u66f4\u65b0\u4e86\u6587\u6863\uff0c\u53ef\u4ee5\u5408\u5e76\u4e86',
+    ])
+      expect(codingMergeCardPolicy(tracking, { ...withdraw, reply })).toBeNull();
+    for (const reply of [
+      'Change the icon first',
+      'Please, change the icon first',
+      'Please fix CI before merging',
+      'Fix CI',
+      'Update docs',
+      'Add tests for this',
+      '\u5148\u6539\u56fe\u6807',
+      '\u628a\u56fe\u6807\u6539\u4e00\u4e0b',
+    ])
+      expect(codingMergeCardPolicy(tracking, { ...withdraw, reply })).toEqual({ kind: 'withdraw' });
+    expect(
+      codingMergeCardPolicy(tracking, {
+        ...withdraw,
+        reply: 'Change the icon first',
+        question: { ...question, sessionId: undefined, askId: 'matter' },
+      })
+    ).toBeNull();
     const second = await ask('b');
     const third = await ask('c');
     expect(await ask('c', 'neo', url + '/files')).toBe(third);

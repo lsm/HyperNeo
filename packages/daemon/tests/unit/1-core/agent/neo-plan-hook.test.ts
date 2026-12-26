@@ -145,8 +145,8 @@ test('the root Stop hook reminds once about cards after a human message', async 
     [
       'Review these open questions against the listed human messages.',
       'Use neo.question.recordReply only for a clear answer sent as a reply to that card.',
-      'If an unquoted answer or redirect makes the question unnecessary, use neo.question.retire with messageId and quote the human in reason.',
-      'If the question changed, use replaces. If unclear, unrelated or awaiting a button, leave it open.',
+      'For ordinary questions, use replaces if the question changed. If an answer or redirect makes it unnecessary, use neo.question.retire with messageId and quote the human in reason.',
+      'For a button-only card, never record chat as consent. Retire only when policy allows a direct reply requesting changes, with messageId and a quote. Otherwise leave it open.',
       'Card q1 | messages m1, m2 | When should I call?',
     ].join('\n')
   );
