@@ -25,15 +25,14 @@ as the final mode. All eight production writers are exercised in
 both runs; side bodies remain complete and the logical hash survives restart.
 Fifty real health/transcript RPCs return full tool results. This is not a GUI test.
 
-For the single-step old-schema upgrade, create a detached worktree at the observed
-iMac build `258b731c` under `~/focus/worktrees/`, install frozen dependencies, and
-run `old` in a fresh isolated directory, adding that worktree as the fourth
-argument. It creates 60,000 synthetic old-schema rows with consumed inputs and
-`replacement_metadata_normalized=1`, never copying the live DB. On the old #7865
-head `2014efa`, the same old-schema startup refused before serving (reproduction:
-`/private/tmp/sdk-side-old-schema-proof/evidence/observed.json`). Fixed code must
-run migrations, bind, serve health/transcript, finish the real background copy,
-continue dual-writing in that process, then choose side-only on the next start.
+For the upgrade from the oldest supported schema, create a detached worktree at
+the `v0.77.0` tag, install frozen dependencies, and run
+`old` in a fresh isolated directory, adding that worktree as the fourth argument.
+It creates 60,000 synthetic rows without body copies with consumed inputs and
+`replacement_metadata_normalized=1`, never copying the live DB. The current daemon
+must bind, serve health/transcript, finish the real background copy, continue
+dual-writing in that process, then choose side-only on the next start. Databases
+older than v0.77.0 are refused at startup, so an older tag cannot seed this run.
 
 Evidence is `evidence/observed.json`: complete logical hashes/counts, WARN-level
 chosen modes, startup/copy/query/lag/RPC timings and missing count. Initial legacy
