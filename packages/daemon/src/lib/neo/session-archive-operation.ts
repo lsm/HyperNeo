@@ -1,3 +1,4 @@
+import { releaseWorkerOutputs } from '../work-cleanup/outputs.ts';
 import {
   protectWorktree,
   recordWorktreeHistory,
@@ -256,6 +257,7 @@ async function archiveSession(
           ref,
           caller.principal === NEO_TODO_RELEASE_PRINCIPAL ? 'todo release' : 'archive requested'
         );
+        await releaseWorkerOutputs(deps.db, ref);
       } catch (error) {
         log.warn('Archive provenance write failed', ref, error);
       }

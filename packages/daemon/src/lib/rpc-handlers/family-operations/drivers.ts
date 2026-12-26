@@ -1,3 +1,4 @@
+import { prepareWorkerOutputs } from '../../work-cleanup/output-ownership.ts';
 import { getProviderRegistry } from '../../providers/registry.ts';
 import { parseThinking } from '@hyperneo/shared/thinking';
 import { getSessionInfo, unarchiveSession } from '@anthropic-ai/claude-agent-sdk';
@@ -1168,11 +1169,17 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
         ),
       retarget: (id, ref) => retargetDeliveryInput(db(), id, ref),
     } satisfies WorkVerbDeps['workInputs'],
-    recordStarted: (
+    recordStarted: async (
       ref: StartedWork,
       directory?: string,
       facts?: Parameters<NonNullable<WorkVerbDeps['recordStarted']>>[2]
-    ) => gatewayFor(db()).call(workStartedSessionWrites, 'recordStarted', ref, directory, facts),
+    ) => {
+      await gatewayFor(db()).call(workStartedSessionWrites, 'recordStarted', ref, directory, facts);
+      if (facts?.todoId && facts.folder && facts.machine === hostname())
+        await prepareWorkerOutputs(facts.folder).catch((error) =>
+          log.warn('Worker outputs unclaimed', error)
+        );
+    },
     recordPrepared: (todoId: string, ref: WorkRef) =>
       todoSessions().write('recordPrepared', todoId, ref),
     freeWorkers: async (adapter: string, todoId?: string, sessionId?: string) =>

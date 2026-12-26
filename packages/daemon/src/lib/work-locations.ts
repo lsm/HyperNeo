@@ -49,7 +49,7 @@ export function workerWorkLocationsBrief(root: string) {
     `- Build output: ${locations.builds} (HYPERNEO_BUILDS)`,
     `- Scratch: ${locations.scratch}`,
     'Human-readable reports belong in ~/HyperNeo/<matter>/ or the configured user folder. Link the report by its full absolute path in the card or message.',
-    'Create output directories as needed. Existing worktrees stay in place.',
+    'Use build output and scratch only for disposable files. Keep source, backups and models outside them. Existing worktrees stay in place.',
     'Read card links with hyperneo read <link> using the issuing daemon data directory and its read-only agent credential.',
   ].join('\n');
 }

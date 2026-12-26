@@ -1,3 +1,4 @@
+import { releaseWorkerOutputs } from '../work-cleanup/outputs.ts';
 import { canonicalThinkingLevel, storedThinking } from '../thinking-level-write.ts';
 import { join } from 'node:path';
 import { lstatSync, realpathSync } from 'node:fs';
@@ -1009,6 +1010,9 @@ export class SessionLifecycle {
             }
           : {}),
       });
+      await releaseWorkerOutputs(this.db, { adapter: 'hyperneo', id: sessionId }).catch((error) =>
+        this.logger.warn('Worker outputs retained', error)
+      );
       completedPhases.push('db-finalize-archive');
     } catch (error) {
       this.logger.error(`[SessionLifecycle] archiveResources: status update failed:`, error);

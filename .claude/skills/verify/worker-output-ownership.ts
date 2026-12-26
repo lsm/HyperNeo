@@ -1,3 +1,8 @@
+import { releaseNeoTodoWorkers } from '../../../packages/daemon/src/lib/neo/todo-release.ts';
+import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
+import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
+import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
+import { workerWorkLocations } from '../../../packages/daemon/src/lib/work-locations.ts';
 import { hostname } from 'node:os';
 import { closeSync, openSync, renameSync } from 'node:fs';
 import { prepareWorkerSandbox } from '../../../packages/daemon/src/lib/drivers/worker-sandbox.ts';
@@ -69,9 +74,21 @@ try {
   };
   await archiveOwner('first');
   assert(existsSync(output) && existsSync(scratch));
+  const raw = app.db.getDatabase();
+  const todos = new NeoAskTodoRepository(raw);
+  const sessions = new NeoTodoSessionRepository(raw);
+  const ask = todos.openMatter({ id: 'outputs', sessionId: `neo:${crypto.randomUUID()}`, projectId: null, originMessageId: null,
+    title: 'Outputs', request: 'Outputs', createdAt: Date.now() });
+  const todo = todos.addTodo('output-owner', ask.id, { title: 'Build', doneWhen: 'Done', instruction: null, named: null, check: null }, Date.now());
+  sessions.create(todo.id, { verb: 'start', adapter: 'hyperneo' });
+  raw.prepare('UPDATE neo_todo_sessions SET ref = ? WHERE todo_id = ?').run(JSON.stringify({ adapter: 'hyperneo', id: 'second' }), todo.id);
+  todos.updateTodo(todo, { state: 'done', finishedAt: Date.now() }, Date.now());
+  const registry = app.sessionManager.getOperationRegistry();
   const fd = openSync(output, 'r');
   try {
-    await archiveOwner('second');
+    await releaseNeoTodoWorkers(sessions, (actor, name, input) => invokeOperation(registry, name, input, actor),
+      (message, error) => console.log(message, error));
+    assert.equal(app.db.getSession('second')?.status, 'archived', JSON.stringify(raw.prepare('SELECT key,value_json FROM pack_facts WHERE todo_id = ?').all(todo.id)));
     assert(existsSync(output));
     assert(!existsSync(scratch), 'last archive left idle worker scratch');
   } finally {
@@ -80,7 +97,7 @@ try {
   const backup = join(builds, 'source.swift.keep');
   writeFileSync(backup, 'draft');
   const sweep = async () => {
-    const reply = await rpc('work.cleanup.sweep', {});
+    const reply = await rpc('operation.invoke', { name: 'work.cleanup.sweep', input: {} });
     assert(!reply.error, JSON.stringify(reply));
   };
   await sweep();
@@ -88,7 +105,28 @@ try {
   renameSync(backup, join(managed, 'draft'));
   await sweep();
   assert(!existsSync(builds) && existsSync(managed));
-  evidence.outputs = { removed: 2, sharedKept: true, openKept: true, backupKept: true };
+  const replaced = join(run, 'replaced');
+  mkdirSync(join(replaced, '.git'), { recursive: true });
+  const legacy = workerWorkLocations(replaced);
+  mkdirSync(legacy.builds, { recursive: true });
+  writeFileSync(join(legacy.builds, 'before.o'), 'before');
+  await prepareWorkerSandbox(replaced);
+  renameSync(legacy.scratch, join(run, 'old'));
+  mkdirSync(legacy.scratch);
+  writeFileSync(join(legacy.scratch, 'after.o'), 'after');
+  await app.db.createSession({
+    id: 'replacement', title: 'replacement', workspacePath: replaced, createdAt: now, lastActiveAt: now,
+    status: 'active', config: { queryMode: 'manual' },
+    metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 },
+  });
+  await app.db.gateway.call(workStartedSessionWrites, 'recordStarted', { adapter: 'hyperneo', id: 'replacement' }, replaced, {
+    startedBy: 'fixture', machine: hostname(), folder: replaced, harness: 'hyperneo',
+  });
+  await archiveOwner('replacement');
+  await sweep();
+  assert.equal(readFileSync(join(legacy.builds, 'before.o'), 'utf8'), 'before');
+  assert.equal(readFileSync(join(legacy.scratch, 'after.o'), 'utf8'), 'after');
+  evidence.outputs = { removed: 2, preexistingKept: true, replacementKept: true, sharedKept: true, openKept: true, backupKept: true };
 
 } finally {
   ws?.close();
