@@ -483,6 +483,7 @@ export const zhHans: Record<keyof typeof en, string> = {
   'question.planSignoffCiNone': '没有必需检查。',
   'question.desktopTask':
     '同意一次，整个任务都算，包括它需要用的任何网站；付款、发送、删除和账户更改仍会询问。',
+  'question.proposalGoal': '\n\n目标，完成标准：{goal}',
   'question.proposalSourcePlan': '{request}\n\n原计划：{plan}{apps}',
   'question.proposalNoSourcePlan': '{request}\n\n没有原计划。{apps}',
   'question.proposalSourcePlanApps':

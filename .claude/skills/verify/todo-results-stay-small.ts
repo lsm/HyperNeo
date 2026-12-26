@@ -40,7 +40,7 @@ try {
   seedHistoricalAsk(store, sender, { title: 'Synthetic eleven-step ask', sourcePlan: null, request: 'Measure todo result sizes' });
   const opened = await agent('neo.matter.propose', {
     title: 'Synthetic eleven-step ask',
-    sourcePlan: null,
+    sourcePlan: null, goal: false,
     request: 'Measure todo result sizes',
     todos: Array.from({ length: 11 }, (_, n) => ({ plan: false, after: [], title: `Step ${n}`, check: { pack: 'core', kind: 'evidence', params: { path: join(run, `missing-${n}`) } } })),
   });

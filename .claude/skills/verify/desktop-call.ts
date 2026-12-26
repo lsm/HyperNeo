@@ -227,7 +227,7 @@ try {
     name: 'neo.question.answer', input: { questionId, answer: 'yes' },
   });
   if (!foreground) {
-    const ordinary = await fromNeo('neo.matter.propose', { title: 'Ordinary task', sourcePlan: null, request: ordinaryInstruction });
+    const ordinary = await fromNeo('neo.matter.propose', { title: 'Ordinary task', sourcePlan: null, goal: false, request: ordinaryInstruction });
     assert(ordinary.ok, JSON.stringify(ordinary));
     const ordinaryMatter = await approveStandaloneProposal(ask, ordinary, pressYes);
     const ordinaryTodo = await fromNeo('neo.todo.add', {
@@ -268,7 +268,7 @@ try {
     console.log(`ordinary worker MCP journey PASS direct_calls=${directResults.length} guidance=1`);
   }
   await hub.request('settings.global.update', { updates: { coordinatorMode: true } });
-  const opened = await fromNeo('neo.matter.propose', { title: 'Inspect Calculator', sourcePlan: null, request: 'Inspect the Calculator window?', desktopApps: [bundleId] });
+  const opened = await fromNeo('neo.matter.propose', { title: 'Inspect Calculator', sourcePlan: null, goal: false, request: 'Inspect the Calculator window?', desktopApps: [bundleId] });
   assert(opened.ok, JSON.stringify(opened));
   const card = ask.getQuestion(opened.proposal.questionId)!;
   assert(card.text.includes('The worker and its model will see everything these apps show, on every page.'));

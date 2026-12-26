@@ -213,7 +213,7 @@ try {
   const todos = new NeoTodoSessionRepository(sql);
   const target = { verb: 'start', adapter: 'hyperneo', ...modelConfig, effort: 'medium', place: { machine: hostname(), folder: run, name: 'Synthetic workspace' } };
   const startTodo = async (title: string, instruction: string, desktopApps?: string[]) => {
-    const ask = await fromNeo('neo.matter.propose', { title, sourcePlan: null, request: instruction, ...(desktopApps ? { desktopApps } : {}) });
+    const ask = await fromNeo('neo.matter.propose', { title, sourcePlan: null, goal: false, request: instruction, ...(desktopApps ? { desktopApps } : {}) });
     const matter = await approveStandaloneProposal(asks, ask, (questionId) =>
       hub.request<{ ok: boolean }>('operation.invoke', {
         name: 'neo.question.answer', input: { questionId, answer: 'yes' },

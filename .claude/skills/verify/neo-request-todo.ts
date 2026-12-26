@@ -144,7 +144,7 @@ try {
     projectId: null,
     originMessageId: null,
     title: 'Synthetic ask',
-    sourcePlan: null,
+    sourcePlan: null, goal: false,
     request: 'Synthetic work',
     createdAt: at,
   });

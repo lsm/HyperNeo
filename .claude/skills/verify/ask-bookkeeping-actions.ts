@@ -71,7 +71,7 @@ for (const phase of ['initial', 'reopen']) {
     if (phase === 'initial') {
       seedHistoricalAsk(store, 'neo', { title: 'One cross-repo request', sourcePlan: null, request: 'Keep both repositories together' });
       const mixed = await call('neo.matter.propose', {
-        title: 'One cross-repo request', sourcePlan: null, request: 'Keep both repositories together',
+        title: 'One cross-repo request', sourcePlan: null, goal: false, request: 'Keep both repositories together',
         todos: ['first', 'second'].map((repo) => ({ plan: false, after: [],
           title: `Work in ${repo}`, instruction: `Check the work in ${repo}.`, check: { pack: 'coding', kind: 'pr_merged', params: { urls: [`https://github.com/synthetic/${repo}/pull/1`] } },
         })),
@@ -136,7 +136,7 @@ for (const phase of ['initial', 'reopen']) {
       store.openMatter({ id: 'child', parentId: ask.id, projectId: null, sessionId: ask.sessionId, originMessageId: null, title: 'Child card', sourcePlan: null, request: 'Filed work', createdAt: 1 });
       db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run('github.com/synthetic/child', 'child');
       store.addTodo('legacy-child-todo', 'child', { title: 'Existing child work', doneWhen: 'Observed', check: null, instruction: null, named: null }, 1, 'github.com/synthetic/child');
-      const retry = await call('neo.matter.propose', { title: ask.title, sourcePlan: null, request: 'Follow-up', todos: [{ plan: false, after: [], title: 'New follow-up', instruction: 'Write the follow-up evidence.', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'not-created') } } }] });
+      const retry = await call('neo.matter.propose', { title: ask.title, sourcePlan: null, goal: false, request: 'Follow-up', todos: [{ plan: false, after: [], title: 'New follow-up', instruction: 'Write the follow-up evidence.', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'not-created') } } }] });
       assert.equal(retry.matter.id, ask.id); assert.equal(retry.todos.length, 4);
       assert(retry.records[0].includes('Open a new ask for it with a different title'));
 

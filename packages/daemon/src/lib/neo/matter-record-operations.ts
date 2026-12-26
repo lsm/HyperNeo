@@ -400,7 +400,8 @@ export function createNeoMatterRecordOperations(
         const proposal = neoProposalCard(
           input.request,
           input.sourcePlan,
-          desktop && desktopAppNames(desktop.value)
+          desktop && desktopAppNames(desktop.value),
+          input.goal || null
         );
         if (!current || input.replaces) {
           if (input.goal === undefined) return { ok: false, reason: NEO_GOAL_REQUIRED };

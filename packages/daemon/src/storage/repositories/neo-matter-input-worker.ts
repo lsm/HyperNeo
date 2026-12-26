@@ -23,7 +23,6 @@ export type NeoMatterInputClaim = {
   title: string;
   topic?: string;
   sourcePlan: string | null;
-  doneWhen: string | null;
   request: string;
 };
 
@@ -161,7 +160,6 @@ class NeoMatterInputs {
         topic: input.topic ?? null,
         request: input.request,
         sourcePlan: input.sourcePlan,
-        doneWhen: input.doneWhen,
         createdAt: now,
       }).id;
     this.db

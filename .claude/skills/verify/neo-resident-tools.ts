@@ -72,7 +72,7 @@ try {
     assert.equal((await call('neo_todo', { action: 'start', input: {} })).isError, true);
     const opened = await call('neo_matter', {
       action: 'propose',
-      input: { title: 'Resident proof', request: 'Check resident routing', sourcePlan: null },
+      input: { title: 'Resident proof', request: 'Check resident routing', sourcePlan: null, goal: false },
     });
     assert.equal(opened.isError, false, JSON.stringify(opened.value));
     const { ok, proposal } = opened.value as { ok: boolean; proposal: { questionId: string } };

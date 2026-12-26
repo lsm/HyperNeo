@@ -69,15 +69,15 @@ try {
   const wrongAdapter = await mcp('work.send', { ref: { adapter: 'claude-code', id: 'synthetic-hyperneo-worker', daemon: 'synthetic-remote' }, message: 'Reply', notice: true });
   evidence.remoteWrongAdapter = wrongAdapter;
   assert.equal(wrongAdapter.reason, 'todo_required', JSON.stringify(wrongAdapter));
-  const initialRefusal = await mcp('neo.matter.propose', { title: 'Invalid proposal', sourcePlan: null, request: 'Synthetic test', todos: [draft] });
+  const initialRefusal = await mcp('neo.matter.propose', { title: 'Invalid proposal', sourcePlan: null, goal: false, request: 'Synthetic test', todos: [draft] });
   evidence.initialRefusal = initialRefusal;
   assert.equal(initialRefusal.ok, false);
   const afterInvalid = await invokeOperation(registry(), 'neo.snapshot', {}, { source: 'rpc', principal: 'local' });
   assert.equal((afterInvalid as { value: { todoAsks: unknown[] } }).value.todoAsks.length, 0);
-  evidence.longProposal = await mcp('neo.matter.propose', { title: 'Oversized proposal', sourcePlan: null, request: 'x'.repeat(401) });
+  evidence.longProposal = await mcp('neo.matter.propose', { title: 'Oversized proposal', sourcePlan: null, goal: false, request: 'x'.repeat(401) });
   assert((evidence.longProposal as { reason: string }).reason.startsWith('card_too_long:'));
 
-  const reply = await handler({ name: 'neo.matter.propose', input: { title: 'Synthetic proposal', sourcePlan: null, request: 'Improve the synthetic workflow because it is confusing' } });
+  const reply = await handler({ name: 'neo.matter.propose', input: { title: 'Synthetic proposal', sourcePlan: null, goal: false, request: 'Improve the synthetic workflow because it is confusing' } });
   evidence.open = reply;
   assert(!reply.isError);
   const opened = JSON.parse(reply.content[0].text);
@@ -100,7 +100,7 @@ try {
   };
   const pendingRetire = await mcp('neo.question.retire', { questionId: question.id, reason: 'No longer needed' });
   assert.match(pendingRetire.reason, /^human_decision_required:/);
-  evidence.retry = await mcp('neo.matter.propose', { title: 'Synthetic proposal', sourcePlan: null, request: 'Improve the synthetic workflow because it is confusing', todos: [draft] });
+  evidence.retry = await mcp('neo.matter.propose', { title: 'Synthetic proposal', sourcePlan: null, goal: false, request: 'Improve the synthetic workflow because it is confusing', todos: [draft] });
   assert.equal((evidence.retry as { ok: boolean }).ok, false);
   const before = await mcp('neo.todo.add', { ...draft, askId: question.id });
   evidence.before = before;
@@ -156,16 +156,16 @@ try {
   assert.equal((evidence.relayAnswer as { ok: boolean }).ok, true);
   evidence.relayAfter = await mcp('neo.todo.add', { plan: false, ...draft, title: 'Relayed step', askId: 'new-relay' });
   assert.match((evidence.relayAfter as { reason: string }).reason, /^not_authorized:/);
-  const finished = await mcp('neo.matter.propose', { title: 'Finished proposal', sourcePlan: null, request: 'Complete the synthetic task' });
+  const finished = await mcp('neo.matter.propose', { title: 'Finished proposal', sourcePlan: null, goal: false, request: 'Complete the synthetic task' });
   const finishedMatter = await approve(finished);
   store.openMatter({ id: 'finished-child', parentId: finishedMatter.id, sessionId: sender, projectId: null, originMessageId: null, title: 'Historical child', sourcePlan: null, request: 'Preserve settled retry', createdAt: 1 });
   const settled = await mcp('neo.matter.settle', { matterId: finishedMatter.id, status: 'done', outcome: 'Synthetic work completed' });
   assert.equal(settled.ok, true, JSON.stringify(settled));
-  const settledRetry = await mcp('neo.matter.propose', { title: 'Finished proposal', sourcePlan: null, request: 'Complete the synthetic task', todos: [draft] });
+  const settledRetry = await mcp('neo.matter.propose', { title: 'Finished proposal', sourcePlan: null, goal: false, request: 'Complete the synthetic task', todos: [draft] });
   evidence.settledRetry = settledRetry;
   assert.equal(settledRetry.ok, true, JSON.stringify(settledRetry));
   assert(settledRetry.records?.some((record: string) => record.startsWith('ask_settled:')));
-  const second = await mcp('neo.matter.propose', { title: 'Declined proposal', sourcePlan: null, request: 'A separate synthetic change' });
+  const second = await mcp('neo.matter.propose', { title: 'Declined proposal', sourcePlan: null, goal: false, request: 'A separate synthetic change' });
   const count = store.listMatters(undefined, 100).length;
   evidence.decline = await human('neo.question.answer', { questionId: second.proposal.questionId, answer: 'no' });
   assert.equal(store.getQuestion(second.proposal.questionId)?.answer, 'no');

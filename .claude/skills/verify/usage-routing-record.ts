@@ -108,7 +108,7 @@ try {
 
   const matter = await approveStandaloneProposal(
     store,
-    await call('neo.matter.propose', { title: 'Synthetic routing', sourcePlan: null, request: 'Synthetic request', todos: [] })
+    await call('neo.matter.propose', { title: 'Synthetic routing', sourcePlan: null, goal: false, request: 'Synthetic request', todos: [] })
   );
   const first = await call('neo.todo.add', {
     askId: matter.id,

@@ -64,7 +64,7 @@ const neo = async (name: string, input: unknown): Promise<Reply> => {
 };
 
 const propose = (title: string, request: string, replaces?: string, yesLabel = 'Start') =>
-  neo('neo.matter.propose', { title, request, replaces, sourcePlan: null, yesLabel, noLabel: 'Skip' });
+  neo('neo.matter.propose', { title, request, replaces, sourcePlan: null, goal: false, yesLabel, noLabel: 'Skip' });
 const answer = (questionId: string, choice: 'yes' | 'no') =>
   human('neo.question.answer', { questionId, answer: choice });
 const snapshot = async () => {
@@ -226,7 +226,7 @@ try {
   evidence.push({ separate, sameTitle });
   console.log('PASS: a same-title session request stayed open and the approved proposal opened separate work.');
   if (process.argv.includes('--desktop-app')) {
-    const input = { title: 'Inspect the calculator', request: 'Check a calculation?', sourcePlan: null };
+    const input = { title: 'Inspect the calculator', request: 'Check a calculation?', sourcePlan: null, goal: false };
     const desktopApps = ['com.apple.calculator'];
     const original = await neo('neo.matter.propose', input);
     const originalId = original.proposal?.questionId;

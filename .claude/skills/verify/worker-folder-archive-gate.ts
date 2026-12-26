@@ -104,7 +104,7 @@ try {
     projectId: null,
     originMessageId: null,
     title: 'Folder proof',
-    sourcePlan: null,
+    sourcePlan: null, goal: false,
     request: 'Prove the archive check',
     createdAt: 1,
   });

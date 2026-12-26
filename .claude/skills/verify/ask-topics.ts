@@ -60,8 +60,8 @@ try {
         const approve = (receipt: Parameters<typeof approveStandaloneProposal>[1]) =>
           approveStandaloneProposal(new NeoAskTodoRepository(db), receipt,
             (questionId) => rpc<{ ok: boolean }>('neo.question.answer', { questionId, answer: 'yes' }));
-        const labelled = await approve(await call('neo.matter.propose', { title: 'Synthetic screen time', sourcePlan: null, request: 'Synthetic request', topic: ' 家长控制 ' }));
-        const draft = { title: 'Synthetic inbox', sourcePlan: null, request: 'Synthetic request' };
+        const labelled = await approve(await call('neo.matter.propose', { title: 'Synthetic screen time', sourcePlan: null, goal: false, request: 'Synthetic request', topic: ' 家长控制 ' }));
+        const draft = { title: 'Synthetic inbox', sourcePlan: null, goal: false, request: 'Synthetic request' };
         const plain = await approve(await call('neo.matter.propose', draft));
         assert.equal(labelled.topic, '家长控制');
         assert.equal(plain.topic, null);
@@ -79,10 +79,10 @@ try {
         const discussion = await call('neo.matter.outcome', { matterId: plain.id, outcome: discussionOutcome });
         assert.equal(discussion.matter.outcome, discussionOutcome);
         assert.equal(discussion.matter.status, 'open');
-        const tooLong = await handler({ name: 'neo.matter.propose', input: { title: 'Synthetic long', sourcePlan: null, request: 'Synthetic request', topic: 'Thirteen char' } });
+        const tooLong = await handler({ name: 'neo.matter.propose', input: { title: 'Synthetic long', sourcePlan: null, goal: false, request: 'Synthetic request', topic: 'Thirteen char' } });
         evidence.push({ phase, name: 'neo.matter.propose', refused: tooLong.content[0].text });
         assert.equal(tooLong.isError, true);
-        const wide = await handler({ name: 'neo.matter.propose', input: { title: 'Synthetic wide topic', sourcePlan: null, request: 'Synthetic request', topic: '甲乙丙丁戊己A' } });
+        const wide = await handler({ name: 'neo.matter.propose', input: { title: 'Synthetic wide topic', sourcePlan: null, goal: false, request: 'Synthetic request', topic: '甲乙丙丁戊己A' } });
         evidence.push({ phase, name: 'neo.matter.propose', wide: wide.content[0].text });
         assert.equal(wide.isError, true, 'reject a 13-cell pick even when it fits in 12 code units');
         assert.equal(db.prepare("SELECT id FROM neo_matters WHERE title = 'Synthetic wide topic'").get(), null);
@@ -95,12 +95,12 @@ try {
           const message = db.prepare('SELECT id FROM sdk_messages WHERE session_id = ? AND sdk_uuid = ?').get(sender, input) as { id: string };
           await app.db.writeSDKMessage('updateMessageStatus', [message.id], 'consumed');
           return handler({ name: 'neo.todo.add', input: withTodoOperationWork('neo.todo.add', {
-            input, topic, plan: false, sourcePlan: null, after: [], title: 'Synthetic direct todo', instruction: 'Read the synthetic evidence.',
+            input, topic, plan: false, sourcePlan: null, goal: false, after: [], title: 'Synthetic direct todo', instruction: 'Read the synthetic evidence.',
             check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'finished.md') } },
           }) });
         };
         for (const topic of ['HyperNeo', 'neo-ios', '支付', 'Twelve cells', '甲乙丙丁戊👨‍👩‍👧‍👦']) {
-          const offered = await call('neo.matter.propose', { title: `Synthetic ${topic}`, sourcePlan: null, request: 'Synthetic request', topic });
+          const offered = await call('neo.matter.propose', { title: `Synthetic ${topic}`, sourcePlan: null, goal: false, request: 'Synthetic request', topic });
           assert.equal((await approve(offered)).topic, topic);
           assert.equal((await call('neo.matter.topic', { matterId: plain.id, topic })).matter.topic, topic);
           const added = await addFromHuman(topic);

@@ -107,7 +107,7 @@ try {
   store.openMatter({
     id: 'ask',
     title: 'Check outcomes',
-    sourcePlan: null,
+    sourcePlan: null, goal: false,
     request: 'Verify outcomes',
     sessionId: owner,
     projectId: null,

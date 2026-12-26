@@ -120,6 +120,27 @@ describe('the goal of a new matter', () => {
     f.db.close();
   });
 
+  test('a refused todo leaves no goal and the same goal can be sent again', async () => {
+    const f = setup();
+    const input = f.human('Launch it');
+    const refused = await f.add({ input, sourcePlan: null, goal, after: ['missing'] });
+    expect(refused.ok).toBe(false);
+    expect(f.goals()).toEqual([null]);
+    expect((await f.add({ input })).reason).toStartWith('goal_required:');
+    expect((await f.add({ input, goal })).ok).toBe(true);
+    expect(f.goals()).toEqual([goal]);
+    f.db.close();
+  });
+
+  test('the proposal card shows the goal the human approves', async () => {
+    const f = setup();
+    const proposed = await f.propose({ goal });
+    expect(f.store.getQuestion(proposed.proposal!.questionId)!.text).toContain(
+      `Goal, done when: ${goal}`
+    );
+    f.db.close();
+  });
+
   test('joining a matter needs no goal and refuses a new one', async () => {
     const f = setup();
     const input = f.human('Launch it');

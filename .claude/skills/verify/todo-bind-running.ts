@@ -48,7 +48,7 @@ try {
         new NeoRepository(db).reserveBinding({ sessionId: sender, kind: 'neo', projectId: null });
         const check = { pack: 'core', kind: 'evidence', params: { path: '/synthetic/pending' } };
         seedHistoricalAsk(store, sender, { title: 'Synthetic in-progress work', sourcePlan: null, request: 'Track already running work without sending it again' });
-        const opened = await invoke('neo.matter.propose', withTodoOperationWork('neo.matter.propose', { title: 'Synthetic in-progress work', sourcePlan: null, request: 'Track already running work without sending it again', todos: [{ plan: false, after: [], title: 'Running task', check, target: { verb: 'bind', ref } }] }));
+        const opened = await invoke('neo.matter.propose', withTodoOperationWork('neo.matter.propose', { title: 'Synthetic in-progress work', sourcePlan: null, goal: false, request: 'Track already running work without sending it again', todos: [{ plan: false, after: [], title: 'Running task', check, target: { verb: 'bind', ref } }] }));
         const todo = opened.todos[0];
         assert.equal(todo.state, 'doing'); assert.equal(todo.worker.id, ref.id); assert.equal(todo.worker.adapter, ref.adapter);
         const refused = await handler({ name: 'neo.todo.add', input: withTodoOperationWork('neo.todo.add', { plan: false, after: [], askId: todo.matterId, title: 'Bind target with an instruction', check, instruction: 'Synthetic task', target: { verb: 'bind', ref } }) });

@@ -445,6 +445,15 @@ export function wireNeoTodoAdd(
       'outcome'
     )
     .pipe(
+      async (result: Result, binding: NeoInputBinding, ask: NeoAsk) => {
+        if (result.ok && 'value' in binding && binding.value.doneWhen)
+          await store.editMatter(ask, 'done_when', binding.value.doneWhen, Date.now());
+        return result;
+      },
+      ['outcome', 'binding', 'ask'],
+      'outcome'
+    )
+    .pipe(
       async (result: Result, input: AddInput) => {
         if (!result.ok || !result.todo) return result;
         const [todo] = await project([result.todo]);

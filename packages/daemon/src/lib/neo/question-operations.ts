@@ -1680,6 +1680,21 @@ export function createNeoQuestionOperations(
       ['outcome', 'input'],
       'outcome'
     )
+    .pipe(
+      async (
+        result: QuestionReceipt | Rejection,
+        binding: NeoInputBinding<{ standalone: StandaloneInput }>
+      ) => {
+        const goal = 'value' in binding && 'matterId' in binding.value ? binding.value : null;
+        if (result.ok && goal?.doneWhen) {
+          const matter = store.getMatter(goal.matterId);
+          if (matter) await store.editMatter(matter, 'done_when', goal.doneWhen, Date.now());
+        }
+        return result;
+      },
+      ['outcome', 'binding'],
+      'outcome'
+    )
     .endAsync('outcome') as (
     input: AskInput,
     caller: OperationCaller
