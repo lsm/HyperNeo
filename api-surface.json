@@ -74199,7 +74199,15 @@
             "const": false,
             "type": "boolean"
           },
+          "replaces": {
+            "minLength": 1,
+            "type": "string"
+          },
           "requestId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "todoId": {
             "minLength": 1,
             "type": "string"
           },

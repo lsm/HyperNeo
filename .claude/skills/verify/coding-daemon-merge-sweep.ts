@@ -407,17 +407,25 @@ try{
    const settings = process.argv.includes('plan-settings');
    if (settings) {
      const caller = { source: 'internal', role: 'neo', sessionId: root } as const;
-     const stalled = await invokeOperation(original, 'neo.question.ask', {
+     const askStalled = () => invokeOperation(original, 'neo.question.ask', {
        kind: 'choice', askId: 'check-ask', todoId: 'check-plan',
        nonApprovalPurpose: 'Checker settings', text: 'The plan check stalled. Change settings?', options: ['Change settings'],
      }, caller);
+     const stalled = await askStalled();
      assert(stalled.kind === 'completed' && stalled.value.ok, JSON.stringify(stalled));
      const proposal = {
-       askId: 'check-ask', requestId: 'retry-check',
+       askId: 'check-ask', todoId: 'check-plan', replaces: stalled.value.question.id, requestId: 'retry-check',
        values: [{ pack: 'model-routing', scope: { kind: 'global', key: '' }, key: 'effort',
          value: { default: 'medium', raise: true, never: [] } }],
      };
-     const proposed = await invokeOperation(original, 'pack.preferences.ask', proposal, caller);
+     const propose = (requestId: string) =>
+       invokeOperation(original, 'pack.preferences.ask', { ...proposal, requestId }, caller);
+     const proposed = await propose(proposal.requestId);
+     assert.deepEqual(await propose(proposal.requestId), proposed);
+     const duplicate = await propose('second-responder');
+     assert(duplicate.kind === 'completed' && !duplicate.value.ok);
+     const late = await askStalled();
+     assert(late.kind === 'completed' && !late.value.ok, JSON.stringify(late));
      assert(proposed.kind === 'completed' && proposed.value.ok, JSON.stringify(proposed));
      const { questionId } = proposed.value;
      const open = () => neo!.todos.openSessionQuestions(root).map(q => q.id);
@@ -431,6 +439,16 @@ try{
      assert.deepEqual(after, []);
      assert.equal(starts.length, 2);
      assert.equal(neo.todos.getQuestion(stalled.value.question.id)?.replacedBy, questionId);
+     const declined = await invokeOperation(original, 'pack.preferences.ask', {
+       todoId: 'check-plan', requestId: 'keep-check', values: proposal.values,
+     }, caller);
+     assert(declined.kind === 'completed' && declined.value.ok, JSON.stringify(declined));
+     assert((await rpc('neo.question.answer', {
+       questionId: declined.value.questionId, answer: 'Keep current settings',
+     })).ok);
+     assert.equal(starts.length, 2);
+     assert.deepEqual(open(), []);
+     evidence.planSettings = { before, after, retries: starts.length - 1 };
    } else assert.deepEqual(await recheck('Lost dispatch'), { accepted: true });
    const second = await attempt();
    assert.equal(second.n, 2);

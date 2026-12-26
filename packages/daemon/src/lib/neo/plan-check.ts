@@ -102,11 +102,12 @@ export function createNeoPlanChecker(
   packs: NeoTodoRunnerDeps['packs']
 ) {
   return (superpipe({})('neo.plan.check') as PipelineAPI)
-    .input(['todoId', 'now', 'reason', 'sessionId'])
+    .input(['todoId', 'now', 'reason', 'sessionId', 'expectedAttempt'])
     .pipe(
-      async (todoId: string, sessionId?: string) => {
+      async (todoId: string, sessionId?: string, expectedAttempt?: string) => {
         const facts = await store.read('planCheckFacts', todoId, sessionId);
-        if (!facts) return { reason: unavailable };
+        if (!facts || (expectedAttempt && currentPlanAttempt(facts)?.id !== expectedAttempt))
+          return { reason: unavailable };
         const { todo } = facts;
         const policy = breakdownPolicy(todo, packs());
         const ready = facts.steps.length && (await policy?.ready(todo));
@@ -114,7 +115,7 @@ export function createNeoPlanChecker(
           return { reason: unavailable };
         return { value: facts };
       },
-      ['todoId', 'sessionId'],
+      ['todoId', 'sessionId', 'expectedAttempt'],
       'result:check'
     )
     .pipe(() => crypto.randomUUID(), 'check', 'id')
@@ -224,7 +225,7 @@ export function createNeoPlanChecker(
             since: terminal.at ?? terminal.startedAt,
             facts: {
               wakeKey: terminal.id,
-              text: `plan_check_${terminal.outcome === 'fail' ? 'failed' : 'silent'}: ${todo.title} (${todo.id}). ${terminal.notes ?? ''} For a transient failure, retry with neo.plan.recheck.`,
+              text: `plan_check_${terminal.outcome === 'fail' ? 'failed' : 'silent'}: ${todo.title} (${todo.id}). ${terminal.notes ?? ''} For a settings change, use pack.preferences.ask with this todoId. Applying it retries the check. For a transient failure, retry with neo.plan.recheck.`,
             },
           });
         return { accepted: false, reason: refusal };
@@ -236,6 +237,7 @@ export function createNeoPlanChecker(
     todoId: string,
     now: number,
     reason?: string,
-    sessionId?: string
+    sessionId?: string,
+    expectedAttempt?: string
   ) => Promise<{ accepted: true } | { accepted: false; reason: string }>;
 }
