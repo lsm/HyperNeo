@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { CustomEndpointConfig } from '@hyperneo/shared';
+import { CustomEndpointProvider } from '../../../../src/lib/providers/custom-endpoint-provider.ts';
 import { ProviderRegistry } from '../../../../src/lib/providers/registry.ts';
 
 const models = { data: [{ id: 'one' }] };
@@ -82,5 +84,37 @@ describe('ProviderRegistry.checkKey', () => {
       'unknown'
     );
     expect(request).not.toHaveBeenCalled();
+  });
+});
+
+describe('Custom endpoint key check', () => {
+  const config: CustomEndpointConfig = {
+    id: 'proof',
+    name: 'Proof Endpoint',
+    type: 'anthropic-messages',
+    baseUrl: 'https://custom.example.test/v1',
+    apiKey: 'stored-key',
+    models: [
+      {
+        id: 'proof-model',
+        capabilities: { toolUse: false, vision: false, maxContextTokens: 32_000 },
+      },
+    ],
+    defaultModelId: 'proof-model',
+  };
+
+  it('withholds the typed key from a public model list', async () => {
+    const registry = new ProviderRegistry();
+    const provider = new CustomEndpointProvider(config);
+    registry.register(provider);
+    const request = vi.fn(async () => Response.json(models));
+    vi.stubGlobal('fetch', request);
+    expect(await registry.checkKey({ providerId: provider.id, apiKey: 'candidate' })).toBe(
+      'unknown'
+    );
+    expect(request).toHaveBeenCalledExactlyOnceWith(
+      'https://custom.example.test/v1/models',
+      expect.not.objectContaining({ headers: expect.anything() })
+    );
   });
 });

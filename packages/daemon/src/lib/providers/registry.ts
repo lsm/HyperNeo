@@ -107,7 +107,7 @@ export async function resolveAvailableQueryProvider(
 export class ProviderRegistry {
   async checkKey(candidate: import('./provider-key-check.ts').KeyCandidate) {
     const { checkProviderKey } = await import('./provider-key-check.ts');
-    return checkProviderKey(candidate);
+    return checkProviderKey(candidate, this.get(candidate.providerId));
   }
 
   private providers = new Map<ProviderId, Provider>();

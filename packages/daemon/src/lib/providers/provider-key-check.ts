@@ -1,3 +1,6 @@
+import type { Provider } from '@hyperneo/shared/provider';
+import { CustomEndpointProvider } from './custom-endpoint-provider.ts';
+import { buildModelListUrl } from './shared/model-list.ts';
 import superpipe from 'superpipe';
 import { z } from 'zod';
 import { CommandCodeProvider } from './command-code-provider.ts';
@@ -16,11 +19,12 @@ type Probe = {
   headers: Record<string, string>;
   method?: 'POST';
   success: z.ZodType;
+  requireChallenge?: boolean;
 };
 
 const models = z.object({ data: z.array(z.object({ id: z.string() })) });
 
-function keyProbe({ providerId, apiKey, region }: KeyCandidate): Probe | null {
+function keyProbe({ providerId, apiKey, region }: KeyCandidate, provider?: Provider): Probe | null {
   if (!apiKey.trim()) return null;
   const headers = { Authorization: `Bearer ${apiKey}` };
   switch (providerId) {
@@ -82,21 +86,40 @@ function keyProbe({ providerId, apiKey, region }: KeyCandidate): Probe | null {
         headers,
         success: z.object({ name: z.string() }).or(z.object({ email: z.string() })),
       };
-    default:
-      return null;
+    default: {
+      if (!(provider instanceof CustomEndpointProvider)) return null;
+      const { baseUrl } = provider.getConfig();
+      const type = provider.getType();
+      const url = buildModelListUrl(baseUrl, type);
+      if (new URL(url).protocol !== 'https:') return null;
+      return {
+        url,
+        headers:
+          type === 'anthropic-messages'
+            ? { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' }
+            : headers,
+        success: type === 'ollama-native' ? z.object({ models: z.array(z.object({})) }) : models,
+        requireChallenge: true,
+      };
+    }
   }
 }
 
 async function requestVerdict(probe: Probe | null): Promise<Verdict> {
   if (!probe) return 'unknown';
   try {
-    const response = await fetch(probe.url, {
+    const options: RequestInit = {
       method: probe.method ?? 'GET',
-      headers: probe.headers,
       redirect: 'error',
       cache: 'no-store',
       signal: AbortSignal.timeout(10_000),
-    });
+    };
+    if (probe.requireChallenge) {
+      const anonymous = await fetch(probe.url, options);
+      await anonymous.body?.cancel();
+      if (anonymous.status !== 401 && anonymous.status !== 403) return 'unknown';
+    }
+    const response = await fetch(probe.url, { ...options, headers: probe.headers });
     if (response.status === 401 || response.status === 403) return 'refused';
     if (!response.ok) return 'unknown';
     const body: unknown = await response.json();
@@ -108,12 +131,15 @@ async function requestVerdict(probe: Probe | null): Promise<Verdict> {
 }
 
 const runCheck = superpipe()('check-provider-key')
-  .input(['candidate'])
-  .pipe(keyProbe, 'candidate', 'probe')
+  .input(['candidate', 'provider'])
+  .pipe(keyProbe, ['candidate', 'provider'], 'probe')
   .pipe(requestVerdict, 'probe', 'verdict')
   .endAsync('verdict');
 
-export async function checkProviderKey(candidate: KeyCandidate): Promise<Verdict> {
-  const result = await runCheck(candidate);
+export async function checkProviderKey(
+  candidate: KeyCandidate,
+  provider?: Provider
+): Promise<Verdict> {
+  const result = await runCheck(candidate, provider);
   return result === 'accepted' || result === 'refused' ? result : 'unknown';
 }

@@ -7,7 +7,12 @@ bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-directory \
   .claude/skills/verify/provider-model-discovery.ts
 ```
 
-For Claude, confirm the three verdicts for a model list, HTTP 401 and HTTP 503.
+Inspect `provider-key-check.json` for six fresh requests per provider across
+nine built-ins and one custom HTTPS endpoint. Confirm acceptance, refusals
+for 401 and 403, unknown for 500 and timeout, then a fresh acceptance.
+The custom endpoint also challenges anonymous reads before each key is sent.
+Provider records and auth status must stay unchanged.
+
 After two reads through Settings' model list RPC, the daemon has a warm cache.
 The helper calls the internal registry check directly because there is no save
 option yet. Only the replacement key receives a 403. For each of the five
