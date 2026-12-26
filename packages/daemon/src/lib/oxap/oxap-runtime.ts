@@ -1,6 +1,7 @@
 import { isAbsolute } from 'node:path';
 import { generateUUID, type ProviderRecord, type Session } from '@hyperneo/shared';
 import {
+  deepSeekThinking,
   isDeepSeekHarness,
   isOxapHarness,
   type OxapChoiceCatalog,
@@ -51,8 +52,8 @@ function openPlan(
   const reasoning =
     harness === 'oxap-codex'
       ? savedOxapCodexReasoning(model, thinkingLevel)
-      : isDeepSeekHarness(harness)
-        ? thinkingLevel
+      : isDeepSeekHarness(harness) && thinkingLevel
+        ? deepSeekThinking(thinkingLevel)
         : undefined;
   return {
     ...input,
