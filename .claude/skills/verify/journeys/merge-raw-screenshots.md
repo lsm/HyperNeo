@@ -37,3 +37,7 @@ Run `coding-daemon-merge-sweep.ts merge-signoff compose` through proof-run.sh.
 Without a UI label, a pinned Greeting.kt containing `@Composable` outside UI
 directories must leave zero cards and zero merges. A Kotlin data class alone
 must allow the text card and one synthetic merge after approval.
+
+Run the [review card admission journey](ui-card-decision-admission.md) too.
+For a deleted Compose file, both inline and paginated file lists must lead
+to a base revision lookup and a screenshot request with no open card.

@@ -420,6 +420,7 @@ if [ "$*" = "pr view ${url} --json body,files,labels,changedFiles,headRefOid,bas
   exec cat "${pr}"
 fi
 case "$*" in
+  *CodingMergeFiles*) exec cat "${pr}.pages" ;;
   *CodingCompose*"${'b'.repeat(40)}:Greeting.kt"*)
     echo '{"data":{"repository":{"f0":{"text":"@Composable fun Greeting() {}","isTruncated":false}}}}'
     exit 0 ;;
@@ -430,12 +431,16 @@ exit 1
     const review = { ...input, text: 'Please review the changes', nonApprovalPurpose: 'Change review' };
     const rejected = await rpc('neo.question.ask', review);
     assert.match(rejected.reason ?? '', /ui_screenshots_required/);
-    writeFileSync(pr, JSON.stringify({
-      files: [{ path: 'Greeting.kt', changeType: 'DELETED' }], changedFiles: 1,
-      headRefOid: 'a'.repeat(40), baseRefOid: 'b'.repeat(40),
-    }));
-    const removed = await rpc('neo.question.ask', review);
-    assert.match(removed.reason ?? '', /ui_screenshots_required/, JSON.stringify(removed));
+    const revision = { headRefOid: 'a'.repeat(40), baseRefOid: 'b'.repeat(40) };
+    const nodes = [{ path: 'Greeting.kt', changeType: 'DELETED' }];
+    writeFileSync(pr + '.pages', JSON.stringify([{ data: { repository: { pullRequest: {
+      ...revision, files: { nodes, pageInfo: { hasNextPage: false, endCursor: null } },
+    } } } }]));
+    for (const listed of [nodes, []]) {
+      writeFileSync(pr, JSON.stringify({ ...revision, files: listed, changedFiles: 1 }));
+      const removed = await rpc('neo.question.ask', review);
+      assert.match(removed.reason ?? '', /ui_screenshots_required/, JSON.stringify(removed));
+    }
     writeFileSync(pr, JSON.stringify({ files, changedFiles: 1 }));
     const directReview = {
       askId: 'ask', kind: 'choice', options: input.options, retireWhen: check, nonApprovalPurpose: 'Visual feedback',
@@ -473,7 +478,7 @@ exit 1
     writeFileSync(pr, JSON.stringify({ files, changedFiles: 1, body: '![View](https://example.org/view.png)' }));
     const accepted = await rpc('neo.question.ask', review);
     assert.equal(accepted.question?.state, 'open', JSON.stringify(accepted));
-    console.log(`PASS: 1 decision opened and was answered, ${4 + leadIns.length} UI reviews refused, 1 UI review opened with a screenshot.`);
+    console.log(`PASS: 1 decision opened and was answered, ${5 + leadIns.length} UI reviews refused, 1 UI review opened with a screenshot.`);
   } else if (process.argv.includes('--merge-card')) {
     const url = 'https://github.com/example/project/pull/78';
     const head = 'a'.repeat(40);

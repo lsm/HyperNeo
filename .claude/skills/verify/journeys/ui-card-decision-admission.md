@@ -7,7 +7,7 @@ bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-directory .clau
 ```
 
 The fixture gives a todo a PR whose stubbed metadata includes a changed view.
-Through the question RPC, verify that seven review requests leave no cards
+Through the question RPC, verify that nine review requests leave no cards
 without screenshots. They identify the UI through changed PR files, the
 request, or the supporting document. The requests cover polite lead-ins,
 imperatives after a comma, and full-width punctuation. A decision about when to

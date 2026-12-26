@@ -192,20 +192,22 @@ export async function checkUiCard(
         changedFiles: z.number().int().nonnegative().optional(),
         headRefOid: z.string().optional(),
         baseRefOid: z.string().optional(),
-        files: z.array(z.object({ path: z.string() })).optional(),
+        files: z
+          .array(z.object({ path: z.string(), changeType: z.string().optional() }))
+          .optional(),
         labels: z.array(z.object({ name: z.string() })).optional(),
       })
       .parse(result.data);
     if (hasScreenshotLink(pr.body)) return null;
-    let files = pr.files?.map((file) => file.path) ?? [];
+    let nodes = pr.files ?? [];
+    let files = nodes.map((file) => file.path);
     if (pr.changedFiles !== undefined && new Set(files).size !== pr.changedFiles) {
       const pages = await read(codingPrFileArgs(target), 'graphql');
       if (!pages.ok) throw Object.assign(new Error(pages.error), pages);
       const data = CodingPrFilePages.parse(pages.data);
       const { headRefOid, baseRefOid } = pr;
-      files = data.flatMap((page) =>
-        page.data.repository.pullRequest.files.nodes.map((file) => file.path)
-      );
+      nodes = data.flatMap((page) => page.data.repository.pullRequest.files.nodes);
+      files = nodes.map((file) => file.path);
       if (
         !headRefOid ||
         !baseRefOid ||
@@ -217,7 +219,14 @@ export async function checkUiCard(
     }
     if (
       missingScreenshots({ files, labels: pr.labels?.map((label) => label.name) }) ||
-      (await hasComposeUi(target, files, pr.headRefOid, read))
+      (await hasComposeUi(
+        target,
+        files,
+        pr.headRefOid,
+        read,
+        nodes.filter((file) => file.changeType === 'DELETED').map((file) => file.path),
+        pr.baseRefOid
+      ))
     )
       return screenshotReason;
   }
