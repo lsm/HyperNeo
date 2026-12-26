@@ -16,6 +16,7 @@ import {
   deleteProvider,
   listProviderAuthStatus,
   listProviders,
+  updateProvider,
 } from '../lib/api-helpers.ts';
 import { connectionManager } from '../lib/connection-manager.ts';
 import { t } from '../lib/i18n/index.ts';
@@ -99,8 +100,24 @@ function ProviderDetail({ entry, back }: { entry: Entry; back: () => void }) {
   const link = connectionManager.getKeyConnection();
   const { providerId, displayName } = entry;
   const remoteChatGPT = preset?.providerId === 'anthropic-codex' && !link?.local;
+  const signal = link?.signal;
+  const disabledId = record?.state === 'off' ? record.id : undefined;
+  const finishSignIn = useCallback(async () => {
+    if (!disabledId) return back();
+    setBusy(true);
+    try {
+      if (!signal || signal.aborted) return setError(t('providers.reconnect'));
+      const result = await updateProvider(disabledId, { isEnabled: true });
+      if (!result.success) return setError(t('providers.failed'));
+      back();
+    } catch {
+      setError(t('providers.failed'));
+    } finally {
+      setBusy(false);
+    }
+  }, [disabledId, back, signal]);
   const login = useProviderSignIn({
-    onComplete: back,
+    onComplete: finishSignIn,
     onStarted: async () => {
       if (record || providerId === 'anthropic') return;
       if (!link || link.signal.aborted) throw new Error(t('providers.reconnect'));

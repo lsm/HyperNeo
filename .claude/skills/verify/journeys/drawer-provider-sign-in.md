@@ -17,4 +17,8 @@ callback, provider writes and change events. Never open an external login page.
    Open ChatGPT. Expect guidance to use the computer running HyperNeo, no
    sign-in button and zero login calls.
 
+5. Start with disabled Copilot and ChatGPT records. Cancel each sign-in and
+   check that both stay Off. Complete each synthetic sign-in. Expect one
+   enable update per original record, no creates and two Ready rows.
+
 Capture the list, both code screens and both ChatGPT screens.
