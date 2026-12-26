@@ -1052,7 +1052,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
   const needsPlan = (detail: string) => ({ reason: reject('todo_required', detail, true) });
   const deps = {
     adapters: currentAdapters,
-    refreshAdapters: saved.check,
+    refreshAdapters: saved.refresh,
     availableModels: readAvailableModels,
     provider: (id: string) => getProviderRegistry().get(id),
     health: health.read,
@@ -1359,7 +1359,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     after: number,
     cursor?: WorkTurnPage['nextCursor']
   ) => {
-    await saved.check();
+    await saved.refresh();
     for (const adapter of [...adapters, ...copilot(), ...desktopHistory()]) {
       const page = await adapter.readTurns?.(sessionId, around, before, after, cursor);
       if (page) return page;
@@ -1412,7 +1412,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
             adapter: input.adapter,
             marker: input.marker,
           });
-        await saved.check();
+        await saved.refresh();
         return (
           [...adapters, ...copilot()]
             .find((adapter) => adapter.id === input.adapter)
