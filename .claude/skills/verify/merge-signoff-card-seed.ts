@@ -60,13 +60,17 @@ try {
     '![Logo](' + root + '/missing.png)',
     'Agent: synthetic',
   ].join('\n');
-  const request = (description: string) => askMergeSignoff(db, url, {
+  const request = (description: string, path = 'App/Views/Home.swift') => askMergeSignoff(db, url, {
     ok: true, body: description, head, state: 'OPEN', draft: false, mergeable: 'MERGEABLE', passingCommitStatus: true,
     requiredCi: { head, green: true, count: 3 }, threads: { head, unresolved: 0 },
-    reviews: [], files: ['App/Views/Home.swift'], labels: ['human-merge'],
+    reviews: [], files: [path], labels: ['human-merge'],
   }, { mergePolicy: 'review_bot' });
   for (const description of ['', '![Before](' + root + '/old.png)', body]) {
     assert.equal(await request(description), 'screenshots');
+    assert.equal(store.listQuestions(ask.id).length, 0);
+  }
+  for (const path of ['app/src/main/java/app/ui/Home.kt', 'app/src/main/res/layout/home.xml']) {
+    assert.equal(await request('', path), 'screenshots');
     assert.equal(store.listQuestions(ask.id).length, 0);
   }
   writeFileSync(run + '/recovered', '');
@@ -80,12 +84,14 @@ try {
     .run(JSON.stringify(legacy.artifacts?.slice(0, 1)), JSON.stringify({
       ...legacy.retireWhen, params: { urls: [url], head },
     }), legacy.id);
-  assert.equal(await request(body), true);
+  const blob = root.replace('/raw/', '/blob/');
+  const links = body.replace(/\| <img.*\|/, `| [Before](${blob}/old.png?raw=true) | [After](${blob}/new.png?raw=true) |`);
+  assert.equal(await request(links, 'app/src/main/java/app/ui/Home.kt'), true);
   assert.equal(store.getQuestion(legacy.id)?.state, 'retired');
   const [card] = store.listQuestions(ask.id).filter(q => q.state === 'open');
   assert.deepEqual(card.artifacts?.map(file => file.title), ['Before — old.png', 'After — new.png']);
   assert.equal(await refreshMergePreview(db, url, head, body), false);
-  console.log('Missing, single or unreadable screenshots: 0 cards. Recovered: 1 card, 2 attachments.');
+  console.log('Swift, Android UI and layout without screenshots: 0 cards. Plain links: 1 card, 2 attachments.');
   assert.equal(store.listQuestions(ask.id).filter(q => q.state === 'open').length, 1);
   assert.equal(card.document, 'Improve contrast on the Save button.\nVerified: Checked both layouts.');
   writeFileSync(`${run}/evidence/merge-signoff-card.json`, JSON.stringify({ questionId: card.id, url }, null, 2));

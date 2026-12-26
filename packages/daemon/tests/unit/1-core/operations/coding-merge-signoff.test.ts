@@ -52,6 +52,45 @@ describe('the coding merge sign-off card', () => {
     expect(held('AppTests/Views/Home.swift')).toBe(false);
   });
 
+  test('requires screenshots for Android views and visual resources', () => {
+    const held = (file: string) =>
+      !codingMergeNeedsOnlySignoff({ ...facts, files: ['app/src/' + file] }, policy);
+    for (const path of [
+      'main/java/app/ui/Composer.kt',
+      'main/kotlin/app/HomeScreen.kt',
+      'main/java/app/MainActivity.java',
+      'main/java/app/SearchFragment.kt',
+      'main/res/layout-land/home.xml',
+      'main/res/values-night/colors.xml',
+      'main/res/drawable-xhdpi/icon.png',
+      'main/res/values/strings.xml',
+    ])
+      expect(held(path)).toBe(true);
+    for (const path of [
+      'test/java/ui/HomeScreen.kt',
+      'androidTest/java/ui/Composer.kt',
+      'main/java/app/Store.kt',
+      'main/res/raw/config.json',
+    ])
+      expect(held(path)).toBe(false);
+  });
+
+  test('plain comparison links become preview inputs in table order', () => {
+    const root = `https://github.com/o/r/blob/${head}`;
+    const body = [
+      '| Draft | Before | After |',
+      '| --- | --- | --- |',
+      `| One | [Before](${root}/old.png?raw=true) | [After](${root}/new.png?raw=true) |`,
+      `| Two | [Before](${root}/old2.png?raw=true) | [After](${root}/new2.png?raw=true) |`,
+    ].join('\n');
+    expect(signoffImages(url, body, 'comparison')).toEqual([
+      { sha: head, path: 'old.png', label: 'Before' },
+      { sha: head, path: 'new.png', label: 'After' },
+      { sha: head, path: 'old2.png', label: 'Before' },
+      { sha: head, path: 'new2.png', label: 'After' },
+    ]);
+  });
+
   test('reads raw screenshots at a separate asset commit in table order', () => {
     const sha = 'b'.repeat(40);
     const root = `https://github.com/o/r/raw/${sha}`;
