@@ -601,3 +601,90 @@ describe('GitHub polling pagination', () => {
     expect(result.asked).toEqual(ALL);
   });
 });
+
+describe('GitHub polling cursor cleanup', () => {
+  const GONE = 'acme/widgets@gone';
+  const SEVEN = 'acme/widgets@sha7:acme/widgets:page:9';
+
+  test('drops the marks of heads and pull requests it no longer tracks', async () => {
+    const result = await poll(
+      {},
+      {
+        checkRunHeadLastSeenAt: { [GONE]: 1 },
+        checkRunHeadPendingLastSeenAt: { [GONE]: 1 },
+        checkRunEtags: { [`${GONE}:acme/widgets:page:1`]: 'old', [SEVEN]: 'old' },
+        mergeConflictEtags: { 99: 'old' },
+        reviewEtags: { 99: 'old' },
+        reactionEtags: { 99: 'old' },
+      }
+    );
+
+    expect(result.cursor.checkRunHeadLastSeenAt).not.toHaveProperty([GONE]);
+    expect(result.cursor.checkRunHeadPendingLastSeenAt).not.toHaveProperty([GONE]);
+    expect(result.cursor.checkRunEtags).not.toHaveProperty([`${GONE}:acme/widgets:page:1`]);
+    expect(result.cursor.checkRunEtags).toHaveProperty([SEVEN]);
+    expect(result.cursor.mergeConflictEtags).not.toHaveProperty('99');
+    expect(result.cursor.reviewEtags).not.toHaveProperty('99');
+    expect(result.cursor.reactionEtags).not.toHaveProperty('99');
+  });
+
+  test.each([
+    ['closes', 'closed', 'sha7'],
+    ['moves to a new head', 'open', 'sha9'],
+  ])('forgets the old head of a pull request that %s', async (_label, state, sha) => {
+    const row = {
+      number: 7,
+      state,
+      updated_at: '2026-02-01T00:00:00Z',
+      head: { sha, repo: { full_name: 'acme/widgets' } },
+    };
+    const result = await poll({ pulls: { body: [row] } });
+
+    expect(result.asked).not.toContain(URLS.checks7);
+    expect(result.cursor.checkRunEtags).not.toHaveProperty([SEVEN]);
+    expect(result.cursor.recentPullRequestHeadShas?.[7]).toBe(
+      state === 'open' ? 'sha9' : undefined
+    );
+  });
+});
+
+describe('GitHub repository webhook writes', () => {
+  const config =
+    '"config":{"url":"https://example.com/hook","content_type":"json","secret":"s3","insecure_ssl":"0"}}';
+
+  test.each([
+    ['createRemoteWebhook', ['acme', 'widgets'], 'POST', '/hooks', '{"name":"web",'],
+    [
+      'updateRemoteWebhook',
+      [{ owner: 'acme', repo: 'widgets', webhookRemoteId: 5 }],
+      'PATCH',
+      '/hooks/5',
+      '{',
+    ],
+  ])('%s sends its method, path and body', async (name, target, method, path, start) => {
+    const db = new BunDatabase(':memory:');
+    runMigrations(db, () => {});
+    createTables(db);
+    const sent: Array<{ url: string; method?: string; body: string }> = [];
+    const extension = new GitHubEventExtension(db, 'token', {
+      fetchImpl: (async (input: string | URL | Request, init?: RequestInit) => {
+        sent.push({ url: String(input), method: init?.method, body: String(init?.body) });
+        return new Response('{"id":5}');
+      }) as typeof fetch,
+    });
+    const writes = extension.webhooks as unknown as Record<
+      string,
+      (...args: unknown[]) => Promise<unknown>
+    >;
+
+    await expect(
+      writes[name].call(writes, ...target, 'https://example.com/hook', 's3')
+    ).resolves.toEqual({ id: 5 });
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0].url).toBe(`${BASE}${path}`);
+    expect(sent[0].method).toBe(method);
+    expect(sent[0].body.startsWith(`${start}"active":true,"events":[`)).toBe(true);
+    expect(sent[0].body.endsWith(`],${config}`)).toBe(true);
+  });
+});
