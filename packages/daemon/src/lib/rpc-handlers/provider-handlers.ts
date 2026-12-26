@@ -49,12 +49,17 @@ function resolveProviderState(
 ): ProviderState {
   if (!record.isEnabled) return 'off';
   if (record.needsLoginAt != null) return 'needs_sign_in';
-  const kind = failureKind ?? auth?.errorKind;
   const method = auth?.method ?? record.authType;
-  if (kind === 'credential') return method === 'oauth' ? 'needs_sign_in' : 'refused';
-  if (kind === 'transient' || probeFailed) return 'unreachable';
+  if (failureKind === 'credential' || auth?.errorKind === 'credential') {
+    return method === 'oauth' ? 'needs_sign_in' : 'refused';
+  }
+  if (failureKind === 'transient' || auth?.errorKind === 'transient' || probeFailed) {
+    return 'unreachable';
+  }
   if (record.healthStatus === 'unhealthy') return 'unreachable';
-  if (record.authType === 'none') return available ? 'ready' : 'unreachable';
+  if (record.authType === 'none' || record.providerId === 'ollama') {
+    return available ? 'ready' : 'unreachable';
+  }
   if (!available && !auth?.isAuthenticated && !auth?.needsRefresh) return 'needs_sign_in';
   return 'ready';
 }

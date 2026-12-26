@@ -150,6 +150,7 @@ const fixtures: Fixture[] = [
   {
     providerId: 'ollama-cloud',
     displayName: 'Ollama Cloud',
+    failure: { errorKind: 'transient', message: 'Provider returned no models' },
     authType: 'api_key',
     available: true,
     state: 'refused',
