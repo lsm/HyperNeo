@@ -1,6 +1,8 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/preact';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { artifactPreviewStack, closeArtifactPreview } from '../../../lib/artifact-preview-store.ts';
 import { connectionState } from '../../../lib/state.ts';
+import { readArtifactPreview } from '../../../lib/artifact-preview-client.ts';
 import { ArtifactCards } from '../ArtifactCards.tsx';
 
 vi.mock('../../../lib/connection-manager.ts', () => ({
@@ -8,10 +10,10 @@ vi.mock('../../../lib/connection-manager.ts', () => ({
 }));
 vi.mock('../../../lib/artifact-preview-client.ts', async (original) => ({
   ...(await original<typeof import('../../../lib/artifact-preview-client.ts')>()),
-  readArtifactPreview: async (_hub: unknown, id: string) => ({
+  readArtifactPreview: vi.fn(async (_hub: unknown, id: string) => ({
     state: 'ready',
     image: new Blob([id]),
-  }),
+  })),
 }));
 
 const before = {
@@ -43,6 +45,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  closeArtifactPreview();
+  vi.clearAllMocks();
   vi.unstubAllGlobals();
   connectionState.value = previous;
 });
@@ -107,4 +111,21 @@ it('loads only added images and releases only removed images', async () => {
   expect(URL.revokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:photo-1');
   unmount();
   expect(URL.revokeObjectURL).toHaveBeenCalledTimes(2);
+});
+
+it('reads large images only when their gallery page opens', async () => {
+  render(<ArtifactCards artifacts={[{ ...before, byteLength: 32 * 1024 * 1024 }, after]} />);
+  fireEvent.click(await screen.findByAltText('After'));
+  expect(readArtifactPreview).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('dialog', { name: 'After' }).textContent).toContain('2 / 2');
+  fireEvent.keyDown(document, { key: 'ArrowLeft' });
+  expect(await screen.findByAltText('Before')).toBeTruthy();
+  expect(readArtifactPreview).toHaveBeenCalledTimes(2);
+});
+
+it('keeps the original file preview accessible after the thumbnail loads', async () => {
+  render(<ArtifactCards artifacts={[before]} />);
+  await screen.findByAltText('Before');
+  fireEvent.click(screen.getByRole('button', { name: 'Open preview: Before' }));
+  expect(artifactPreviewStack.value.at(-1)).toEqual({ kind: 'artifact', artifactId: 'a' });
 });
