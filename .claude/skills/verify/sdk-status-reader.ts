@@ -1,3 +1,4 @@
+import { readLocalCredential } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, writeFile, stat } from 'node:fs/promises';
@@ -18,7 +19,8 @@ await mkdir(join(run, 'evidence'), { recursive: true });
 const app = await createDaemonApp({ config: { ...getConfig({ host: '127.0.0.1', dbPath: join(run, 'data/daemon.db'), workspaceRoot: run }), sqlQueryObservability: { slowThresholdMs: 250, summaryIntervalMs: 300000, maxQueryGroups: 500, summaryQueryLimit: 10 }, port: 0, disableWorktrees: true, disableGoalProcessing: true }, standalone: false, verbose: false });
 const url = `ws://127.0.0.1:${app.server.port}/ws`;
 assert.notEqual(app.server.port, 8399);
-const ws = new WebSocket(url);
+const headers = { authorization: `Bearer ${await readLocalCredential()}` };
+const ws = new WebSocket(url, { headers } as unknown as string[]);
 const pending = new Map<string, { resolve(value: unknown): void; reject(error: Error): void }>();
 ws.onmessage = ({ data }) => { const reply = JSON.parse(String(data)); const id = reply.requestId ?? reply.id; const p = pending.get(id); if (!p) return; pending.delete(id); reply.error ? p.reject(new Error(JSON.stringify(reply.error))) : p.resolve(reply.data); };
 await new Promise<void>((resolve, reject) => { ws.onopen = () => resolve(); ws.onerror = () => reject(new Error('RPC socket failed')); });
@@ -86,7 +88,7 @@ try {
     } });
   }) as typeof raw.prepare;
   console.log('Synthetic corpus ready', JSON.stringify(evidence.beforeBodies));
-  probe = spawn('bun', ['-e', `import {Database} from ${JSON.stringify(new URL('../../../packages/daemon/src/storage/sqlite-compat.ts', import.meta.url).href)}; const db=new Database(${JSON.stringify(join(run,'data/daemon.db'))});db.exec('PRAGMA busy_timeout=1000;PRAGMA wal_autocheckpoint=0');let writes=0;const ws=new WebSocket(${JSON.stringify(url)});let sent=0,at=0,stopped=false;const samples=[];const send=()=>{if(stopped){db.close();console.log(JSON.stringify({samples,writes}));ws.close();return;}db.exec('BEGIN IMMEDIATE;UPDATE sdk_status_probe_counter SET value=value+1');const until=performance.now()+20;while(performance.now()<until){}db.exec('COMMIT');writes++;at=performance.now();ws.send(JSON.stringify({id:String(++sent),method:'system.health',data:{},type:'REQ',sessionId:'global',version:'1.0.0',timestamp:new Date().toISOString()}));};ws.onopen=()=>{console.log('READY');send();};ws.onmessage=e=>{const r=JSON.parse(e.data);if((r.requestId??r.id)===String(sent)){if(r.error)throw new Error(JSON.stringify(r.error));samples.push(performance.now()-at);setTimeout(send,10);}};process.stdin.on('data',()=>{stopped=true;});setTimeout(()=>{process.exit(2);},60000).unref();`], { env: process.env, stdio: ['pipe', 'pipe', 'pipe'] });
+  probe = spawn('bun', ['-e', `import {Database} from ${JSON.stringify(new URL('../../../packages/daemon/src/storage/sqlite-compat.ts', import.meta.url).href)}; const db=new Database(${JSON.stringify(join(run,'data/daemon.db'))});db.exec('PRAGMA busy_timeout=1000;PRAGMA wal_autocheckpoint=0');let writes=0;const ws=new WebSocket(${JSON.stringify(url)},{headers:${JSON.stringify(headers)}});let sent=0,at=0,stopped=false;const samples=[];const send=()=>{if(stopped){db.close();console.log(JSON.stringify({samples,writes}));ws.close();return;}db.exec('BEGIN IMMEDIATE;UPDATE sdk_status_probe_counter SET value=value+1');const until=performance.now()+20;while(performance.now()<until){}db.exec('COMMIT');writes++;at=performance.now();ws.send(JSON.stringify({id:String(++sent),method:'system.health',data:{},type:'REQ',sessionId:'global',version:'1.0.0',timestamp:new Date().toISOString()}));};ws.onopen=()=>{console.log('READY');send();};ws.onmessage=e=>{const r=JSON.parse(e.data);if((r.requestId??r.id)===String(sent)){if(r.error)throw new Error(JSON.stringify(r.error));samples.push(performance.now()-at);setTimeout(send,10);}};process.stdin.on('data',()=>{stopped=true;});setTimeout(()=>{process.exit(2);},60000).unref();`], { env: process.env, stdio: ['pipe', 'pipe', 'pipe'] });
   probe.stdout!.on('data', (d) => { probeOutput += String(d); });
   probe.stderr!.on('data', (d) => { probeErrors += String(d); });
   const probeExit = new Promise((resolve, reject) => { probe!.once('exit', resolve); probe!.once('error', reject); });

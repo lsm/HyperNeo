@@ -1702,7 +1702,7 @@ export class SDKMessageRepository {
     status: SendStatus,
     uuid: string
   ): (SDKMessage & { dbId: string; timestamp: number }) | null {
-    const stmt = this.db.prepare(
+    return this.readOneMessage(
       hydrateSdkMessageBodies(
         `SELECT id, rowid AS body_seq, timestamp FROM sdk_messages
 	       WHERE session_id = ?
@@ -1711,14 +1711,9 @@ export class SDKMessageRepository {
 	       ORDER BY timestamp ASC, rowid ASC
 	       LIMIT 1`,
         'body_selection.timestamp ASC, body_selection.body_seq ASC'
-      )
+      ),
+      [sessionId, status, uuid]
     );
-    const row = stmt.get(sessionId, status, uuid) as {
-      id: string;
-      sdk_message: string;
-      timestamp: string;
-    } | null;
-    return row ? inflatePersistedMessage(row) : null;
   }
 
   getMessageByStatusAndDbId(
@@ -1726,13 +1721,16 @@ export class SDKMessageRepository {
     status: SendStatus,
     dbId: string
   ): (SDKMessage & { dbId: string; timestamp: number }) | null {
-    const row = this.db
-      .prepare(
-        hydrateSdkMessageBodies(`SELECT id, rowid AS body_seq, timestamp FROM sdk_messages
+    return this.readOneMessage(
+      hydrateSdkMessageBodies(`SELECT id, rowid AS body_seq, timestamp FROM sdk_messages
          WHERE session_id = ? AND send_status = ? AND id = ?
-         LIMIT 1`)
-      )
-      .get(sessionId, status, dbId) as {
+         LIMIT 1`),
+      [sessionId, status, dbId]
+    );
+  }
+
+  private readOneMessage(sql: string, params: string[]) {
+    const row = this.db.prepare(sql).get(...params) as {
       id: string;
       sdk_message: string;
       timestamp: string;

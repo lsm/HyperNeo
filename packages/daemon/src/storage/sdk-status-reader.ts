@@ -208,6 +208,44 @@ export function sdkReadLogMetadata(metadata: Record<string, unknown>, workerOper
   };
 }
 
+export function sdkReadOperation(args: SDKReadArgs | null): string {
+  return args
+    ? 'cardQuery' in args
+      ? 'card-search'
+      : 'query' in args
+        ? 'work-search'
+        : 'hyperneoTurnFacts' in args
+          ? 'hyperneo-turn-facts'
+          : 'hyperneoTurnEnds' in args
+            ? 'hyperneo-turn-ends'
+            : 'claudeRecords' in args
+              ? 'claude-records'
+              : 'codexSnapshot' in args
+                ? 'codex-snapshot'
+                : 'codexThreads' in args
+                  ? 'codex-threads'
+                  : 'copilotDesktop' in args
+                    ? 'copilot-desktop'
+                    : 'cursorDesktop' in args
+                      ? 'cursor-desktop'
+                      : 'turnVectors' in args
+                        ? 'turn-vectors'
+                        : 'neoMessageStatus' in args
+                          ? 'neo-message-status'
+                          : 'feed' in args
+                            ? 'message-feed'
+                            : 'page' in args
+                              ? 'sdk-page'
+                              : 'antigravityDesktop' in args
+                                ? 'antigravity-desktop'
+                                : 'antigravitySteps' in args
+                                  ? 'antigravity-steps'
+                                  : 'cursorStore' in args
+                                    ? 'cursor-store'
+                                    : 'sdk-status'
+    : 'close';
+}
+
 export class SDKStatusReader {
   private worker: Worker | null = null;
   private readonly ready = new WeakSet<Worker>();
@@ -442,41 +480,7 @@ export class SDKStatusReader {
           module: 'hyperneo:daemon:sqlite.worker',
           args: ['sqlite.worker.request'],
           metadata: {
-            operation: args
-              ? 'cardQuery' in args
-                ? 'card-search'
-                : 'query' in args
-                  ? 'work-search'
-                  : 'hyperneoTurnFacts' in args
-                    ? 'hyperneo-turn-facts'
-                    : 'hyperneoTurnEnds' in args
-                      ? 'hyperneo-turn-ends'
-                      : 'claudeRecords' in args
-                        ? 'claude-records'
-                        : 'codexSnapshot' in args
-                          ? 'codex-snapshot'
-                          : 'codexThreads' in args
-                            ? 'codex-threads'
-                            : 'copilotDesktop' in args
-                              ? 'copilot-desktop'
-                              : 'cursorDesktop' in args
-                                ? 'cursor-desktop'
-                                : 'turnVectors' in args
-                                  ? 'turn-vectors'
-                                  : 'neoMessageStatus' in args
-                                    ? 'neo-message-status'
-                                    : 'feed' in args
-                                      ? 'message-feed'
-                                      : 'page' in args
-                                        ? 'sdk-page'
-                                        : 'antigravityDesktop' in args
-                                          ? 'antigravity-desktop'
-                                          : 'antigravitySteps' in args
-                                            ? 'antigravity-steps'
-                                            : 'cursorStore' in args
-                                              ? 'cursor-store'
-                                              : 'sdk-status'
-              : 'close',
+            operation: sdkReadOperation(args),
             id,
             epoch,
             outcome: error ? 'error' : 'ok',

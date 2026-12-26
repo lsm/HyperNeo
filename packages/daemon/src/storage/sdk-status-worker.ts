@@ -23,6 +23,7 @@ import { loadExtensionSchemas } from '../lib/space-module-loader.ts';
 import { subscribeToStructuredLogs } from '../lib/logger.ts';
 import {
   projectSDKStatusPage,
+  sdkReadOperation,
   projectSDKStatusMessage,
   readSDKMessagePage,
   sdkReadLogMetadata,
@@ -148,41 +149,7 @@ worker.onmessage = ({ data }) => {
   const { id, epoch, args } = data,
     started = performance.now(),
     queueMs = Date.now() - data.sentAt;
-  workerOperation = args
-    ? 'cardQuery' in args
-      ? 'card-search'
-      : 'query' in args
-        ? 'work-search'
-        : 'hyperneoTurnFacts' in args
-          ? 'hyperneo-turn-facts'
-          : 'hyperneoTurnEnds' in args
-            ? 'hyperneo-turn-ends'
-            : 'claudeRecords' in args
-              ? 'claude-records'
-              : 'codexSnapshot' in args
-                ? 'codex-snapshot'
-                : 'codexThreads' in args
-                  ? 'codex-threads'
-                  : 'copilotDesktop' in args
-                    ? 'copilot-desktop'
-                    : 'cursorDesktop' in args
-                      ? 'cursor-desktop'
-                      : 'turnVectors' in args
-                        ? 'turn-vectors'
-                        : 'neoMessageStatus' in args
-                          ? 'neo-message-status'
-                          : 'feed' in args
-                            ? 'message-feed'
-                            : 'page' in args
-                              ? 'sdk-page'
-                              : 'antigravityDesktop' in args
-                                ? 'antigravity-desktop'
-                                : 'antigravitySteps' in args
-                                  ? 'antigravity-steps'
-                                  : 'cursorStore' in args
-                                    ? 'cursor-store'
-                                    : 'sdk-status'
-    : 'close';
+  workerOperation = sdkReadOperation(args);
   try {
     let result: SDKReadResult | null = null;
     if (!args) {
