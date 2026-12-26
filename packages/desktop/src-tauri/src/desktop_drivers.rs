@@ -1332,7 +1332,8 @@ impl Drivers {
                     }
                     let seen = arguments.as_ref().and_then(|args| args["window_id"].as_u64())
                         .and_then(|id| active.views.get(&id)).map(|(_, read)| read.clone()).unwrap_or_default();
-                    let effect = request.card_kind.map(commitment::Card::effect).or(request.effect);
+                    let effect = request.card_kind.map(commitment::Card::effect)
+                        .or(request.effect.filter(|_| class != "observe"));
                     let aims = request.approved_card.is_none();
                     let mut aim = None;
                     if let Some(args) = arguments.as_ref() {

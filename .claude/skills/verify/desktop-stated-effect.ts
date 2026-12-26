@@ -67,6 +67,12 @@ async function click(name: string, label: string, effect: string | undefined, ex
   if (expected) sent++;
   else refused++;
 }
+const read = (await worker.callTool({
+  name: 'get_window_state',
+  arguments: { pid: Number(pid), window_id: Number(windowId), effect: 'account' },
+})) as { content: { text: string }[] };
+assert.equal(JSON.parse(read.content[0].text).dispatched, true, read.content[0].text);
+
 await click('Submit without a stated effect', 'Submit', undefined, true);
 await click('Submit stated as payment', 'Submit', 'payment', false);
 await click('Delete stated as continue', 'Delete', 'continue', false);
