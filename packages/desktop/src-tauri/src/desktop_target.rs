@@ -299,13 +299,27 @@ pub(super) fn recorded_window(record: &super::tabs::Opened, id: Option<u32>) -> 
     )
 }
 
+fn empty_bundle(url: &CFURL) -> bool {
+    let Some(path) = url.to_path() else {
+        return false;
+    };
+    let contents = path.join("Contents");
+    if !matches!(contents.join("Info.plist").try_exists(), Ok(false)) {
+        return false;
+    }
+    match std::fs::read_dir(contents.join("MacOS")) {
+        Ok(mut entries) => entries.next().is_none(),
+        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+    }
+}
+
 fn resolve_launch(bundle: &str, urls: &CFArray<CFURL>, anchor: &SecRequirement) -> Value {
     let class = "launch";
     let refuse = |reason: &str| json!({"reason": reason, "class": class});
-    if urls.len() != 1 {
+    let mut candidates = urls.iter().filter(|url| !empty_bundle(url));
+    let (Some(url), None) = (candidates.next(), candidates.next()) else {
         return refuse("target_mismatch");
-    }
-    let url = urls.get(0).unwrap();
+    };
     let Ok(code) = SecStaticCode::from_path(&url, Flags::NONE) else {
         return refuse("target_unverified");
     };
