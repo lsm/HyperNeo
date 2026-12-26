@@ -46,6 +46,7 @@ try {
   await page.waitForTimeout(3000);
   for (const colorScheme of ['dark', 'light']) {
     await page.emulateMedia({ colorScheme });
+    await page.waitForTimeout(1500);
     await page.screenshot({ path: `${run}/evidence/${shot}-${colorScheme}.png` });
   }
   console.log(`${shot}: palette=${first} expected=${expected}`);
