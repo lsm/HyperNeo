@@ -74,7 +74,7 @@ try {
     latitude: 12.3456789,
     longitude: -11.223344,
     accuracyMeters: 9,
-    timestampMs: Date.now() - 1000,
+    timestampMs: Date.now() + 30000,
   };
   assert.deepEqual(await set(fix), { accepted: true });
   assert.deepEqual(await set({ ...fix, timestampMs: fix.timestampMs - 1 }), {
@@ -83,7 +83,10 @@ try {
   });
   let turns = 0;
   for (const inputMode of ['text', 'dictation', 'live_voice', 'text']) {
-    if (turns === 3) assert.deepEqual(await set(null), { accepted: true });
+    if (turns === 3) {
+      assert.deepEqual(await set(null), { accepted: true });
+      assert.deepEqual(await set(fix), { accepted: false, reason: 'stale' });
+    }
     const requestId = crypto.randomUUID();
     const receipt = await invoke('neo.message.send', {
       sessionId,

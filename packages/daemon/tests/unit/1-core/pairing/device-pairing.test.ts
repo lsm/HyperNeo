@@ -115,6 +115,13 @@ describe('device pairing', () => {
       expect(await set(tablet, null)).toEqual({ accepted: true });
       expect(await set(tablet, other)).toEqual({ accepted: false, reason: 'stale' });
       expect(await read()).toContain('latitude 11');
+      const resumed = { ...other, timestampMs: now - 1000 };
+      expect(await set(tablet, resumed)).toEqual({ accepted: true });
+      const ahead = { ...other, timestampMs: now + 30000 };
+      expect(await set(tablet, ahead)).toEqual({ accepted: true });
+      expect(await set(tablet, null)).toEqual({ accepted: true });
+      expect(await set(tablet, ahead)).toEqual({ accepted: false, reason: 'stale' });
+      expect(await read()).toContain('latitude 11');
       await call('device.revoke', { deviceId: first.body.deviceId }, door);
       expect(await read()).toBeNull();
       expect(await set(phone, null)).toEqual({ accepted: false, reason: 'not_paired' });
