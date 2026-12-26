@@ -9,7 +9,7 @@ import { prepareWorkerSandbox } from '../../../packages/daemon/src/lib/drivers/w
 import { workStartedSessionWrites } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
 import { strict as assert } from 'node:assert';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
@@ -122,11 +122,17 @@ try {
   await app.db.gateway.call(workStartedSessionWrites, 'recordStarted', { adapter: 'hyperneo', id: 'replacement' }, replaced, {
     startedBy: 'fixture', machine: hostname(), folder: replaced, harness: 'hyperneo',
   });
+  const claim = join(run, 'data/work/output-owners', basename(legacy.scratch) + '.scratch');
+  assert(existsSync(claim));
   await archiveOwner('replacement');
   await sweep();
   assert.equal(readFileSync(join(legacy.builds, 'before.o'), 'utf8'), 'before');
   assert.equal(readFileSync(join(legacy.scratch, 'after.o'), 'utf8'), 'after');
-  evidence.outputs = { removed: 2, preexistingKept: true, replacementKept: true, sharedKept: true, openKept: true, backupKept: true };
+  assert(existsSync(claim), 'replaced directory must retain its original receipt');
+  renameSync(legacy.scratch, join(run, 'retained'));
+  await sweep();
+  assert(!existsSync(claim), 'missing output left a stale receipt');
+  evidence.outputs = { removed: 2, staleReceiptRemoved: true, preexistingKept: true, replacementKept: true, sharedKept: true, openKept: true, backupKept: true };
 
 } finally {
   ws?.close();
