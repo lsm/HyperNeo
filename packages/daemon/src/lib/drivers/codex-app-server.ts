@@ -6,7 +6,6 @@ import WebSocket from 'ws';
 import { Logger } from '../logger.ts';
 import { WORKER_COMPACTION_TIMEOUT_MS } from './worker-compaction.ts';
 import { ProcessJsonRpcTransport } from '../process-json-rpc.ts';
-import { selectCodexConfiguration } from './codex-start-configuration.ts';
 
 const log = new Logger('codex-send');
 const CALL_TIMEOUT_MS = 30_000;
@@ -65,9 +64,6 @@ export interface CodexAppServer {
   close(): void | Promise<void>;
   onNotification?(listener: (notification: JsonRpcNotification) => void): () => void;
   onRequest?(listener: (request: JsonRpcRequest) => void): () => void;
-  selectConfiguration?: (
-    request: Parameters<typeof selectCodexConfiguration>[0]
-  ) => ReturnType<typeof selectCodexConfiguration>;
 }
 
 export function syncOnCodexTurns(server: CodexAppServer, sync: () => void): CodexAppServer {
@@ -473,7 +469,6 @@ export function connectCodexAppServer(
             closing = true;
             closeIfReleased();
           },
-          selectConfiguration: (request) => selectCodexConfiguration(request, { call }),
         });
       } catch (error) {
         socket.close();

@@ -13,9 +13,7 @@ import {
   createNeoProjectsReorganizer,
   createNeoReorganizeOperation,
   type NeoReorganizeRuntime,
-  requireNeoAskProject,
 } from '../../../../src/lib/neo/reorganize-operation.ts';
-import type { NeoRouted } from '../../../../src/lib/neo/reorganize-operation.ts';
 import { createNeoService } from '../../helpers/neo-service.ts';
 import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
 import {
@@ -44,9 +42,6 @@ const ask = (id: string, fields: Partial<NeoAsk> = {}): NeoAsk => ({
   settledAt: null,
   ...fields,
 });
-const routed = (projectId: string | null): NeoRouted => ({
-  choice: projectId ? { projectId, sessionId: `holder:${projectId}` } : null,
-});
 const neoCaller: OperationCaller = { source: 'mcp', sessionId: root, role: 'neo' };
 
 describe('admitNeoReorganizer', () => {
@@ -60,31 +55,6 @@ describe('admitNeoReorganizer', () => {
     expect(admitNeoReorganizer({ ...neoCaller, sessionId: 'h' }, holder)).toEqual({
       reason: { ok: false, reason: 'main_neo_only' },
     });
-  });
-});
-
-describe('requireNeoAskProject', () => {
-  test('moves to a project, but keeps main and inbox choices with main', () => {
-    expect(requireNeoAskProject(ask('a'), routed('drivers'))).toEqual({
-      value: { projectId: 'drivers', sessionId: 'holder:drivers' },
-    });
-    expect(requireNeoAskProject(ask('a'), routed(null))).toEqual({
-      reason: { askId: 'a', reason: 'stays_main' },
-    });
-    expect(requireNeoAskProject(ask('a'), routed('inbox'))).toEqual({
-      reason: { askId: 'a', reason: 'one_off' },
-    });
-  });
-
-  test('moves a project’s ask only to a different project', () => {
-    const held = ask('a', { projectId: 'web' });
-    expect(requireNeoAskProject(held, routed('drivers'))).toEqual({
-      value: { projectId: 'drivers', sessionId: 'holder:drivers' },
-    });
-    for (const choice of ['web', 'inbox', null])
-      expect(requireNeoAskProject(held, routed(choice))).toEqual({
-        reason: { askId: 'a', reason: 'in_place' },
-      });
   });
 });
 
