@@ -1,4 +1,4 @@
-import { runtimeWorkerUrl } from '../lib/runtime-worker-url.ts';
+import { startRuntimeWorker } from '../lib/runtime-worker-url.ts';
 import type { Database } from './sqlite-compat.ts';
 
 const modes = new WeakMap<Database, boolean>();
@@ -70,16 +70,7 @@ export function startSdkBodyWriteAdmission(
   dbPath: string,
   report: (mode: SdkBodyWriteMode) => void,
   createWorker = () =>
-    new Worker(
-      runtimeWorkerUrl(
-        './sdk-message-body-admission-worker.ts',
-        './daemon/src/storage/sdk-message-body-admission-worker.ts',
-        import.meta.url
-      ).toString(),
-      {
-        type: 'module',
-      }
-    )
+    startRuntimeWorker('storage/sdk-message-body-admission-worker.ts', import.meta.url)
 ): () => void {
   modes.set(db, false);
   const reason = decide({ ...copyFacts(db), missing: false });

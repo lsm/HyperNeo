@@ -1,5 +1,5 @@
 import { sdkSideOnlyWrites } from '../sdk-message-body-admission.ts';
-import { runtimeWorkerUrl } from '../../lib/runtime-worker-url.ts';
+import { startRuntimeWorker } from '../../lib/runtime-worker-url.ts';
 import { forwardSQLiteWorkerLog } from '../sqlite-worker-observability.ts';
 import type { StructuredLogEvent } from '@hyperneo/shared';
 import { Logger } from '../../lib/logger.ts';
@@ -160,16 +160,10 @@ export class DbGateway {
     private readonly inline: Database | null,
     queryObservability?: SQLiteQueryObservabilityOptions,
     createWorker = () =>
-      new Worker(
-        runtimeWorkerUrl(
-          './db-gateway-worker.ts',
-          './daemon/src/storage/db-gateway/db-gateway-worker.ts',
-          import.meta.url
-        ).toString(),
-        {
-          type: 'module',
-          env: { ...process.env, ...extensionWorkerEnv() },
-        } as WorkerOptions
+      startRuntimeWorker(
+        'storage/db-gateway/db-gateway-worker.ts',
+        import.meta.url,
+        extensionWorkerEnv
       ),
     replyTimeoutMs = REPLY_TIMEOUT_MS
   ) {

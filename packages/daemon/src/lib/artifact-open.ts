@@ -1,5 +1,5 @@
 import { close } from 'node:fs';
-import { runtimeWorkerUrl } from './runtime-worker-url.ts';
+import { startRuntimeWorker } from './runtime-worker-url.ts';
 
 export type ArtifactOpen =
   | { accepted: true; fd: number }
@@ -13,14 +13,7 @@ let sequence = 0;
 const pending = new Map<number, (result: ArtifactOpen) => void>();
 
 function startWorker() {
-  const worker: OpenWorker = new Worker(
-    runtimeWorkerUrl(
-      './artifact-open-worker.ts',
-      './daemon/src/lib/artifact-open-worker.ts',
-      import.meta.url
-    ).toString(),
-    { type: 'module' }
-  );
+  const worker: OpenWorker = startRuntimeWorker('lib/artifact-open-worker.ts', import.meta.url);
   const reset = () => {
     if (active !== worker) return;
     active = undefined;

@@ -1,5 +1,5 @@
 import { ownedNeoProjectGroups } from '../../owned-project-groups.ts';
-import { runtimeWorkerUrl } from '../../../runtime-worker-url.ts';
+import { startRuntimeWorker } from '../../../runtime-worker-url.ts';
 import { getConfig } from '../../../../config.ts';
 import {
   forwardSQLiteWorkerLog,
@@ -37,14 +37,7 @@ export function stopProjectMirror(dbPath: string): void {
 }
 
 const createWorker = () =>
-  new Worker(
-    runtimeWorkerUrl(
-      './project-mirror-worker.ts',
-      './daemon/src/lib/neo/packs/coding/project-mirror-worker.ts',
-      import.meta.url
-    ).toString(),
-    { type: 'module' }
-  );
+  startRuntimeWorker('lib/neo/packs/coding/project-mirror-worker.ts', import.meta.url);
 
 export function mirrorNeoWorkspaceProjectsAsync(
   db: Pick<Database, 'getDbPath' | 'getDatabase'>,
