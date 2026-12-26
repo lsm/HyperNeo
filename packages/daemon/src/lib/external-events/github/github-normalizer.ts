@@ -136,6 +136,57 @@ function isBotActor(login: string, type: string): boolean {
   return type === 'Bot' || login.endsWith('[bot]');
 }
 
+type PrEventInput = Pick<
+  NormalizedGitHubEvent,
+  | 'deliveryId'
+  | 'source'
+  | 'eventType'
+  | 'action'
+  | 'prNumber'
+  | 'body'
+  | 'summary'
+  | 'externalId'
+  | 'occurredAt'
+  | 'rawPayload'
+  | 'payload'
+> &
+  Partial<
+    Pick<
+      NormalizedGitHubEvent,
+      'entityId' | 'prUrl' | 'initiatorLogin' | 'externalUrl' | 'commentId' | 'nodeId'
+    >
+  > & { repo: GitHubPollingRepo; actor: { login: string; type: string } };
+
+/** Fills the fields every event derives the same way; key order is part of the contract. */
+function prEvent(input: PrEventInput): NormalizedGitHubEvent {
+  const { repo, actor, prNumber, externalId } = input;
+  const link = input.prUrl ?? prUrl(repo.owner, repo.repo, prNumber);
+  return {
+    deliveryId: input.deliveryId,
+    dedupeKey: `${repo.owner.toLowerCase()}/${repo.repo.toLowerCase()}:${externalId}`,
+    source: input.source,
+    eventType: input.eventType,
+    action: input.action,
+    repoOwner: repo.owner,
+    repoName: repo.repo,
+    entityId: input.entityId ?? String(prNumber),
+    prNumber,
+    prUrl: link,
+    actor: actor.login,
+    actorType: actor.type,
+    ...('initiatorLogin' in input ? { initiatorLogin: input.initiatorLogin } : {}),
+    body: input.body,
+    summary: input.summary,
+    externalUrl: input.externalUrl ?? link,
+    externalId,
+    commentId: input.commentId ?? '',
+    nodeId: input.nodeId ?? '',
+    occurredAt: input.occurredAt,
+    rawPayload: input.rawPayload,
+    payload: input.payload,
+  };
+}
+
 function checkPullRequestNumbers(subject: unknown): number[] {
   const prs = asObject(subject).pull_requests;
   if (!Array.isArray(prs)) return [];
@@ -386,21 +437,14 @@ export function normalizeGitHubWebhook(
     };
   }
   if (!repo.owner || !repo.repo || !prNumber) return null;
-  const canonicalOwner = repo.owner.toLowerCase();
-  const canonicalRepo = repo.repo.toLowerCase();
-  return {
+  return prEvent({
     deliveryId,
-    dedupeKey: `${canonicalOwner}/${canonicalRepo}:${externalId}`,
     source: 'webhook',
     eventType,
     action,
-    repoOwner: repo.owner,
-    repoName: repo.repo,
-    entityId: String(prNumber),
+    repo,
     prNumber,
-    prUrl: prUrl(repo.owner, repo.repo, prNumber),
-    actor: actor.login,
-    actorType: actor.type,
+    actor,
     initiatorLogin,
     body,
     summary: `${title} by ${actor.login}${body ? `: ${truncateBody(body)}` : ''}`,
@@ -411,7 +455,7 @@ export function normalizeGitHubWebhook(
     occurredAt,
     rawPayload: payload,
     payload: extraPayload,
-  };
+  });
 }
 
 export function normalizeGitHubPollingRow(
@@ -456,21 +500,14 @@ export function normalizeGitHubPollingRow(
       ? headSha || String(updatedAt)
       : getString(obj.updated_at ?? obj.created_at);
   const dedupeSuffix = dedupeVersion ? `:${dedupeVersion}` : '';
-  const canonicalOwner = repo.owner.toLowerCase();
-  const canonicalRepo = repo.repo.toLowerCase();
-  return {
+  return prEvent({
     deliveryId: `poll:${eventType}:${id}${dedupeSuffix}`,
-    dedupeKey: `${canonicalOwner}/${canonicalRepo}:${eventType}:${id}${dedupeSuffix}`,
     source: 'polling',
     eventType,
     action: 'polled',
-    repoOwner: repo.owner,
-    repoName: repo.repo,
-    entityId: String(prNumber),
+    repo,
     prNumber,
-    prUrl: prUrl(repo.owner, repo.repo, prNumber),
-    actor: user.login,
-    actorType: user.type,
+    actor: user,
     initiatorLogin: causalInitiator ? undefined : '',
     body: getString(obj.body),
     summary: `PR #${prNumber} ${eventType} by ${user.login}: ${truncateBody(getString(obj.body, getString(obj.title)))}`,
@@ -481,7 +518,7 @@ export function normalizeGitHubPollingRow(
     occurredAt: updatedAt,
     rawPayload: row,
     payload: buildPollingPayload(eventType, obj),
-  };
+  });
 }
 
 function buildPollingPayload(
@@ -567,58 +604,35 @@ export function normalizeGitHubCheckRun(params: {
   const occurredAt = parseGitHubTimestamp(
     checkRun.completed_at ?? checkRun.updated_at ?? checkRun.started_at
   );
-  const canonicalOwner = repo.owner.toLowerCase();
-  const canonicalRepo = repo.repo.toLowerCase();
   const externalId = params.prScopedDedupe
     ? `check_run:${id}:${conclusion}:${prNumber}`
     : `check_run:${id}:${conclusion}`;
-  if (params.source === 'webhook') {
-    const body = `${name} concluded with ${conclusion}`;
-    return {
-      deliveryId: params.deliveryId,
-      dedupeKey: `${canonicalOwner}/${canonicalRepo}:${externalId}`,
-      source: params.source,
-      eventType: 'check_run',
-      action: topicAction,
-      repoOwner: repo.owner,
-      repoName: repo.repo,
-      entityId: String(prNumber),
-      prNumber,
-      prUrl: prUrl(repo.owner, repo.repo, prNumber),
-      actor: actor.login,
-      actorType: actor.type,
-      body,
-      summary: `PR #${prNumber} check ${topicAction} by ${actor.login}: ${truncateBody(body)}`,
-      externalUrl: htmlUrl,
-      externalId,
-      commentId: '',
-      nodeId: '',
-      occurredAt,
-      rawPayload: params.rawPayload,
-      payload: { checkName: name, conclusion, runUrl: htmlUrl },
-    };
-  }
-  return {
+  const shared = {
     deliveryId: params.deliveryId,
-    dedupeKey: `${canonicalOwner}/${canonicalRepo}:${externalId}`,
     source: params.source,
-    eventType: 'check_run',
+    eventType: 'check_run' as const,
     action: topicAction,
-    repoOwner: repo.owner,
-    repoName: repo.repo,
-    entityId: String(prNumber),
+    repo,
     prNumber,
-    prUrl: prUrl(repo.owner, repo.repo, prNumber),
-    actor: actor.login,
-    actorType: actor.type,
-    body: conclusion,
-    summary: `PR #${prNumber} check ${name} ${conclusion}`,
+    actor,
     externalUrl: htmlUrl,
     externalId,
-    commentId: '',
-    nodeId: '',
     occurredAt,
     rawPayload: params.rawPayload,
+  };
+  if (params.source === 'webhook') {
+    const body = `${name} concluded with ${conclusion}`;
+    return prEvent({
+      ...shared,
+      body,
+      summary: `PR #${prNumber} check ${topicAction} by ${actor.login}: ${truncateBody(body)}`,
+      payload: { checkName: name, conclusion, runUrl: htmlUrl },
+    });
+  }
+  return prEvent({
+    ...shared,
+    body: conclusion,
+    summary: `PR #${prNumber} check ${name} ${conclusion}`,
     payload: {
       checkRunId: id,
       name,
@@ -628,7 +642,7 @@ export function normalizeGitHubCheckRun(params: {
       headSha,
       runUrl: htmlUrl,
     },
-  };
+  });
 }
 
 export function normalizeGitHubStatus(params: {
@@ -653,32 +667,23 @@ export function normalizeGitHubStatus(params: {
   const sha = getString(status.sha, getString(asObject(status.commit).sha));
   const sender = userFrom(params.sender);
   const occurredAt = parseGitHubTimestamp(status.updated_at ?? status.created_at);
-  const canonicalOwner = repo.owner.toLowerCase();
-  const canonicalRepo = repo.repo.toLowerCase();
   const identity = id ? String(id) : `${sha}:${context}`;
   const externalId = `status:${identity}:${state}:${prNumber}`;
   const label = context || 'status';
   const body = `${label} ${state}${description ? `: ${description}` : ''}`;
   const htmlUrl = targetUrl || prUrl(repo.owner, repo.repo, prNumber);
-  return {
+  return prEvent({
     deliveryId: params.deliveryId,
-    dedupeKey: `${canonicalOwner}/${canonicalRepo}:${externalId}`,
     source: params.source,
     eventType: 'status',
     action: state,
-    repoOwner: repo.owner,
-    repoName: repo.repo,
-    entityId: String(prNumber),
+    repo,
     prNumber,
-    prUrl: prUrl(repo.owner, repo.repo, prNumber),
-    actor: sender.login,
-    actorType: sender.type,
+    actor: sender,
     body,
     summary: `PR #${prNumber} status ${state}${context ? ` (${context})` : ''} by ${sender.login}`,
     externalUrl: htmlUrl,
     externalId,
-    commentId: '',
-    nodeId: '',
     occurredAt,
     rawPayload: params.rawPayload,
     payload: {
@@ -689,7 +694,7 @@ export function normalizeGitHubStatus(params: {
       sha,
       statusId: id || undefined,
     },
-  };
+  });
 }
 
 export function normalizeGitHubCheckSuite(params: {
@@ -721,37 +726,29 @@ export function normalizeGitHubCheckSuite(params: {
   const appName = getString(asObject(checkSuite.app).name);
   const htmlUrl = prUrl(repo.owner, repo.repo, prNumber);
   const occurredAt = parseGitHubTimestamp(checkSuite.updated_at ?? checkSuite.created_at);
-  const canonicalOwner = repo.owner.toLowerCase();
-  const canonicalRepo = repo.repo.toLowerCase();
   const updatedAt = getString(checkSuite.updated_at);
   const suiteId = updatedAt
     ? `check_suite:${id}:${conclusion}:${updatedAt}`
     : `check_suite:${id}:${conclusion}`;
   const externalId = params.prScopedDedupe ? `${suiteId}:${prNumber}` : suiteId;
   const body = `check suite concluded with ${conclusion}`;
-  return {
+  return prEvent({
     deliveryId: params.deliveryId,
-    dedupeKey: `${canonicalOwner}/${canonicalRepo}:${externalId}`,
     source: 'webhook',
     eventType: 'check_suite',
     action: topicAction,
-    repoOwner: repo.owner,
-    repoName: repo.repo,
-    entityId: String(prNumber),
+    repo,
     prNumber,
     prUrl: htmlUrl,
-    actor: sender.login,
-    actorType: sender.type,
+    actor: sender,
     body,
     summary: `PR #${prNumber} check suite ${topicAction} by ${sender.login}: ${truncateBody(body)}`,
     externalUrl: htmlUrl,
     externalId,
-    commentId: '',
-    nodeId: '',
     occurredAt,
     rawPayload: params.rawPayload,
     payload: { suiteId: id, conclusion, headSha, app: appName },
-  };
+  });
 }
 
 export function normalizeGitHubDeployment(params: {
@@ -776,29 +773,19 @@ export function normalizeGitHubDeployment(params: {
   const description = getString(deployment.description);
   const creator = userFrom(deployment.creator ?? params.sender);
   const occurredAt = parseGitHubTimestamp(deployment.created_at ?? deployment.updated_at);
-  const canonicalOwner = repo.owner.toLowerCase();
-  const canonicalRepo = repo.repo.toLowerCase();
   const externalId = `deployment:${id}:${action}:${prNumber}`;
   const body = description || `deployment${environment ? ` to ${environment}` : ''}`;
-  return {
+  return prEvent({
     deliveryId: params.deliveryId,
-    dedupeKey: `${canonicalOwner}/${canonicalRepo}:${externalId}`,
     source: params.source,
     eventType: 'deployment',
     action,
-    repoOwner: repo.owner,
-    repoName: repo.repo,
-    entityId: String(prNumber),
+    repo,
     prNumber,
-    prUrl: prUrl(repo.owner, repo.repo, prNumber),
-    actor: creator.login,
-    actorType: creator.type,
+    actor: creator,
     body,
     summary: `PR #${prNumber} deployment${environment ? ` to ${environment}` : ''} ${action} by ${creator.login}`,
-    externalUrl: prUrl(repo.owner, repo.repo, prNumber),
     externalId,
-    commentId: '',
-    nodeId: '',
     occurredAt,
     rawPayload: params.rawPayload,
     payload: {
@@ -810,7 +797,7 @@ export function normalizeGitHubDeployment(params: {
       description,
       creator: creator.login,
     },
-  };
+  });
 }
 
 export function normalizeGitHubDeploymentStatus(params: {
@@ -842,33 +829,24 @@ export function normalizeGitHubDeploymentStatus(params: {
   const logUrl = getString(status.log_url);
   const creator = userFrom(status.creator ?? params.sender);
   const occurredAt = parseGitHubTimestamp(status.created_at ?? status.updated_at);
-  const canonicalOwner = repo.owner.toLowerCase();
-  const canonicalRepo = repo.repo.toLowerCase();
   const externalId = `deployment_status:${id}:${state}:${prNumber}`;
   const externalUrl =
     targetUrl || environmentUrl || logUrl || prUrl(repo.owner, repo.repo, prNumber);
   const body = description || `deployment ${state}`;
-  return {
+  return prEvent({
     deliveryId: params.deliveryId,
-    dedupeKey: `${canonicalOwner}/${canonicalRepo}:${externalId}`,
     source: params.source,
     eventType: 'deployment_status',
     action: state,
-    repoOwner: repo.owner,
-    repoName: repo.repo,
-    entityId: String(prNumber),
+    repo,
     prNumber,
-    prUrl: prUrl(repo.owner, repo.repo, prNumber),
-    actor: creator.login,
-    actorType: creator.type,
+    actor: creator,
     body,
     summary: `PR #${prNumber} deployment_status ${state}${
       environment ? ` (${environment})` : ''
     } by ${creator.login}`,
     externalUrl,
     externalId,
-    commentId: '',
-    nodeId: '',
     occurredAt,
     rawPayload: params.rawPayload,
     payload: {
@@ -885,7 +863,7 @@ export function normalizeGitHubDeploymentStatus(params: {
       deploymentId: deploymentId || undefined,
       creator: creator.login,
     },
-  };
+  });
 }
 
 function sanitizeBranchTopicSegment(branch: string): string {
@@ -913,8 +891,6 @@ export function normalizeGitHubBranchProtectionRule(params: {
   const body = changedFields.length ? changedFields.join(', ') : '';
   const entityId = sanitizeBranchTopicSegment(branchName);
   const externalId = `branch_protection_rule:${branchName}:${action}:${params.deliveryId}`;
-  const canonicalOwner = repo.owner.toLowerCase();
-  const canonicalRepo = repo.repo.toLowerCase();
   const repoUrl = `https://github.com/${repo.owner}/${repo.repo}`;
   const externalUrl = `${repoUrl}/settings/branches`;
   const occurredAt = parseGitHubTimestamp(rule.updated_at ?? rule.created_at);
@@ -926,25 +902,20 @@ export function normalizeGitHubBranchProtectionRule(params: {
         })
         .filter((check): check is string => check !== '')
     : undefined;
-  return {
+  return prEvent({
     deliveryId: params.deliveryId,
-    dedupeKey: `${canonicalOwner}/${canonicalRepo}:${externalId}`,
     source: 'webhook',
     eventType: 'branch_protection_rule',
     action,
-    repoOwner: repo.owner,
-    repoName: repo.repo,
+    repo,
     entityId,
     prNumber: 0,
     prUrl: repoUrl,
-    actor: sender.login,
-    actorType: sender.type,
+    actor: sender,
     body,
     summary: `${title} by ${sender.login}${body ? `: ${truncateBody(body)}` : ''}`,
     externalUrl,
     externalId,
-    commentId: '',
-    nodeId: '',
     occurredAt,
     rawPayload: params.rawPayload,
     payload: {
@@ -975,7 +946,7 @@ export function normalizeGitHubBranchProtectionRule(params: {
       requiredStatusChecks: requiredChecks?.length ? requiredChecks : undefined,
       changedFields: changedFields.length ? changedFields : undefined,
     },
-  };
+  });
 }
 
 function parseMergeQueuePrNumber(headRef: string): number {
@@ -1007,32 +978,21 @@ export function normalizeGitHubMergeGroup(params: {
   const baseSha = getString(group.base_sha);
   const occurredAt = parseGitHubTimestamp(headCommit.timestamp);
   const externalId = `merge_group:${prNumber}:${headSha}:${params.action}`;
-  const canonicalOwner = repo.owner.toLowerCase();
-  const canonicalRepo = repo.repo.toLowerCase();
-  const prLink = prUrl(repo.owner, repo.repo, prNumber);
   const summary =
     params.action === 'checks_requested'
       ? `PR #${prNumber} entered the merge queue`
       : `PR #${prNumber} merge group destroyed`;
-  return {
+  return prEvent({
     deliveryId: params.deliveryId,
-    dedupeKey: `${canonicalOwner}/${canonicalRepo}:${externalId}`,
     source: params.source,
     eventType: 'merge_group',
     action: params.action,
-    repoOwner: repo.owner,
-    repoName: repo.repo,
-    entityId: String(prNumber),
+    repo,
     prNumber,
-    prUrl: prLink,
-    actor: sender.login,
-    actorType: sender.type,
+    actor: sender,
     body: '',
     summary,
-    externalUrl: prLink,
     externalId,
-    commentId: '',
-    nodeId: '',
     occurredAt,
     rawPayload: params.rawPayload,
     payload: {
@@ -1042,7 +1002,7 @@ export function normalizeGitHubMergeGroup(params: {
       baseSha,
       headCommitId: getString(headCommit.id),
     },
-  };
+  });
 }
 
 export function normalizeGitHubReaction(
@@ -1056,29 +1016,19 @@ export function normalizeGitHubReaction(
   const user = userFrom(obj.user);
   const createdAt = getString(obj.created_at);
   const occurredAt = parseGitHubTimestamp(createdAt);
-  const canonicalOwner = watched.owner.toLowerCase();
-  const canonicalRepo = watched.repo.toLowerCase();
   const repoFullName = `${watched.owner}/${watched.repo}`;
   const content = getString(obj.content);
-  return {
+  return prEvent({
     deliveryId: `poll:reaction:${id}`,
-    dedupeKey: `${canonicalOwner}/${canonicalRepo}:reaction:${id}`,
     source: 'polling',
     eventType: 'reaction',
     action: 'added',
-    repoOwner: watched.owner,
-    repoName: watched.repo,
-    entityId: String(prNumber),
+    repo: watched,
     prNumber,
-    prUrl: prUrl(watched.owner, watched.repo, prNumber),
-    actor: user.login,
-    actorType: user.type,
+    actor: user,
     body: content,
     summary: `PR #${prNumber} reaction ${content} by ${user.login}`,
-    externalUrl: prUrl(watched.owner, watched.repo, prNumber),
     externalId: `reaction:${id}`,
-    commentId: '',
-    nodeId: '',
     occurredAt,
     rawPayload: reaction,
     payload: {
@@ -1090,7 +1040,7 @@ export function normalizeGitHubReaction(
       prNumber,
       repo: repoFullName,
     },
-  };
+  });
 }
 
 export function normalizeGitHubMergeConflict(params: {
@@ -1111,31 +1061,23 @@ export function normalizeGitHubMergeConflict(params: {
   const author = userFrom(pr.user);
   const occurredAt = Date.now();
   const action = params.conflicting ? 'merge_conflict' : 'merge_conflict_resolved';
-  const canonicalOwner = repo.owner.toLowerCase();
-  const canonicalRepo = repo.repo.toLowerCase();
   const externalId = `merge_conflict:${prNumber}:${params.conflicting ? 'conflict' : 'resolved'}:${params.sequence}`;
   const summary = params.conflicting
     ? `PR #${prNumber} has merge conflicts with the base branch`
     : `PR #${prNumber} merge conflicts with the base branch resolved`;
-  return {
+  return prEvent({
     deliveryId: params.deliveryId,
-    dedupeKey: `${canonicalOwner}/${canonicalRepo}:${externalId}`,
     source: 'polling',
     eventType: 'pull_request',
     action,
-    repoOwner: repo.owner,
-    repoName: repo.repo,
-    entityId: String(prNumber),
+    repo,
     prNumber,
-    prUrl: prUrl(repo.owner, repo.repo, prNumber),
-    actor: author.login,
-    actorType: author.type,
+    actor: author,
     initiatorLogin: '',
     body: '',
     summary,
     externalUrl: getString(pr.html_url, prUrl(repo.owner, repo.repo, prNumber)),
     externalId,
-    commentId: '',
     nodeId: getString(pr.node_id),
     occurredAt,
     rawPayload: params.pullRequest,
@@ -1146,7 +1088,7 @@ export function normalizeGitHubMergeConflict(params: {
       mergeableState: params.mergeableState,
       headSha: getString(asObject(pr.head).sha),
     },
-  };
+  });
 }
 
 const REVIEW_VERDICT_STATES = new Set(['APPROVED', 'CHANGES_REQUESTED', 'COMMENTED']);
@@ -1169,26 +1111,18 @@ export function normalizeGitHubReview(
   const title = `PR #${prNumber} review ${state}`;
   const nodeId = getString(obj.node_id);
   const commitId = getString(obj.commit_id);
-  const canonicalOwner = repo.owner.toLowerCase();
-  const canonicalRepo = repo.repo.toLowerCase();
-  return {
+  return prEvent({
     deliveryId: `poll:review:${id}`,
-    dedupeKey: `${canonicalOwner}/${canonicalRepo}:review:${id}:submitted`,
     source: 'polling',
     eventType: 'pull_request_review',
     action: 'submitted',
-    repoOwner: repo.owner,
-    repoName: repo.repo,
-    entityId: String(prNumber),
+    repo,
     prNumber,
-    prUrl: prUrl(repo.owner, repo.repo, prNumber),
-    actor: user.login,
-    actorType: user.type,
+    actor: user,
     body,
     summary: `${title} by ${user.login}${body ? `: ${truncateBody(body)}` : ''}`,
     externalUrl: getString(obj.html_url, prUrl(repo.owner, repo.repo, prNumber)),
     externalId: `review:${id}:submitted`,
-    commentId: '',
     nodeId,
     occurredAt: parseGitHubTimestamp(submittedAt),
     rawPayload: review,
@@ -1203,7 +1137,7 @@ export function normalizeGitHubReview(
       submittedAt,
       commitId: commitId || undefined,
     },
-  };
+  });
 }
 
 export interface GitHubTopicParts {
