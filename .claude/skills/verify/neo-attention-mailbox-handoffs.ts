@@ -238,6 +238,9 @@ try {
     sessionId: neo,
     processingState: { status: 'idle' },
   });
+  const held = jobs.listActiveByPayload('neo_notes', { 'to.sessionId': neo });
+  assert.equal(held.length, 1, 'expected one held retry after settling');
+  assert.deepEqual(await matches(neo, retryText), [], 'the retry bypassed P2 batching');
   const retried = await waitFor(
     async () => (await matches(neo, retryText))[0],
     'the retried handoff did not arrive'
