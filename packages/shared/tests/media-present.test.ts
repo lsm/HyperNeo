@@ -1,4 +1,5 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
+import { unified } from 'unified';
 import { mediaPresent, type MediaMeta } from '../src/types/media-present.ts';
 
 const sent = (slot: string, caption: string | null = null): MediaMeta => ({
@@ -15,6 +16,23 @@ const sent = (slot: string, caption: string | null = null): MediaMeta => ({
 });
 
 describe('mediaPresent', () => {
+  test('reads Markdown only in fields that name an image or video', () => {
+    const parse = spyOn(Object.getPrototypeOf(unified), 'parse');
+    try {
+      const plain = { report: 'See /x/notes.md and [log](/x/run.log)', title: 'and/or' };
+      expect(mediaPresent({ fields: plain, media: [] })).toEqual({ display: {}, media: [] });
+      expect(parse).toHaveBeenCalledTimes(0);
+      const mixed = { ...plain, evidence: '[shot](/x/A.PNG) `/x/b.mp4`' };
+      expect(mediaPresent({ fields: mixed, media: [] }).media.map((m) => m.id)).toEqual([
+        'ref:/x/A.PNG',
+        'ref:/x/b.mp4',
+      ]);
+      expect(new Set(parse.mock.calls.map(([text]) => text))).toEqual(new Set([mixed.evidence]));
+    } finally {
+      parse.mockRestore();
+    }
+  });
+
   test('no media means an empty list and unchanged display', () => {
     expect(mediaPresent({ fields: { text: 'plain words' }, media: [] })).toEqual({
       display: {},

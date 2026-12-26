@@ -1,3 +1,6 @@
+import { choiceCard } from '../../../packages/daemon/src/lib/neo/human-card.ts';
+import { openDaemonCard } from '../../../packages/daemon/src/lib/neo/daemon-card-write.ts';
+import { neoPlanSubject } from '../../../packages/daemon/src/lib/neo/todo-follow-up.ts';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -142,7 +145,7 @@ const observed = await withDaemon(async (store, database, read, versions, invoke
   const build = { ...draft, id: 'build', dependsOn: [planId] };
   const verify = { ...draft, id: 'verify', title: 'Verify expiry', dependsOn: [planId, build.id] };
   const record = (steps: (typeof build)[], sender = worker) =>
-    store.write('recordBreakdown', jobId, plan.updatedAt, sender, steps, line, now);
+    store.write('recordBreakdown', jobId, plan.updatedAt, sender, steps, line, now, null).then(Boolean);
   const reportedBuild = {
     ...build,
     breakdown: { planId, revision },
@@ -173,6 +176,7 @@ const observed = await withDaemon(async (store, database, read, versions, invoke
   assert.equal(final.find(({ id }) => id === jobId)?.state, 'done');
   assert.deepEqual(final.find(({ id }) => id === build.id)?.dependsOn, [planId]);
   assert.deepEqual(final.find(({ id }) => id === verify.id)?.dependsOn, [planId, build.id]);
+  store.updateTodo(plan, { state: 'blocked', blockedBy: 'held', hold: { heldAt: now } }, now);
   const removed = await invoke('neo.todo.remove', { todoId: verify.id, reason: 'Placeless.' });
   assert.equal((removed as { ok: boolean }).ok, true, JSON.stringify(removed));
   const restoreInput = {
@@ -186,6 +190,28 @@ const observed = await withDaemon(async (store, database, read, versions, invoke
   assert.equal(back?.state, 'todo');
   assert.equal(back?.reason, null);
   assert.deepEqual(sessions.get(verify.id), restoreInput.target);
+  const steps = [store.getTodo(build.id)!, store.getTodo(verify.id)!];
+  const card = openDaemonCard(store, 'signed', askId, {
+    ...choiceCard('Approve these steps?', ['Approve']), cause: 'plan-signoff',
+    todoId: planId, todos: steps.map(step => step.id), retireWhen: plan.check,
+    subject: neoPlanSubject(plan, steps, revision),
+  }, now);
+  assert(store.answerQuestion(card, ['Approve'], 'button', now));
+  const refused = await invoke('neo.todo.edit', { todoId: verify.id, instruction: 'Change scope.' });
+  assert.match((refused as { reason: string }).reason, /^plan_step_signed/);
+  const target = { verb: 'start', adapter: 'codex-desktop', provider: 'openai', model: 'gpt-5.4', effort: 'high' };
+  const edited = await invoke('neo.todo.edit', { todoId: verify.id, target });
+  assert.equal((edited as { ok: boolean }).ok, true, JSON.stringify(edited));
+  assert.deepEqual(sessions.get(verify.id), { ...target, place });
+  const detail = await invoke('neo.todo.read', { todoId: verify.id }) as {
+    todo: NeoTodo;
+    startConfiguration: { requestedModel: string; requestedEffort: string };
+  };
+  assert.equal(detail.startConfiguration.requestedModel, target.model);
+  assert.equal(detail.startConfiguration.requestedEffort, target.effort);
+  assert.equal(detail.todo.instruction, draft.instruction);
+  assert.deepEqual(detail.todo.dependsOn, [planId, build.id]);
+  assert.equal(detail.todo.startedAt, null);
   const closedAsk = store.openMatter({
     id: 'closed-ask',
     projectId: null,
@@ -229,6 +255,7 @@ const observed = await withDaemon(async (store, database, read, versions, invoke
     jobsAfterRestart: 1,
     jobsAfterRecording: liveJobs.length,
     stepsRecorded: 2,
+    queuedEdit: detail,
     stepPlace: place.folder,
     removedStepRestored: back.state,
     rollbackObserved: true,
