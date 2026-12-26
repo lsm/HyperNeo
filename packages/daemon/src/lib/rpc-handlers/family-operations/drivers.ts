@@ -453,7 +453,9 @@ export function hyperneoSessionControl(context: FamilyOperationContext): Hyperne
       if (session)
         internalEventBus.publish('session.created', { sessionId, session }).catch(() => {});
     },
-    dropRestartResume: (sessionId) => db.clearRestartResume(sessionId),
+    dropRestartResume: async (sessionId) =>
+      !sessionManager.getCachedSession(sessionId)?.hasLiveQuery() &&
+      db.clearRestartResume(sessionId),
     interrupt: async (sessionId) => {
       const session = await sessionManager.getSessionForControl(sessionId);
       if (!session) return false;

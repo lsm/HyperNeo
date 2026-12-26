@@ -71364,6 +71364,38 @@
             ],
             "type": "object"
           },
+          "target": {
+            "additionalProperties": false,
+            "properties": {
+              "adapter": {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              "effort": {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              "model": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "provider": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "adapter",
+              "provider",
+              "model",
+              "effort"
+            ],
+            "type": "object"
+          },
           "todoId": {
             "minLength": 1,
             "type": "string"

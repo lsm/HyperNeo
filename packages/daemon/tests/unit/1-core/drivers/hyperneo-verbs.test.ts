@@ -945,6 +945,11 @@ describe('hyperneo adapter start and stop', () => {
     db.exec(`CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT, workspace_path TEXT, main_repo_path TEXT, metadata TEXT,
       status TEXT, last_active_at TEXT, processing_state TEXT, type TEXT, space_id TEXT, room_id TEXT,
       worktree_branch TEXT, git_branch TEXT, worktree_path TEXT, config TEXT)`);
+    db.exec(
+      'CREATE TABLE job_queue (id TEXT, queue TEXT, status TEXT, payload TEXT, created_at INTEGER, result TEXT)'
+    );
+    db.exec(`CREATE TABLE sdk_messages (id TEXT, session_id TEXT, sdk_uuid TEXT, message_type TEXT,
+      timestamp TEXT, send_status TEXT)`);
     db.exec(`INSERT INTO sessions (id, title, workspace_path, status, last_active_at, processing_state, type)
       VALUES ('busy', 'parser', '/focus/dolmen', 'active', '2026-10-04T10:00:00.000Z', '{"status":"processing"}', 'worker'),
              ('idle', 'loader', '/focus/dolmen', 'active', '2026-10-04T10:00:00.000Z', '{"status":"idle"}', 'worker')`);
@@ -1216,15 +1221,31 @@ describe('hyperneo adapter start and stop', () => {
     expect(events).toEqual(['drop resume idle', 'archive idle']);
   });
 
-  test('stop reports nothing stopped while a claimed restart resume is on its way', async () => {
+  test('stop settles a cut-off turn with no scheduled retry', async () => {
     db.exec(
       `UPDATE sessions SET processing_state = '{"status":"interrupted","reason":"restart","messageId":"m1"}' WHERE id = 'idle'`
     );
     expect(await adapter().stop?.({ adapter: 'hyperneo', id: 'idle' }, from)).toEqual({
       ok: true,
-      value: { stopped: false },
+      value: { stopped: true },
     });
     expect(events).toEqual(['drop resume idle']);
+    expect(db.prepare("SELECT processing_state FROM sessions WHERE id = 'idle'").get()).toEqual({
+      processing_state: '{"status":"interrupted"}',
+    });
+  });
+
+  test('stop cannot confirm while the restart note is being delivered', async () => {
+    db.exec(
+      `UPDATE sessions SET processing_state = '{"status":"interrupted","reason":"restart","messageId":"m1"}' WHERE id = 'idle'`
+    );
+    db.exec(`INSERT INTO job_queue (queue, status, payload) VALUES ('mailbox','processing',
+      '{"to":{"sessionId":"idle"},"messageUuid":"restart-recovery:later"}')`);
+    expect(await adapter().stop?.({ adapter: 'hyperneo', id: 'idle' }, from)).toEqual({
+      ok: true,
+      value: { stopped: false },
+    });
+    expect(db.prepare('SELECT status FROM job_queue').get()).toEqual({ status: 'processing' });
   });
 
   test('stop fails when the cleared resume cannot be written', async () => {

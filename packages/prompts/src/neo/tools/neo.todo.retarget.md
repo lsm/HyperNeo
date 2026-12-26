@@ -1,4 +1,6 @@
 ---
 id: neo.todo.retarget
 ---
-Move a todo off the worker named by fromRef, after confirming it has stopped. Only work started for this todo can move; sent, adopted or shared workers are refused. A repeated old fromRef changes nothing. The move survives restart, clears the old worker's held prompt, and retains the stored target for the normal start path.
+Move a doing todo with {todoId, fromRef}. Use the current worker ref. Only an unshared worker started for this todo can move. A stale ref changes nothing.
+
+For desktopApps, edit the listed desktop model first and omit target. For other todos, to switch settings, include target {adapter, provider, model, effort}. Omit target to reuse the stored start settings. The move keeps the place, checkout instructions and signed plan step. It confirms the old worker stopped, clears its held prompt and resumes the move after a restart. Check neo.todo.read for the new worker and startConfiguration.

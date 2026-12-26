@@ -1,3 +1,5 @@
+import { RESTART_RECOVERY_PREFIX } from '../../lib/agent/restart-turn-recovery.ts';
+import { sdkMessageWrites } from './sdk-message-writes.ts';
 import { sdkMessageBodyAt } from './sdk-message-body-read.ts';
 import { toSqlStringList } from '../sql-string-list.ts';
 import type {
@@ -16,7 +18,7 @@ import {
   extensionSessionCondition,
 } from '../schema/extensions.ts';
 import type { SQLiteValue } from '../types.ts';
-import { defineRepositoryOp } from '../db-gateway/db-op.ts';
+import { ChangeRecorder, defineRepositoryOp } from '../db-gateway/db-op.ts';
 import { neoSessionStatus } from '../../lib/neo/session-status.ts';
 import { JobQueueRepository } from './job-queue-repository.ts';
 import type { ReactiveDatabase, TableChangeScope } from '../reactive-database.ts';
@@ -344,18 +346,39 @@ export class SessionRepository {
   }
 
   clearRestartResume(sessionId: string): boolean {
-    return (
-      this.db
-        .prepare(
-          `UPDATE sessions SET processing_state = json_object('status', 'interrupted')
-           WHERE id = ?
-             AND json_valid(processing_state)
-             AND json_extract(processing_state, '$.status') = 'interrupted'
-             AND json_extract(processing_state, '$.reason') = 'restart'
-             AND json_type(processing_state, '$.resumeAt') IN ('integer', 'real')`
-        )
-        .run(sessionId).changes > 0
-    );
+    const row = this.db
+      .prepare(`SELECT json_extract(processing_state, '$.messageId') AS uuid
+        FROM sessions WHERE id = ? AND json_valid(processing_state)
+          AND json_extract(processing_state, '$.status') = 'interrupted'
+          AND json_extract(processing_state, '$.reason') = 'restart'`)
+      .get(sessionId) as { uuid: string | null } | null;
+    if (!row) return false;
+    const jobs = new JobQueueRepository(this.db);
+    const prompts = new Set<string>();
+    if (row.uuid) prompts.add(row.uuid);
+    const pending = [
+      ...jobs.listActiveByPayload('mailbox', { 'to.sessionId': sessionId }),
+      ...jobs.listActiveByPayload('message_delivery', { sessionId }),
+    ].filter(({ queue, payload: { messageUuid } }) => {
+      if (typeof messageUuid !== 'string') return false;
+      if (!messageUuid.startsWith(RESTART_RECOVERY_PREFIX))
+        return queue === 'message_delivery' && messageUuid === row.uuid;
+      prompts.add(messageUuid);
+      return true;
+    });
+    if (pending.some((job) => job.status === 'processing')) return false;
+    for (const job of pending) jobs.deleteJob(job.id);
+    const changes = new ChangeRecorder();
+    for (const uuid of prompts) {
+      sdkMessageWrites.run(
+        this.db,
+        { method: 'markDeliveryFailedByUuid', args: [sessionId, uuid] },
+        changes
+      );
+    }
+    for (const change of changes.changes) this.changes?.notifyChange(change.table, change.scope);
+    this.updateSession(sessionId, { processingState: JSON.stringify({ status: 'interrupted' }) });
+    return true;
   }
 
   guardedUpdateSession(

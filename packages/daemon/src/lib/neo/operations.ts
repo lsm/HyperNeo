@@ -95,6 +95,7 @@ import {
   type NeoTodoControls,
   type NeoTodoWorkerRead,
 } from './todo-operations.ts';
+import { canonicalNeoTarget, NeoMoveTarget, neoTargetIdentityRefusal } from './driver-work.ts';
 import { resolveNeoTodoTarget } from './todo-target.ts';
 import { wireNeoTodoMutations } from './todo-mutation-operation.ts';
 import { createArtifactRefReader } from '../artifacts/read-operations.ts';
@@ -408,7 +409,13 @@ const SessionLinkInput = z.object({
 });
 type LinkInput = z.infer<typeof SessionLinkInput>;
 type FrontInput = { enabled: boolean };
-type RetargetInput = { todoId: string; fromRef: z.infer<typeof WorkRefSchema> };
+const RetargetInput = z.object({
+  todoId: z.string().min(1),
+  fromRef: WorkRefSchema,
+  target: NeoMoveTarget.optional(),
+});
+type RetargetInput = z.infer<typeof RetargetInput>;
+type MoveIdentity = NonNullable<NeoTodoControls['identity']>;
 
 type ReadSnapshot = (
   caller: OperationCaller,
@@ -627,15 +634,28 @@ export const readNeoMatterHistory = (superpipe({})('neo.matter.history') as Pipe
   .endAsync('admission') as NeoRunner<HistoryInput, MatterHistoryResult>;
 
 export const retargetNeoTodo = (superpipe({})('neo.todo.retarget') as PipelineAPI)
-  .input(['input', 'caller', 'service'])
+  .input(['input', 'caller', 'service', 'identity'])
   .pipe(admit('neo.todo.retarget'), ['service', 'caller'], 'result:admission')
   .pipe(
-    (service: NeoService, { todoId, fromRef }: RetargetInput) =>
-      service.todoRunner.retarget(todoId, fromRef),
-    ['service', 'input'],
+    async (input: RetargetInput, identity: MoveIdentity) => {
+      if (!input.target) return { value: input };
+      const start = canonicalNeoTarget({ verb: 'start' as const, ...input.target });
+      if ('reason' in start) return { reason: { ok: false, reason: start.reason } };
+      const refused = await neoTargetIdentityRefusal(start.value, (adapter) =>
+        identity(adapter, input.fromRef.daemon)
+      );
+      return refused ? { reason: { ok: false, reason: refused } } : { value: input };
+    },
+    ['input', 'identity'],
+    'result:admission'
+  )
+  .pipe(
+    (service: NeoService, { todoId, fromRef, target }: RetargetInput) =>
+      service.todoRunner.retarget(todoId, fromRef, target),
+    ['service', 'admission'],
     'admission'
   )
-  .endAsync('admission') as NeoRunner<RetargetInput, z.infer<typeof TodoResult>>;
+  .endAsync('admission') as NeoRunner<RetargetInput, z.infer<typeof TodoResult>, [MoveIdentity]>;
 
 const RecheckPlan = z.object({
   todoId: z.string().trim().min(1),
@@ -1379,10 +1399,10 @@ export function createNeoOperations(
     defineOperation({
       name: 'neo.todo.retarget',
       description: neoToolDescription('neo.todo.retarget'),
-      inputSchema: z.object({ todoId: z.string().min(1), fromRef: WorkRefSchema }),
+      inputSchema: RetargetInput,
       resultSchema: TodoResult,
       policy: { safetyClass: 'mutate', roles: ['neo'] },
-      execute: (input, caller) => retargetNeoTodo(input, caller, service),
+      execute: (input, caller) => retargetNeoTodo(input, caller, service, todoControls.identity!),
     }),
     createNeoProjectSaveOperation(service),
   ];

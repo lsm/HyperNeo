@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import { neoStartPlace } from '../../../../src/lib/neo/start-place.ts';
 import { createNeoTodoRunner } from '../../../../src/lib/neo/todo-runner.ts';
 import type { WorkRef } from '../../../../src/lib/drivers/types.ts';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
@@ -169,6 +170,49 @@ function setup(handoff = false) {
 }
 
 describe('neo.todo.retarget', () => {
+  const target = {
+    adapter: 'codex-desktop',
+    provider: 'openai',
+    model: 'replacement',
+    effort: 'medium',
+  };
+
+  test.each([false, true])('starts at the requested target after recovery=%s', async (recover) => {
+    const h = setup();
+    if (recover) {
+      await gatewayFor(h.db).call(neoTodoMoveWrites, 'claim', 'todo', old, 1, target);
+      expect(h.sessions.get('todo')).toEqual(h.target);
+      await h.boot().recoverMoves();
+    } else {
+      expect((await h.boot().retarget('todo', old, target)).ok).toBe(true);
+    }
+    expect(h.sessions.get('todo')).toEqual({ ...h.target, ...target });
+    expect(
+      h.calls.filter((call) => call.name === 'work.start').map((call) => call.input)
+    ).toMatchObject([{ ...target, place: h.target.place }]);
+  });
+
+  test('the replacement can still start in the automatically selected remote Home', async () => {
+    const h = setup();
+    const place = { machine: 'remote', daemon: 'paired', name: 'Home' };
+    h.sessions.create('todo', { ...h.target, place }, true);
+    const routing = { automatic: true, line: { daemon: place.daemon } };
+    h.store.updateTodo(h.store.getTodo('todo')!, { named: { routing } }, 2);
+    expect((await h.boot().retarget('todo', old, target)).ok).toBe(true);
+    const admit = neoStartPlace({ db: h.db, machine: 'local', policy: () => 'shared-home' });
+    const input = { ...target, place, todoId: 'todo', title: 'Work', message: 'Continue' };
+    expect(await admit(input, { source: 'internal', role: 'neo', sessionId: 'neo' })).toEqual({
+      value: input,
+    });
+  });
+
+  test('a refused move leaves the original target intact', async () => {
+    const h = setup();
+    h.keepLive();
+    expect((await h.boot().retarget('todo', old, target)).ok).toBe(false);
+    expect(h.sessions.get('todo')).toEqual(h.target);
+  });
+
   test('passes the replaced worker to the new worker brief', async () => {
     const h = setup(true);
     await h.boot().retarget('todo', old);
