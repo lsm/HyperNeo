@@ -233,6 +233,10 @@ export interface GitHubHealthSnapshot {
   repositories: GitHubHealthRepoSummary[];
 }
 
+function credentialChanged(source: GitHubTokenStatus['source']): GitHubTokenStatus {
+  return { configured: true, source, error: 'credential changed during validation' };
+}
+
 export class GitHubEventExtension implements HttpExternalEventExtension {
   readonly sourceId = 'github';
   readonly routes: GitHubWebhooks['routes'];
@@ -301,8 +305,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
 
   async stop(): Promise<void> {
     this.stopped = true;
-    if (this.pollTimer) clearTimeout(this.pollTimer);
-    this.pollTimer = null;
+    this.clearPollTimer();
     const webhooksStopped = this.webhooks.stop();
     await this.activePollCycle;
     await webhooksStopped;
@@ -462,14 +465,16 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
   async refreshPollingInterval(): Promise<void> {
     if (this.stopped) return;
     if (!(await this.isPollingGloballyEnabled()) || this.getPollIntervalMs() <= 0) {
-      if (this.pollTimer) clearTimeout(this.pollTimer);
-      this.pollTimer = null;
+      this.clearPollTimer();
       return;
     }
     if (this.activePollCycle) return;
-    const delay = this.getNextPollDelayMs();
-    if (delay === null) return;
-    this.scheduleNextPollAfter(delay);
+    this.scheduleNextPoll();
+  }
+
+  private clearPollTimer(): void {
+    if (this.pollTimer) clearTimeout(this.pollTimer);
+    this.pollTimer = null;
   }
 
   private scheduleNextPoll(): void {
@@ -520,15 +525,10 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
     }
     if (this.stopped) return;
     if (!this.options.sessionWatchRepos && this.repo.listPollingRepos().length === 0) {
-      if (this.pollTimer) {
-        clearTimeout(this.pollTimer);
-        this.pollTimer = null;
-      }
+      this.clearPollTimer();
       return;
     }
-    const delay = this.getNextPollDelayMs();
-    if (delay === null) return;
-    this.scheduleNextPollAfter(delay);
+    this.scheduleNextPoll();
   }
 
   private getNextPollDelayMs(): number | null {
@@ -613,11 +613,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
       }
     }
     if (this.credentialGeneration !== validationGeneration) {
-      return {
-        configured: true,
-        source,
-        error: 'credential changed during validation',
-      };
+      return credentialChanged(source);
     }
     if (!token && this.githubToken) {
       token = this.githubToken;
@@ -646,20 +642,12 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
         signal: AbortSignal.timeout(TOKEN_VALIDATION_TIMEOUT_MS),
       });
       if (this.credentialGeneration !== validationGeneration) {
-        return {
-          configured: true,
-          source,
-          error: 'credential changed during validation',
-        };
+        return credentialChanged(source);
       }
       if (response.ok) {
         const user = (await response.json()) as { login?: string };
         if (this.credentialGeneration !== validationGeneration) {
-          return {
-            configured: true,
-            source,
-            error: 'credential changed during validation',
-          };
+          return credentialChanged(source);
         }
         const successRateLimit = parseRateLimitHeaders(response);
         this.recordRateLimitObservation(successRateLimit);
@@ -679,11 +667,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
       if (!rateLimited && (response.status === 403 || response.status === 429)) {
         const errorText = await response.text();
         if (this.credentialGeneration !== validationGeneration) {
-          return {
-            configured: true,
-            source,
-            error: 'credential changed during validation',
-          };
+          return credentialChanged(source);
         }
         if (isRateLimitError(errorText)) {
           rateLimited = true;
@@ -691,19 +675,11 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
         }
       }
       if (rateLimited && this.credentialGeneration === validationGeneration) {
+        const fingerprint = credentialFingerprint(token);
         if (secondaryLimitApplied) {
-          this.applyRateLimit(
-            {
-              ...validationRateLimit,
-              resetAt: Date.now() + RATE_LIMIT_MIN_BACKOFF_MS,
-              limited: true,
-              retryAfter: true,
-            },
-            true,
-            credentialFingerprint(token)
-          );
+          this.backOffFor(validationRateLimit, RATE_LIMIT_MIN_BACKOFF_MS, true, fingerprint);
         } else {
-          this.applyRateLimit(validationRateLimit, true, credentialFingerprint(token));
+          this.applyRateLimit(validationRateLimit, true, fingerprint);
         }
       }
       return {
@@ -829,12 +805,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
     const token = { ...status, autoRegisteredHookCount };
     if (this.credentialGeneration !== generationBefore) {
       if (this.lastTokenStatusGeneration === generationBefore) this.lastTokenStatus = null;
-      return {
-        configured: true,
-        source: token.source,
-        error: 'credential changed during validation',
-        autoRegisteredHookCount,
-      };
+      return { ...credentialChanged(token.source), autoRegisteredHookCount };
     }
     if (this.tokenValidationSequence !== sequenceBefore) return token;
     const isPermissionError = token.error === 'HTTP 403';
@@ -914,11 +885,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
     let lastPollAt: number | null = null;
     let lastReactionActivityAt: number | null = null;
     const webhookErrors: GitHubHealthSnapshot['webhook']['errors'] = [];
-    const reactionStaleWindow =
-      intervalMs > 0
-        ? Math.max(intervalMs * REACTION_STALE_INTERVALS, REACTION_STALE_MIN_MS)
-        : REACTION_STALE_MIN_MS;
-    const pollingStaleWindow =
+    const staleWindow =
       intervalMs > 0
         ? Math.max(intervalMs * REACTION_STALE_INTERVALS, REACTION_STALE_MIN_MS)
         : REACTION_STALE_MIN_MS;
@@ -970,7 +937,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
         isPollingRepo &&
         provenLastPollAt &&
         !repo.pollCursor?.lastPollError &&
-        now - provenLastPollAt > pollingStaleWindow
+        now - provenLastPollAt > staleWindow
       ) {
         stalePollingRepos++;
       }
@@ -993,7 +960,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
       if (
         isPollingRepo &&
         trackedPrs > 0 &&
-        (reactionAt === null || now - reactionAt > reactionStaleWindow)
+        (reactionAt === null || now - reactionAt > staleWindow)
       ) {
         staleReactionRepos++;
       }
@@ -1133,14 +1100,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
   }
 
   enablePollingCapability(context: ExternalEventExtensionContext): Promise<void> {
-    return this.runPollingCapabilityUpdate(async () => {
-      const global = await context.config.getGlobalConfig(this.sourceId);
-      if (global.capabilities.polling === true) return;
-      await context.config.setGlobalConfig(this.sourceId, {
-        ...global,
-        capabilities: { ...global.capabilities, polling: true },
-      });
-    });
+    return this.runPollingCapabilityUpdate(() => this.writePollingCapability(context, true));
   }
 
   disablePollingCapabilityIfUnused(context: ExternalEventExtensionContext): Promise<void> {
@@ -1148,13 +1108,19 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
       const inUse = await gatewayFor(this.db).run(gitHubPollingCapabilityReads, {
         sessionScope: SESSION_EVENT_SCOPE,
       });
-      if (inUse) return;
-      const global = await context.config.getGlobalConfig(this.sourceId);
-      if (global.capabilities.polling !== true) return;
-      await context.config.setGlobalConfig(this.sourceId, {
-        ...global,
-        capabilities: { ...global.capabilities, polling: false },
-      });
+      if (!inUse) await this.writePollingCapability(context, false);
+    });
+  }
+
+  private async writePollingCapability(
+    context: ExternalEventExtensionContext,
+    polling: boolean
+  ): Promise<void> {
+    const global = await context.config.getGlobalConfig(this.sourceId);
+    if ((global.capabilities.polling === true) === polling) return;
+    await context.config.setGlobalConfig(this.sourceId, {
+      ...global,
+      capabilities: { ...global.capabilities, polling },
     });
   }
 
@@ -1170,8 +1136,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
       if (!timer || this.options.sessionWatchRepos) return;
       const inUse = await gatewayFor(this.db).run(gitHubPollingTimerReads, {});
       if (inUse || this.pollTimer !== timer) return;
-      clearTimeout(timer);
-      this.pollTimer = null;
+      this.clearPollTimer();
     });
   }
 
@@ -1227,6 +1192,19 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
       resetAt: rateLimit.resetAt ? new Date(rateLimit.resetAt).toISOString() : 'unknown',
       nextPollInMs: delay,
     });
+  }
+
+  private backOffFor(
+    rateLimit: GitHubRateLimitInfo,
+    delayMs: number,
+    bypassGenerationGuard?: boolean,
+    credentialFp?: string
+  ): void {
+    this.applyRateLimit(
+      { ...rateLimit, resetAt: Date.now() + delayMs, limited: true, retryAfter: true },
+      bypassGenerationGuard,
+      credentialFp
+    );
   }
 
   private recordRateLimitObservation(rateLimit: GitHubRateLimitInfo): void {
@@ -1359,12 +1337,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
     observe(rateLimit);
     if (rateLimit.limited) {
       if (response.status === 429 && rateLimit.remaining > 0 && !rateLimit.retryAfter) {
-        this.applyRateLimit({
-          ...rateLimit,
-          resetAt: Date.now() + RATE_LIMIT_MIN_BACKOFF_MS,
-          limited: true,
-          retryAfter: true,
-        });
+        this.backOffFor(rateLimit, RATE_LIMIT_MIN_BACKOFF_MS);
       } else {
         this.applyRateLimit(rateLimit);
       }
@@ -1377,12 +1350,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
         const secondaryDelayMs = rateLimit.retryAfter
           ? rateLimit.resetAt - Date.now()
           : RATE_LIMIT_MIN_BACKOFF_MS;
-        this.applyRateLimit({
-          ...rateLimit,
-          resetAt: Date.now() + secondaryDelayMs,
-          limited: true,
-          retryAfter: true,
-        });
+        this.backOffFor(rateLimit, secondaryDelayMs);
         return { kind: 'limited' };
       }
       const message = errorText.trim().slice(0, 160) || `${label}HTTP ${response.status}`;
@@ -1464,6 +1432,16 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
       latestRateLimit = mergeRateLimitInfo(latestRateLimit, rateLimit);
     };
 
+    const forgetHead = (headRepo: string, headSha: string, prNumber: number): void => {
+      const headRef = headRefKey(headRepo, headSha);
+      removePullRequestNumberByHeadRef(pullRequestNumbersByHeadRef, headRef, prNumber);
+      clearCheckRunEtagsForHead(checkRunEtags, headRef);
+    };
+    const markAccessible = (): void => {
+      accessible = true;
+      this.pollCycleAccessible = true;
+    };
+
     const credentials = await this.resolveTokenOrFail();
     const token = credentials.token;
     this.pollCycleCredentialSource = token
@@ -1486,10 +1464,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
       credentialSource: credentials.source,
       repo: gitHubRepoPath(watched.owner, watched.repo),
       observe: (response) => slice.observe(response),
-      onAccessible: () => {
-        accessible = true;
-        this.pollCycleAccessible = true;
-      },
+      onAccessible: markAccessible,
     });
     this.seedKnownLogin(cursor.selfLogin, token);
     this.pollCycleCredentialFingerprint = credentialFingerprint(token);
@@ -1547,13 +1522,8 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
         continue;
       }
       const { response, rateLimit } = reply;
-      if (reply.kind === 'unchanged') {
-        accessible = true;
-        this.pollCycleAccessible = true;
-        continue;
-      }
-      accessible = true;
-      this.pollCycleAccessible = true;
+      markAccessible();
+      if (reply.kind === 'unchanged') continue;
       const etag = response.headers.get('ETag');
       if (etag && page === 1) etags[endpoint.key] = etag;
       const payload = await response.json();
@@ -1572,14 +1542,6 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
         if (cutoffIndex !== -1) {
           rows = rows.slice(0, cutoffIndex);
           pullsBacklogClearedByCutoff = true;
-        } else if (
-          rows.length > 0 &&
-          rows.length < 100 &&
-          rows.every((row) => {
-            const updatedAt = pullRequestUpdatedAt(row);
-            return updatedAt > 0 && updatedAt <= endpointWatermark;
-          })
-        ) {
         }
       }
       if (endpoint.key === 'pulls') {
@@ -1592,27 +1554,13 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
             const previousHeadRepo =
               recentPullRequestHeadRepos[prNumber] ?? gitHubRepoPath(watched.owner, watched.repo);
             if (!isPullRequestOpen(row)) {
-              if (previousHeadSha) {
-                const previousHeadRef = headRefKey(previousHeadRepo, previousHeadSha);
-                removePullRequestNumberByHeadRef(
-                  pullRequestNumbersByHeadRef,
-                  previousHeadRef,
-                  prNumber
-                );
-                clearCheckRunEtagsForHead(checkRunEtags, previousHeadRef);
-              }
+              if (previousHeadSha) forgetHead(previousHeadRepo, previousHeadSha, prNumber);
               delete recentPullRequestHeadShas[prNumber];
               delete recentPullRequestHeadRepos[prNumber];
               continue;
             }
             if (previousHeadSha && (previousHeadSha !== headSha || previousHeadRepo !== headRepo)) {
-              const previousHeadRef = headRefKey(previousHeadRepo, previousHeadSha);
-              removePullRequestNumberByHeadRef(
-                pullRequestNumbersByHeadRef,
-                previousHeadRef,
-                prNumber
-              );
-              clearCheckRunEtagsForHead(checkRunEtags, previousHeadRef);
+              forgetHead(previousHeadRepo, previousHeadSha, prNumber);
             }
             const headRef = headRefKey(headRepo, headSha);
             const previousHeadPrNumbers = [...(pullRequestNumbersByHeadRef.get(headRef) ?? [])];
@@ -1894,8 +1842,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
         }
         if (checkRunRateLimited || checkRunPermissionDenied) break;
       }
-      if (checkRunRateLimited || checkRunPermissionDenied || hasBacklog) {
-      } else {
+      if (!(checkRunRateLimited || checkRunPermissionDenied || hasBacklog)) {
         for (const [headRef, headPending] of Object.entries(checkRunHeadPendingLastSeenAt)) {
           checkRunHeadLastSeenAt[headRef] = headPending;
         }
@@ -1926,11 +1873,10 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
     const missingPullRequests = new Set<number>();
     for (const prNumber of slice.items(4, trackedPullRequestNumbers, String)) {
       if (partialScan) break;
-      if (!canPollPullRequests(latestRateLimit?.remaining)) {
-        partialScan = true;
-        break;
-      }
-      if (!slice.take({ stage: 4, item: String(prNumber) })) {
+      if (
+        !canPollPullRequests(latestRateLimit?.remaining) ||
+        !slice.take({ stage: 4, item: String(prNumber) })
+      ) {
         partialScan = true;
         break;
       }
@@ -2118,12 +2064,10 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
     for (const prNumber of slice.items(6, trackedPullRequestNumbers, String)) {
       if (missingPullRequests.has(prNumber)) continue;
       if (partialScan) break;
-      if (!canPollReactions(latestRateLimit?.remaining)) {
-        reactionsFullyPolled = false;
-        partialScan = true;
-        break;
-      }
-      if (!slice.take({ stage: 6, item: String(prNumber) })) {
+      if (
+        !canPollReactions(latestRateLimit?.remaining) ||
+        !slice.take({ stage: 6, item: String(prNumber) })
+      ) {
         reactionsFullyPolled = false;
         partialScan = true;
         break;
@@ -2209,31 +2153,20 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
     }
 
     const trackedPrSet = new Set(trackedPullRequestNumbers);
-    for (const key of Object.keys(reactionEtags)) {
-      if (!trackedPrSet.has(Number(key))) delete reactionEtags[Number(key)];
-    }
-    for (const key of Object.keys(mergeConflictEtags)) {
-      if (!trackedPrSet.has(Number(key))) delete mergeConflictEtags[Number(key)];
-    }
-    for (const key of Object.keys(reviewEtags)) {
-      if (!trackedPrSet.has(Number(key))) delete reviewEtags[Number(key)];
+    for (const byPr of [reactionEtags, mergeConflictEtags, reviewEtags]) {
+      for (const key of Object.keys(byPr)) {
+        if (!trackedPrSet.has(Number(key))) delete byPr[Number(key)];
+      }
     }
     const trackedHeadSet = new Set(pullRequestNumbersByHeadRef.keys());
-    for (const key of Object.keys(checkRunHeadLastSeenAt)) {
-      if (!trackedHeadSet.has(key)) delete checkRunHeadLastSeenAt[key];
-    }
-    for (const key of Object.keys(checkRunHeadPendingLastSeenAt)) {
-      if (!trackedHeadSet.has(key)) delete checkRunHeadPendingLastSeenAt[key];
+    for (const byHead of [checkRunHeadLastSeenAt, checkRunHeadPendingLastSeenAt]) {
+      for (const key of Object.keys(byHead)) {
+        if (!trackedHeadSet.has(key)) delete byHead[key];
+      }
     }
     for (const key of Object.keys(checkRunEtags)) {
-      let etagTracked = false;
-      for (const headRef of trackedHeadSet) {
-        if (key.startsWith(`${headRef}:`)) {
-          etagTracked = true;
-          break;
-        }
-      }
-      if (!etagTracked) delete checkRunEtags[key];
+      const tracked = [...trackedHeadSet].some((headRef) => key.startsWith(`${headRef}:`));
+      if (!tracked) delete checkRunEtags[key];
     }
     const pullsCheckRunDeferred = pullsFetchedResumedPage;
     const incompleteScan =
