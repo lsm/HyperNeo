@@ -1,7 +1,6 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { verifySignature } from '../../github/webhook-handler.ts';
 import type { ExternalEventExtensionConfig } from '../types.ts';
-import { statusCommitSha } from './github-event-extension.ts';
 import {
   normalizeGitHubDeployment,
   normalizeGitHubDeploymentStatus,
@@ -97,6 +96,16 @@ function halted(ctx: WebhookAdmissionCtx): boolean {
 
 function objectRoot(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
+}
+
+function statusCommitSha(root: Record<string, unknown>): string {
+  if (typeof root.sha === 'string' && root.sha) return root.sha;
+  const commit = root.commit;
+  if (commit && typeof commit === 'object') {
+    const sha = (commit as Record<string, unknown>).sha;
+    if (typeof sha === 'string' && sha) return sha;
+  }
+  return '';
 }
 
 function objectOrNull(value: unknown): Record<string, unknown> | null {
