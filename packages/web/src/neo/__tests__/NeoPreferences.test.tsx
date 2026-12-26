@@ -71,6 +71,19 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('Neo preferences', () => {
+  it('prompts for a provider when no saved model is runnable', () => {
+    render(
+      <NeoPreferences
+        drawer
+        sessionId="neo"
+        store={makeStore()}
+        onError={vi.fn()}
+        preference={{ model: 'missing', provider: 'missing', thinkingLevel: 'off', saved: true }}
+      />
+    );
+    expect(screen.getByText('Add a provider first')).toBeTruthy();
+  });
+
   it('links from the drawer to the full model settings page', () => {
     render(<NeoPreferences drawer sessionId="neo" store={makeStore()} onError={vi.fn()} />);
     fireEvent.click(screen.getByText(t('drawer.model')));
@@ -90,7 +103,7 @@ describe('Neo preferences', () => {
       const slider = screen.getByRole('slider', { name: t('session.thinking') });
       expect(slider.getAttribute('aria-valuetext')).toMatch(/\p{Script=Han}/u);
       expect(screen.getByRole('heading').textContent).toMatch(/\p{Script=Han}/u);
-      expect(screen.queryByText('For Neo and all its projects')).toBeNull();
+      expect(screen.getByText(t('neo.models.scope')).textContent).toMatch(/\p{Script=Han}/u);
     } finally {
       locale.value = previous;
     }

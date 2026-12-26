@@ -36,6 +36,10 @@ const name = (p: Entry) =>
       ? 'ChatGPT'
       : p.displayName;
 
+function remoteChatGPT(entry: Entry, local: boolean | undefined) {
+  return entry.providerId === 'anthropic-codex' && !local;
+}
+
 function sendKey(link: Link, entry: Entry, { apiKey, region }: Candidate) {
   if (link.signal.aborted || connectionManager.getKeyConnection()?.signal !== link.signal)
     throw new Error('Connection changed');
@@ -113,7 +117,6 @@ function ProviderDetail({
       : presets.find((p) => p.providerId === entry.providerId);
   const link = connectionManager.getKeyConnection();
   const { providerId, displayName } = entry;
-  const remoteChatGPT = preset?.providerId === 'anthropic-codex' && !link?.local;
   const signal = link?.signal;
   const disabledId = record?.state === 'off' ? record.id : undefined;
   const finishSignIn = useCallback(async () => {
@@ -170,7 +173,7 @@ function ProviderDetail({
     <div class="space-y-4 px-2 text-sm">
       {record && <p class="break-words text-fg-muted">{providerStatus(record, true).text}</p>}
       {preset &&
-        (remoteChatGPT ? (
+        (remoteChatGPT(preset, link?.local) ? (
           <p>{t('providers.localChatGPT')}</p>
         ) : link ? (
           <ProviderConnectForm
@@ -279,6 +282,7 @@ export function useDrawerProviders(
     </button>
   );
   if (view === null) return { row };
+  const local = connectionManager.getKeyConnection()?.local;
   function group(title: string, entries: Entry[]) {
     return entries.length ? (
       <section class="neo-drawer-section mb-4">
@@ -291,14 +295,16 @@ export function useDrawerProviders(
             onClick={() => setView(p.providerId)}
           >
             <span class="truncate">{name(p)}</span>
-            <span class="shrink-0 text-xs text-fg-muted">
-              {'state' in p
-                ? t(`providers.${p.state}`)
-                : p.authType === 'oauth'
-                  ? t('providers.signIn')
-                  : p.signIn
-                    ? t('providers.signInOrKey')
-                    : t('providers.key')}{' '}
+            <span class="max-w-[65%] shrink-0 text-right text-xs text-fg-muted">
+              {remoteChatGPT(p, local) && (!('state' in p) || p.state === 'needs_sign_in')
+                ? t('providers.remoteChatGPT')
+                : 'state' in p
+                  ? t(`providers.${p.state}`)
+                  : p.authType === 'oauth'
+                    ? t('providers.signIn')
+                    : p.signIn
+                      ? t('providers.signInOrKey')
+                      : t('providers.key')}{' '}
               ›
             </span>
           </button>
