@@ -11,6 +11,11 @@ each native initialize request, including any restart to bind the chosen model.
 | flash | low |
 | image | off |
 | opencode-go | high |
+| recovery | high |
+
+In recovery mode, omit the session level and inherit Medium from global settings.
+Both the initial open and the reopen after a hub restart must send High.
+The saved level stays Medium.
 
 Require one reply, matching native efforts and refusal of a later change with
 the original value still saved. No live provider account is needed.

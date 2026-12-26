@@ -255,7 +255,15 @@ async function verify() {
     console.log(JSON.stringify(evidence));
     return;
   }
-  const { sessionId } = await create();
+  const inherited = mode === 'recovery';
+  if (inherited) {
+    await app.settingsManager.updateGlobalSettingsAsync({ thinkingLevel: 'medium' });
+    thinkingLevel = 'medium';
+  }
+  const sessionId = inherited
+    ? await app.sessionManager.createSession({ workspacePath: workspace, title: 'Inherited effort', config: { provider: providerId, model } })
+    : (await create()).sessionId;
+  assert.equal(app.db.getSession(sessionId)?.config.thinkingLevel, thinkingLevel);
   const { settings } = await hub.request<{ settings: { thinkingOptions: { value: string }[] } }>('operation.invoke', {
     name: 'session.runtimeSettings.read', input: { sessionId },
   });
@@ -501,7 +509,7 @@ async function verify() {
   }), /thinking level/);
   assert.equal(app.db.getSession(sessionId)?.config.thinkingLevel, thinkingLevel);
   const nativeEfforts = readFileSync(join(workspace, 'verify-efforts'), 'utf8').trim().split('\n');
-  assert.deepEqual([...new Set(nativeEfforts)], [thinkingLevel]);
+  assert.deepEqual([...new Set(nativeEfforts)], [inherited ? 'high' : thinkingLevel]);
   Object.assign(evidence, { nativeEfforts, opened: 1, firstMessageReplies: replies.length, modelSwitch, pass: true });
   console.log(JSON.stringify(evidence));
 }
