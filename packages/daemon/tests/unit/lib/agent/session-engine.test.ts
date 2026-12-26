@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vitest';
 import type { SessionConfig } from '@hyperneo/shared';
 import {
   isOxapHarness,
   isOxapModelLocked,
   OXAP_HARNESSES,
+  oxapThinkingOptions,
 } from '@hyperneo/shared/types/oxap-harnesses';
+import { describe, expect, it } from 'vitest';
 import {
   codexSessionRefusal,
   decideOxapOpen,
@@ -17,6 +18,8 @@ import {
   startEffort,
   thinkingRefusal,
 } from '../../../../src/lib/agent/session-engine';
+import { rankAvailableLines } from '../../../../src/lib/neo/plan-check';
+import { DeepSeekProvider } from '../../../../src/lib/providers/deepseek-provider';
 
 describe('selectSessionEngine', () => {
   it('selects the SDK when harness is absent', () => {
@@ -217,5 +220,20 @@ describe('oxapModelSwitchRefusal', () => {
     );
     expect(oxapModelSwitchRefusal(config, null, 'gpt-5')).toBeUndefined();
     expect(isOxapModelLocked('oxap-copilot', null)).toBe(false);
+  });
+});
+
+describe('rankAvailableLines', () => {
+  it('starts checks with a supported effort or the no-thinking identity', async () => {
+    const [pro, flash] = DeepSeekProvider.MODELS;
+    const plain = { ...pro, id: 'plain', provider: 'anthropic-copilot', effortLevels: [] };
+    const { ranked } = await rankAvailableLines('plan-check', [pro, flash, plain], [], null, null);
+    expect(ranked.map(({ line }) => line.effort)).toEqual(['high', 'high', 'off']);
+    for (const harness of ['oxap-deepseek', 'oxap-opencode-dsh'] as const) {
+      const options = oxapThinkingOptions(harness, pro).map(({ value }) => value);
+      expect(options).toEqual(['off', 'low', 'high', 'max']);
+      for (const level of options) expect(thinkingRefusal(harness, level, pro.id)).toBeUndefined();
+    }
+    expect(thinkingRefusal('oxap-copilot', ranked[2].line.effort)).toBeUndefined();
   });
 });
