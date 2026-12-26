@@ -370,6 +370,7 @@ await echo(20);
 process.stdout.write('Restarted daemon: retried a failed read, then the saved phone signed in.\n');
 
 const resumed = streams;
+const beforePhoneRestart = marks.length;
 session.close();
 await delay(500);
 push('"written for the closed app"');
@@ -377,10 +378,12 @@ session = openSession();
 while (streams < resumed + 2) await delay(20, undefined, { signal });
 await signIn(grant.credential);
 await echo(20);
-const restarted = marks.find(
-  ({ message, metadata }) =>
-    message === 'Relay phone detached' && metadata.reason === 'stream_generation_changed'
-);
+const restarted = marks
+  .slice(beforePhoneRestart)
+  .find(
+    ({ message, metadata }) =>
+      message === 'Relay phone detached' && metadata.reason === 'stream_generation_changed'
+  );
 assert(restarted, 'Missing stream restart diagnostic');
 assert(
   restarted.metadata.lastAcknowledgmentAgeMs === null ||

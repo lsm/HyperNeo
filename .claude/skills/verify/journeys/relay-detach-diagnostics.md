@@ -5,7 +5,8 @@ restarts, the proof must print a `stream_generation_changed` detach with an ackn
 age in milliseconds or null when no send completed. The age measures the last
 successful application send acknowledgment, not every SDK heartbeat. The
 acknowledgment timeout is 30,000 ms. The SDK does not expose its retry timing or
-identify which peer initiated a stream restart.
+identify which peer initiated a stream restart. The same callback also reports
+the initial generation, so the reason alone does not prove a replacement.
 
 The watchdog and other close paths are covered by the relay-pairs CI tests. Do not
 infer the initiator of a stream restart from this log.
