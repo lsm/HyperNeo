@@ -51,6 +51,7 @@ mock.module('@anthropic-ai/claude-agent-sdk',()=>({...sdk,query:({prompt,options
  },close:()=>endQuery(),interrupt:async()=>endQuery(),supportedModels:async()=>[],supportedCommands:async()=>[],setMcpServers:async()=>({added:[],removed:[],errors:{}})};
 }}));
 const network=globalThis.fetch;globalThis.fetch=(()=>{throw new Error('External HTTP disabled');}) as typeof fetch;
+const {createLocalSocket}=await import('../../../packages/daemon/src/lib/pairing/local-credential.ts');
 const {createDaemonApp}=await import('../../../packages/daemon/src/app.ts');
 const {getConfig}=await import('../../../packages/daemon/src/config.ts');
 const {NeoRepository}=await import('../../../packages/daemon/src/storage/repositories/neo-repository.ts');
@@ -58,7 +59,7 @@ const {sdkMessageBodyAt}=await import('../../../packages/daemon/src/storage/repo
 const {ErrorCategory}=await import('../../../packages/daemon/src/lib/error-manager.ts');
 const {MessageHub,WebSocketClientTransport}=await import('../../../packages/shared/src/mod.ts');
 const app=await createDaemonApp({config:{...getConfig({port:0,host:'127.0.0.1',dbPath:join(run,'data/daemon.db'),workspaceRoot:join(run,'workspace')}),disableWorktrees:true,disableGoalProcessing:true},verbose:false});assert.notEqual(app.server.port,8399);
-const hub=new MessageHub({defaultSessionId:'global'}),transport=new WebSocketClientTransport({url:`ws://127.0.0.1:${app.server.port}/ws`,autoReconnect:false});hub.registerTransport(transport);
+const hub=new MessageHub({defaultSessionId:'global'}),transport=new WebSocketClientTransport({url:`ws://127.0.0.1:${app.server.port}/ws`,autoReconnect:false,createSocket:createLocalSocket});hub.registerTransport(transport);
 const evidence:Record<string,unknown>={phase,passed:false,scriptedSdk:true,syntheticOnly:true};
 const errors:{sessionId:string;error:string;details?:unknown}[]=[];const stopErrors=app.internalEventBus.subscribe('session.error',event=>{errors.push(event);},{subscriberName:'query-failure-governor-proof'});
 const until=async(check:()=>boolean|Promise<boolean>,label:string,ms=20000)=>{const end=Date.now()+ms;while(!await check()){assert(Date.now()<end,label);await new Promise(done=>setTimeout(done,25));}};

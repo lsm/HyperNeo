@@ -23,6 +23,12 @@ must create a fresh episode; after fixing only the scripted cause, a new message
 must succeed and clear its failure count. This proof uses the actual governor,
 not the isolated retry-routing fixture used in the existing QueryRunner suite.
 
+A change to the retry finalizer table (`query-retry-routing.ts`) needs `after`,
+`transient`, `startup`, `resume` and `consumed-validation` to pass. The
+`provider`, `auth` and `consumed-handoff` phases currently time out waiting for
+the failure cap or episode, with or without such a change; compare their
+`proof.log` retry lines against the base instead of counting them as proof.
+
 The focused query-failure-episode tests check restore across governor instances,
 changed error messages within one budget, stale failure after explicit reset,
 admission waiting across explicit recovery, and a preparation promise that never resolves. The query-runner characterization
