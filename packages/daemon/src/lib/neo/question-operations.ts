@@ -1778,7 +1778,7 @@ export function createNeoQuestionOperations(
   const followUp = (superpipe({})('neo.question.followup') as PipelineAPI)
     .input(['job', 'told'])
     .pipe(
-      async ({ payload, retryCount, maxRetries }: Job) => {
+      async ({ payload }: Job) => {
         const id = Text.parse(payload.questionId);
         let question = store.getQuestion(id);
         if (!question) throw new Error('Missing card for saved answer');
@@ -1788,27 +1788,27 @@ export function createNeoQuestionOperations(
             ? neoCardPolicy(policies(), { kind: 'answer', question })
             : null;
           const invalid = read?.kind === 'standalone' ? await read.verify() : null;
-          if (invalid && !invalid.retire && retryCount < maxRetries)
-            throw new Error(invalid.reason);
           question = store.inTransaction(() => {
             const current = store.getQuestion(id);
             if (current?.state !== 'open') return null;
             const policy = neoCardPolicy(policies(), { kind: 'answer', question: current });
             const refusal = policy?.kind === 'reject' ? policy : invalid;
-            if (
-              refusal ||
-              read?.kind !== 'standalone' ||
-              policy?.kind !== 'standalone' ||
-              !isDeepStrictEqual(current.retireWhen, payload.check)
-            ) {
+            if (refusal?.retire) {
               store.retireCheckedQuestion(
                 current,
                 current.retireWhen ?? null,
-                refusal?.reason ?? 'card_policy_changed: retry with the current policy.',
+                refusal.reason,
                 Date.now()
               );
               return null;
             }
+            if (refusal) throw new Error(refusal.reason);
+            if (
+              read?.kind !== 'standalone' ||
+              policy?.kind !== 'standalone' ||
+              !isDeepStrictEqual(current.retireWhen, payload.check)
+            )
+              throw new Error('card_policy_changed: retry with the current policy.');
             const saved = saveAnswer(current, pending.answer);
             if ('reason' in saved) throw new Error(saved.reason.reason);
             return saved.value.question;
