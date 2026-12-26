@@ -166,6 +166,7 @@ describe('setupRPCHandlers without an extension', () => {
       answer: ['Yes'],
       check: { pack: 'test', kind: 'previous', params: {} },
     });
+    if (!job) throw new Error('Expected a new approval job');
     await processor.tick();
     await processor.stop();
     expect(jobs.getJob(job.id)?.status).toBe('dead');
