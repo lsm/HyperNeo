@@ -62,10 +62,14 @@ export function createNeoTodoRetarget(
     )
     .endAsync('move') as (move: NeoTodoMove) => Promise<RetargetResult | null>;
   return {
-    async retarget(todoId: string, fromRef: WorkRef): Promise<RetargetResult> {
+    async retarget(
+      todoId: string,
+      fromRef: WorkRef,
+      target?: NeoTodoMove['target']
+    ): Promise<RetargetResult> {
       const claim = (await write(neoTodoMoveWrites, {
         method: 'claim',
-        args: [todoId, fromRef, Date.now()],
+        args: [todoId, fromRef, Date.now(), target],
       })) as ReturnType<InstanceType<typeof neoTodoMoveWrites.Repository>['claim']>;
       if (claim.reason) return { ok: false, reason: claim.reason };
       return (

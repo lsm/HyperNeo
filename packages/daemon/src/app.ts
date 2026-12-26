@@ -1228,7 +1228,10 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       void sessionManager
         .getSessionAsync(id)
         .catch((error) => logError('[Daemon] Desktop context handoff recovery failed:', error));
-    void recoverRestartCutTurns(cutOffSessionIds, restartRecoveryDeps)
+    void db
+      .duringRestartRecovery(cutOffSessionIds, () =>
+        recoverRestartCutTurns(cutOffSessionIds, restartRecoveryDeps)
+      )
       .then((results) => {
         const acted = results.filter((result) => result.resumed).length;
         if (acted > 0) logInfo(`[Daemon] Resumed ${acted} session turn(s) cut off by the restart`);
@@ -1238,10 +1241,10 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       const timer = setTimeout(
         () =>
           void db
-            .takeRestartCooldownResume(sessionId)
-            .then((taken) =>
-              taken ? recoverRestartCutTurns([sessionId], restartRecoveryDeps) : []
-            )
+            .duringRestartRecovery([sessionId], async () => {
+              if (await db.takeRestartCooldownResume(sessionId))
+                await recoverRestartCutTurns([sessionId], restartRecoveryDeps);
+            })
             .catch((error) =>
               logError(`[Daemon] Cooldown resume for session ${sessionId} failed:`, error)
             ),

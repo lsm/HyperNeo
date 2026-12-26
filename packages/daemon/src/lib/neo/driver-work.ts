@@ -72,6 +72,17 @@ const NeoStartWorkTarget = z.object({
   ...workStartConfiguration.schema.shape,
 });
 
+export const NeoMoveTarget = NeoStartWorkTarget.pick({
+  adapter: true,
+  provider: true,
+  model: true,
+  effort: true,
+})
+  .required()
+  .strict();
+
+export type NeoMoveTarget = z.infer<typeof NeoMoveTarget>;
+
 const NeoSendWorkTarget = z.object({
   verb: z.literal('send'),
   ref: WorkRefSchema,

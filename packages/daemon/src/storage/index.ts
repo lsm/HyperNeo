@@ -250,7 +250,19 @@ export class Database {
     return this.gateway.call(sessionWrites, 'takeRestartCooldownResume', sessionId);
   }
 
+  private readonly recoveringTurns = new Set<string>();
+
+  async duringRestartRecovery<T>(ids: readonly string[], run: () => Promise<T>): Promise<T> {
+    for (const id of ids) this.recoveringTurns.add(id);
+    try {
+      return await run();
+    } finally {
+      for (const id of ids) this.recoveringTurns.delete(id);
+    }
+  }
+
   async clearRestartResume(sessionId: string): Promise<boolean> {
+    if (this.recoveringTurns.has(sessionId)) return false;
     return this.gateway.call(sessionWrites, 'clearRestartResume', sessionId);
   }
 

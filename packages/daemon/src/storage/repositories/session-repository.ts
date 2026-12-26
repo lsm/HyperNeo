@@ -1,3 +1,5 @@
+import { RESTART_RECOVERY_PREFIX } from '../../lib/agent/restart-turn-recovery.ts';
+import { SDKMessageRepository } from './sdk-message-repository.ts';
 import { sdkMessageBodyAt } from './sdk-message-body-read.ts';
 import { toSqlStringList } from '../sql-string-list.ts';
 import type {
@@ -344,18 +346,33 @@ export class SessionRepository {
   }
 
   clearRestartResume(sessionId: string): boolean {
-    return (
-      this.db
-        .prepare(
-          `UPDATE sessions SET processing_state = json_object('status', 'interrupted')
-           WHERE id = ?
-             AND json_valid(processing_state)
-             AND json_extract(processing_state, '$.status') = 'interrupted'
-             AND json_extract(processing_state, '$.reason') = 'restart'
-             AND json_type(processing_state, '$.resumeAt') IN ('integer', 'real')`
-        )
-        .run(sessionId).changes > 0
-    );
+    const row = this.db
+      .prepare(`SELECT json_extract(processing_state, '$.messageId') AS uuid
+        FROM sessions WHERE id = ? AND json_valid(processing_state)
+          AND json_extract(processing_state, '$.status') = 'interrupted'
+          AND json_extract(processing_state, '$.reason') = 'restart'`)
+      .get(sessionId) as { uuid: string | null } | null;
+    if (!row) return false;
+    if (row.uuid) {
+      const jobs = new JobQueueRepository(this.db);
+      const recovery = RESTART_RECOVERY_PREFIX + row.uuid;
+      const prompts = [row.uuid, recovery];
+      const pending = [
+        ...jobs.listActiveByPayload('mailbox', {
+          'to.sessionId': sessionId,
+          messageUuid: recovery,
+        }),
+        ...prompts.flatMap((messageUuid) =>
+          jobs.listActiveByPayload('message_delivery', { sessionId, messageUuid })
+        ),
+      ];
+      if (pending.some((job) => job.status === 'processing')) return false;
+      for (const job of pending) jobs.deleteJob(job.id);
+      const messages = new SDKMessageRepository(this.db);
+      for (const uuid of prompts) messages.markDeliveryFailedByUuid(sessionId, uuid);
+    }
+    this.updateSession(sessionId, { processingState: JSON.stringify({ status: 'interrupted' }) });
+    return true;
   }
 
   guardedUpdateSession(
