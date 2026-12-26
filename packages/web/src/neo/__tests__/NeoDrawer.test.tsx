@@ -457,6 +457,7 @@ describe('NeoDrawer provider settings', () => {
       'providers.update',
       {
         id: 'record',
+        expectedConfigJson: kimi.configJson,
         checkKey: true,
         credentials: { apiKey: 'candidate' },
         params: expect.objectContaining({ configJson: '{"region":"china","models":[]}' }),
