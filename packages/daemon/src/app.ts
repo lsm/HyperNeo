@@ -98,6 +98,7 @@ import { emitChanged } from './lib/rpc-handlers/app-mcp-handlers.ts';
 import { setupRPCHandlers } from './lib/rpc-handlers/index.ts';
 import { DaemonExtensions, type ExtensionServices } from './lib/extensions/contract.ts';
 import { registerSchemaExtension } from './storage/schema/extensions.ts';
+import { contributeOperationNotes } from './lib/operations/catalog.ts';
 import { contributeDefaultOperations } from './lib/operations/database-catalog.ts';
 import { connectedDeviceReads } from './storage/repositories/connected-device-read.ts';
 import { applyProviderModelAllowlistsToEnv } from './lib/rpc-handlers/settings-handlers.ts';
@@ -561,6 +562,8 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       extensions.register(extension);
       if (extension.defaultOperations)
         contributeDefaultOperations(extension.id, extension.defaultOperations);
+      if (extension.operationNotes)
+        contributeOperationNotes(extension.id, extension.operationNotes);
     }
     flushLogEvidence = () => extensions.flushLogs();
     const unsubscribeEarlyStructuredLogs = subscribeToStructuredLogs((event) => {

@@ -497,7 +497,7 @@ export async function setupRPCHandlers(
     ensureNeo: () => neoService.openDefault(),
     executionPreparations: () => neoService.packs(),
   };
-  const familyOperations = deps.extensions.describe([
+  const familyOperations = [
     createCodexSetupOperation(deps.codexSetup),
     ...(deps.setupLinkOperation ? [deps.setupLinkOperation] : []),
     createSessionToolActivationOperation({
@@ -533,7 +533,7 @@ export async function setupRPCHandlers(
       (id) => deps.sessionManager.getCachedSession(id),
       () => deps.sessionManager.getOperationRegistry()
     ),
-  ]);
+  ];
   await neoService.attentionClone.recover();
   await neoService.goalRounds.recover();
   await Promise.all(startupTasks);

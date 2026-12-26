@@ -24,6 +24,7 @@ export function createSpaceExternalEvents(
   return {
     store,
     service: new ExternalEventService(store, bus),
+    sources: ['space'],
     subscribedTopics: (spaceId: string): string[] => [
       ...sessions.listBySpace(spaceId).map((subscription) => subscription.topic),
       ...workflows.listBySpace(spaceId).map((subscription) => subscription.topic),
