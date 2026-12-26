@@ -403,6 +403,32 @@ describe('the coding merge sign-off card', () => {
     expect(policyFor(false)).toEqual({ kind: 'scope', askId: 'a1', todoId: 't1' });
   });
 
+  test('retires legacy Merge cards before an incomplete preview can be approved', () => {
+    const track = tracking(true) as unknown as Parameters<typeof codingMergeCardPolicy>[0];
+    const draft = codingMergeSignoffCard(url, facts, { todoId: 't1' }, policy);
+    const legacy = {
+      ...draft,
+      id: 'q',
+      askId: 'a1',
+      state: 'open',
+      retireWhen: { ...draft.retireWhen, params: { urls: [url], head } },
+    } as unknown as NeoQuestion;
+    const before = {
+      daemonId: 'd',
+      artifactId: 'b',
+      title: 'Before — old.png',
+      kind: 'image' as const,
+      byteLength: 11,
+    };
+    for (const kind of ['sweep', 'answer'] as const) {
+      for (const artifacts of [[], [before]]) {
+        expect(
+          codingMergeCardPolicy(track, { kind, question: { ...legacy, artifacts } })
+        ).toMatchObject({ kind: 'reject', retire: true });
+      }
+    }
+  });
+
   test('Neo may withdraw the sign-off card but not a plan sign-off', () => {
     const question = {
       ...codingMergeSignoffCard(url, facts, { todoId: 't1' }, policy),

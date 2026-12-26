@@ -57,6 +57,7 @@ try {
     'Improve contrast on the [Save button](https://example.org/change).', 'Verified: Checked [both layouts](https://example.org/run).',
     '| Before | After |', '|---|---|',
     '| <img src="' + root + '/old.png?raw=true"> | ![New](' + root + '/new.png) |',
+    '![Logo](' + root + '/missing.png)',
     'Agent: synthetic',
   ].join('\n');
   const request = (description: string) => askMergeSignoff(db, url, {
@@ -74,11 +75,18 @@ try {
     assert.equal(store.listQuestions(ask.id).length, 0);
   }
   assert.equal(await request(body), true);
-  const [card] = store.listQuestions(ask.id);
+  const [legacy] = store.listQuestions(ask.id);
+  db.prepare('UPDATE neo_questions SET artifacts_json = ?, retire_when_json = ? WHERE id = ?')
+    .run(JSON.stringify(legacy.artifacts?.slice(0, 1)), JSON.stringify({
+      ...legacy.retireWhen, params: { urls: [url], head },
+    }), legacy.id);
+  assert.equal(await request(body), true);
+  assert.equal(store.getQuestion(legacy.id)?.state, 'retired');
+  const [card] = store.listQuestions(ask.id).filter(q => q.state === 'open');
   assert.deepEqual(card.artifacts?.map(file => file.title), ['Before — old.png', 'After — new.png']);
   assert.equal(await refreshMergePreview(db, url, head, body), false);
   console.log('Missing, single or unreadable screenshots: 0 cards. Recovered: 1 card, 2 attachments.');
-  assert.equal(store.listQuestions(ask.id).length, 1);
+  assert.equal(store.listQuestions(ask.id).filter(q => q.state === 'open').length, 1);
   assert.equal(card.document, 'Improve contrast on the Save button.\nVerified: Checked both layouts.');
   writeFileSync(`${run}/evidence/merge-signoff-card.json`, JSON.stringify({ questionId: card.id, url }, null, 2));
   console.log(card.id);
