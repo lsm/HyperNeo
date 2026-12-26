@@ -974,6 +974,7 @@ test('a saved answer is confirmed within 200 ms while delivery is blocked', asyn
     const delivery = run(job, async () => {
       steps.push('told');
     });
+    await vi.advanceTimersByTimeAsync(0);
     expect(steps).toEqual(['told']);
     arrive();
     await delivery;
@@ -984,9 +985,9 @@ test('a saved answer is confirmed within 200 ms while delivery is blocked', asyn
   }
 });
 
-test.each([true, false])(
-  'a queued standalone answer survives restart and verifies the head before approval (current %s)',
-  async (current) => {
+test.each(['current', 'changed', 'unavailable'])(
+  'a queued standalone answer survives restart and verifies the head before approval (%s)',
+  async (head) => {
     const dir = mkdtempSync(join(tmpdir(), 'answer-'));
     const file = join(dir, 'answers.db');
     const f = await fixture(file);
@@ -1029,7 +1030,11 @@ test.each([true, false])(
                 match: () => null,
                 verify: async () => {
                   checks++;
-                  return current ? null : { kind: 'reject', reason: 'head changed', retire: true };
+                  if (head === 'unavailable' && checks <= 4)
+                    return { kind: 'reject', reason: 'head unreadable' };
+                  return head === 'changed'
+                    ? { kind: 'reject', reason: 'head changed', retire: true }
+                    : null;
                 },
               }),
             },
@@ -1051,13 +1056,31 @@ test.each([true, false])(
       db.close();
       db = new Database(file);
       const store = new NeoAskTodoRepository(db);
-      operations(store);
+      const retry = operations(store).find((op) => op.name === 'neo.question.answer')!;
       const jobs = new JobQueueRepository(db);
-      const [job] = jobs.dequeue(NEO_ANSWER_JOB);
       const told = vi.fn(async () => {});
+      if (head === 'unavailable') {
+        for (let attempt = 1; attempt <= 4; attempt++) {
+          const [failed] = jobs.dequeue(NEO_ANSWER_JOB);
+          await expect(run(failed, told)).rejects.toThrow('head unreadable');
+          const result = jobs.fail(failed.id, 'head unreadable', failed.claimToken);
+          expect(result?.status).toBe(attempt === 4 ? 'dead' : 'pending');
+          if (attempt < 4) jobs.reschedulePending(failed.id, 0);
+        }
+        expect(store.getQuestion(card.id)).toMatchObject({ state: 'open', answer: null });
+        expect(told).not.toHaveBeenCalled();
+        expect(
+          await retry.execute(
+            { questionId: card.id, answer: 'Accept' },
+            { source: 'rpc', principal: 'local' }
+          )
+        ).toMatchObject({ ok: true, accepted: true });
+      }
+      const [job] = jobs.dequeue(NEO_ANSWER_JOB);
       await run(job, told);
       jobs.complete(job.id);
-      expect(checks).toBe(1);
+      expect(checks).toBe(head === 'unavailable' ? 5 : 1);
+      const current = head !== 'changed';
       expect(store.getQuestion(card.id)).toMatchObject(
         current ? { state: 'answered', answer: ['Accept'] } : { state: 'retired', answer: null }
       );

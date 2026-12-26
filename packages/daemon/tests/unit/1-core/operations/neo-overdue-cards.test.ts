@@ -1,3 +1,5 @@
+import type { JobHandler } from '../../../../src/storage/job-queue-processor.ts';
+import { NEO_ANSWER_JOB } from '../../../../src/storage/repositories/neo-question-answer-repository.ts';
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import type { MessageHub } from '@hyperneo/shared';
 import type { NeoQuestion } from '@hyperneo/shared/types/neo-ask';
@@ -156,13 +158,24 @@ describe('the one-day cards', () => {
     const card = service.todos.getQuestion(MESSAGE_CARD);
     return card ? [card] : [];
   };
-  const answer = (questionId: string, value: string) =>
-    invokeOperation(
-      createOperationRegistry(createNeoOperations(service)),
+  const answer = async (questionId: string, value: string) => {
+    let deliver!: JobHandler;
+    const result = await invokeOperation(
+      createOperationRegistry(
+        createNeoOperations(service, (handler) => {
+          deliver = handler;
+        })
+      ),
       'neo.question.answer',
       { questionId, answer: value },
       { source: 'rpc', principal: 'local' }
     );
+    const jobs = db.getJobQueueRepo();
+    const [job] = jobs.dequeue(NEO_ANSWER_JOB);
+    await deliver(job);
+    jobs.complete(job.id);
+    return result;
+  };
   const codes = (card: NeoQuestion) => neoSystemCardCodes(card, []);
 
   test.each([
