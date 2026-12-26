@@ -156,19 +156,27 @@ export function setupMessageHandlers(
     );
   });
 
+  const logicalPage = async (page: {
+    sessionId: string;
+    turnId?: string;
+    before?: { timestamp: number; rowid: number };
+    after?: { timestamp: number; rowid: number };
+  }) => {
+    const { rows, metadata } = await db!.getMessageFeedAsync({
+      feed: 'logical',
+      ...page,
+      limit: SESSION_TRANSCRIPT_PAGE_SIZE,
+    });
+    return { sdkMessages: rows, hasMore: metadata?.hasMore === true };
+  };
+
   messageHub.onRequest('message.sessionTranscript', async (data) => {
     if (!db) throw new Error('Message store unavailable');
     const { sessionId, before } = data as {
       sessionId: string;
       before?: { timestamp: number; rowid: number };
     };
-    const { rows, metadata } = await db.getMessageFeedAsync({
-      feed: 'logical',
-      sessionId,
-      before,
-      limit: SESSION_TRANSCRIPT_PAGE_SIZE,
-    });
-    return { sdkMessages: rows, hasMore: metadata?.hasMore === true };
+    return logicalPage({ sessionId, before });
   });
 
   messageHub.onRequest('message.sessionTurn', async (data) => {
@@ -179,14 +187,7 @@ export function setupMessageHandlers(
       after?: { timestamp: number; rowid: number };
     };
     if (typeof turnId !== 'string' || !turnId) throw new Error('A turn ID is required');
-    const { rows, metadata } = await db.getMessageFeedAsync({
-      feed: 'logical',
-      sessionId,
-      turnId,
-      after,
-      limit: SESSION_TRANSCRIPT_PAGE_SIZE,
-    });
-    return { sdkMessages: rows, hasMore: metadata?.hasMore === true };
+    return logicalPage({ sessionId, turnId, after });
   });
 
   messageHub.onRequest('message.count', async (data) => {
@@ -240,23 +241,20 @@ function convertToMarkdown(
   messages: ChatMessage[]
 ): string {
   const sdkOnly = messages.filter((m) => m.type !== 'hyperneo_action') as SDKMessage[];
-  const lines: string[] = [];
-
-  lines.push(`# ${session.title || 'Untitled Session'}`);
-  lines.push('');
-  lines.push(`**Session ID:** ${session.id}`);
-  lines.push(`**Model:** ${session.config.model}`);
-  lines.push(`**Created:** ${session.createdAt}`);
-  lines.push('');
-  lines.push('---');
-  lines.push('');
+  const lines = [
+    `# ${session.title || 'Untitled Session'}`,
+    '',
+    `**Session ID:** ${session.id}`,
+    `**Model:** ${session.config.model}`,
+    `**Created:** ${session.createdAt}`,
+    '',
+    '---',
+    '',
+  ];
 
   for (const msg of sdkOnly) {
     const formatted = formatMessage(msg);
-    if (formatted) {
-      lines.push(formatted);
-      lines.push('');
-    }
+    if (formatted) lines.push(formatted, '');
   }
 
   return lines.join('\n');
@@ -293,20 +291,15 @@ function formatMessage(msg: SDKMessage): string | null {
 }
 
 function formatUserMessage(msg: Extract<SDKMessage, { type: 'user' }>): string {
-  const lines: string[] = [];
-  lines.push('## User');
-  lines.push('');
+  const lines = ['## User', ''];
 
   const content = msg.message?.content;
   if (typeof content === 'string') {
     lines.push(content);
   } else if (Array.isArray(content)) {
     for (const block of content) {
-      if (block.type === 'text') {
-        lines.push(block.text);
-      } else if (block.type === 'image') {
-        lines.push('*[Image attached]*');
-      }
+      if (block.type === 'text') lines.push(block.text);
+      else if (block.type === 'image') lines.push('*[Image attached]*');
     }
   }
 
@@ -314,31 +307,19 @@ function formatUserMessage(msg: Extract<SDKMessage, { type: 'user' }>): string {
 }
 
 function formatAssistantMessage(msg: Extract<SDKMessage, { type: 'assistant' }>): string {
-  const lines: string[] = [];
-  lines.push('## Assistant');
-  lines.push('');
+  const lines = ['## Assistant', ''];
 
   const content = msg.message?.content;
   if (Array.isArray(content)) {
     for (const block of content as ContentBlock[]) {
       if (isTextBlock(block)) {
-        lines.push(block.text);
-        lines.push('');
+        lines.push(block.text, '');
       } else if (isToolUseBlock(block)) {
-        lines.push(`### Tool Use: ${block.name}`);
-        lines.push('');
-        lines.push('```json');
-        lines.push(JSON.stringify(block.input, null, 2));
-        lines.push('```');
-        lines.push('');
+        const input = JSON.stringify(block.input, null, 2);
+        lines.push(`### Tool Use: ${block.name}`, '', '```json', input, '```', '');
       } else if (isThinkingBlock(block)) {
-        lines.push('<details>');
-        lines.push('<summary>Thinking</summary>');
-        lines.push('');
-        lines.push(block.thinking);
-        lines.push('');
-        lines.push('</details>');
-        lines.push('');
+        lines.push('<details>', '<summary>Thinking</summary>', '');
+        lines.push(block.thinking, '', '</details>', '');
       }
     }
   }
@@ -347,21 +328,14 @@ function formatAssistantMessage(msg: Extract<SDKMessage, { type: 'assistant' }>)
 }
 
 function formatResultMessage(msg: Extract<SDKMessage, { type: 'result' }>): string {
-  const lines: string[] = [];
-  lines.push('## Result');
-  lines.push('');
+  const lines = ['## Result', ''];
 
   if (msg.subtype === 'success') {
     lines.push('*Query completed successfully*');
   } else {
     lines.push(`*Error: ${msg.subtype}*`);
-    const errorMsg = msg as { errors?: string[] };
-    if (errorMsg.errors && errorMsg.errors.length > 0) {
-      lines.push('');
-      lines.push('```');
-      lines.push(errorMsg.errors.join('\n'));
-      lines.push('```');
-    }
+    const { errors } = msg as { errors?: string[] };
+    if (errors?.length) lines.push('', '```', errors.join('\n'), '```');
   }
 
   return lines.join('\n');
