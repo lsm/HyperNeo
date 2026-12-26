@@ -6,18 +6,20 @@ import { neoWorkerKey } from '../../storage/repositories/neo-todo-session-reposi
 
 export type NeoRemainingReport = { at: number; session: string; items: string[]; text?: string };
 
+type NeoRemainingAsked = {
+  at: number;
+  key: string;
+  input: string | null;
+  doer: string;
+  again?: true;
+  id?: string;
+  pending?: true;
+};
+
 export type NeoRemaining =
   | { legacy: true }
   | {
-      asked?: {
-        at: number;
-        key: string;
-        input: string | null;
-        doer: string;
-        again?: true;
-        id?: string;
-        pending?: true;
-      };
+      asked?: NeoRemainingAsked;
       report?: Omit<NeoRemainingReport, 'items'> & { items?: string[] };
       bare?: number;
     };
@@ -49,7 +51,8 @@ export const neoRemainingKey = (todo: Pick<NeoTodo, 'instruction' | 'doneWhen'>)
 export type NeoDoerDecision =
   | { kind: 'wait' }
   | { kind: 'done'; report?: string }
-  | { kind: 'unsent' | 'unanswered'; reason: string }
+  | { kind: 'unsent'; reason: string }
+  | { kind: 'unanswered'; reason: string; asked: NeoRemainingAsked }
   | {
       kind: 'ask' | 'continue';
       asked: { key: string; doer: string; again?: true };
@@ -91,6 +94,7 @@ export function neoDoneByDoer(facts: {
     if (asked.again)
       return {
         kind: 'unanswered',
+        asked: { ...asked, again: undefined },
         reason:
           'remaining_unanswered: its doer twice replied done without saying what remains. Ask it again, or close the todo with a reason.',
       };

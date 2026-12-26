@@ -23,7 +23,7 @@ type State = {
   startNext: string | null;
   leftovers?: string;
   records?: string[];
-  remaining?: Extract<NeoDoerDecision, { asked: unknown }>;
+  remaining?: Extract<NeoDoerDecision, { message: string }>;
 };
 type Start = {
   todo: NeoTodo;
@@ -132,7 +132,10 @@ const recompute = (superpipe({})('neo.todo.runner-state') as PipelineAPI)
     ) => {
       if (byDoer.kind === 'done') return { value: todo };
       if (byDoer.kind === 'unsent' || byDoer.kind === 'unanswered') {
-        if (byDoer.kind === 'unsent') doers.recordAsked(todo.id, undefined);
+        doers.recordAsked(
+          todo.id,
+          byDoer.kind === 'unsent' ? undefined : { ...byDoer.asked, id: crypto.randomUUID() }
+        );
         const { reason } = byDoer;
         const patch = { state: 'blocked', blockedBy: 'check', blockedReason: reason } as const;
         return {
