@@ -145,7 +145,7 @@ export interface Provider {
 
   getTitleGenerationModel?(): string;
 
-  getAuthStatus?(): Promise<ProviderAuthStatusInfo>;
+  getAuthStatus?(options?: { includeAccount?: boolean }): Promise<ProviderAuthStatusInfo>;
 
   setCredentials?(credentials: ProviderCredentials): void | Promise<void>;
 

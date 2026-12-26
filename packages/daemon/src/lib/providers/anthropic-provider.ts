@@ -368,9 +368,10 @@ export class AnthropicProvider implements Provider {
     return this.selectedCredential()?.value;
   }
 
-  async getAuthStatus(): Promise<ProviderAuthStatusInfo> {
+  async getAuthStatus(options?: { includeAccount?: boolean }): Promise<ProviderAuthStatusInfo> {
     const version = this.credentialsVersion;
     const inherited =
+      options?.includeAccount !== false &&
       !this.requiresOwnLogin &&
       !this.credentials &&
       this.selectedCredential()?.key === 'CLAUDE_CODE_OAUTH_TOKEN';

@@ -288,7 +288,7 @@ export function setupProviderHandlers(deps: ProviderHandlerDeps): void {
         let auth: ProviderAuthStatusInfo | undefined;
         if (record.isEnabled && provider?.getAuthStatus) {
           try {
-            auth = await provider.getAuthStatus();
+            auth = await provider.getAuthStatus({ includeAccount: false });
           } catch (error) {
             auth = { isAuthenticated: false, errorKind: classifyProviderFailure(error).errorKind };
           }

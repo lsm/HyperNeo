@@ -7,6 +7,7 @@ import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createHttpWsServer } from '../../../packages/daemon/src/lib/runtime-server/index.ts';
 import { createWebSocketHandlers } from '../../../packages/daemon/src/routes/setup-websocket.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { setModelsCache } from '../../../packages/daemon/src/lib/model-service.ts';
 import { AnthropicProvider } from '../../../packages/daemon/src/lib/providers/anthropic-provider.ts';
 import { OpenRouterProvider } from '../../../packages/daemon/src/lib/providers/openrouter-provider.ts';
 import { getProviderRegistry } from '../../../packages/daemon/src/lib/providers/registry.ts';
@@ -165,6 +166,7 @@ const fixtures: Fixture[] = [
   },
 ];
 
+setModelsCache(new Map([['global', [{ id: 'proof-model', provider: 'ready-key', available: true }]]]));
 const app = await createDaemonApp({
   config: {
     ...getConfig({
@@ -221,7 +223,10 @@ try {
       id: fixture.providerId,
       displayName: fixture.displayName,
       isAvailable: async () => fixture.available,
-      getModels: async () => [],
+      getModels: async () => {
+        if (fixture.failure) throw new Error(fixture.failure.message);
+        return [{ id: 'proof-model', provider: fixture.providerId, available: true }];
+      },
       ...(fixture.auth ? { getAuthStatus: async () => fixture.auth } : {}),
       ...(fixture.providerId === 'inherited'
         ? { getAuthStatus: inherited.getAuthStatus.bind(inherited) }
