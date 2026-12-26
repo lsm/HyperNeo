@@ -764,6 +764,7 @@ export function claudeTranscriptState(
   const exchange: WorkExchangeEntry[] = [];
   let turn: string[] = [];
   let ended = true;
+  let preparing = false;
   let fresh = false;
   let replyAt: number | undefined;
   let lastAt = 0;
@@ -788,6 +789,8 @@ export function claudeTranscriptState(
     earliest ??= at;
     lastTurn = claudeLastTurn(lastTurn, entry, at);
     if (entry.type === 'user' && entry.isSidechain !== true && ended) startedAt = at;
+    const text = claudeInputText(entry);
+    if (text !== null) preparing = text.trim() === CLAUDE_DESKTOP_PREPARE.trim();
     const said = assistantText(line);
     if (said && entry.isSidechain !== true) {
       turn = fresh ? [said] : [...turn, said];
@@ -798,6 +801,7 @@ export function claudeTranscriptState(
       entry.type === 'assistant' &&
       entry.isSidechain !== true &&
       claudeTurnEnded(entry) &&
+      !preparing &&
       at !== undefined &&
       at > (since ?? -Infinity)
     ) {
@@ -822,7 +826,6 @@ export function claudeTranscriptState(
         entry.isApiErrorMessage === true && entry.error === 'rate_limit' && said && at !== undefined
           ? { text: said, at }
           : undefined;
-    const text = claudeInputText(entry);
     if (text !== null && ended) fresh = true;
     const input =
       text === null
