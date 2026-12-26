@@ -31,6 +31,7 @@ const LANGUAGES: { value: LanguageSetting; label: () => string }[] = [
 
 export function NeoDrawer({
   open,
+  openProviders,
   modelRow,
   desktopDialog,
   onClose,
@@ -40,6 +41,7 @@ export function NeoDrawer({
   onOpenSession,
 }: {
   open: boolean;
+  openProviders?: boolean;
   modelRow?: ComponentChildren;
   desktopDialog?: RefObject<HTMLDivElement | null>;
   onClose: () => void;
@@ -49,7 +51,12 @@ export function NeoDrawer({
   onOpenSession?: (sessionId: string, label?: string) => void;
 }) {
   const [connectionHelp, setConnectionHelp] = useState(false);
-  const providers = useDrawerProviders(open, connection, () => setConnectionHelp(true));
+  const providers = useDrawerProviders(
+    open,
+    connection,
+    () => setConnectionHelp(true),
+    openProviders
+  );
   const dragFrom = useRef<number | null>(null);
   const [languageFailed, setLanguageFailed] = useState(false);
   const [phoneOpen, setPhoneOpen] = useState(false);
