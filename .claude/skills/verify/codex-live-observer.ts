@@ -43,11 +43,15 @@ peer.on('connection', (socket) => {
     const request = JSON.parse(String(bytes));
     traffic.push({ connection, from: 'daemon', method: request.method, params: request.params });
     if (request.id === undefined) return;
+    if (request.method === 'thread/resume' && !request.params.excludeTurns) return;
     const result =
       request.method === 'thread/loaded/list'
         ? { data: ['synthetic'], nextCursor: null }
         : request.method === 'thread/resume'
-          ? { thread: { id: 'synthetic', status, turns: [turn] } }
+          ? {
+              thread: { id: 'synthetic', status, turns: [] },
+              initialTurnsPage: { data: [turn], nextCursor: null },
+            }
           : request.method === 'thread/unsubscribe'
             ? { status: 'unsubscribed' }
             : {};

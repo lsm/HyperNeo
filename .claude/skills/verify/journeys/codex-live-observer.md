@@ -17,5 +17,9 @@ turn. The daemon must, on its own observer socket:
 - reconnect and list loaded threads again after the socket drops;
 - not reconnect after daemon cleanup.
 
+The synthetic server never answers a resume that asks for the whole history, as
+Codex does for a very long chat, so the first detach also proves the daemon asks
+only for the latest turns.
+
 `codex-live-observer.json` records every message per connection. Without the
 observer wiring the first step times out.

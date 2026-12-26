@@ -14,6 +14,7 @@ import {
 type Call = {
   method: string;
   threadId: unknown;
+  params: Record<string, unknown>;
   resolve(value: unknown): void;
   reject(error: Error): void;
 };
@@ -38,7 +39,7 @@ class FakeServer implements CodexAppServer {
           : { data: this.loaded.slice(0, 1), nextCursor: 'next' }
       );
     return new Promise<unknown>((resolve, reject) =>
-      this.calls.push({ method, threadId: params.threadId, resolve, reject })
+      this.calls.push({ method, threadId: params.threadId, params, resolve, reject })
     );
   }
   close() {
@@ -191,6 +192,37 @@ describe('createCodexLiveRequests', () => {
       live: { waiting: false, settled: true },
       reconciling: false,
     });
+  });
+
+  test('a long chat settles from its latest turns without asking for its whole history', async () => {
+    const h = harness();
+    const live = createCodexLiveRequests(h.deps);
+    await tick();
+    const server = h.server();
+    live.reconcile('t', 'T3');
+    const resume = server.take('thread/resume');
+    expect(resume.params).toEqual({
+      threadId: 't',
+      excludeTurns: true,
+      initialTurnsPage: { limit: 50, itemsView: 'notLoaded' },
+    });
+    resume.resolve({
+      ...thread(waiting),
+      initialTurnsPage: {
+        data: [
+          { id: 'T3', status: 'inProgress' },
+          { id: 'T2', status: 'completed' },
+          { id: 'T1', status: 'inProgress' },
+        ],
+      },
+    });
+    await tick();
+    expect(live.facts('t')).toMatchObject({
+      live: { waiting: true, turnId: 'T3', settled: true },
+      reconciling: false,
+    });
+    expect([...live.facts('t').terminal]).toEqual(['T2']);
+    expect(server.closed).toBe(false);
   });
 
   test('a fenced resume still records its terminal turns', async () => {
