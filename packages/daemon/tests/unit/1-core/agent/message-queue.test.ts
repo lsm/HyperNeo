@@ -132,6 +132,63 @@ describe('MessageQueue', () => {
     });
   });
 
+  describe('clear and stop differences', () => {
+    function queued() {
+      const q = new MessageQueue();
+      q.start();
+      const aborted = mock(() => {});
+      q.onInternalCompactionsAborted = aborted;
+      const ordinary = q.enqueueWithId('ordinary', 'finish the deploy').catch((e: Error) => e);
+      const compaction = q.enqueue('/compact', true, { durable: true }).catch((e: Error) => e);
+      return { q, aborted, ordinary, compaction };
+    }
+
+    it('clear rejects everything with its reason, keeps running and advances the clear epoch', async () => {
+      const { q, aborted, ordinary, compaction } = queued();
+      const epoch = q.getClearEpoch();
+      const reason = new Error('switching');
+
+      q.clear(reason);
+
+      expect(await ordinary).toBe(reason);
+      expect(await compaction).toBe(reason);
+      expect(q.size()).toBe(0);
+      expect(q.isRunning()).toBe(true);
+      expect(q.getClearEpoch()).toBe(epoch + 1);
+      expect(q.hasOutstandingInternalCompaction()).toBe(false);
+      expect(aborted).toHaveBeenCalledTimes(1);
+    });
+
+    it('stop drops only compactions, keeps ordinary prompts and leaves the clear epoch', async () => {
+      const { q, aborted, ordinary, compaction } = queued();
+      const epoch = q.getClearEpoch();
+
+      q.stop();
+
+      expect(((await compaction) as Error).message).toBe('Interrupted by user');
+      expect(q.hasPendingOrClaimed('ordinary')).toBe(true);
+      expect(q.size()).toBe(1);
+      expect(q.isRunning()).toBe(false);
+      expect(q.getClearEpoch()).toBe(epoch);
+      expect(aborted).toHaveBeenCalledTimes(1);
+      q.clear();
+      await ordinary;
+    });
+
+    it('clear releases a compaction delivery hold', async () => {
+      const q = new MessageQueue();
+      q.start();
+      q.holdInternalCompactionDelivery();
+      q.clear();
+      const sent = q.enqueue('/compact', true, { durable: true });
+      const result = await q.messageGenerator(testSessionId).next();
+      result.value?.onSent();
+      await sent;
+      expect(result.done).toBe(false);
+      q.stop();
+    });
+  });
+
   describe('remove', () => {
     it('should remove one pending message by ID', async () => {
       const promise = queue.enqueueWithId('message-to-remove', 'Message 1');

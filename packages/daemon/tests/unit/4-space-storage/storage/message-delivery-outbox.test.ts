@@ -204,6 +204,60 @@ describe('transactional outbox (ensurePrompt)', () => {
     expect(published).toBe(false);
   });
 
+  it('every ensurePrompt delivery path writes the same job fields', () => {
+    const delivery = {
+      origin: 'space_agent' as const,
+      parentToolUseId: 'tool-1',
+      injectedMidTurn: true,
+      admittedAt: 1234,
+      admissionRowid: 7,
+      priority: 5,
+    };
+    const expected = {
+      sessionId: SESSION,
+      messageUuid: 'same-fields',
+      ...delivery,
+      priority: 5,
+    };
+    const ensure = () =>
+      ensurePrompt({
+        maxRetries: 8,
+        db,
+        sdkMessageRepo: sdkRepo,
+        jobQueue,
+        sessionId: SESSION,
+        message: userMessage('same-fields'),
+        delivery,
+      });
+
+    ensure();
+    expect(jobPayload(db, SESSION, 'same-fields')).toMatchObject({ ...expected, released: true });
+    db.prepare('DELETE FROM job_queue').run();
+    ensure();
+    expect(jobPayload(db, SESSION, 'same-fields')).toMatchObject({ ...expected, released: true });
+  });
+
+  it('activation and retry jobs carry no priority', () => {
+    const args = {
+      maxRetries: 8,
+      db,
+      jobQueue,
+      sessionId: SESSION,
+      origin: 'chat' as const,
+      priority: 5,
+    };
+    sdkRepo.saveUserMessage(SESSION, userMessage('activate-me'), 'deferred');
+    sdkRepo.saveUserMessage(SESSION, userMessage('retry-me'), 'failed');
+
+    activatePromptsInTransaction({ ...args, messageUuids: ['activate-me'] });
+    retryPromptInTransaction({ ...args, messageUuid: 'retry-me' });
+
+    for (const uuid of ['activate-me', 'retry-me']) {
+      expect(jobPayload(db, SESSION, uuid)).toMatchObject({ messageUuid: uuid, released: true });
+      expect(jobPayload(db, SESSION, uuid)).not.toHaveProperty('priority');
+    }
+  });
+
   it('the async facade resolves after both outbox writes commit', async () => {
     const pending = ensurePromptAsync({
       db,
