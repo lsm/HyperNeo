@@ -1,4 +1,9 @@
-import type { NeoQuestionAnswer, NeoQuestionSource } from '@hyperneo/shared/types/neo-ask';
+import { JobQueueRepository } from './job-queue-repository.ts';
+import type {
+  NeoQuestion,
+  NeoQuestionAnswer,
+  NeoQuestionSource,
+} from '@hyperneo/shared/types/neo-ask';
 import type { Database } from '../sqlite-compat.ts';
 import { isAgentResolvedQuestion } from '@hyperneo/shared/types/neo-ask';
 
@@ -28,12 +33,29 @@ type AnswerRow = {
   routes: string | null;
 };
 
+export const NEO_ANSWER_JOB = 'neo.question.followup';
+
 export class NeoQuestionAnswerRepository {
   constructor(
     private readonly db: Database,
     private readonly write: (id: string, routes: string) => void,
     private readonly atomic: <T>(work: () => T) => T
   ) {}
+
+  enqueue(
+    questionId: string,
+    pending?: { answer: NeoQuestionAnswer; check: NeoQuestion['retireWhen'] }
+  ) {
+    const jobs = new JobQueueRepository(this.db);
+    const payload = { questionId };
+    return pending === undefined
+      ? jobs.enqueue({ queue: NEO_ANSWER_JOB, payload })
+      : jobs.enqueueUniquePending({
+          queue: NEO_ANSWER_JOB,
+          payload: { questionId, ...pending },
+          matchPayload: payload,
+        });
+  }
 
   snapshot<T>(id: string, question: () => T) {
     return this.atomic(() => ({ question: question(), answerDelivery: this.list(id) }));

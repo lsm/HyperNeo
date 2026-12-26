@@ -99,6 +99,7 @@ const expected = {
       ['releaseDate', '2026-04-24'],
       ['available', true],
       ['thinkingModes', 'granular'],
+      ['effortLevels', ['low', 'high', 'max']],
     ],
     [
       ['id', 'deepseek-v4-flash'],
@@ -112,6 +113,7 @@ const expected = {
       ['releaseDate', '2026-04-24'],
       ['available', true],
       ['thinkingModes', 'granular'],
+      ['effortLevels', ['low', 'high', 'max']],
     ],
   ],
   glm: [

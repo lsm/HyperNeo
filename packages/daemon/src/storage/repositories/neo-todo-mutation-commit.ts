@@ -196,7 +196,7 @@ const commit = (superpipe({})('neo.todo.commit-mutation') as PipelineAPI)
         new NeoTodoSessionRepository(db, changes).create(
           plan.todo.id,
           plan.desktopTarget ?? args.input.target,
-          plan.desktopTarget !== undefined || plan.todo.state === 'removed'
+          true
         );
       if (args.input.kind !== 'edit')
         queueNeoRequestReply(

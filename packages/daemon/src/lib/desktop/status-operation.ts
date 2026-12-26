@@ -1,4 +1,4 @@
-import { readdirSync } from 'node:fs';
+import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
@@ -46,13 +46,13 @@ async function driverState(
   options: DesktopStatusOptions
 ) {
   const directory = join(dataDir, 'desktop/workers', worker);
-  const recorded = !desktopRecordMissing(join(directory, 'driver.json'));
+  const recorded = !(await desktopRecordMissing(join(directory, 'driver.json')));
   if (!optedIn && !recorded) return 'off';
   if (optedIn && !(await appListening(dataDir))) return 'unavailable';
-  const stopped = !desktopRecordMissing(join(directory, 'stopped'));
+  const stopped = !(await desktopRecordMissing(join(directory, 'stopped')));
   if (!recorded) return stopped ? 'stopped' : 'running';
   try {
-    const driver = readDesktopDriverRecord(directory);
+    const driver = await readDesktopDriverRecord(directory);
     const now = await (options.readIdentity ?? readProcessIdentity)(driver.pid);
     const alive =
       now?.seconds === driver.startedAt.seconds &&
@@ -65,15 +65,11 @@ async function driverState(
   }
 }
 
-function recordedWorkers(dataDir: string): string[] {
-  try {
-    return readdirSync(join(dataDir, 'desktop/workers')).filter((name) =>
-      /^[A-Za-z0-9_-]{1,64}$/.test(name)
-    );
-  } catch {
-    return [];
-  }
-}
+const recordedWorkers = (dataDir: string): Promise<string[]> =>
+  readdir(join(dataDir, 'desktop/workers')).then(
+    (names) => names.filter((name) => /^[A-Za-z0-9_-]{1,64}$/.test(name)),
+    () => []
+  );
 
 export function createDesktopStatusOperation(db: Database, options: DesktopStatusOptions = {}) {
   const gateway = gatewayFor(db);
@@ -81,11 +77,11 @@ export function createDesktopStatusOperation(db: Database, options: DesktopStatu
     .input(['input'])
     .pipe((input: { worker?: string }) => gateway.run(desktopTodosRead, input), 'input', 'rows')
     .pipe(
-      (input: { worker?: string }, rows: DesktopTodoRow[]) => {
+      async (input: { worker?: string }, rows: DesktopTodoRow[]) => {
         const dataDir = options.dataDir ?? getDataDir();
         const workers = input.worker
           ? [input.worker]
-          : [...new Set([...rows.map((row) => row.worker), ...recordedWorkers(dataDir)])];
+          : [...new Set([...rows.map((row) => row.worker), ...(await recordedWorkers(dataDir))])];
         return Promise.all(
           workers.map(async (worker) => {
             const own =

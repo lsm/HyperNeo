@@ -13,7 +13,14 @@ import {
   upstreamFailure,
 } from '../shared/openai-bridge.js';
 import type { ThinkingOffEffort } from '@hyperneo/shared';
-import { fitThinking, supportedThinking, thinkingForBudget } from '@hyperneo/shared/thinking';
+import { deepSeekThinking, usesDeepSeekThinking } from '@hyperneo/shared/types/oxap-harnesses';
+import {
+  fitThinking,
+  parseThinking,
+  supportedThinking,
+  thinkingBudget,
+  thinkingForBudget,
+} from '@hyperneo/shared/thinking';
 import {
   type AnthropicContentBlockImage,
   type AnthropicContentBlockText,
@@ -73,6 +80,7 @@ export type OpenAIChatBridgeConfig = {
   apiKey?: string;
   headers?: Record<string, string>;
   sessionTokenPrefix?: string;
+  provider?: string;
   sessionHeaders?: (sessionId: string) => Record<string, string>;
   fetchImpl?: typeof fetch;
   collapseDesktopObservations?: () => boolean;
@@ -141,7 +149,8 @@ type OpenAIChatRequest = {
   max_tokens?: number;
   stream: true;
   stream_options?: { include_usage: boolean };
-  reasoning_effort?: ThinkingOffEffort | 'medium' | 'high';
+  reasoning_effort?: ThinkingOffEffort | 'medium' | 'high' | 'max';
+  thinking?: { type: 'disabled' | 'enabled' };
   chat_template_kwargs?: Record<string, unknown>;
 };
 
@@ -285,14 +294,15 @@ function toOpenAIToolChoice(body: AnthropicRequest): OpenAIChatRequest['tool_cho
 }
 
 function buildChatRequest(
-  body: AnthropicRequest,
+  body: AnthropicRequest & { output_config?: { effort?: string } },
   model: string,
   toolUseSupported: boolean,
   visionSupported: boolean,
   thinkingSupported: boolean,
   streamUsageSupported = false,
   chatTemplateKwargs?: Record<string, unknown>,
-  thinkingOffEffort?: ThinkingOffEffort
+  thinkingOffEffort?: ThinkingOffEffort,
+  provider?: string
 ): OpenAIChatRequest {
   const request: OpenAIChatRequest = {
     model,
@@ -309,7 +319,20 @@ function buildChatRequest(
     const choice = toOpenAIToolChoice(body);
     if (choice) request.tool_choice = choice;
   }
-  if (thinkingSupported) {
+  if (thinkingSupported && usesDeepSeekThinking('sdk', provider, model)) {
+    const budget = body.thinking?.type === 'enabled' ? body.thinking.budget_tokens : undefined;
+    const effort =
+      body.thinking?.type === 'disabled'
+        ? 'off'
+        : (parseThinking(body.output_config?.effort) ??
+          (budget && budget >= thinkingBudget('max') ? 'max' : thinkingForBudget(budget)));
+    const level = effort && deepSeekThinking(effort);
+    if (level === 'off') request.thinking = { type: 'disabled' };
+    else if (level) {
+      request.thinking = { type: 'enabled' };
+      request.reasoning_effort = level;
+    }
+  } else if (thinkingSupported) {
     const knownModel = model.replace(/-\d{4}-\d{2}-\d{2}$/, '');
     const offEffort =
       thinkingOffEffort ??
@@ -689,7 +712,8 @@ export async function createOpenAIChatBridgeServer(
         thinkingSupported,
         streamUsageSupported,
         chatTemplateKwargs,
-        thinkingOffEffort
+        thinkingOffEffort,
+        config.provider
       );
       const inputTokens = estimateAnthropicInputTokens(body);
       const requestModel = body.model;

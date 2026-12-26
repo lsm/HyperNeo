@@ -146,6 +146,12 @@ try {
   await close(fileTodo, 'blocked');
   writeFileSync(path, 'Synthetic result');
   await close(fileTodo, 'done');
+  const verdict = { path: join(run, 'verdict.txt'), requiredLine: 'Verdict: PASS', modifiedAfter: new Date(Date.now() - 60_000).toISOString() };
+  const verdictTodo = await add('evidence', verdict);
+  writeFileSync(verdict.path, 'Verdict: FAIL\n');
+  await close(verdictTodo, 'blocked');
+  writeFileSync(verdict.path, `${verdict.requiredLine}\n`);
+  await close(verdictTodo, 'done');
   app.db.updateGlobalSettings({ neo: { packs: ['life-admin', 'coding'] } });
   store.openMatter({ id: 'repo-ask', title: 'Repo outcome', sourcePlan: null, request: 'Verify', sessionId: owner, projectId: null, originMessageId: 'neo-track:repo-ask', createdAt: Date.now() });
   db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run('lsm/hyperneo', 'repo-ask');
@@ -153,9 +159,11 @@ try {
   const repoCheck = (params: Record<string, unknown>) => ({ pack: 'core', kind: 'evidence', params });
   const userPath = join(run, 'user-folder/proof.md');
   const beforeRefusal = store.listTodos('repo-ask').length;
-  const refusedAdd = await rpc('neo.todo.add', { plan: false, after: [], askId: 'repo-ask', title: 'Coding evidence', instruction: 'Observe the synthetic result.', named: { repository: 'lsm/hyperneo' }, check: repoCheck({ path: userPath }) });
-  assert.equal(refusedAdd.ok, false, JSON.stringify(refusedAdd));
-  assert.match(refusedAdd.reason!, /coding_evidence_refused/);
+  for (const params of [{ path: userPath }, { ...verdict, path: userPath }]) {
+    const refusedAdd = await rpc('neo.todo.add', { plan: false, after: [], askId: 'repo-ask', title: 'Coding evidence', instruction: 'Observe the synthetic result.', named: { repository: 'lsm/hyperneo' }, check: repoCheck(params) });
+    assert.equal(refusedAdd.ok, false, JSON.stringify(refusedAdd));
+    assert.match(refusedAdd.reason!, /coding_evidence_refused/);
+  }
   assert.equal(store.listTodos('repo-ask').length, beforeRefusal);
   const hidden = join(run, 'data/work/evidence/legacy/result.md');
   const legacy = store.addTodo('legacy', 'repo-ask', { title: 'Legacy evidence', doneWhen: `File ${hidden} exists.`, instruction: null, named: null, check: repoCheck({ path: hidden }) }, Date.now(), 'lsm/hyperneo');

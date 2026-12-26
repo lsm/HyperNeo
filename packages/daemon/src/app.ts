@@ -411,6 +411,7 @@ export interface DaemonAppContext extends ExtensionServices {
   handlePair2: ((req: Request, remoteAddress: string | null) => Promise<Response>) | null;
   handleJoin: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
   handleRelayEnroll: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
+  handleNeoPeer: (req: Request, pathname: string) => Promise<Response> | null;
   handleExtensionRoute: (req: Request) => Promise<Response> | null;
   handleAskMarkdown: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
   handleMessageImage: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
@@ -1263,6 +1264,12 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     const wsHandlers = createWebSocketHandlers(transport, sessionManager);
     const pairing = new DevicePairingRepository(db.getDatabase());
     const handlePeerPair = createPeerPairRoute(db.gateway);
+    const handleNeoPeer = (req: Request, pathname: string) => {
+      if (req.method !== 'POST') return null;
+      if (pathname === '/neo-peer/pair') return handlePeerPair(req);
+      if (pathname === '/neo-peer/message') return rpcHandlers.handlePeerMessage(req);
+      return null;
+    };
     const handlePair = createPairRoute({
       daemonId,
       repo: pairing,
@@ -1509,9 +1516,8 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         if (enrolled) return enrolled;
         if (handlePair2 && url.pathname.startsWith('/pair2/'))
           return handlePair2(req, client?.remoteAddress ?? null);
-        if (url.pathname === '/neo-peer/message' && req.method === 'POST')
-          return rpcHandlers.handlePeerMessage(req);
-        if (url.pathname === '/neo-peer/pair' && req.method === 'POST') return handlePeerPair(req);
+        const peer = handleNeoPeer(req, url.pathname);
+        if (peer) return peer;
 
         const delivered = handleExtensionRoute(req);
         if (delivered) return delivered;
@@ -1598,8 +1604,19 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       logError: (message) => mailboxLog.error(message),
     });
 
+    const getDeliverySession = async (sessionId: string) => {
+      const indexed = extensions.sessions.indexedSession?.(sessionId);
+      if (indexed && sessionManager?.getCachedSession(sessionId) === indexed) return indexed;
+      const session =
+        (await sessionManager?.getSessionAsync(sessionId, {
+          startQuery: false,
+          replayPendingMessages: false,
+        })) ?? null;
+      if (session && extensions.sessions.usable?.(session.getSessionData()) === false) return null;
+      return session;
+    };
     const humanSend = createHumanSendRecovery({
-      getSession: async (sessionId) => (await sessionManager?.getSessionAsync(sessionId)) ?? null,
+      getSession: getDeliverySession,
       refreshCredentials: (providerId) => oauthRefreshScheduler.refreshNow(providerId),
       wakeParked: async (sessionId) => {
         await gatewayFor(db.getDatabase()).call(
@@ -1627,17 +1644,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         watchHumanSend: (sessionId, uuid) => {
           if (!usesOxap(sessionId)) humanSend.watch(sessionId, uuid);
         },
-        getSession: async (sessionId: string) => {
-          const indexed = extensions.sessions.indexedSession?.(sessionId);
-          if (indexed && sessionManager?.getCachedSession(sessionId) === indexed) {
-            return indexed;
-          }
-          const session = (await sessionManager?.getSessionAsync(sessionId)) ?? null;
-          if (session && extensions.sessions.usable?.(session.getSessionData()) === false) {
-            return null;
-          }
-          return session;
-        },
+        getSession: getDeliverySession,
         getSessionCooldownRetryAt: (sessionId: string) =>
           extensions.sessions.cooldownRetryAt?.(sessionId) ?? null,
         getMessageContent: (sessionId: string, messageUuid: string) =>
@@ -1960,6 +1967,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       handlePair2,
       handleJoin,
       handleRelayEnroll,
+      handleNeoPeer,
       handleExtensionRoute,
       handleAskMarkdown,
       handleMessageImage,

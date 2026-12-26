@@ -7,7 +7,8 @@ TMPDIR=/tmp bash .claude/skills/verify/proof-run.sh /absolute/evidence \
   .claude/skills/verify/antigravity-desktop-find.ts
 ```
 
-The adapter offers only discovery once a catalog appears. Verify that a local
+The adapter offers only discovery once a catalog appears, and the first search
+after that already finds its conversations. Verify that a local
 desktop conversation appears once even when the CLI lists its ID, and that an
 imported CLI copy with its own ID remains under the CLI adapter. The proof also
 checks local project paths in a mixed workspace, no-project conversations, ID

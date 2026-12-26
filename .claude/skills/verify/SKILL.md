@@ -10,6 +10,8 @@ its web UI. Lint, types and unit tests are not proof. Every helper named here
 lives next to this file in `.claude/skills/verify/`. Run commands from the repo
 root of your worktree.
 
+For DeepSeek plan checks, verify [the thinking level at session open](journeys/deepseek-thinking.md).
+
 For standalone Mac builds, check [native embeddings and desktop health](journeys/mac-release-embeddings.md).
 
 For a version bump, check [release version metadata](journeys/release-version-metadata.md).
@@ -150,6 +152,8 @@ For the system prompt text an extension adds, check [prompts on and off](journey
 For opening a workflow worker's session, check [Space on and off](journeys/workflow-session-open.md).
 
 For the task message table and its triggers, check [task rows](journeys/task-rows-space-owned.md).
+
+For provider keys in Neo’s drawer, check [key entry and reconnect](journeys/drawer-provider-keys.md).
 
 For checked provider saves, verify [both save calls](journeys/provider-key-save.md).
 
@@ -698,6 +702,8 @@ For Claude Desktop start attribution, follow [preparation cost](journeys/claude-
 
 For notices without a todo, follow [starter credit after a notice](journeys/unbound-notice-starter.md).
 
+For a queued plan step, check [worker changes before dispatch](journeys/queued-worker-target.md).
+
 For plan breakdowns, verify [eligibility reads during concurrent worker startup](journeys/plan-breakdown-reads.md)
 and [dispatch reads](journeys/plan-dispatch-reads.md).
 Check [parked todos](journeys/parked-todos.md) when changing open pull request detection.
@@ -735,6 +741,7 @@ For PR file capture, check [ownership reads](journeys/coding-pr-file-owner.md).
 For review routing on retries, follow [assignment policy](journeys/coding-assignment-policy.md).
 
 For file preview stalls, follow [slow native open responsiveness](journeys/live-file-open-lag.md).
+For worktree cleanup stalls, check [slow workspace path resolution](journeys/work-cleanup-realpath.md).
 
 For file preview metadata, follow [descriptor reads](journeys/live-file-stat.md).
 
@@ -791,11 +798,16 @@ For proposals without todos, check [matter title reads](journeys/matter-title-re
 
 For proposal buttons before a matter exists, follow [standalone cards in chat](journeys/standalone-chat.md).
 
+For per-call server times, check [card answer logs](journeys/card-answer-logs.md).
+
+For a slow card answer, check [daemon recovery](journeys/question-answer-recovery.md) and [web refresh](journeys/question-answer-latency.md).
+
 For proposal answers and their read-only cards, follow [proposal answers in chat](journeys/standalone-proposal-answer-records.md).
 
 For shared pairing replies, check [setup and replay](journeys/pairing-setup-replies.md).
 
 For pairing approvals, check [pending requests](journeys/pending-pair-list.md).
+For daemon-to-daemon pairing on the web listener, check [Neo peer routes](journeys/neo-peer-web-server.md).
 
 For the headless Relay sign-in command, check [device authorization](journeys/relay-device-login.md).
 For desktop Relay sign-in and connection recovery, check [desktop Relay settings](journeys/relay-desktop-login.md).
@@ -841,10 +853,12 @@ For compaction before a new todo, check [paired worker compaction](journeys/pair
 For a todo using a Git place from work.find, check [paired repository dispatch](journeys/paired-repository-place.md).
 
 For starts in the same matter, check [paired worker selection](journeys/paired-matter-reuse.md).
+For failed identity reads during worker reuse, check [retrying an assigned worker](journeys/worker-reuse-recovery.md).
 
 For GitHub token status and removal, check [webhook registration counts](journeys/github-hook-count.md).
 
 For a card a human message made unnecessary, check [the one-shot reminder](journeys/stale-card-reminder.md).
+For a card waiting on a verdict file, check [current file evidence](journeys/current-file-evidence.md).
 
 For the forced-check hook regression, see [driver health operation hook](journeys/driver-health-hook.md).
 
@@ -867,6 +881,8 @@ For findings implemented without a direct follow-up, check [implemented findings
 For a todo whose start was refused or left uncertain, follow [refused start retry](journeys/todo-refused-start-retry.md).
 
 For a follow-up queued for a todo that never starts, follow [the start window journey](journeys/worker-input-start-window.md).
+
+For accepted messages after a workflow reset or an SDK startup timeout, check [worker delivery receipts](journeys/worker-delivery-recovery.md).
 
 For several follow-ups queued to one busy Codex worker, check [batch delivery](journeys/codex-batch-follow-ups.md).
 

@@ -714,10 +714,14 @@ export function planNeoTodoEdit(todo: NeoTodo, input: EditPlan, now = Date.now()
     return fail(
       'design_scope_human: only the human can limit sign-off to the design. The matter still needs a build.'
     );
-  if (input.target && !input.instruction)
+  if (
+    input.target &&
+    !input.instruction &&
+    (restore || input.target.verb !== 'start' || !todo.instruction)
+  )
     return fail('work_incomplete: a target needs an instruction in the same edit.');
   if (
-    input.instruction &&
+    (input.instruction || input.target) &&
     !restore &&
     (todo.startedAt !== null || !(isNeoTodoStartable(todo) || held || waiting))
   )

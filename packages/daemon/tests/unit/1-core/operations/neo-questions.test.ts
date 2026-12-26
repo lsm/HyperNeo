@@ -1,3 +1,8 @@
+import { InProcessTransport, MessageHub, subscribeToStructuredLogs } from '@hyperneo/shared';
+import { setupOperationHandlers } from '../../../../src/lib/rpc-handlers/operation-handlers.ts';
+import { NEO_ANSWER_JOB } from '../../../../src/storage/repositories/neo-question-answer-repository.ts';
+import type { NeoAnswerJob } from '../../../../src/lib/neo/question-operations.ts';
+import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository.ts';
 import { createTodoCheckPacks, pendingTodoCheck } from '../../helpers/todo-check-packs.ts';
 import { describe, expect, test } from 'bun:test';
 import type { NeoQuestion } from '@hyperneo/shared/types/neo-ask';
@@ -51,11 +56,18 @@ function setup(
   const fix = store.addTodo('t1', 'ask', { ...draft, title: 'List steps' }, 1);
   const rows = store.addTodo('t2', 'ask', { ...draft, title: 'Todo rows' }, 1);
   const told: string[] = [];
+  let run!: NeoAnswerJob;
+  const deliver = async () => {
+    for (const job of new JobQueueRepository(db).dequeue(NEO_ANSWER_JOB, 10))
+      await run(job, async (_owner, _question, note) => {
+        told.push(note);
+      });
+  };
   const ops = Object.fromEntries(
     createNeoQuestionOperations(
       store,
-      async (_ask, _question, note) => {
-        told.push(note);
+      (handler) => {
+        run = handler;
       },
       receivedHumanInputs,
       artifact,
@@ -100,8 +112,45 @@ function setup(
       },
       1
     );
-  return { db, store, ops, call, asked, seeded, told, fix, rows };
+  return { deliver, db, store, ops, call, asked, seeded, told, fix, rows };
 }
+
+test('logs one content-free timing per answer reply including refusals and RPC errors', async () => {
+  const h = setup();
+  const client = new MessageHub();
+  const server = new MessageHub();
+  const pair = InProcessTransport.createPair();
+  client.registerTransport(pair[0]);
+  server.registerTransport(pair[1]);
+  setupOperationHandlers(server, createOperationRegistry(Object.values(h.ops)), () => null);
+  const timings: unknown[] = [];
+  const off = subscribeToStructuredLogs((event) => {
+    if (event.message === 'neo.question.answer.reply') timings.push(event.metadata);
+  });
+  try {
+    await Promise.all(pair.map((transport) => transport.initialize()));
+    const questionId = h.seeded('Private question').id;
+    const answer = (input: unknown) =>
+      client.request('operation.invoke', { name: 'neo.question.answer', input });
+    const input = { questionId, answer: 'Private answer' };
+    expect(await answer(input)).toMatchObject({ ok: true });
+    expect(await answer(input)).toMatchObject({ ok: false });
+    await expect(answer({})).rejects.toThrow();
+    await client.request('operation.invoke', { name: 'neo.question.get', input: { questionId } });
+    const common = { argTypes: ['string'], elapsedMs: expect.any(Number) };
+    expect(timings).toEqual([
+      { ...common, cardKind: 'reply', outcome: 'accepted' },
+      { ...common, cardKind: 'reply', outcome: 'rejected' },
+      { ...common, cardKind: 'unknown', outcome: 'error' },
+    ]);
+  } finally {
+    off();
+    client.cleanup();
+    server.cleanup();
+    await Promise.all(pair.map((transport) => transport.close()));
+    h.db.close();
+  }
+});
 
 describe('neo.question operations', () => {
   test('an approval expires at ten minutes even before the next window check', () => {
@@ -207,10 +256,11 @@ describe('neo.question operations', () => {
         .prepare(`INSERT INTO neo_questions (id, session_id, text, kind, created_at)
         VALUES (?, ?, 'Proceed?', 'yesno', 1)`)
         .run(questionId, sessionId);
+      let run!: NeoAnswerJob;
       const notes: { recipient: string; note: string }[] = [];
       const registry = createOperationRegistry(
-        createNeoQuestionOperations(h.store, async (recipient, _question, note) => {
-          notes.push({ recipient, note });
+        createNeoQuestionOperations(h.store, (handler) => {
+          run = handler;
         })
       );
       const receipt = await invokeOperation(
@@ -225,6 +275,10 @@ describe('neo.question operations', () => {
           ok: true,
           question: { id: questionId, state: 'answered', sessionId, answer: 'yes' },
         },
+      });
+      const [job] = new JobQueueRepository(h.db).dequeue(NEO_ANSWER_JOB);
+      await run(job, async (recipient, _question, note) => {
+        notes.push({ recipient, note });
       });
       expect(notes).toEqual([{ recipient: sessionId, note: expect.stringContaining('Proceed?') }]);
     } finally {
@@ -723,7 +777,7 @@ describe('neo.question operations', () => {
   });
 
   test('confirm, choice and reply questions take only their own answers', async () => {
-    const { asked, call, told } = setup();
+    const { asked, call, told, deliver } = setup();
     const confirm = await asked({
       kind: 'choice',
       text: 'Use HyperNeo dev-1 instead?',
@@ -753,6 +807,7 @@ describe('neo.question operations', () => {
     expect(none.ok && none.question.answer).toEqual([]);
     const reply = await asked({ kind: 'reply', text: 'What should it say?' });
     await call('neo.question.answer', { questionId: reply.id, answer: 'Say hi' }, human);
+    await deliver();
     expect(told).toEqual([
       'The human answered "Use HyperNeo dev-1 instead?": 1 (Use HyperNeo dev-1).',
       'The human answered "Which?": 2 (B).',
@@ -762,7 +817,7 @@ describe('neo.question operations', () => {
   });
 
   test('choice options are numbered 1, 2, 3 in order', async () => {
-    const { call, asked, store, told } = setup();
+    const { call, asked, store, told, deliver } = setup();
     const card = await asked({
       kind: 'choice',
       text: 'Which layout?',
@@ -770,6 +825,7 @@ describe('neo.question operations', () => {
     });
     expect(store.getQuestion(card.id)).not.toHaveProperty('labels');
     await call('neo.question.answer', { questionId: card.id, answer: 'Switch to cards' }, human);
+    await deliver();
     expect(told).toEqual(['The human answered "Which layout?": 2 (Switch to cards).']);
   });
 

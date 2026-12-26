@@ -453,10 +453,17 @@ export function setupProviderHandlers(deps: ProviderHandlerDeps): void {
       data: SaveOptions & {
         id: string;
         params: Partial<UpdateProviderParams>;
+        expectedConfigJson?: string | null;
       }
     ) => {
       const updates = validateUpdateParams(data.params);
       const before = needsKeyCheck(data) ? requireMutableProvider(data.id) : undefined;
+      if (
+        before &&
+        data.expectedConfigJson !== undefined &&
+        data.expectedConfigJson !== (before.configJson ?? null)
+      )
+        return { success: false, keyCheck: 'unknown', configChanged: true };
       const keyCheck = before ? await checkBeforeSave(data, { ...before, ...updates }) : undefined;
       if (keyCheck && keyCheck !== 'accepted') return { success: false, keyCheck };
       return withProviderLock(async () => {
