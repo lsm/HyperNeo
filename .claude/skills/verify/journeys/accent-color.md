@@ -13,3 +13,25 @@ sending it.
 3. Reload after each change and check the selection. Switch back to Black &
    white from the Neo settings drawer and check Preferences follows immediately.
    Check the same shared UI in a desktop window when available.
+
+## Focused composer
+
+At 1280px and 390px touch, open both Neo and an ordinary session. For each
+color in light and dark, click or tap the composer and type a draft. Wait for
+the transition to finish and capture the focused composer. In the paired
+Playwright page, check the actual focused textarea and its frame.
+
+```js
+const receipt = await page.locator('textarea:focus').evaluate((input) => {
+  const frame = getComputedStyle(input.parentElement);
+  return [frame.borderColor, frame.outlineStyle, getComputedStyle(input).outlineStyle];
+});
+if (color !== 'apricot') {
+  assert.match(receipt[0], /^(transparent|rgba\(0, 0, 0, 0\))$/);
+  assert.deepEqual(receipt.slice(1), ['none', 'none']);
+}
+```
+
+Before the change the session frame retains its strong line in all 16
+non-Apricot cases. Check that Apricot keeps its session border and that the
+line returns on blur for the other colors. Leave the draft unsent.
