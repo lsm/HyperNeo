@@ -301,7 +301,7 @@ describe('GitHubEventExtension rate-limit-aware polling', () => {
     }
   });
 
-  test('pollSpace (scoped pollOnce) also honors the rate-limit cooldown', async () => {
+  test('scoped pollOnce also honors the rate-limit cooldown', async () => {
     const db = setupDb();
     const extension = new GitHubEventExtension(db, 'token');
     await extension.start({
@@ -327,9 +327,9 @@ describe('GitHubEventExtension rate-limit-aware polling', () => {
     try {
       const count = await (
         extension as unknown as {
-          pollSpace: (spaceId: string, f: typeof fetch) => Promise<number>;
+          pollEnabledScopes: (f: typeof fetch, spaceId: string) => Promise<number>;
         }
-      ).pollSpace('space-1', fetchImpl);
+      ).pollEnabledScopes(fetchImpl, 'space-1');
       expect(count).toBe(0);
       expect(fetchCalled).toBe(0);
     } finally {
@@ -519,7 +519,7 @@ describe('GitHubEventExtension rate-limit-aware polling', () => {
     }
   });
 
-  test('pollSpace breaks loop when rate limit is hit mid-cycle', async () => {
+  test('scoped poll breaks loop when rate limit is hit mid-cycle', async () => {
     const db = setupDb();
     let callCount = 0;
     const fetchImpl = (async () => {
@@ -556,9 +556,9 @@ describe('GitHubEventExtension rate-limit-aware polling', () => {
     try {
       const count = await (
         extension as unknown as {
-          pollSpace: (spaceId: string, f: typeof fetch) => Promise<number>;
+          pollEnabledScopes: (f: typeof fetch, spaceId: string) => Promise<number>;
         }
-      ).pollSpace('space-1', fetchImpl);
+      ).pollEnabledScopes(fetchImpl, 'space-1');
       expect(count).toBe(0);
       expect(callCount).toBe(1);
     } finally {

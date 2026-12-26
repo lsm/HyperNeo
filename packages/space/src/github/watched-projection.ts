@@ -1,4 +1,4 @@
-import type { GitHubWatchedRepo } from './github-repository.ts';
+import type { GitHubWatchedRepo } from '../../../daemon/src/lib/external-events/github/github-repository.ts';
 
 export function projectGitHubWatchedRepo(repo: GitHubWatchedRepo): Omit<
   GitHubWatchedRepo,

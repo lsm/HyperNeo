@@ -18,7 +18,7 @@ const { ExternalEventExtensionManager } = await import('../../../packages/daemon
 const { ExternalEventExtensionConfigStore } = await import('../../../packages/daemon/src/lib/external-events/extension-config-store.ts');
 const { Database } = await import('../../../packages/daemon/src/storage/sqlite-compat.ts');
 const { listGitHubWatchedRepos } = await import('../../../packages/daemon/src/storage/repositories/github-watched-repos-read.ts');
-const { projectGitHubWatchedRepo } = await import('../../../packages/daemon/src/lib/external-events/github/github-watched-projection.ts');
+const { projectGitHubWatchedRepo } = await import('../../../packages/space/src/github/watched-projection.ts');
 const { DB_OPS } = await import('../../../packages/daemon/src/storage/db-gateway/db-ops.ts');
 const { MessageHub, WebSocketClientTransport } = await import('../../../packages/shared/src/mod.ts');
 const name = 'github.space.polling.write', source = 'github', spaceId = 'synthetic-github-polling-command';
