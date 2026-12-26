@@ -1,3 +1,4 @@
+import { withWorkerStart } from '../work-cleanup/output-lease.ts';
 import { workAdapterTraits } from '../../storage/schema/extensions.ts';
 import type { Provider } from '@hyperneo/shared/provider';
 import { readAccess, UsageBalanceSchema } from '../providers/usage-access.ts';
@@ -2374,7 +2375,7 @@ export function createWorkVerbOperations(deps: WorkVerbDeps): OperationDefinitio
       inputSchema: StartWorkInputSchema,
       resultSchema: StartWorkResultSchema,
       policy: { safetyClass: 'mutate' },
-      execute: (input, caller) => runStartWork(input, caller, deps),
+      execute: (input, caller) => withWorkerStart(() => runStartWork(input, caller, deps)),
     }),
     defineOperation({
       name: 'work.send',

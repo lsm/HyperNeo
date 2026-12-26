@@ -1,3 +1,4 @@
+import { prepareWorkerOutputs } from '../work-cleanup/output-ownership.ts';
 import { open, readFile, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { CODEX_WORKER_INSTRUCTIONS } from '@hyperneo/prompts';
@@ -1858,7 +1859,7 @@ export async function startCodexThread(
       if (sandbox) {
         await prepareWorkerSandbox(workFolder.cwd);
         await persistCodexWorkerProfile(workFolder.cwd);
-      }
+      } else if (request.todoId) await prepareWorkerOutputs(workFolder.cwd);
       const projectFolder = request.inPlace
         ? folder
         : ((await deps.gitCheckout(folder))?.repo ?? folder);

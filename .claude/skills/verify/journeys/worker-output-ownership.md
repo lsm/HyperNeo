@@ -20,3 +20,9 @@ Check that Swift module metadata is reclaimed alongside compiled output.
 An archive without completed resource cleanup must keep its object file across
 a sweep. A symlinked build parent must allow first and repeat sandbox starts
 without granting cleanup ownership of the redirected directory.
+
+Run the [Desktop worktree journey](desktop-worktree-ownership.md) with a
+separate evidence directory. In `desktop-reopened-worker.json`, check that
+`opening.claimed` and `opening.kept` are both true. The unsandboxed Codex
+opening turn must see both receipts before it writes an object file. Cleanup
+for the previous owner must leave that file intact during startup.

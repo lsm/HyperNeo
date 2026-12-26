@@ -1,3 +1,4 @@
+import { tryOutputRemoval } from './output-lease.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { lstat, readFile, readdir, realpath, rmdir, unlink } from 'node:fs/promises';
 import { basename, join } from 'node:path';
@@ -45,6 +46,7 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
       for (const folder of await finished()) {
         for (const path of outputs(folder)) {
           if (!names.has(basename(receipt(path)))) continue;
+          let release: (() => void) | undefined;
           try {
             const owner = await readFile(receipt(path), 'utf8');
             if (!owner.startsWith(folder + '\n')) continue;
@@ -53,6 +55,8 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
               throw error;
             });
             if (!present) {
+              release = tryOutputRemoval();
+              if (!release) continue;
               if (owner === (await readFile(receipt(path), 'utf8'))) await unlink(receipt(path));
               continue;
             }
@@ -65,6 +69,8 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
               (await folderInUse(path, true))
             )
               continue;
+            release = tryOutputRemoval();
+            if (!release) continue;
             if (
               !(await finished(path)).includes(folder) ||
               owner !== (await identity(folder, path))
@@ -82,6 +88,8 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
             await unlink(receipt(path));
           } catch {
             continue;
+          } finally {
+            release?.();
           }
         }
       }
