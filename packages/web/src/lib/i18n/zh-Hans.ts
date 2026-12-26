@@ -77,6 +77,7 @@ export const zhHans: Record<keyof typeof en, string> = {
   'providers.removeError': en['providers.removeError'],
   'providers.changed': en['providers.changed'],
   'providers.failed': en['providers.failed'],
+  'drawer.model': 'Neo 的模型',
   'drawer.title': '设置',
   'drawer.close': '关闭设置',
   'drawer.allSettings': '设备与全部设置',

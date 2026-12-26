@@ -27,6 +27,7 @@ export function NeoPreferences({
   preference,
   onSaved,
   onMenuOpenChange,
+  drawer,
   forSession,
 }: {
   sessionId: string;
@@ -35,6 +36,7 @@ export function NeoPreferences({
   preference?: NeoPreference;
   onSaved?: () => void;
   onMenuOpenChange?: (open: boolean) => void;
+  drawer?: boolean;
   forSession?: boolean;
 }) {
   const pending = store.sessionInfo.value?.metadata?.pendingModelSwitch ?? null;
@@ -178,14 +180,35 @@ export function NeoPreferences({
     });
   }
 
-  return (
-    <div ref={ref} class="relative min-w-0">
+  const menuId = drawer
+    ? 'neo-drawer-model'
+    : forSession
+      ? 'neo-preferences-session'
+      : 'neo-preferences';
+  function modelButton() {
+    if (drawer)
+      return (
+        <button
+          ref={trigger}
+          type="button"
+          class="neo-drawer-row w-full text-sm hover:bg-fill-soft"
+          aria-expanded={open}
+          aria-controls={menuId}
+          onClick={() => setOpen(!open)}
+        >
+          <span class="shrink-0">{t('drawer.model')}</span>
+          <span class="truncate text-fg-muted" title={name}>
+            {saving ? 'Switching…' : name}
+          </span>
+        </button>
+      );
+    return (
       <button
         ref={trigger}
         type="button"
         aria-label="Model and thinking"
         aria-expanded={open}
-        aria-controls={forSession ? 'neo-preferences-session' : 'neo-preferences'}
+        aria-controls={menuId}
         onClick={() => setOpen(!open)}
         title={`${name} · Thinking: ${thinking}`}
         class="flex max-w-full min-w-0 items-center gap-1 rounded-full bg-control-fill px-2.5 min-h-8 py-0.5 text-sm text-fg-muted transition-colors hover:text-fg sm:gap-2"
@@ -210,9 +233,15 @@ export function NeoPreferences({
           <NeoThinkingIcon level={level} />
         </span>
       </button>
+    );
+  }
+  return (
+    <div ref={ref} class="relative min-w-0">
+      {modelButton()}
       {open && (
         <NeoModelMenu
-          id={forSession ? 'neo-preferences-session' : 'neo-preferences'}
+          align={drawer ? 'drawer' : 'left'}
+          id={menuId}
           models={chain?.models ?? models}
           roles={chain?.roles}
           current={current}

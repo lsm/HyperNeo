@@ -49,6 +49,7 @@ import { NeoComposer } from './NeoComposer.tsx';
 import { NeoModelHoldLine } from './NeoModelHoldLine.tsx';
 import { shownModelHold } from '@hyperneo/shared/types/model-hold';
 import { NeoConversation } from './NeoConversation.tsx';
+import { NeoPreferences } from './NeoPreferences.tsx';
 import { NeoDrawer } from './NeoDrawer.tsx';
 import {
   handoffNativeSessionLink,
@@ -1106,6 +1107,19 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
         <NeoDrawer
           desktopDialog={desktopSettings ? settingsDialog : undefined}
           open={drawerOpen}
+          modelRow={
+            neo.sessionId && (
+              <NeoPreferences
+                drawer
+                key={neo.sessionId}
+                sessionId={neo.sessionId}
+                store={neo.store}
+                preference={neo.snapshot?.preferences}
+                onSaved={() => void neo.refresh()}
+                onError={neo.setError}
+              />
+            )
+          }
           onClose={closeDrawer}
           connection={connectionState.value}
           onReconnect={() => void connectionManager.reconnect()}

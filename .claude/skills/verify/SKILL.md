@@ -81,6 +81,7 @@ todo](journeys/desktop-end-todos.md).
 For Codex opening turn ownership, check [start delivery keys](journeys/codex-start-turn-id.md).
 
 For concurrent Codex status reads, check [project roots per batch](journeys/codex-batch-roots.md).
+For long Codex turns, check [transcript read volume](journeys/codex-large-turn.md).
 
 For multi-day block counts, check [the lag event archive](journeys/lag-event-archive.md).
 
@@ -155,6 +156,8 @@ For opening a workflow worker's session, check [Space on and off](journeys/workf
 For the task message table and its triggers, check [task rows](journeys/task-rows-space-owned.md).
 
 For provider sign-in in Neo’s drawer, check [codes and local callbacks](journeys/drawer-provider-sign-in.md).
+
+For Neo’s model in the drawer, check [the chat picker and next reply](journeys/drawer-neo-model.md).
 
 For provider keys in Neo’s drawer, check [key entry and reconnect](journeys/drawer-provider-keys.md).
 
