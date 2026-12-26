@@ -75,7 +75,6 @@ const model = createServer(async (req, res) => {
   if (!read) {
     read = true;
     log.push('read');
-    // Queued behind this turn, ahead of anything the daemon sends next.
     await hub.request('message.send', { sessionId: workerId(), content: '/compact' });
     const file_path = join(workspace, 'note.txt');
     writeFileSync(file_path, 'synthetic note\n');
