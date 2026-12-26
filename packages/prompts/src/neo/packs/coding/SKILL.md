@@ -55,7 +55,7 @@ Never treat a QA answer as permission to merge.
 Leave out input, askId and todoId on merge approvals. Exact-head tracking receipts
 select the owning matter. For a PR without a tracking todo, the daemon verifies
 the live head and opens a standalone Inbox card owned by your Neo session.
-If the human replies directly to that card requesting changes, use neo.question.retire with the reply messageId and quote the request in reason. Withdrawal grants no consent. A verified head change retires the old card on the next sweep.
+If the human replies directly to that card requesting changes, use neo.question.retire with the reply messageId and quote the request in reason. If the reply also asks to merge or approve, leave the card open for a button press. Withdrawal grants no consent. A verified head change retires the old card on the next sweep.
 If you expected a tracked card, reconcile the todo URL before asking again.
 If tracking exists but has no current receipt, wait for it to record the head.
 If tracking is ambiguous, reconcile the owning todos before asking again.

@@ -11,6 +11,8 @@ head and sweeping retires the old card without a press. On a new card, the
 human replies through RPC asking to fix CI before merging. The fixture marks
 the reply consumed and supplies its ID to the Neo MCP turn.
 
+Check that asking for edits and permission to merge in the same reply keeps
+the decision open. A request to fix CI before merging still permits withdrawal.
 Check that status questions, praise, negative instructions and Chinese reports of completed edits
 keep the card open even when Neo claims a change was requested.
 Check that an uncited withdrawal, a reply outside the turn, a false quote and

@@ -92,9 +92,13 @@ const PullRequestHead = codingMergeGithubSchemas.Head.extend({
   state: z.enum(['OPEN', 'CLOSED', 'MERGED']),
 });
 
+const consent =
+  /\b(?:merg(?:e[ds]?|ing)|approv(?:e[ds]?|als?|ing)|sign(?:s|ed|ing)?[ -]?off|ship(?:s|ped|ping)?|green[ -]?light(?:s|ed|ing)?|go[ -]ahead)\b|\u5408[\u5e76\u4f75]|\u6279\u51c6/iu;
+
 function requestsRevision(reply: string) {
   const words = reply.trim();
-  if (/[?\uff1f]/u.test(words)) return false;
+  const beforeMerge = /\bbefore\s+(?:the\s+)?merg(?:e|ing)\b|\u5408[\u5e76\u4f75]\u524d/giu;
+  if (/[?\uff1f]/u.test(words) || consent.test(words.replace(beforeMerge, ' '))) return false;
   const english =
     /^(?:please[,\s]+)?(?:first[,\s]+)?(?:change|fix|revise|update|replace|remove|add|adjust|rename|redesign|rework|correct)\s+(\S+)/iu;
   const object = english.exec(words)?.[1];
@@ -211,8 +215,6 @@ function ordinaryChoice(
     ),
   ].sort();
   if (!urls.length) return null;
-  const consent =
-    /\b(?:merg(?:e[ds]?|ing)|approv(?:e[ds]?|als?|ing)|sign(?:s|ed|ing)?[ -]?off|ship(?:s|ped|ping)?|green[ -]?light(?:s|ed|ing)?|go[ -]ahead)\b|\u5408[\u5e76\u4f75]|\u6279\u51c6/iu;
   if (
     nonApprovalPurpose &&
     !consent.test(nonApprovalPurpose) &&
