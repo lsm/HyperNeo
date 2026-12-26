@@ -153,6 +153,8 @@ For checked provider saves, verify [both save calls](journeys/provider-key-save.
 
 For a typed provider key, check [a replacement against a warm cache](journeys/provider-key-check.md).
 
+For web and desktop colors, check [Accent Color](journeys/accent-color.md).
+
 ## Rules
 
 - Owned HTTP preview servers must await `app.guardRequest(request)` before

@@ -2,7 +2,8 @@ import { signal } from '@preact/signals';
 
 export type ThemeSetting = 'light' | 'dark' | 'system';
 export type ResolvedTheme = 'light' | 'dark';
-export type Palette = 'mono' | 'apricot';
+export const palettes = ['mono', 'apricot', 'teal', 'iris', 'plum'] as const;
+export type Palette = (typeof palettes)[number];
 
 declare global {
   interface Window {
@@ -30,7 +31,8 @@ export const resolveTheme = (setting: ThemeSetting): ResolvedTheme =>
 
 const readStoredPalette = (): Palette => {
   try {
-    return localStorage.getItem(PALETTE_STORAGE_KEY) === 'apricot' ? 'apricot' : 'mono';
+    const stored = localStorage.getItem(PALETTE_STORAGE_KEY);
+    return palettes.find((value) => value === stored) ?? 'mono';
   } catch {
     return 'mono';
   }

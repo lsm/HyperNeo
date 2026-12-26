@@ -197,7 +197,7 @@ export function InputTextarea({
 
       <div
         class={cn(
-          'relative rounded-3xl border transition-all',
+          'session-composer relative rounded-3xl border transition-all',
           transparent ? 'bg-transparent backdrop-blur-sm' : 'bg-surface-raised/60 backdrop-blur-sm',
           disabled
             ? 'border-line/30'

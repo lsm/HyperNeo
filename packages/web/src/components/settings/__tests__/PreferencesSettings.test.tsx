@@ -29,7 +29,13 @@ describe('PreferencesSettings', () => {
     render(<PreferencesSettings />);
     expect(screen.getByText('Language and appearance')).toBeTruthy();
     expect(screen.getByText('Chats')).toBeTruthy();
-    const labels = ['Language', 'Colors', 'Theme', 'Default chat view', 'Show archived sessions'];
+    const labels = [
+      'Language',
+      'Accent Color',
+      'Theme',
+      'Default chat view',
+      'Show archived sessions',
+    ];
     const nodes = labels.map((label) => screen.getByText(label));
     nodes
       .slice(1)
@@ -92,8 +98,11 @@ describe('PreferencesSettings', () => {
     const { container } = render(<PreferencesSettings />);
     const select = selectWith(container, 'apricot');
     expect(select.value).toBe('mono');
-    fireEvent.change(select, { target: { value: 'apricot' } });
-    expect(palette.value).toBe('apricot');
+    for (const value of ['apricot', 'teal', 'iris', 'plum']) {
+      fireEvent.change(select, { target: { value } });
+      expect(palette.value).toBe(value);
+      expect(document.documentElement.dataset.palette).toBe(value);
+    }
     fireEvent.change(select, { target: { value: 'mono' } });
     expect(palette.value).toBe('mono');
     expect(updateGlobalSettings).not.toHaveBeenCalled();

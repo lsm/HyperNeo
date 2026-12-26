@@ -2,9 +2,11 @@ import { useEffect, useState } from 'preact/hooks';
 import type { ChatDisplayMode } from '@hyperneo/shared';
 import type { LanguageSetting } from '@hyperneo/shared/types/settings';
 import { updateGlobalSettings } from '../../lib/api-helpers.ts';
+import { en } from '../../lib/i18n/en.ts';
 import { globalSettings } from '../../lib/state.ts';
 import {
   palette,
+  palettes,
   setPalette,
   setTheme,
   themeSetting,
@@ -33,10 +35,7 @@ const THEME_OPTIONS: Array<{ value: ThemeSetting; label: string }> = [
   { value: 'light', label: 'Light' },
 ];
 
-const PALETTE_OPTIONS: Array<{ value: Palette; label: string }> = [
-  { value: 'mono', label: 'Black & white' },
-  { value: 'apricot', label: 'Apricot' },
-];
+const PALETTE_OPTIONS = palettes.map((value) => ({ value, label: en[`drawer.palette.${value}`] }));
 
 const CHAT_DISPLAY_MODE_OPTIONS = [
   { value: 'compact', label: 'Compact' },
@@ -121,7 +120,7 @@ export function PreferencesSettings() {
           </SettingsRow>
 
           <SettingsRow
-            label="Colors"
+            label={en['drawer.palette']}
             description="Each works in light and dark. Saved in this browser only."
           >
             <SettingsSelect

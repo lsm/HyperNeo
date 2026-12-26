@@ -20,8 +20,9 @@
       (function () {
         var media = window.matchMedia("(prefers-color-scheme: dark)");
         try {
+          var color = localStorage.getItem("palette");
           document.documentElement.dataset.palette =
-            localStorage.getItem("palette") === "apricot" ? "apricot" : "mono";
+            ["apricot", "teal", "iris", "plum"].includes(color) ? color : "mono";
         } catch (e) {
           document.documentElement.dataset.palette = "mono";
         }

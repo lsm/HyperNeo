@@ -43,13 +43,13 @@ function fallbackTextColor(label: string): string {
 }
 
 export function getAgentColor(label: string): string {
-  if (palette.value === 'mono') return MONO_AGENT_COLOR;
+  if (palette.value !== 'apricot') return MONO_AGENT_COLOR;
   const normalized = normalizeAgentLabel(label ?? '');
   return KNOWN_AGENT_COLORS[normalized] ?? fallbackColor(normalized || 'agent');
 }
 
 export function getAgentTextColor(label: string): string {
-  if (palette.value === 'mono') return 'var(--fg-muted)';
+  if (palette.value !== 'apricot') return 'var(--fg-muted)';
   const normalized = normalizeAgentLabel(label ?? '');
   const light = resolvedTheme.value === 'light';
   const known = light ? KNOWN_AGENT_TEXT_COLORS : KNOWN_AGENT_COLORS;

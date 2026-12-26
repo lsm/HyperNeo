@@ -20,7 +20,7 @@
 					try {
 						stored = localStorage.getItem("palette");
 					} catch (e) {}
-					document.documentElement.dataset.palette = stored === "apricot" ? "apricot" : "mono";
+					document.documentElement.dataset.palette = ["apricot", "teal", "iris", "plum"].includes(stored) ? stored : "mono";
 				}
 				applyPalette();
 				var explicit = null;
