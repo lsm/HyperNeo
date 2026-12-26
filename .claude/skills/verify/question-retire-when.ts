@@ -107,10 +107,12 @@ try {
     await observe('open');
     put(`Verdict: FAIL\nExpected ${requiredLine}\n`, new Date(at));
     await observe('open');
-    put(`Run complete\r\n${requiredLine}\r\n`, new Date(at));
+    put(`${requiredLine}\nVerdict: FAIL\n`, new Date(at));
+    await observe('open');
+    put(`Run complete\r\n${requiredLine}\r\n\r\n`, new Date(at));
     const retired = await observe('retired');
     assert(retired?.retiredReason?.includes(requiredLine), retired?.retiredReason ?? 'No retirement evidence');
-    console.log('PASS: three stale or failed verdicts kept the card open; one current PASS retired it without an answer.');
+    console.log('PASS: four stale or failed verdicts kept the card open; one current PASS retired it without an answer.');
   } else if (process.argv.includes('--pending-approval')) {
     const todo = store.updateTodo(waiting, { state: 'doing', startedAt: at + 3 }, at + 3);
     const card = store.askQuestion('approval', 'ask', {
