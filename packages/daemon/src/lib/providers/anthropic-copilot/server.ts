@@ -125,9 +125,7 @@ export function resolveRequestCwd(req: IncomingMessage, defaultCwd: string): str
   const prefix = 'anthropic-copilot-proxy:';
   if (!token.startsWith(prefix)) return defaultCwd;
   const resolved = token.slice(prefix.length);
-  if (!resolved || !isAbsolute(resolved)) return defaultCwd;
-  const normalised = normalize(resolved);
-  return isAbsolute(normalised) ? normalised : defaultCwd;
+  return isAbsolute(resolved) ? normalize(resolved) : defaultCwd;
 }
 
 function buildPlainSessionConfig(
@@ -158,13 +156,11 @@ async function readJsonBody(
   try {
     bodyText = await readBody(req);
   } catch (err) {
-    const status = (err as { code?: number }).code === 413 ? 413 : 400;
-    sendJsonError(
-      res,
-      status,
-      status === 413 ? 'request_too_large' : 'invalid_request_error',
-      status === 413 ? 'Request body exceeds 10 MB limit' : 'Failed to read request body'
-    );
+    if ((err as { code?: number }).code === 413) {
+      sendJsonError(res, 413, 'request_too_large', 'Request body exceeds 10 MB limit');
+    } else {
+      sendJsonError(res, 400, 'invalid_request_error', 'Failed to read request body');
+    }
     return undefined;
   }
 
@@ -479,7 +475,9 @@ export function startEmbeddedServer(
     const url = req.url ?? '';
     const method = req.method ?? '';
 
-    if (method === 'POST' && (url === '/v1/messages' || url.startsWith('/v1/messages?'))) {
+    const path = url.split('?', 1)[0];
+
+    if (method === 'POST' && path === '/v1/messages') {
       handleMessages(
         req,
         res,
@@ -494,17 +492,14 @@ export function startEmbeddedServer(
       return;
     }
 
-    if (
-      method === 'POST' &&
-      (url === '/v1/messages/count_tokens' || url.startsWith('/v1/messages/count_tokens?'))
-    ) {
+    if (method === 'POST' && path === '/v1/messages/count_tokens') {
       handleCountTokens(req, res, contextUsageStore, cwd).catch(
         onUnhandled(res, 'handleCountTokens')
       );
       return;
     }
 
-    if (method === 'GET' && (url === '/v1/models' || url.startsWith('/v1/models?'))) {
+    if (method === 'GET' && path === '/v1/models') {
       handleModels(res, client).catch(onUnhandled(res, 'handleModels'));
       return;
     }
