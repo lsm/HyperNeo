@@ -112,22 +112,22 @@ class NeoPlanCheckWorker {
       .run(asked ? JSON.stringify(asked) : null, todoId);
   }
 
-  recordRemaining(todoId: string, report: NeoRemainingReport): boolean {
+  recordRemaining(
+    to: { todoId: string } | { doer: string },
+    reply: { report: NeoRemainingReport } | { bare: number }
+  ): boolean {
     return (
       this.db
         .prepare(`UPDATE neo_todos
-          SET remaining_json = json_set(COALESCE(remaining_json, '{}'), '$.report', json(?))
-          WHERE id = ? AND json_extract(COALESCE(remaining_json, '{}'), '$.legacy') IS NULL`)
-        .run(JSON.stringify(report), todoId).changes === 1
-    );
-  }
-
-  recordBareDone(doer: string, at: number): boolean {
-    return (
-      this.db
-        .prepare(`UPDATE neo_todos SET remaining_json = json_set(remaining_json, '$.bare', ?)
-          WHERE json_extract(remaining_json, '$.asked.doer') = ? AND state IN ('doing', 'blocked')`)
-        .run(at, doer).changes > 0
+          SET remaining_json = json_patch(COALESCE(remaining_json, '{}'), ?1)
+          WHERE json_extract(COALESCE(remaining_json, '{}'), '$.legacy') IS NULL
+            AND (id = ?2 OR (json_extract(remaining_json, '$.asked.doer') = ?3
+              AND state IN ('doing', 'blocked')))`)
+        .run(
+          JSON.stringify(reply),
+          'todoId' in to ? to.todoId : null,
+          'doer' in to ? to.doer : null
+        ).changes > 0
     );
   }
 
@@ -198,5 +198,5 @@ export const neoPlanCheckWrites = defineRepositoryOp(
   'neo.planCheckWrites',
   'write',
   NeoPlanCheckWorker,
-  ['record', 'updateAttempt', 'recordRemaining', 'recordAsked', 'recordBareDone']
+  ['record', 'updateAttempt', 'recordRemaining', 'recordAsked']
 );

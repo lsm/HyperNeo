@@ -1532,8 +1532,8 @@ export class NeoService {
           (await this.db.gateway.call(
             neoPlanCheckWrites,
             'recordRemaining',
-            input.remaining.todoId,
-            report
+            { todoId: input.remaining.todoId },
+            { report }
           ))
         )
           this.notifyChanged();
@@ -1552,9 +1552,9 @@ export class NeoService {
           this.repo.getBindingBySession(input.sessionId)?.kind === 'neo' &&
           (await this.db.gateway.call(
             neoPlanCheckWrites,
-            'recordBareDone',
-            neoWorkerKey(this.senderRef(sender))!,
-            Date.now()
+            'recordRemaining',
+            { doer: neoWorkerKey(this.senderRef(sender))! },
+            { bare: Date.now() }
           ))
         )
           this.notifyChanged();

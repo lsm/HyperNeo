@@ -151,7 +151,12 @@ function fixture(legacyCheck = false, legacyResult?: NeoTodoCheckResult) {
       };
       return gatewayFor(db).run(neoPlanCheckWrites, {
         method: 'recordRemaining',
-        args: [id, { at: JSON.parse(json).asked.at + 1, session: 'synthetic-worker', items, text }],
+        args: [
+          { todoId: id },
+          {
+            report: { at: JSON.parse(json).asked.at + 1, session: 'synthetic-worker', items, text },
+          },
+        ],
       });
     },
     progress: () => {
