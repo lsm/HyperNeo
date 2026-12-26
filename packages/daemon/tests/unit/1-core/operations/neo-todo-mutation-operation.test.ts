@@ -285,7 +285,10 @@ describe('Writer-backed todo operation activation', () => {
     await gateway.run(neoPlanCheckWrites, { method: 'recordAsked', args: ['first', asked] });
     await gateway.run(neoPlanCheckWrites, {
       method: 'recordRemaining',
-      args: ['first', { at: 6, session: 'worker', items: [], text: 'Merged 3 PRs' }],
+      args: [
+        { todoId: 'first' },
+        { report: { at: 6, session: 'worker', items: [], text: 'Merged 3 PRs' } },
+      ],
     });
     expect(
       await call('neo.todo.edit', { todoId: 'first', done: 'met', evidence: 'All PRs merged' })

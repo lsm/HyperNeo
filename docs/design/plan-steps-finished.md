@@ -112,7 +112,10 @@ without parsing the record text. So the Decide slice adds a `sent` field to that
 `{ delivered: true }` for the first, `{ input: <id> }` for the second, and none for the
 third. Only a result with `sent` counts as accepted. `asked` is written on acceptance,
 and `input` names the queued follow-up, or is null for a send that already returned
-delivered. While `input`'s outcome is still empty, the question counts as sent and the todo
+delivered. The write that decides to ask also stores `asked` as `pending` with an id of its
+own, so no reply can fall between the two, and a new id drops the replies to the question
+before. A confirmed send updates only the question with that id.
+While `input`'s outcome is still empty, the question counts as sent and the todo
 waits for the answer as usual. Two failures are possible:
 
 - The question is unsent when the continue path returns a failure or any result without a
@@ -124,13 +127,18 @@ waits for the answer as usual. Two failures are possible:
   any move to `blocked` does today. The todo stays checkable, so the next recompute sends
   the question again. A todo is never left waiting, unseen, for an answer to a question
   that was not sent.
-- If the daemon stops after the send but before the write, the doer gets the same
-  question twice. A duplicate question is harmless: the latest report wins.
+- If the daemon stops before the send is confirmed, a `pending` question with no reply is
+  sent again with the text stored on it. The doer may get it twice, which is harmless: the latest report wins.
 
 `continue` is recorded like `ask`: an accepted send writes `asked` with the same
 `key` and the send time. The earlier report is now before the current question, so it no
-longer counts, and the todo waits for the doer's next `remaining` answer. A later `kind:
-done` report without `remaining` changes nothing.
+longer counts, and the todo waits for the doer's next `remaining` answer.
+
+**A reply without `remaining`.** A `kind: done` report from the doer that lacks `remaining`
+is noted on the question, and the doer is asked once more. A second such reply blocks the
+todo with `remaining_unanswered`, wakes Neo and resets the count, so a later
+`neo.todo.continue` is not undone. The report names no todo, so a doer with several asked
+todos has it noted on each; matching only one would leave all of them waiting.
 
 The two messages:
 
@@ -349,7 +357,8 @@ One integration case per row. The first case replays the incident and must fail 
 |---|---|
 | a lane todo whose check is its first PR; the PR merges | the doer is asked; the todo stays open |
 | the doer answers with items `["next PR"]` | the todo stays `doing`; the doer gets "continue with: next PR" |
-| after that continue, the doer sends `kind: done` without `remaining` | the todo stays open; no second "continue" is sent |
+| after that continue, the doer sends `kind: done` without `remaining` | the todo stays open; the doer is asked what remains once more |
+| a second such reply | blocked with `remaining_unanswered`; Neo is woken; `neo.todo.continue` resumes it |
 | the doer later answers with items `[]` | done |
 | the todo has another, unrelated dependent | no effect: done still waits for the doer's `[]` |
 | a report sent before the check passed | does not count; the doer is asked again |
