@@ -350,6 +350,7 @@ export class MessageHub {
   }
 
   private async handleIncomingRequest(message: HubMessage): Promise<void> {
+    const started = performance.now();
     const clientId = (message as import('./protocol.ts').HubMessageWithMetadata).clientId;
 
     if (message.method === 'channel.join' || message.method === 'channel.leave') {
@@ -395,14 +396,15 @@ export class MessageHub {
       return;
     }
 
+    const context: CallContext = {
+      messageId: message.id,
+      sessionId: message.sessionId,
+      method: message.method,
+      timestamp: message.timestamp,
+      ...(clientId !== undefined ? { clientId } : {}),
+    };
+    let reply: unknown;
     try {
-      const context: CallContext = {
-        messageId: message.id,
-        sessionId: message.sessionId,
-        method: message.method,
-        timestamp: message.timestamp,
-        ...(clientId !== undefined ? { clientId } : {}),
-      };
       const result = await Promise.resolve(handler(message.data, context));
 
       const responseData = result === undefined ? { acknowledged: true } : result;
@@ -415,6 +417,7 @@ export class MessageHub {
       });
       resultMsg._transportName = message._transportName;
       await this.sendResponseToClient(resultMsg, clientId);
+      reply = result;
     } catch (error) {
       const code =
         error instanceof MessageHubHandlerError && error.code
@@ -431,6 +434,8 @@ export class MessageHub {
       });
       errorMsg._transportName = message._transportName;
       await this.sendResponseToClient(errorMsg, clientId);
+    } finally {
+      context.onReply?.(performance.now() - started, reply);
     }
   }
 
