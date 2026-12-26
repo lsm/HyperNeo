@@ -46,7 +46,7 @@ The daemon already has its own tables, `github_session_watched_repos` and `githu
 2. **Space's table names.** Space gives the daemon the names of its two GitHub tables when it registers its schema. The watcher goes through its own tables plus any registered ones and never names Space.
 3. **The 15 `space.github.*` requests.** In this repository only the Space settings page calls them. They move to Space and call the watcher.
 
-The webhook address `/webhook/github/space` stays, because it is registered at GitHub for existing repositories.
+The webhook address `/webhook/github/space` stays, because it is registered at GitHub for existing repositories. Space registers it, so without Space it answers 404.
 
 ### One contract for extensions
 
