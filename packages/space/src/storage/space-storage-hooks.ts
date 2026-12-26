@@ -5,7 +5,9 @@ import { SpaceWorkflowRepository } from './space-workflow-repository.ts';
 
 export const SPACE_TOOL_DEFAULTS: ExtensionToolDefaults = {
   table: 'spaces',
+  idColumn: 'id',
   column: 'config',
+  updatedAtColumn: 'updated_at',
   updatedAt: Date.now,
 };
 

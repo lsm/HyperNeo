@@ -18,7 +18,9 @@ const plugin = (id = 'plugin'): SchemaExtension => ({
   tables: () => {},
   toolDefaults: {
     table: 'plugin_teams',
+    idColumn: 'id',
     column: 'options',
+    updatedAtColumn: 'updated_at',
     updatedAt: () => 7,
   },
 });

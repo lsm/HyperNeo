@@ -10,7 +10,9 @@ export interface ExtensionGitHubTables {
 
 export interface ExtensionToolDefaults {
   table: string;
+  idColumn: 'id';
   column: string;
+  updatedAtColumn: 'updated_at';
   updatedAt(): number;
 }
 
