@@ -93,6 +93,7 @@ import {
 import { readDriverOutcome } from '../../neo/driver-work.ts';
 import { existsSync, mkdirSync, realpathSync, statSync } from 'node:fs';
 import { createCodexStateSource } from '../../drivers/codex-state-source.ts';
+import { createFilePresence } from '../../drivers/file-presence.ts';
 import { homedir, hostname, totalmem, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -883,7 +884,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
   const copilot = () =>
     copilotCli.length
       ? copilotCli
-      : copilotLauncher || existsSync(copilotDesktopPath)
+      : copilotLauncher || saved.has(copilotDesktopPath)
         ? [copilotDesktop]
         : [];
   stopOrphanedSessions(context.deps.db.gateway, ['antigravity-cli', 'cursor-cli'], Date.now());
@@ -991,12 +992,14 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       usageLimited
     ).map(gate),
   ];
+  const saved = createFilePresence([copilotDesktopPath, antigravityDesktopState, cursorState]);
   const desktopHistory = () => [
-    ...(existsSync(antigravityDesktopState) ? [antigravityDesktop] : []),
-    ...(existsSync(cursorState) ? [cursorDesktop] : []),
+    ...(saved.has(antigravityDesktopState) ? [antigravityDesktop] : []),
+    ...(saved.has(cursorState) ? [cursorDesktop] : []),
   ];
   const currentAdapters = () => {
     codexState.check();
+    void saved.check();
     return [
       adapters[0],
       ...(context.extensionAdapters?.({ searchChats: ownChats }) ?? []),
@@ -1049,6 +1052,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
   const needsPlan = (detail: string) => ({ reason: reject('todo_required', detail, true) });
   const deps = {
     adapters: currentAdapters,
+    refreshAdapters: saved.refresh,
     availableModels: readAvailableModels,
     provider: (id: string) => getProviderRegistry().get(id),
     health: health.read,
@@ -1355,6 +1359,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     after: number,
     cursor?: WorkTurnPage['nextCursor']
   ) => {
+    await saved.refresh();
     for (const adapter of [...adapters, ...copilot(), ...desktopHistory()]) {
       const page = await adapter.readTurns?.(sessionId, around, before, after, cursor);
       if (page) return page;
@@ -1397,17 +1402,23 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     ...createWorkerOwnershipBackfillOperations(context.deps.db),
     createReadWorkOperation({
       readTurns,
-      readInput: async (sessionId, input) =>
-        input.adapter === 'codex-desktop' ||
-        input.adapter === 'claude-code' ||
-        input.adapter === 'hyperneo'
-          ? context.deps.db.gateway.call(readWorkInput, 'find', sessionId, {
-              adapter: input.adapter,
-              marker: input.marker,
-            })
-          : ([...adapters, ...copilot()]
-              .find((adapter) => adapter.id === input.adapter)
-              ?.readInput?.(sessionId, input.marker) ?? null),
+      readInput: async (sessionId, input) => {
+        if (
+          input.adapter === 'codex-desktop' ||
+          input.adapter === 'claude-code' ||
+          input.adapter === 'hyperneo'
+        )
+          return context.deps.db.gateway.call(readWorkInput, 'find', sessionId, {
+            adapter: input.adapter,
+            marker: input.marker,
+          });
+        await saved.refresh();
+        return (
+          [...adapters, ...copilot()]
+            .find((adapter) => adapter.id === input.adapter)
+            ?.readInput?.(sessionId, input.marker) ?? null
+        );
+      },
       remote: remoteDaemons,
       daemonName: machine,
     }),

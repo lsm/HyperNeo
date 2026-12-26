@@ -128,6 +128,7 @@ For oversized Neo photos, check [shrinking before send](journeys/neo-oversize-ph
 
 For the web gallery More panel, check [source and Copy](journeys/web-gallery-more.md).
 For assistant and Neo photos, check [both message galleries](journeys/web-assistant-photos.md).
+For saved image attachments, check [the titled gallery](journeys/saved-image-gallery.md).
 For session photos and Read images, check [one paged row](journeys/web-session-photo-row.md).
 For relay-only session media, follow [Read images and video uploads](journeys/relay-session-media.md).
 For web conversation media tiles, check [media-list tiles](journeys/web-conversation-media-6b.md).
@@ -138,6 +139,8 @@ For phone Open on a Claude Desktop session, check [direct remote links](journeys
 For explicit Remote Control starting a stopped helper through a running Desktop starter, check [the starter live check](journeys/claude-open-through-starter.md).
 
 For archive choosing a saved helper whose folder is gone, check [the folderless helper check](journeys/claude-archive-folderless-helper.md).
+
+For Codex archive with retained checkouts or missing Git metadata, check [the worktree retention journey](journeys/codex-archive-retention.md).
 
 For keeping that starter alive past Desktop's idle stop, check [the keep-alive run](journeys/claude-starter-keepalive-30min.md).
 
@@ -853,6 +856,7 @@ For compaction before a new todo, check [paired worker compaction](journeys/pair
 For a todo using a Git place from work.find, check [paired repository dispatch](journeys/paired-repository-place.md).
 
 For starts in the same matter, check [paired worker selection](journeys/paired-matter-reuse.md).
+For failed identity reads during worker reuse, check [retrying an assigned worker](journeys/worker-reuse-recovery.md).
 
 For GitHub token status and removal, check [webhook registration counts](journeys/github-hook-count.md).
 

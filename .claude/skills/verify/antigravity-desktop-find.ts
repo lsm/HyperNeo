@@ -109,7 +109,6 @@ try {
   insert.run('desktop-child', 'Child', '', 'antigravity', urls, '2026-06-05 12:00:00+00:00', 'desktop-workspace', 1);
   insert.run('desktop-remote', 'SSH', '', 'antigravity', JSON.stringify([remoteUrl]), '2026-06-06 12:00:00+00:00', '', 0);
   const wal = readFileSync(`${state}-wal`);
-  assert.deepEqual(await capabilities(), ['find']);
   const find = async (adapters: string[], input: object = {}) => {
     const result = await rpc<z.infer<typeof FindWorkResultSchema>>('work.find', { adapters, localOnly: true, ...input });
     assert.deepEqual(result.unreachable, []);
@@ -120,6 +119,7 @@ try {
     ...(desktopOnly ? [] : [[cli, 'cli-copy']]),
     [desktop, 'desktop-proof'], [desktop, 'desktop-workspace'],
   ]);
+  assert.deepEqual(await capabilities(), ['find']);
   const exact = await find([desktop], { id: 'desktop-proof' });
   assert.deepEqual(exact.map(({ title, place }) => [title, place.folder]), [[observed.title, undefined]]);
   if (!desktopOnly) assert.deepEqual(await find([cli], { id: 'desktop-proof' }), []);

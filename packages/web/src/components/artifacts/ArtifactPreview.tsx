@@ -208,7 +208,7 @@ export function ArtifactPreview({
               {toggle('source', t('artifact.source'))}
             </div>
           )}
-        {full && metadata && (
+        {metadata && (full || metadata.artifact.kind === 'image') && (
           <ArtifactDownload
             key={artifactId}
             metadata={metadata}

@@ -245,6 +245,10 @@ export class WorktreeManager {
       if (existsSync(worktreePath)) {
         try {
           await git.raw(['worktree', 'remove', worktreePath, '--force']);
+          this.logger.info('Removed worker worktree', {
+            directory: worktreePath,
+            reason: 'worktree creation rollback',
+          });
         } catch (cleanupError) {
           this.logger.error(' Failed to clean up worktree:', cleanupError);
         }
@@ -256,7 +260,11 @@ export class WorktreeManager {
     }
   }
 
-  async removeWorktree(worktree: WorktreeMetadata, deleteBranch = true): Promise<void> {
+  async removeWorktree(
+    worktree: WorktreeMetadata,
+    deleteBranch = true,
+    reason = 'requested removal'
+  ): Promise<void> {
     const { worktreePath, mainRepoPath, branch } = worktree;
 
     const git = this.getGit(mainRepoPath);
@@ -268,6 +276,7 @@ export class WorktreeManager {
 
       if (worktrees.some((w) => w.path === canonicalPath)) {
         await git.raw(['worktree', 'remove', canonicalPath, '--force']);
+        this.logger.info('Removed worker worktree', { directory: canonicalPath, reason });
       }
 
       if (deleteBranch && branch) {

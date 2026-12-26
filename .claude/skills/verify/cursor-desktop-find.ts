@@ -86,6 +86,8 @@ try {
     insert.run(id, archived, subagent, 1_790_000_000_000,
       JSON.stringify({ composerId: id, name: title, workspaceIdentifier: { id: 'workspace', uri } }));
   const wal = readFileSync(`${state}-wal`);
+  const firstRead = await rpc<Result<{ availability: string }>>('work.read', { sessionId: 'desktop-archived' });
+  assert(firstRead.ok && firstRead.value.availability === 'reply_unavailable', JSON.stringify(firstRead));
   assert.deepEqual(await desktopCapabilities(), ['find']);
   async function find(query: object = {}) {
     const result = await rpc<z.infer<typeof FindWorkResultSchema>>('work.find', {
