@@ -565,22 +565,13 @@ export class GitHubWebhooks implements GitHubDelivery {
     webhookUrl: string,
     secret: string
   ): Promise<GitHubHookResponse> {
-    const repoPath = gitHubRepoPath(owner, repo);
-    const response = await this.host.githubFetch(`/repos/${repoPath}/hooks`, {
-      method: 'POST',
-      body: JSON.stringify({
-        name: 'web',
-        active: true,
-        events: REPO_HOOK_WEBHOOK_EVENTS,
-        config: {
-          url: webhookUrl,
-          content_type: 'json',
-          secret,
-          insecure_ssl: '0',
-        },
-      }),
-    });
-    return (await response.json()) as GitHubHookResponse;
+    return this.writeRemoteWebhook(
+      `/repos/${gitHubRepoPath(owner, repo)}/hooks`,
+      'POST',
+      { name: 'web' },
+      webhookUrl,
+      secret
+    );
   }
 
   private async updateRemoteWebhook(
@@ -588,23 +579,31 @@ export class GitHubWebhooks implements GitHubDelivery {
     webhookUrl: string,
     secret: string
   ): Promise<GitHubHookResponse> {
-    const repoPath = gitHubRepoPath(watched.owner, watched.repo);
-    const response = await this.host.githubFetch(
-      `/repos/${repoPath}/hooks/${watched.webhookRemoteId}`,
-      {
-        method: 'PATCH',
-        body: JSON.stringify({
-          active: true,
-          events: REPO_HOOK_WEBHOOK_EVENTS,
-          config: {
-            url: webhookUrl,
-            content_type: 'json',
-            secret,
-            insecure_ssl: '0',
-          },
-        }),
-      }
+    return this.writeRemoteWebhook(
+      `/repos/${gitHubRepoPath(watched.owner, watched.repo)}/hooks/${watched.webhookRemoteId}`,
+      'PATCH',
+      {},
+      webhookUrl,
+      secret
     );
+  }
+
+  private async writeRemoteWebhook(
+    path: string,
+    method: 'POST' | 'PATCH',
+    named: { name?: 'web' },
+    webhookUrl: string,
+    secret: string
+  ): Promise<GitHubHookResponse> {
+    const response = await this.host.githubFetch(path, {
+      method,
+      body: JSON.stringify({
+        ...named,
+        active: true,
+        events: REPO_HOOK_WEBHOOK_EVENTS,
+        config: { url: webhookUrl, content_type: 'json', secret, insecure_ssl: '0' },
+      }),
+    });
     return (await response.json()) as GitHubHookResponse;
   }
 
