@@ -76,15 +76,15 @@ HyperNeo at `localhost` on the daemon's computer.
 ## How the clients stay the same
 
 Every client uses the calls full settings uses: `providers.list`, `auth.providers`,
-`providers.create`, `providers.update`, `providers.delete`, `providers.test`, `auth.login` and
-`auth.submitCallback`. Each reads again on `providers.changed` and on reconnect, so a provider
+`providers.create`, `providers.update`, `providers.delete`, `auth.login` and `auth.submitCallback`. Each reads again on `providers.changed` and on reconnect, so a provider
 added on the phone appears on an open web page. No settings are stored on a client.
 
 **One state per provider.** Today the web works out a provider's state itself
 (`provider-status.ts`). `providers.list` returns it instead, as `state`: `ready`,
 `needs_sign_in`, `refused`, `unreachable` or `off`. `state` decides only whether the provider is
-usable, so the phones do not need a copy of that rule. A failed connection check counts as
-`unreachable`, and a sign-in due for a refresh still counts as `ready`. The web keeps today's
+usable, so the phones do not need a copy of that rule. A recorded `credential` failure means
+`refused` for a key and `needs_sign_in` for a sign-in. A `transient` failure or a failed connection
+check means `unreachable`, so no one is told to replace a working key. A sign-in due for a refresh still counts as `ready`. The web keeps today's
 words for both, and the raw error text, from `authStatus` and `healthStatus`, so full settings
 reads the same.
 
@@ -140,7 +140,7 @@ have merged.
 
 | # | Where | Change | Needs | Size |
 |---|---|---|---|---|
-| 1 | daemon | `providers.test` can check a typed key without saving it |  | Estimate: 7 files, 160 lines, 220 test lines |
+| 1 | daemon | Each provider can check a typed key (internal; no new call) |  | Estimate: 7 files, 160 lines, 220 test lines |
 | 2 | daemon | A key can be saved only after that check accepts it | 1 | Estimate: 3 files, 60 lines, 140 test lines |
 | 3 | daemon, web | `providers.list` returns `state`; the web's rule reads it |  | Estimate: 4 files, 90 lines, 120 test lines |
 | 4 | daemon | `providerNotice` says Neo waits for a provider |  | Estimate: 5 files, 90 lines, 140 test lines |
