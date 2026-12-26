@@ -33,6 +33,8 @@ For the usage table on model ranking, check [the usage table result](journeys/us
 
 For Command Code balances, check [partial credit replies](journeys/command-code-usage.md).
 
+For macOS launch candidates, check [empty app bundles](journeys/desktop-empty-bundles.md).
+
 For the desktop app consent prompt and its revoke button, check [all-apps consent](journeys/desktop-all-apps-consent.md).
 
 For a desktop todo the human asked for directly, check [no approval card](journeys/desktop-direct-instruction.md).
