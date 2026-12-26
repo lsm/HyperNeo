@@ -165,3 +165,29 @@ test.each(['reply', 'event', 'post', 'spawn'])(
     expect(next.stopped).toBe(true);
   }
 );
+
+test('the default mirror starts its sibling module without an environment override', async () => {
+  const path = '/synthetic/default.db';
+  const starts: unknown[][] = [];
+  class MirrorWorker extends FixtureWorker {
+    constructor(...args: unknown[]) {
+      super();
+      starts.push(args);
+    }
+    override postMessage() {
+      this.onmessage?.({ data: { changed: true } });
+    }
+  }
+  vi.stubGlobal('Worker', MirrorWorker);
+  try {
+    expect(await mirrorNeoWorkspaceProjectsAsync(database(path), [])).toBe(true);
+    const entry = new URL(
+      '../../../../src/lib/neo/packs/coding/project-mirror-worker.ts',
+      import.meta.url
+    );
+    expect(starts).toEqual([[entry.href, { type: 'module' }]]);
+  } finally {
+    stopProjectMirror(path);
+    vi.unstubAllGlobals();
+  }
+});
