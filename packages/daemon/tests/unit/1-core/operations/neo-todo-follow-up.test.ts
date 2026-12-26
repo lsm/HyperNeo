@@ -118,15 +118,64 @@ describe('neoAskPlanGap', () => {
 describe('findings already implemented without a direct dependency', () => {
   const investigate = { ...draft, title: 'Review', named: { workKind: 'investigate' } };
   const build = { ...draft, title: 'Build', named: { workKind: 'coding.write' } };
-  const gapOf = async (h: ReturnType<typeof setup>) =>
-    neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id), {
-      implementationKinds: await readNeoImplementations([
-        {
-          workKinds: CODING_WORK_KINDS,
-          shippedTodos: async () => new CodingPrMeasurementRepository(h.db).shipped(),
-        },
-      ]),
-    })?.todo.id ?? null;
+  const gapOf = async (h: ReturnType<typeof setup>) => {
+    const family = h.store.listTodos(h.ask.id);
+    const packs = [
+      {
+        workKinds: CODING_WORK_KINDS,
+        shippedTodos: async (ids: readonly string[]) =>
+          new CodingPrMeasurementRepository(h.db).shipped(ids),
+      },
+    ];
+    return (
+      neoAskPlanGap(h.ask.id, family, {
+        implementationKinds: await readNeoImplementations(packs, family),
+      })?.todo.id ?? null
+    );
+  };
+  const ship = (
+    h: ReturnType<typeof setup>,
+    id: string,
+    number: number,
+    createdAt: number,
+    files: number
+  ) => {
+    const todo = h.store.addTodo(
+      id,
+      h.ask.id,
+      { ...investigate, check: { pack: 'coding', kind: 'pr_merged', params: {} } },
+      3
+    );
+    h.store.updateTodo(todo, { state: 'done', startedAt: 5, finishedAt: 10 }, 10);
+    const url = `https://github.com/synthetic/app/pull/${number}`;
+    new CodingTodoPrRepository(h.db).record(
+      id,
+      [{ url, state: 'MERGED', checks: 'none', review: 'approved', createdAt }],
+      10
+    );
+    h.db
+      .prepare(
+        `INSERT INTO pack_coding_pr_measurements (repo, number, head, merged, size_json)
+         VALUES ('synthetic/app', ?, 'head', 1, ?)`
+      )
+      .run(number, JSON.stringify({ files, lines: files, testLines: 0 }));
+    return todo;
+  };
+
+  test('looks for a shipped change only in the todos it is asked about', () => {
+    const h = setup();
+    ship(h, 'todo-asked', 1, 6, 2);
+    ship(h, 'todo-other', 2, 6, 2);
+    const statements: string[] = [];
+    const db = {
+      prepare: (sql: string) => (statements.push(sql), h.db.prepare(sql)),
+    } as never;
+    expect(new CodingPrMeasurementRepository(db).shipped(['todo-asked'])).toEqual(['todo-asked']);
+    const plan = h.db.prepare(`EXPLAIN QUERY PLAN ${statements[0]}`).all() as { detail: string }[];
+    expect(plan.map(({ detail }) => detail)).toContain(
+      'SEARCH t USING INDEX sqlite_autoindex_neo_todos_1 (id=?)'
+    );
+  });
 
   test('a change that ran after the investigation finished clears it', async () => {
     const h = setup();
@@ -164,25 +213,7 @@ describe('findings already implemented without a direct dependency', () => {
     test(`an investigation that merged ${name} ${shipped ? 'shipped it' : 'still needs a change'}`, async () => {
       const h = setup();
       h.store.updateTodo(h.plan, { state: 'removed', reason: 'unused' }, 2);
-      const review = h.store.addTodo(
-        'todo-review',
-        h.ask.id,
-        { ...investigate, check: { pack: 'coding', kind: 'pr_merged', params: {} } },
-        3
-      );
-      h.store.updateTodo(review, { state: 'done', startedAt: 5, finishedAt: 10 }, 10);
-      const url = 'https://github.com/synthetic/app/pull/1';
-      new CodingTodoPrRepository(h.db).record(
-        review.id,
-        [{ url, state: 'MERGED', checks: 'none', review: 'approved', createdAt }],
-        10
-      );
-      h.db
-        .prepare(
-          `INSERT INTO pack_coding_pr_measurements (repo, number, head, merged, size_json)
-           VALUES ('synthetic/app', 1, 'head', 1, ?)`
-        )
-        .run(JSON.stringify({ files, lines: files, testLines: 0 }));
+      const review = ship(h, 'todo-review', 1, createdAt, files);
       expect(await gapOf(h)).toBe(shipped ? null : review.id);
     });
   }

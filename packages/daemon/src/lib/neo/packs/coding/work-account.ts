@@ -74,8 +74,8 @@ export function createCodingWorkAccounts(database: () => Database, host: string)
     async read(todos: readonly NeoTodo[]) {
       return new Map(await gateway().call(codingPrMeasurementReads, 'read', todos));
     },
-    async shipped(): Promise<string[]> {
-      return gateway().call(codingPrMeasurementReads, 'shipped');
+    async shipped(todoIds: readonly string[]): Promise<string[]> {
+      return gateway().call(codingPrMeasurementReads, 'shipped', todoIds);
     },
   };
 }
