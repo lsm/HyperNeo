@@ -16,10 +16,6 @@ import { Logger } from '../logger.ts';
 import { throwIfDeliveryAborted, waitForDeliveryAbort } from './message-delivery.ts';
 import { sessionSdkPath } from '../session/sdk-path.ts';
 import {
-  hasRuntimeWorkerOperations,
-  isWorkflowSubSessionIdentity,
-} from '../session/sub-session-identity.ts';
-import {
   validateAndRepairSDKSession,
   recoverSDKSessionFile,
   type SDKTranscriptCheck,
@@ -344,11 +340,9 @@ export class QueryLifecycleManager {
     if (transcript.valid) {
       return true;
     }
-    const resumeRefused =
-      isWorkflowSubSessionIdentity(session.id) && !hasRuntimeWorkerOperations(session.config);
-    if (resumeRefused) {
+    if (db.sessionHooks?.usable?.(session) === false) {
       this.logger.warn(
-        `SDK session file missing/invalid for non-resumable sub-session ${session.id} ` +
+        `SDK session file missing/invalid for unusable session ${session.id} ` +
           `(sdkSessionId=${session.sdkSessionId}, ${caller}). ` +
           'Dropping the stale sdk identity so the restart starts fresh.'
       );

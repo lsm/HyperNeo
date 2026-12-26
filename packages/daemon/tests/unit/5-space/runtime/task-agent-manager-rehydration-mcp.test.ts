@@ -25,11 +25,9 @@ interface FakeSessionState {
     workspacePath?: string | null;
     config: { mcpServers?: Record<string, McpServerConfig>; workerOperations?: boolean };
   };
-  onMissingWorkflowMcpServers?: AgentSessionType['onMissingWorkflowMcpServers'];
   calls: string[];
   providers: Array<() => OperationRegistry>;
   metadataUpdates: Array<Record<string, unknown>>;
-  startSawCallback: boolean;
   queryActive: boolean;
 }
 
@@ -42,7 +40,6 @@ function makeFakeAgentSession(
     calls: [],
     providers: [],
     metadataUpdates: [],
-    startSawCallback: false,
     queryActive: false,
   };
   const agentSession = {
@@ -54,12 +51,6 @@ function makeFakeAgentSession(
     },
     skillOverrides: undefined,
     toolGuards: undefined,
-    set onMissingWorkflowMcpServers(value: AgentSessionType['onMissingWorkflowMcpServers']) {
-      state.onMissingWorkflowMcpServers = value;
-    },
-    get onMissingWorkflowMcpServers() {
-      return state.onMissingWorkflowMcpServers;
-    },
     setRuntimeSystemPrompt: () => {
       state.calls.push('setRuntimeSystemPrompt');
     },
@@ -88,7 +79,6 @@ function makeFakeAgentSession(
     startStreamingQuery: async () => {
       state.calls.push('startStreamingQuery');
       state.queryActive = true;
-      state.startSawCallback = typeof state.onMissingWorkflowMcpServers === 'function';
       if (options.beforeStart) await options.beforeStart();
       if (options.failStart) {
         throw new Error(
@@ -326,7 +316,7 @@ describe('TaskAgentManager — ghost rehydration MCP invariant', () => {
     expect(tam.isSessionAlive(SUB_SESSION_ID)).toBe(false);
   });
 
-  test('rehydrated sub-session starts with worker operations installed and the self-heal callback wired', async () => {
+  test('rehydrated sub-session starts with worker operations installed', async () => {
     const { tam, registered } = makeManager();
     const fake = makeFakeAgentSession(SUB_SESSION_ID);
     restoreSpy = spyOn(AgentSession, 'restore').mockImplementation(
@@ -339,13 +329,11 @@ describe('TaskAgentManager — ghost rehydration MCP invariant', () => {
     expect(restoreSpy).toHaveBeenCalledTimes(1);
     expect(restoreSpy.mock.calls[0]?.[0]).toBe(SUB_SESSION_ID);
     expect(fake.state.session.config.workerOperations).toBe(true);
-    expect(typeof fake.state.onMissingWorkflowMcpServers).toBe('function');
     expect(fake.state.calls).toEqual([
       'mergeRuntimeMcpServers',
       'startStreamingQuery',
       'replayPendingMessagesForImmediateMode',
     ]);
-    expect(fake.state.startSawCallback).toBe(true);
     const index = (tam as unknown as { agentSessionIndex: Map<string, AgentSessionType> })
       .agentSessionIndex;
     expect(index.get(SUB_SESSION_ID)).toBe(fake.agentSession);
@@ -728,7 +716,6 @@ describe('TaskAgentManager — ghost rehydration MCP invariant', () => {
     expect(rehydrated).toBe(cachedFake.agentSession);
     expect(restoreSpy).toHaveBeenCalledTimes(0);
     expect(cachedFake.state.session.config.workerOperations).toBe(true);
-    expect(typeof cachedFake.state.onMissingWorkflowMcpServers).toBe('function');
     expect(cachedFake.state.calls).toContain('startStreamingQuery');
     expect(registered.get(SUB_SESSION_ID)).toBe(cachedFake.agentSession);
   });
@@ -800,22 +787,6 @@ describe('TaskAgentManager — ghost rehydration MCP invariant', () => {
     const completionCallbacks = (tam as unknown as { completionCallbacks: Map<string, unknown[]> })
       .completionCallbacks;
     expect(completionCallbacks.get(SUB_SESSION_ID)).toHaveLength(1);
-  });
-
-  test('the wired self-heal callback reinstalls worker operations on the session it was invoked with', async () => {
-    const { tam } = makeManager();
-    const fake = makeFakeAgentSession(SUB_SESSION_ID);
-    restoreSpy = spyOn(AgentSession, 'restore').mockImplementation(
-      (() => fake.agentSession) as unknown as typeof AgentSession.restore
-    );
-    await rehydrateOf(tam)(SUB_SESSION_ID);
-    const callback = fake.state.onMissingWorkflowMcpServers;
-    expect(callback).toBeTypeOf('function');
-
-    fake.state.session.config.mcpServers = {};
-    await callback!(fake.agentSession, ['worker-operations']);
-
-    expect(fake.state.session.config.workerOperations).toBe(true);
   });
 
   test('a peer message to a parked blocked worker defers instead of starting work (#3823)', async () => {

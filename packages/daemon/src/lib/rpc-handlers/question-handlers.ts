@@ -1,9 +1,7 @@
 import type { MessageHub, QuestionDraftResponse } from '@hyperneo/shared';
 import type { DaemonInternalEventMap, InternalEventBus } from '../internal-event-bus.ts';
-import {
-  hasRuntimeWorkerOperations,
-  isWorkflowSubSessionIdentity,
-} from '../session/sub-session-identity.ts';
+import { assertSessionUsable } from '../session/session-usable.ts';
+import type { SessionHooks } from '../extensions/contract.ts';
 import type { SessionManager } from '../session-manager.ts';
 import type { AgentSession } from '../agent/agent-session.ts';
 
@@ -27,20 +25,14 @@ export function setupQuestionHandlers(
   messageHub: MessageHub,
   sessionManager: SessionManager,
   _internalEventBus: InternalEventBus<DaemonInternalEventMap>,
-  getRuntimeSession?: (sessionId: string) => AgentSession | undefined
+  getRuntimeSession?: (sessionId: string) => AgentSession | undefined,
+  hooks: Pick<SessionHooks, 'usable'> = {}
 ): void {
   async function resolveSession(sessionId: string): Promise<AgentSession | null> {
     const runtimeSession = getRuntimeSession?.(sessionId);
     if (runtimeSession) return runtimeSession;
 
     return sessionManager.getSessionAsync(sessionId, {}, false);
-  }
-
-  function assertWorkflowProvisioned(agentSession: AgentSession, sessionId: string): void {
-    const data = agentSession.getSessionData();
-    if (isWorkflowSubSessionIdentity(data.id) && !hasRuntimeWorkerOperations(data.config)) {
-      throw new Error(`Workflow session ${sessionId} is not resumable — provisioning skipped`);
-    }
   }
 
   messageHub.onRequest('question.respond', async (data) => {
@@ -50,7 +42,7 @@ export function setupQuestionHandlers(
     if (!agentSession) {
       throw new Error(`Session not found: ${sessionId}`);
     }
-    assertWorkflowProvisioned(agentSession, sessionId);
+    assertSessionUsable(hooks, agentSession.getSessionData());
 
     await agentSession.handleQuestionResponse(toolUseId, responses);
     return { success: true };
@@ -76,7 +68,7 @@ export function setupQuestionHandlers(
     if (!agentSession) {
       throw new Error(`Session not found: ${sessionId}`);
     }
-    assertWorkflowProvisioned(agentSession, sessionId);
+    assertSessionUsable(hooks, agentSession.getSessionData());
 
     await agentSession.handleQuestionCancel(toolUseId);
     return { success: true };

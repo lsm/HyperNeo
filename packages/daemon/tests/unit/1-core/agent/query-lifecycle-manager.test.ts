@@ -1800,6 +1800,7 @@ describe('QueryLifecycleManager', () => {
       });
 
       test('restarts a non-resumable workflow sub-session fresh instead of resuming the stale id', async () => {
+        mockContext.db.sessionHooks = { usable: () => false };
         mockContext.session.id = 'space:space-1:task:task-1:exec:exec-1';
         mockContext.session.sdkSessionId = 'missing-sdk-session';
         mockContext.session.sdkOriginPath = '/old/workspace';
@@ -1827,6 +1828,7 @@ describe('QueryLifecycleManager', () => {
       test('keeps the resume for a non-resumable workflow sub-session when the transcript exists', async () => {
         const sdkSessionId = 'sdk-sub-session-found';
         createSdkFile('/test/workspace', sdkSessionId);
+        mockContext.db.sessionHooks = { usable: () => false };
         mockContext.session.id = 'space:space-1:task:task-1:exec:exec-1';
         mockContext.session.sdkSessionId = sdkSessionId;
         manager = new QueryLifecycleManager(mockContext);
@@ -1839,6 +1841,7 @@ describe('QueryLifecycleManager', () => {
       });
 
       test('keeps the stale sdk identity in memory when clearing it fails to persist', async () => {
+        mockContext.db.sessionHooks = { usable: () => false };
         mockContext.session.id = 'space:space-1:task:task-1:exec:exec-1';
         mockContext.session.sdkSessionId = 'missing-sdk-session';
         mockContext.session.sdkOriginPath = '/old/workspace';
@@ -1855,8 +1858,8 @@ describe('QueryLifecycleManager', () => {
       });
 
       test('still blocks a resumable workflow sub-session on the transcript gate', async () => {
+        mockContext.db.sessionHooks = { usable: () => true };
         mockContext.session.id = 'space:space-1:task:task-1:exec:exec-1';
-        mockContext.session.config.workerOperations = true;
         mockContext.session.sdkSessionId = 'missing-sdk-session';
         manager = new QueryLifecycleManager(mockContext);
 

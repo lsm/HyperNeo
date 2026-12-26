@@ -61,9 +61,10 @@ describe('Daemon app mailbox registration', () => {
     }).getSession;
   }
 
-  function lookupSession(status = 'active', tools = false) {
+  function lookupSession(status = 'active', tools = false, id = 'session') {
     return {
       getSessionData: () => ({
+        id,
         status,
         config: tools ? { workerOperations: true } : {},
       }),
@@ -435,7 +436,7 @@ describe('Daemon app mailbox registration', () => {
     ] as const)(
       '%s preserves mailbox/shared eligibility',
       async (_label, sessionId, status, tools, mailboxAccepts, sharedAccepts) => {
-        const session = lookupSession(status, tools);
+        const session = lookupSession(status, tools, sessionId);
         const indexed = spyOn(app!.taskAgentManager, 'getSubSession').mockReturnValue(
           source === 'indexed' ? session : undefined
         );

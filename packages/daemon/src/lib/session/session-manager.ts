@@ -34,6 +34,7 @@ import type { AuthManager } from '../auth-manager.ts';
 import type { DaemonInternalEventMap, InternalEventBus } from '../internal-event-bus.ts';
 import { handleSessionTitleGeneration } from '../job-handlers/session-title.handler.ts';
 import { SESSION_TITLE_GENERATION } from '../job-queue-constants.ts';
+import type { SessionOpenOptions } from '../extensions/contract.ts';
 import { Logger } from '../logger.ts';
 import { teardownSessionDeliveries } from '../mailbox/cancellation.ts';
 import { listProcesses, type ProcessSnapshot } from '../process-watchdog.ts';
@@ -50,24 +51,7 @@ import {
   SessionLifecycle,
   type SessionLifecycleConfig,
 } from './session-lifecycle.ts';
-import {
-  hasRuntimeWorkerOperations,
-  isWorkflowSubSessionIdentity,
-} from './sub-session-identity.ts';
 import { ToolsConfigManager } from './tools-config.ts';
-
-export interface SpaceRuntimeMcpProvider {
-  reattachMemberSpaceTools(sessionId: string): Promise<void>;
-  reattachWorkflowMcpServers?(session: AgentSession, missing: string[]): Promise<void>;
-  provisionWorkflowSession?(
-    session: AgentSession,
-    options?: {
-      startQuery?: boolean;
-      replayPendingMessages?: boolean;
-      onReplaySettled?: (succeeded: boolean) => void;
-    }
-  ): Promise<void>;
-}
 
 export enum CleanupState {
   IDLE = 'idle',
@@ -96,7 +80,6 @@ export class SessionManager {
   readonly nightlyReview: ReturnType<typeof createNightlyChild>;
   private toolsConfigManager: ToolsConfigManager;
   private messagePersistence: MessagePersistence;
-  private spaceRuntimeMcpProvider?: SpaceRuntimeMcpProvider;
   private loginRecovery?: AgentSessionRuntimeOptions['loginRecovery'];
   private operationRegistryProvider?: OperationRegistryProvider;
   private callerScopeResolver: CallerScopeResolver = PLAIN_SESSION_SCOPE;
@@ -106,13 +89,7 @@ export class SessionManager {
   private defaultOperationRegistry?: OperationRegistry;
   private operationGuard?: OperationGuard;
   private mailboxDeferredReplaySuppressor?: (sessionId: string) => void;
-  private workflowMcpProvisioning = new Map<
-    string,
-    { session: AgentSession; promise: Promise<void> }
-  >();
-  private workflowMcpProvisioned = new WeakSet<AgentSession>();
-  private workflowQueryStarted = new WeakSet<AgentSession>();
-  private workflowReplayCompleted = new WeakSet<AgentSession>();
+  private preparing = new Map<string, { session: AgentSession; promise: Promise<void> }>();
 
   constructor(
     private db: Database,
@@ -198,17 +175,6 @@ export class SessionManager {
         hardReset: (agentSession, options) => this.hardResetAgentSession(agentSession, options),
       }
     );
-    if (this.spaceRuntimeMcpProvider) {
-      const provider = this.spaceRuntimeMcpProvider;
-      agentSession.onMissingMemberSpaceMcpServers = () =>
-        provider.reattachMemberSpaceTools(session.id);
-      if (provider.reattachWorkflowMcpServers) {
-        const reattachWorkflowMcpServers = provider.reattachWorkflowMcpServers.bind(provider);
-        agentSession.onMissingWorkflowMcpServers = async (target, missing) => {
-          await reattachWorkflowMcpServers(target, missing);
-        };
-      }
-    }
     if (this.mailboxDeferredReplaySuppressor) {
       const suppressor = this.mailboxDeferredReplaySuppressor;
       agentSession.suppressDeferredReplay = (sessionId) => suppressor(sessionId);
@@ -496,7 +462,7 @@ export class SessionManager {
   }
 
   isRuntimeSettingsPreparing(sessionId: string): boolean {
-    return this.isSessionLoading(sessionId) || this.workflowMcpProvisioning.has(sessionId);
+    return this.isSessionLoading(sessionId) || this.preparing.has(sessionId);
   }
 
   getCachedSession(sessionId: string): AgentSession | null {
@@ -552,10 +518,6 @@ export class SessionManager {
     this.spaceScopeResolver = resolver;
   }
 
-  setSpaceRuntimeMcpProvider(provider: SpaceRuntimeMcpProvider): void {
-    this.spaceRuntimeMcpProvider = provider;
-  }
-
   setLoginRecovery(loginRecovery: NonNullable<AgentSessionRuntimeOptions['loginRecovery']>): void {
     this.loginRecovery = loginRecovery;
   }
@@ -567,88 +529,30 @@ export class SessionManager {
     }
   }
 
-  private isWorkflowSubSession(session: AgentSession): boolean {
-    return isWorkflowSubSessionIdentity(session.getSessionData().id);
-  }
-
-  private provisioningSatisfies(
-    session: AgentSession,
-    options: { startQuery?: boolean; replayPendingMessages?: boolean }
-  ): boolean {
-    if (options.startQuery !== false && !this.workflowQueryStarted.has(session)) return false;
-    if (
-      options.startQuery !== false &&
-      options.replayPendingMessages !== false &&
-      !this.workflowReplayCompleted.has(session)
-    ) {
-      return false;
-    }
-    return true;
-  }
-
-  private async provisionWorkflowMcpServers(
-    session: AgentSession,
-    options: { startQuery?: boolean; replayPendingMessages?: boolean } = {}
-  ): Promise<void> {
-    if (this.cleanupState !== CleanupState.IDLE) return;
-    if (!this.isWorkflowSubSession(session)) return;
-    if (this.workflowMcpProvisioned.has(session)) {
-      if (this.provisioningSatisfies(session, options)) return;
-    }
-    if (session.getSessionData().status === 'archived') return;
-
-    const provider = this.spaceRuntimeMcpProvider;
-    if (!provider?.provisionWorkflowSession) return;
-
+  private async prepareSession(session: AgentSession, options: SessionOpenOptions): Promise<void> {
     const sessionId = session.getSessionData().id;
-    for (;;) {
-      const existing = this.workflowMcpProvisioning.get(sessionId);
-      if (!existing) break;
+    while (this.cleanupState === CleanupState.IDLE) {
+      const prepare = this.db.sessionHooks?.preparation?.(session, options);
+      if (!prepare) return;
+      const existing = this.preparing.get(sessionId);
+      if (!existing) {
+        const promise = prepare().finally(() => {
+          if (this.preparing.get(sessionId)?.promise === promise) this.preparing.delete(sessionId);
+        });
+        this.preparing.set(sessionId, { session, promise });
+        return promise;
+      }
       if (existing.session === session) {
         await existing.promise;
-        if (this.provisioningSatisfies(session, options)) return;
       } else {
         await existing.promise.catch(() => {});
         const cached = this.getCachedSession(sessionId);
         if (cached !== session) {
-          if (cached) await this.provisionWorkflowMcpServers(cached, options);
+          if (cached) await this.prepareSession(cached, options);
           return;
         }
-        if (this.provisioningSatisfies(session, options)) return;
       }
-      if (this.cleanupState !== CleanupState.IDLE) return;
-    }
-
-    if (this.cleanupState !== CleanupState.IDLE) return;
-
-    let replaySucceeded = false;
-    const provisioning = provider
-      .provisionWorkflowSession(session, {
-        ...options,
-        onReplaySettled: (succeeded) => {
-          replaySucceeded = succeeded;
-        },
-      })
-      .finally(() => {
-        if (this.workflowMcpProvisioning.get(sessionId)?.promise === provisioning) {
-          this.workflowMcpProvisioning.delete(sessionId);
-        }
-      });
-    this.workflowMcpProvisioning.set(sessionId, { session, promise: provisioning });
-    await provisioning;
-    if (this.cleanupState !== CleanupState.IDLE) return;
-    if (hasRuntimeWorkerOperations(session.getSessionData().config)) {
-      this.workflowMcpProvisioned.add(session);
-      if (options.startQuery !== false && session.isQueryActiveOrStarting()) {
-        this.workflowQueryStarted.add(session);
-      }
-      if (
-        options.startQuery !== false &&
-        options.replayPendingMessages !== false &&
-        replaySucceeded
-      ) {
-        this.workflowReplayCompleted.add(session);
-      }
+      if (options.startQuery === false) return;
     }
   }
 
@@ -658,12 +562,7 @@ export class SessionManager {
       replayPendingMessages: false,
     });
     if (!session) return null;
-    if (
-      this.isWorkflowSubSession(session) &&
-      !hasRuntimeWorkerOperations(session.getSessionData().config)
-    ) {
-      return null;
-    }
+    if (this.db.sessionHooks?.usable?.(session.getSessionData()) === false) return null;
     return session;
   }
 
@@ -677,14 +576,14 @@ export class SessionManager {
 
   async getSessionAsync(
     sessionId: string,
-    options: { startQuery?: boolean; replayPendingMessages?: boolean } = {},
+    options: SessionOpenOptions = {},
     waitForHistory = true
   ): Promise<AgentSession | null> {
     if (this.db.getDataMigrationStatus().state !== 'complete')
       await this.db.waitForSdkMessageColumns(sessionId, waitForHistory);
     let session = await this.sessionCache.getAsync(sessionId);
     while (session) {
-      await this.provisionWorkflowMcpServers(session, options);
+      await this.prepareSession(session, options);
       const current = this.getCachedSession(sessionId);
       if (current === session) return session;
       session = current;
@@ -697,7 +596,7 @@ export class SessionManager {
       await this.db.waitForSdkMessageColumns(sessionId, false);
     let session = await this.sessionCache.getAsync(sessionId);
     while (session) {
-      const inFlight = this.workflowMcpProvisioning.get(sessionId);
+      const inFlight = this.preparing.get(sessionId);
       if (!inFlight) return session;
       await inFlight.promise.catch(() => {});
       session = await this.sessionCache.getAsync(sessionId);
@@ -833,7 +732,7 @@ export class SessionManager {
   }
 
   async archiveSessionResources(sessionId: string, trigger: ArchiveResourcesTrigger) {
-    const inFlight = this.workflowMcpProvisioning.get(sessionId);
+    const inFlight = this.preparing.get(sessionId);
     if (inFlight) {
       await this.sessionLifecycle.update(sessionId, { status: 'archived' });
       inFlight.session.getSessionData().status = 'archived';
@@ -843,7 +742,7 @@ export class SessionManager {
   }
 
   async deleteSessionResources(sessionId: string, trigger: DeleteResourcesTrigger): Promise<void> {
-    const inFlight = this.workflowMcpProvisioning.get(sessionId);
+    const inFlight = this.preparing.get(sessionId);
     if (inFlight) {
       await this.sessionLifecycle.update(sessionId, { status: 'archived' });
       inFlight.session.getSessionData().status = 'archived';
@@ -969,12 +868,12 @@ export class SessionManager {
       this.internalEventBusUnsubscribers = [];
       this.sessionResetSubscribers = [];
 
-      const provisioning = Array.from(this.workflowMcpProvisioning.values(), ({ promise }) =>
+      const preparing = Array.from(this.preparing.values(), ({ promise }) =>
         promise.catch((error) => {
-          this.logger.error('[SessionManager] Error awaiting workflow provisioning:', error);
+          this.logger.error('[SessionManager] Error awaiting session preparation:', error);
         })
       );
-      await Promise.all(provisioning);
+      await Promise.all(preparing);
 
       const cleanupPromises: Promise<void>[] = [];
       for (const [sessionId, agentSession] of this.sessionCache.entries()) {

@@ -39,7 +39,6 @@ function makeFakeSession(
     session: { id, config: opts.config },
     skillOverrides: undefined,
     toolGuards: undefined,
-    onMissingWorkflowMcpServers: undefined,
     updateConfig: async (arg: Record<string, unknown>): Promise<void> => {
       calls.push('updateConfig');
       configUpdates.push(arg);
@@ -70,10 +69,6 @@ function makeCapturingFakeSession(id: string): {
     getSessionData: () => ({ id, config: {} }),
     skillOverrides: undefined,
     toolGuards: undefined,
-    onMissingWorkflowMcpServers: undefined,
-    onMissingMemberSpaceMcpServers: undefined as
-      | ((sessionId: string, missing: string[]) => Promise<void>)
-      | undefined,
     updateConfig: async (): Promise<void> => {},
     mergeRuntimeMcpServers: (arg: Record<string, unknown>): void => {
       mergedArgs.push(arg);
@@ -792,12 +787,6 @@ describe('spawnPostApprovalSubSession — reuse-if-exists else create', () => {
       }),
     };
 
-    const reattachCalls: string[] = [];
-    (tam.config as unknown as Record<string, unknown>).spaceRuntimeService = {
-      reattachMemberSpaceTools: async (sid: string) => {
-        reattachCalls.push(sid);
-      },
-    };
     (
       tam as unknown as { buildNodeAgentMcpServersForSession: () => unknown }
     ).buildNodeAgentMcpServersForSession = () => ({
@@ -840,10 +829,6 @@ describe('spawnPostApprovalSubSession — reuse-if-exists else create', () => {
 
     const merged = fake.mergedArgs.at(-1)!;
     expect(merged['space-actions']).toEqual({ __role: 'space-actions' });
-
-    expect(typeof fake.session.onMissingMemberSpaceMcpServers).toBe('function');
-    await fake.session.onMissingMemberSpaceMcpServers!(result.sessionId, ['space-actions']);
-    expect(reattachCalls).toEqual([result.sessionId]);
   });
 
   const OTHER_NODE = 'node-other';
