@@ -13,6 +13,8 @@ done
 
 Both `space-registrations.json` files must show `pass: true`.
 
+- Both: the `space` adapter's traits are known, so work on an attached daemon that runs Space
+  is sent and answered the same way whether or not this one runs it.
 - On: the four `spaceEvents` settings and `flags.workflowConnectors` are known, the `work.*`
   tool text names Spaces, `work.find` lists each Space with a `space:<id>` location and
   narrows to it, `work.start` creates a task there, an agent session reads its own settings

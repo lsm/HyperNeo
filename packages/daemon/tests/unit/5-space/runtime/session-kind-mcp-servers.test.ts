@@ -180,7 +180,7 @@ describe('session kind MCP server attachment', () => {
     });
   });
 
-  describe('SpaceRuntimeService.reattachMemberSpaceTools', () => {
+  describe('SpaceRuntimeService.attachLongTermAgentMcpServersForSession', () => {
     test('attaches agent-memory and db-query to an agent-card session and nothing to the rest', async () => {
       const attached: Array<[SessionKind, string[]]> = [];
       for (const kind of SESSION_KINDS) {
@@ -188,7 +188,9 @@ describe('session kind MCP server attachment', () => {
           config: { systemPrompt: 'already built' },
         } as Partial<Session>);
         const service = buildService(kind, makeRecordingAgentSession(session));
-        await service.reattachMemberSpaceTools(session.id);
+        await service['attachLongTermAgentMcpServersForSession'](session, {
+          replayPendingMessages: false,
+        });
         attached.push([kind, serverNames(session)]);
       }
 

@@ -59,7 +59,6 @@ async function start() {
       workspaceRoot: run,
     }),
     disableWorktrees: true,
-    disableGoalProcessing: true,
     standalone: false,
     verbose: false,
   });

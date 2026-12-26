@@ -70,8 +70,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { configureLogger, LogLevel } from '@hyperneo/shared';
 import { resetProviderRegistry } from '../../src/lib/providers/registry';
-import { registerSchemaExtension } from '../../src/storage/schema/extensions';
+import { registerSchemaExtension, registerWorkAdapter } from '../../src/storage/schema/extensions';
 import { SPACE_SCHEMA } from '../../../space/src/storage/schema/space-schema';
+import {
+  SPACE_ADAPTER_ID,
+  SPACE_ADAPTER_TRAITS,
+} from '../../../space/src/drivers/space-adapter-traits';
 
 process.env.HYPERNEO_SPACE ??= 'on';
 const isolatedDataDir = mkdtempSync(join(tmpdir(), 'hyperneo-unit-data-'));
@@ -79,6 +83,7 @@ process.env.HYPERNEO_DATA_DIR = isolatedDataDir;
 process.env.CODEX_HOME = join(isolatedDataDir, 'codex-home');
 afterAll(() => rmSync(isolatedDataDir, { recursive: true, force: true }));
 registerSchemaExtension(SPACE_SCHEMA);
+registerWorkAdapter(SPACE_ADAPTER_ID, SPACE_ADAPTER_TRAITS);
 
 process.env.NODE_ENV = 'test';
 

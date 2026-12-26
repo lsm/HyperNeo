@@ -42,7 +42,6 @@ export interface WorkAdapterTraits {
 
 export interface SchemaExtension {
   id: string;
-  workAdapters?: Readonly<Record<string, WorkAdapterTraits>>;
   callerRoles?: Readonly<Record<string, readonly CallerAccess[]>>;
   tables(db: BunDatabase): void;
   indexes?(db: BunDatabase): void;
@@ -66,6 +65,7 @@ export interface SchemaExtension {
 }
 
 const schemaExtensions = new Map<string, SchemaExtension>();
+const workAdapters = new Map<string, WorkAdapterTraits>();
 const SINGLE_OWNER = [
   ['githubTables', 'GitHub tables'],
   ['toolDefaults', 'tool defaults'],
@@ -87,10 +87,11 @@ export function hasSchemaExtension(id: string): boolean {
 }
 
 export function workAdapterTraits(adapter: string): WorkAdapterTraits {
-  return Object.assign(
-    {},
-    ...[...schemaExtensions.values()].map((extension) => extension.workAdapters?.[adapter])
-  );
+  return workAdapters.get(adapter) ?? {};
+}
+
+export function registerWorkAdapter(id: string, traits: WorkAdapterTraits): void {
+  workAdapters.set(id, traits);
 }
 
 export function callerRoleAccess(role: string): readonly CallerAccess[] {

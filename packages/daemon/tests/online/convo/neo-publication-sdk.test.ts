@@ -435,7 +435,6 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
           workspaceRoot: isolated,
         }),
         disableWorktrees: true,
-        disableGoalProcessing: true,
       },
       standalone: false,
       verbose: false,

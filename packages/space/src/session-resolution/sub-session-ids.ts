@@ -1,3 +1,23 @@
+export function isWorkflowSubSessionIdentity(sessionId: string): boolean {
+  const segments = sessionId.split(':');
+  return (
+    segments.includes('task') && (segments.includes('exec') || segments.includes('post-approval'))
+  );
+}
+
+export function hasRuntimeWorkerOperations(
+  config: { workerOperations?: boolean } | undefined
+): boolean {
+  return config?.workerOperations === true;
+}
+
+export function workflowSessionUsable(
+  sessionId: string,
+  config: { workerOperations?: boolean } | undefined
+): boolean {
+  return !isWorkflowSubSessionIdentity(sessionId) || hasRuntimeWorkerOperations(config);
+}
+
 export function taskIdFromSubSessionIdentity(
   subSessionId: string,
   segment?: 'space' | 'task'

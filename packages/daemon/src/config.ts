@@ -31,7 +31,6 @@ export interface Config {
   nodeEnv: string;
   workspaceRoot?: string;
   disableWorktrees?: boolean;
-  disableGoalProcessing?: boolean;
   githubWebhookSecret?: string;
   githubDefaultFilter?: string;
   structuredLogFilePath?: string;
@@ -113,7 +112,6 @@ export function getConfig(overrides?: ConfigOverrides): Config {
       environment.HYPERNEO_WORKSPACE_PATH ??
       environment.HYPERNEO_WORKSPACE_ROOT,
     disableWorktrees: s.disableWorktrees,
-    disableGoalProcessing: environment.HYPERNEO_DISABLE_GOAL_PROCESSING === '1',
     githubWebhookSecret: environment.GITHUB_WEBHOOK_SECRET,
     githubDefaultFilter: environment.GITHUB_DEFAULT_FILTER,
     structuredLogFilePath,

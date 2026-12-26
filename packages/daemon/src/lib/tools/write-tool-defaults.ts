@@ -1,3 +1,4 @@
+import { EXTENSION_SCOPE } from '../mcp/resolve-mcp-servers.ts';
 import type { Database } from '../../storage/database.ts';
 import {
   toolDefaultTransitions,
@@ -9,30 +10,31 @@ export async function writeToolDefaults(
   request: ToolDefaultTransition
 ) {
   const result = await db.gateway.call(toolDefaultTransitions, 'apply', request);
-  if (!result.ok)
-    throw new Error(
-      result.reason === 'default_target_not_found' && request.spaceId
-        ? `Space not found: ${request.spaceId}`
-        : result.reason
-    );
+  if (!result.ok) throw new Error(result.reason);
   return result;
 }
-export async function writeSpaceMcpDefault(
+export async function writeExtensionMcpDefault(
   db: Pick<Database, 'gateway'>,
-  spaceId: string,
+  extensionScopeId: string,
   serverId: string,
   enabled: boolean | null
 ) {
   const result = await writeToolDefaults(db, {
-    spaceId,
+    extensionScopeId,
     mutations:
       enabled === null
-        ? [{ repository: 'overrides', method: 'clearOverride', args: ['space', spaceId, serverId] }]
+        ? [
+            {
+              repository: 'overrides',
+              method: 'clearOverride',
+              args: [EXTENSION_SCOPE, extensionScopeId, serverId],
+            },
+          ]
         : [
             {
               repository: 'overrides',
               method: 'setOverride',
-              args: ['space', spaceId, serverId, enabled],
+              args: [EXTENSION_SCOPE, extensionScopeId, serverId, enabled],
             },
           ],
     edits: [{ key: `mcp:${serverId}`, selected: enabled }],

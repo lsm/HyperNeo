@@ -185,7 +185,6 @@ test('Costco human input survives a consumed teammate prompt when question.ask o
           workspaceRoot: isolated,
         }),
         disableWorktrees: true,
-        disableGoalProcessing: true,
       },
       standalone: false,
       verbose: false,

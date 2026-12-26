@@ -6,7 +6,7 @@ import type { OperationCaller } from '../../../daemon/src/lib/operations/registr
 import { hyperneoWorkStatus } from '../../../daemon/src/lib/drivers/hyperneo-adapter.ts';
 import { hyperneoWorkDetailRead } from '../../../daemon/src/storage/repositories/hyperneo-work-detail-read.ts';
 import { withExchange, workEntryTime } from '../../../daemon/src/lib/drivers/work-messages.ts';
-import { readTaskInputEvidence } from '../../../daemon/src/lib/drivers/session-input-evidence.ts';
+import { readInputEvidence } from '../../../daemon/src/lib/drivers/session-input-evidence.ts';
 import { withChatEvidence } from '../../../daemon/src/lib/drivers/places.ts';
 import type {
   FindQuery,
@@ -647,7 +647,7 @@ export function createSpaceAdapter(deps: SpaceAdapterDeps): WorkAdapter {
               ...status,
               value: {
                 ...status.value,
-                inputEvidence: readTaskInputEvidence(deps.db(), ref, receipt),
+                inputEvidence: readInputEvidence(deps.db(), ref.id, receipt),
               },
             }
           : status;

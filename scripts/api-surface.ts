@@ -185,7 +185,6 @@ async function collect(run: string, root: string): Promise<void> {
     config: {
       ...getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') }),
       disableWorktrees: true,
-      disableGoalProcessing: true,
     },
     verbose: false,
   });

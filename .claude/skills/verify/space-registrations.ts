@@ -21,6 +21,8 @@ writeFileSync(
 const { loadExtensionSettings } = await import('../../../packages/daemon/src/lib/space-module-loader.ts');
 await loadExtensionSettings();
 const { configFileCatalog } = await import('../../../packages/daemon/src/lib/config-file.ts');
+const { workAdapterTraits } = await import('../../../packages/daemon/src/storage/schema/extensions.ts');
+const { repliesByCommand } = await import('../../../packages/daemon/src/lib/messaging/session-reply.ts');
 const { createDaemonApp } = await import('../../../packages/daemon/src/app.ts');
 const { getConfig } = await import('../../../packages/daemon/src/config.ts');
 const { createLocalSocket } = await import('../../../packages/daemon/src/lib/pairing/local-credential.ts');
@@ -54,6 +56,10 @@ try {
   const settings = configFileCatalog().filter(({ family, key }) => family === 'spaceEvents' || key === 'workflowConnectors').map(({ key }) => key);
   assert.equal(settings.length, on ? 5 : 0);
   evidence.settings = settings;
+
+  assert.equal(workAdapterTraits('space').directInput, true);
+  assert.equal(repliesByCommand('space'), false);
+  assert.equal(repliesByCommand('claude-desktop'), true);
 
   const notes: Record<string, boolean> = {};
   for (const name of ['work.find', 'work.start', 'work.send', 'work.status'])

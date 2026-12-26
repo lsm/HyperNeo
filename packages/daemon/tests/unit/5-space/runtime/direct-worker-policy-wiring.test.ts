@@ -125,11 +125,10 @@ test.each([
   if (state === 'mismatched')
     sessions.updateSession('direct', { context: { spaceId, taskId: 'other' } });
   const provisionWorkflowSession = mock(async () => {});
-  const mcpSelfHeal = mock(async () => {});
   const getSpace = mock(async () => null);
   const getSessionAsync = mock(async () => null);
   const provisioner = Object.assign(Object.create(SpaceRuntimeService.prototype), {
-    taskAgentManager: { provisionWorkflowSession, mcpSelfHeal },
+    taskAgentManager: { provisionWorkflowSession },
     config: {
       db,
       taskRepo: tasks,
@@ -142,9 +141,7 @@ test.each([
     startQuery: true,
     replayPendingMessages: true,
   });
-  await provisioner.reattachWorkflowMcpServers(agent, ['space-actions']);
   expect(provisionWorkflowSession).not.toHaveBeenCalled();
-  expect(mcpSelfHeal).not.toHaveBeenCalled();
   expect(getSpace).not.toHaveBeenCalled();
   expect(getSessionAsync).not.toHaveBeenCalled();
 });

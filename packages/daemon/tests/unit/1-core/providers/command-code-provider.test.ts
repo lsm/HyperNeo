@@ -101,6 +101,30 @@ describe('CommandCodeProvider', () => {
     });
   });
 
+  test('blanks ANTHROPIC_API_KEY and routes every tier to the chosen model', async () => {
+    const { provider } = setup();
+    await provider.ensureBridgeStarted(MESSAGES, { sessionId: 'session-1' });
+
+    expect(provider.buildSdkConfig(MESSAGES, { sessionId: 'session-1' }).envVars).toStrictEqual({
+      ANTHROPIC_BASE_URL: 'https://api.commandcode.ai/provider',
+      ANTHROPIC_AUTH_TOKEN: KEY,
+      ANTHROPIC_CUSTOM_HEADERS: 'CommandCode-Session-Id: session-1',
+      ANTHROPIC_API_KEY: '',
+      API_TIMEOUT_MS: '900000',
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+      CLAUDE_CODE_AUTO_COMPACT_WINDOW: '1000000',
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: MESSAGES,
+      ANTHROPIC_DEFAULT_SONNET_MODEL: MESSAGES,
+      ANTHROPIC_DEFAULT_OPUS_MODEL: MESSAGES,
+    });
+  });
+
+  test('refuses to build a config without a key', () => {
+    expect(() => new CommandCodeProvider({}).buildSdkConfig(MESSAGES)).toThrow(
+      new Error('Command Code API key not configured')
+    );
+  });
+
   test('sends a chat model through one local bridge that keeps the key', async () => {
     const { provider, configs } = setup();
     await Promise.all([

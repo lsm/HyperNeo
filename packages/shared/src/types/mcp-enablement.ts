@@ -8,7 +8,7 @@ export interface McpEnablementOverride {
 }
 
 export interface McpEnablementSetOverrideRequest {
-  scopeType: McpEnablementScopeType;
+  scopeType: 'session';
   scopeId: string;
   serverId: string;
   enabled: boolean;
@@ -19,7 +19,7 @@ export interface McpEnablementSetOverrideResponse {
 }
 
 export interface McpEnablementClearOverrideRequest {
-  scopeType: McpEnablementScopeType;
+  scopeType: 'session';
   scopeId: string;
   serverId: string;
 }

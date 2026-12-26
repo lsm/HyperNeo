@@ -7,7 +7,7 @@ import {
 } from '../../../../space/src/messaging/actor-registry';
 import { longTermAgentSessionId } from '../helpers/legacy-agent-session-id';
 import { NodeExecutionRepository } from '../../../../space/src/storage/node-execution-repository';
-import { SessionRepository } from '../../../src/storage/repositories/session-repository';
+import { SpaceSessionRepository } from '../../../../space/src/storage/space-session-repository';
 import { SpaceLongHorizonAgentRepository } from '../../../../space/src/storage/space-long-horizon-agent-repository';
 import { SpaceRepository } from '../../../../space/src/storage/space-repository';
 import { SpaceWorkflowRepository } from '../../../../space/src/storage/space-workflow-repository';
@@ -43,7 +43,7 @@ function makeSession(id: string, overrides: Partial<Session> = {}): Session {
 describe('SpaceActorRegistryAdapter', () => {
   let db: Database;
   let spaceRepo: SpaceRepository;
-  let sessionRepo: SessionRepository;
+  let sessionRepo: SpaceSessionRepository;
   let longHorizonAgentRepo: SpaceLongHorizonAgentRepository;
   let workflowRepo: SpaceWorkflowRepository;
   let workflowRunRepo: SpaceWorkflowRunRepository;
@@ -55,7 +55,7 @@ describe('SpaceActorRegistryAdapter', () => {
     createSpaceTables(db);
 
     spaceRepo = new SpaceRepository(db);
-    sessionRepo = new SessionRepository(db);
+    sessionRepo = new SpaceSessionRepository(db);
     longHorizonAgentRepo = new SpaceLongHorizonAgentRepository(db);
     workflowRepo = new SpaceWorkflowRepository(db);
     workflowRunRepo = new SpaceWorkflowRunRepository(db);

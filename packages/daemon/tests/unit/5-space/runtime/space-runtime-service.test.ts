@@ -2036,7 +2036,6 @@ describe('SpaceRuntimeService', () => {
       const [mcpArg] = (
         agentSession.mergeRuntimeMcpServers as Mock<typeof agentSession.mergeRuntimeMcpServers>
       ).mock.calls.at(-1)!;
-      expect(typeof agentSession.onMissingMemberSpaceMcpServers).toBe('function');
 
       await svc.stop();
     });
@@ -3041,36 +3040,6 @@ describe('SpaceRuntimeService', () => {
       expect(agent.updateConfig).toHaveBeenCalledTimes(1);
       const systemPrompt = agent.getSessionData().config.systemPrompt as { append?: string };
       expect(systemPrompt.append).toContain('Triage and track Space tasks.');
-    });
-
-    test('onMissingMemberSpaceMcpServers self-heal callback re-attaches long-term agent tools', async () => {
-      const agent = makeMemberAgentSession({
-        id: longTermAgentSessionId(mockSpace.id, 'agent-1'),
-        metadata: {
-          promptProvenance: { source: 'test', hash: 'hash', agentId: 'agent-1' },
-        },
-      });
-      const sessionManager = makeSessionManager(agent);
-      const svc = new SpaceRuntimeService(
-        buildMemberConfig({ sessionManager, longHorizonAgentRepo: makeActiveLhAgentRepo() })
-      );
-
-      await (
-        svc as unknown as {
-          attachLongTermAgentMcpServersForSession(session: Session): Promise<void>;
-        }
-      ).attachLongTermAgentMcpServersForSession(agent.getSessionData());
-      expect(agent.mergeRuntimeMcpServers).toHaveBeenCalledTimes(1);
-      expect(typeof (agent as unknown as AgentSession).onMissingMemberSpaceMcpServers).toBe(
-        'function'
-      );
-
-      await (agent as unknown as AgentSession).onMissingMemberSpaceMcpServers?.(
-        longTermAgentSessionId(mockSpace.id, 'agent-1'),
-        ['space-agent-tools']
-      );
-
-      expect(agent.mergeRuntimeMcpServers).toHaveBeenCalledTimes(2);
     });
 
     test('long-term agent reattach preserves existing runtime MCP servers and avoids duplicate server names', async () => {
