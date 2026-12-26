@@ -398,7 +398,7 @@ export function NeoComposer({
       onFocusOut={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) blur();
       }}
-      class={`neo-composer-input ${collapsed ? 'is-collapsed' : 'is-focused'} ${showVoiceRecording ? 'is-recording' : ''} ${transcribingVoice ? 'is-transcribing' : ''} ${frame} pointer-events-auto relative rounded-3xl border px-2 ${collapsed ? 'py-1.5' : 'pt-4 pb-1'} backdrop-blur-xl transition-colors focus-within:border-accent/60`}
+      class={`neo-composer-input ${collapsed ? 'is-collapsed' : 'is-focused'} ${showVoiceRecording ? 'is-recording' : ''} ${transcribingVoice ? 'is-transcribing' : ''} ${frame} pointer-events-auto relative rounded-3xl border px-2 ${collapsed ? 'py-1.5' : 'pt-4 pb-1'} backdrop-blur-xl transition-colors`}
     >
       {boundPreview && (
         <div class="mb-2 flex min-w-0 items-center gap-2 px-2 text-xs text-fg-muted">
@@ -568,10 +568,10 @@ export function NeoComposer({
             title={t('composer.attachTitle')}
             disabled={voiceBusy}
             onClick={() => fileInput.current?.click()}
-            class="group grid size-11 shrink-0 place-items-center rounded-full text-fg-muted hover:text-accent"
+            class="group grid size-11 shrink-0 place-items-center rounded-full text-fg hover:text-accent"
           >
             <span class="grid size-8 place-items-center rounded-full group-hover:bg-fill-soft">
-              <NeoIcon name="plus" />
+              <NeoIcon name="plus" strokeWidth={2.64} />
             </span>
           </button>
           <div class="neo-composer-preferences min-w-0">
@@ -645,7 +645,7 @@ export function NeoComposer({
                 {voicePhase === 'sending' ? (
                   <Spinner size="sm" color="border-current" />
                 ) : (
-                  <NeoIcon name="up" class="!size-4.5" />
+                  <NeoIcon name="up" class="!size-4.5" strokeWidth={2.93} />
                 )}
               </span>
             </button>

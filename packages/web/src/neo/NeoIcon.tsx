@@ -65,9 +65,11 @@ const solid: Partial<Record<keyof typeof paths, string>> = {
 export function NeoIcon({
   name,
   class: className = '',
+  strokeWidth = name === 'mic' ? 2.2 : name === 'voice' ? 1.9 : 1.6,
 }: {
   name: keyof typeof paths;
   class?: string;
+  strokeWidth?: number;
 }) {
   return (
     <svg
@@ -75,7 +77,7 @@ export function NeoIcon({
       viewBox="0 0 24 24"
       fill={name === 'stop' ? 'currentColor' : 'none'}
       stroke="currentColor"
-      strokeWidth={name === 'mic' ? 2.2 : name === 'voice' ? 1.9 : 1.6}
+      strokeWidth={strokeWidth}
       strokeLinecap="round"
       strokeLinejoin="round"
       class={`h-5 w-5 shrink-0 ${className}`}
