@@ -2239,17 +2239,6 @@ export class NeoMatterRepository {
     return this.getQuestion(question.id);
   }
 
-  reopenRetiredQuestion(
-    retired: NeoQuestion,
-    id: string,
-    askId: string,
-    draft: NeoQuestionDraft,
-    now: number
-  ): NeoQuestion | null {
-    if (!this.changeQuestion(retired.id, { replaced_by: id }, 'retired')) return null;
-    return this.askQuestion(id, askId, draft, now);
-  }
-
   unappliedArchiveCards(): NeoQuestion[] {
     return this.actionQuestions(
       "archive_json IS NOT NULL AND state = 'answered' AND actions_applied_at IS NULL"

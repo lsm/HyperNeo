@@ -23,8 +23,6 @@ import type {
 import type { SDKMessage, SDKUserMessage } from '@hyperneo/shared/sdk';
 import { DatabaseCore } from './database-core.ts';
 import type { SQLiteQueryObservabilityOptions } from './sqlite-query-observability.ts';
-import { ShortIdAllocator } from '../lib/short-id-allocator.ts';
-export { ShortIdAllocator } from '../lib/short-id-allocator.ts';
 import {
   ExclusiveWorkspaceCreationRejected,
   sessionConfigReplacer,
@@ -116,7 +114,6 @@ export class Database {
   private appReader: SDKStatusReader | null = null;
   private dbGateway: DbGateway | null = null;
   private providerRepo!: ProviderRepository;
-  private shortIdAllocator!: ShortIdAllocator;
   private reactiveDb?: ReactiveDatabase;
   private messageSearchIndexTimer: ReturnType<typeof setInterval> | null = null;
   private messageSearchIndexFlushing = false;
@@ -158,7 +155,6 @@ export class Database {
     }
 
     const db = this.core.getDb();
-    this.shortIdAllocator = new ShortIdAllocator(db);
     this.sessionRepo = new SessionRepository(db);
     this.sdkMessageRepo = new SDKMessageRepository(db, reactiveDb);
     this.settingsRepo = new SettingsRepository(db);
@@ -737,10 +733,6 @@ export class Database {
 
   getDatabase(): BunDatabase {
     return this.core.getDb();
-  }
-
-  getShortIdAllocator(): ShortIdAllocator {
-    return this.shortIdAllocator;
   }
 
   getSDKMessageRepo(): SDKMessageRepository {
