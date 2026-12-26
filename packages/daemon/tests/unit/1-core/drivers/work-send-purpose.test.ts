@@ -249,3 +249,28 @@ describe('Neo and daemon sends say what they are', () => {
     ]);
   });
 });
+
+describe('input verbs check the remote caller first', () => {
+  test.each([
+    ['work.send', { message: 'Hello' }],
+    ['work.queue', { message: 'Hello' }],
+    ['work.withdraw', { queuedSubmissionId: 'q1' }],
+  ] as const)('%s refuses a worker on another daemon before anything else', async (name, input) => {
+    const { registry, delivered } = fixture();
+    const reply = await invokeOperation(
+      registry,
+      name,
+      { ref: { ...ref, daemon: 'other' }, ...input },
+      { source: 'mcp', sessionId: 'worker' }
+    );
+    expect(reply).toMatchObject({
+      kind: 'completed',
+      value: {
+        ok: false,
+        reason: 'unsupported',
+        detail: 'Only Neo or the user can change work on another daemon (other).',
+      },
+    });
+    expect(delivered).toEqual([]);
+  });
+});
