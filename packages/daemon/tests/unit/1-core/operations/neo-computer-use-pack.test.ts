@@ -99,17 +99,16 @@ test('the internal helper brief uses the requested Remote Control state', () => 
   );
 });
 
-test('loads the ordering marker before the first briefing on each start', async () => {
+test('loads the ordering marker for session recovery before extensions start', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'window-order-'));
   const marker = join(dir, 'window-order.off');
   const ordering = windowOrdering(marker);
   try {
     await writeFile(marker, '');
-    await ordering.start();
     const pack = createComputerUsePack(undefined, ordering.enabled);
+    await ordering.load();
     expect(pack.instructions()).not.toContain('same window or its dialogs');
     expect(pack.guidance).toContain('four workers');
-    ordering.stop();
     await rm(marker);
     await ordering.start();
     expect(pack.guidance).toBe(NEO_PACK_COMPUTER_USE_INSTRUCTIONS);

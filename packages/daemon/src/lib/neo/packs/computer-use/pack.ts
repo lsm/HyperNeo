@@ -14,19 +14,21 @@ export function windowOrdering(marker = join(getDataDir(), 'desktop', 'window-or
   let timer: ReturnType<typeof setTimeout> | undefined;
   let generation = 0;
 
-  async function refresh(id: number) {
+  async function refresh(id: number, repeat = true) {
     const present = await access(marker).then(
       () => true,
       () => false
     );
     if (id !== generation) return;
     enabled = !present;
+    if (!repeat) return;
     timer = setTimeout(() => void refresh(id), 1000);
     timer.unref();
   }
 
   return {
     enabled: () => enabled,
+    load: () => refresh(generation, false),
     start: () => refresh(++generation),
     stop() {
       generation++;

@@ -435,6 +435,7 @@ export async function setupRPCHandlers(
     (settings) => publishGlobalSettings(deps.internalEventBus, settings, deps.credentialManager),
     neoUserFolder(deps.config.workspaceRoot)
   );
+  await neoService.ordering.load();
   await moveNeoFolder({
     db: deps.db,
     bindingSessionId: neoService.repo.defaultBinding()?.sessionId,
