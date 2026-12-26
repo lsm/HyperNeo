@@ -1247,12 +1247,36 @@ try{
    assert.deepEqual(listed.optionCodes, [{ code: 'question.mergePress', params: {} }]);
    assert.deepEqual(listed.textCodes, storedBefore ? undefined
      : [{ code: 'question.mergeSignoffReviewed', params: { url, head: head.slice(0, 12), checks: '1' } }]);
+   if (process.argv.includes('late-ui')) {
+     publish({ labels: [[{ name: 'human-merge' }], [{ name: 'UI' }]] });
+     assert((await rpc('neo.question.answer', { questionId: card.id, answer: 'Merge' })).ok);
+     await app.jobProcessor.tick();
+     await app.jobProcessor.stop();
+     assert.equal(store.getQuestion(card.id)?.state, 'retired');
+     assert.equal(mergeCalls().length, 0);
+     publish();
+     tick += 600_000;
+     await runSweep();
+     card = store.listQuestions('signoff-ask').find(q => q.state === 'open')!;
+     assert(card && card.id !== first.id);
+     evidence.lateUiRetired = true;
+   }
    const answered = await rpc('neo.question.answer', { questionId: card.id, answer: 'Merge' });
    assert(answered.ok, JSON.stringify(answered));
+   await app.jobProcessor.tick();
+   await app.jobProcessor.stop();
    const signed = store.getQuestion(card.id)!;
    assert.equal(signed.answeredBy, 'button');
    assert.deepEqual([signed.answer].flat(), ['Merge']);
    assert.equal(mergeCalls().length, 0, 'Signing only records the decision');
+   if (process.argv.includes('late-ui')) {
+     publish({ labels: [[{ name: 'human-merge' }], [{ name: 'ui' }]] });
+     tick += 600_000;
+     await runSweep();
+     assert.equal(mergeCalls().length, 0, 'A new UI label invalidates text-only consent');
+     evidence.lateUiHeldAfterAnswer = true;
+     publish();
+   }
    if (process.argv.includes('reissue')) {
      for (const change of [{ reviews: [[]] }, { pr: { ...pr, mergeStateStatus: 'UNSTABLE' } },
        { fail: '/labels' }, { finalHead: 'b'.repeat(40) }]) {

@@ -200,7 +200,12 @@ export class CodingTodoPrRepository {
   }
 
   mergePreviewOwner(url: string, head: string, count?: number) {
-    const { card } = currentMergeSignoff(new NeoAskTodoRepository(this.db), url, head);
+    const { card } = currentMergeSignoff(
+      new NeoAskTodoRepository(this.db),
+      url,
+      head,
+      count === undefined
+    );
     const scopes = this.mergeCardReceipts(url, head);
     const owner = scopes[0]?.askId;
     if (!owner || scopes.some((row) => row.askId !== owner)) return null;
@@ -474,20 +479,32 @@ export class CodingTodoPrRepository {
       );
   }
 
-  mergeConsent(url: string, revision: string): CodingMergeConsent {
+  mergeConsent(url: string, revision: string, comparisonRequired = false): CodingMergeConsent {
     const key = codingPrKey(url) ?? url;
     const plans = this.plansForPr(key);
     const store = new NeoAskTodoRepository(this.db);
     if (!plans.length)
-      return codingMergeSigned(currentMergeSignoff(store, key, revision).card) ? true : undefined;
+      return codingMergeSigned(currentMergeSignoff(store, key, revision, comparisonRequired).card)
+        ? true
+        : undefined;
     const active = plans.filter(
       (todo) => todo.blockedBy !== 'failure' && store.getCheckable(todo.id)
     );
     return active.length ? active.every((todo) => store.planConsent(todo, revision)) : 'withdrawn';
   }
 
-  readMergeConsent(url: string, revision: string): Promise<CodingMergeConsent> {
-    return gatewayFor(this.db).call(codingTodoPrReads, 'mergeConsent', url, revision);
+  readMergeConsent(
+    url: string,
+    revision: string,
+    comparisonRequired = false
+  ): Promise<CodingMergeConsent> {
+    return gatewayFor(this.db).call(
+      codingTodoPrReads,
+      'mergeConsent',
+      url,
+      revision,
+      comparisonRequired
+    );
   }
 
   planPrMerged(url: string, todoId?: string | null): boolean {

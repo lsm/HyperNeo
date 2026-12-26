@@ -18,13 +18,19 @@ export const codingMergeSignoffId = (url: string, head: string) =>
 export function currentMergeSignoff(
   store: { getQuestion(id: string): NeoQuestion | null },
   url: string,
-  head: string
+  head: string,
+  comparisonRequired = false
 ) {
   let id = codingMergeSignoffId(url, head);
   let card = store.getQuestion(id);
-  while (card?.cause === CODING_MERGE_SIGNOFF && card.state === 'retired') {
-    id = neoDerivedId(`${CODING_MERGE_SIGNOFF}:${id}`);
-    card = store.getQuestion(id);
+  while (card?.cause === CODING_MERGE_SIGNOFF) {
+    const textOnly = codingMergeSigned(card) && card.retireWhen?.params.comparisonRequired !== true;
+    if (card.state !== 'retired' && !textOnly) break;
+    const next = neoDerivedId(`${CODING_MERGE_SIGNOFF}:${id}`);
+    const replacement = store.getQuestion(next);
+    if (textOnly && !comparisonRequired && !replacement) break;
+    id = next;
+    card = replacement;
   }
   return { id, card };
 }

@@ -177,7 +177,7 @@ export function createCodingPack(deps: {
       },
     },
     undefined,
-    (url, revision) => deps.todoPrs.readMergeConsent(url, revision)
+    (url, revision, required) => deps.todoPrs.readMergeConsent(url, revision, required)
   );
   const refreshThreads = createCodingReviewThreadReader(deps.database);
   const threadQuota = createCodingQuotaReader(runCodingGh);

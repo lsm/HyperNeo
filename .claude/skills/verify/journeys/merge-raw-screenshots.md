@@ -17,3 +17,8 @@ reads for the previews.
 
 Compare the [original card](../evidence/merge-raw-screenshots/before.png) with
 the [card with previews](../evidence/merge-raw-screenshots/after.png).
+
+Run `coding-daemon-merge-sweep.ts merge-signoff late-ui` through proof-run.sh.
+Adding UI on a second label page before the press must retire the original
+card without a merge. Removing the label permits a new card on the same head.
+Only its verified answer may authorize the synthetic merge.

@@ -59,10 +59,10 @@ class CodingMergeSignoffRepository {
     if (!scopes.length || new Set(scopes.map(({ askId }) => askId)).size !== 1) return false;
     const store = this.store;
     const required = missingScreenshots({ files: facts.files, labels: facts.labels });
-    let { id, card } = currentMergeSignoff(store, key, facts.head);
+    let { id, card } = currentMergeSignoff(store, key, facts.head, required);
     if (card && incompleteMergePreview(card, required)) {
       if (!store.retireQuestion(card, 'Rechecking merge previews', null, Date.now())) return false;
-      ({ id, card } = currentMergeSignoff(store, key, facts.head));
+      ({ id, card } = currentMergeSignoff(store, key, facts.head, required));
     }
     const plan = planCodingMergeSignoff(card, () =>
       codingMergeSignoffHeldBack(

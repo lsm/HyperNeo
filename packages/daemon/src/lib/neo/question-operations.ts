@@ -1802,7 +1802,7 @@ export function createNeoQuestionOperations(
           const read = isDeepStrictEqual(payload.check, question.retireWhen)
             ? neoCardPolicy(policies(), { kind: 'answer', question })
             : null;
-          const invalid = read?.kind === 'standalone' ? await read.verify() : null;
+          const invalid = read && 'verify' in read ? await read.verify() : null;
           question = store.inTransaction(() => {
             const current = store.getQuestion(id);
             if (current?.state !== 'open') return null;
@@ -1819,8 +1819,10 @@ export function createNeoQuestionOperations(
             }
             if (refusal) throw new Error(refusal.reason);
             if (
-              read?.kind !== 'standalone' ||
-              policy?.kind !== 'standalone' ||
+              !read ||
+              !('verify' in read) ||
+              policy?.kind !== read.kind ||
+              (read.kind === 'verify' && (policy.kind !== 'verify' || policy.key !== read.key)) ||
               !isDeepStrictEqual(current.retireWhen, payload.check)
             )
               throw new DeadLetterImmediatelyError(
@@ -1884,7 +1886,7 @@ export function createNeoQuestionOperations(
             return fail(decision.reason);
           }
           let receipt = question;
-          const pending = decision?.kind === 'standalone';
+          const pending = decision !== null && 'verify' in decision;
           if (pending) {
             if (store.getQuestion(question.id)?.state !== 'open') return fail(QUESTION_CLOSED);
           } else {

@@ -152,11 +152,11 @@ function standalone(identity: MergeConfirmation, answer: boolean): NeoCardPolicy
 }
 
 type Proposal = Extract<NeoCardPolicyRequest, { kind: 'open' }>['proposal'];
-type ReadHold = (url: string) => Promise<boolean | null>;
+type ReadHold = (url: string, label?: string) => Promise<boolean | null>;
 
 const labelPages = z.array(z.array(z.object({ name: z.string() }))).min(1);
 
-const readHold: ReadHold = async (url) => {
+const readHold: ReadHold = async (url, label = 'human-merge') => {
   const pr = codingApprovalUrl(url);
   if (
     !pr ||
@@ -177,7 +177,7 @@ const readHold: ReadHold = async (url) => {
   );
   const pages = labelPages.safeParse(result.ok ? result.data : null);
   return pages.success
-    ? pages.data.some((page) => page.some(({ name }) => name.toLowerCase() === 'human-merge'))
+    ? pages.data.some((page) => page.some(({ name }) => name.toLowerCase() === label))
     : null;
 };
 
@@ -349,9 +349,25 @@ export function codingMergeCardPolicy(
   if (request.kind === 'sweep') return null;
   const scope = uniqueScope(tracking.mergeCardReceipts(identity.url, identity.head));
   if (scope.kind === 'reject') return scope;
-  return scope.askId === question.askId
-    ? null
-    : reject(
-        'merge_card_scope_conflict: this approval belongs to another matter. Discard and reissue it.'
-      );
+  if (scope.askId !== question.askId)
+    return reject(
+      'merge_card_scope_conflict: this approval belongs to another matter. Discard and reissue it.'
+    );
+  if (question.cause !== CODING_MERGE_SIGNOFF || check.params.comparisonRequired !== false)
+    return null;
+  return {
+    kind: 'verify',
+    key: identity.url,
+    verify: async () => {
+      const ui = await read(identity.url, 'ui');
+      if (ui === null)
+        return reject('merge_card_labels_unreadable: retry when PR labels can be verified.');
+      return ui
+        ? {
+            ...reject('question_superseded: UI approval requires screenshot previews.'),
+            retire: true,
+          }
+        : null;
+    },
+  };
 }

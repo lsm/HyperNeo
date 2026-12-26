@@ -94,7 +94,11 @@ export function createCodingDaemonMergeSweep(
     ) => Promise<boolean | 'screenshots'>;
   },
   spawn: SpawnFn = spawnInWorker,
-  planConsent?: (url: string, head: string) => Promise<CodingMergeConsent>
+  planConsent?: (
+    url: string,
+    head: string,
+    comparisonRequired?: boolean
+  ) => Promise<CodingMergeConsent>
 ) {
   const actor = 'daemon:coding-sweep';
   let holdRevision = 0;
@@ -212,7 +216,12 @@ export function createCodingDaemonMergeSweep(
   };
   const withConsent = async (observed: Observed): Promise<Observed> => {
     if (!observed.facts.ok || !planConsent) return observed;
-    const consent = await planConsent(observed.url, observed.facts.head);
+    const { files, labels } = observed.facts;
+    const consent = await planConsent(
+      observed.url,
+      observed.facts.head,
+      missingScreenshots({ files, labels })
+    );
     return {
       ...observed,
       facts: { ...observed.facts, planConsent: consent === 'withdrawn' ? false : consent },
