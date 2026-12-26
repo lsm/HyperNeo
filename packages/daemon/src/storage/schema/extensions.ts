@@ -21,7 +21,6 @@ export interface SchemaExtension {
   migrations?: Readonly<Record<string, (db: BunDatabase) => void>>;
   repair?(db: BunDatabase): void;
   sessionSkillVetoes?(db: BunDatabase, provenance: PromptProvenanceInit): string[];
-  workspaceSources?(db: BunDatabase): { path: string; label: string }[];
   githubTables?: ExtensionGitHubTables;
   operations?: ReadonlyMap<string, DbOp<never, unknown>>;
 }
@@ -66,12 +65,6 @@ export function extensionSessionSkillVetoes(
 ): string[] {
   return [...schemaExtensions.values()].flatMap(
     (extension) => extension.sessionSkillVetoes?.(db, provenance) ?? []
-  );
-}
-
-export function extensionWorkspaceSources(db: BunDatabase): { path: string; label: string }[] {
-  return [...schemaExtensions.values()].flatMap(
-    (extension) => extension.workspaceSources?.(db) ?? []
   );
 }
 

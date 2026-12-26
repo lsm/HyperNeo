@@ -1,11 +1,10 @@
 import { useSignalEffect } from '@preact/signals';
-import { useMemo, useState } from 'preact/hooks';
-import type { McpImportsRefreshResponse, SpaceMcpEntry } from '@hyperneo/shared';
+import { useMemo } from 'preact/hooks';
+import type { SpaceMcpEntry } from '@hyperneo/shared';
 import { spaceMcpStore } from '../../lib/space-mcp-store.ts';
 import { connectionManager } from '../../lib/connection-manager.ts';
 import { toast } from '../../lib/toast.ts';
 import { Spinner } from '../ui/Spinner.tsx';
-import { Button } from '../ui/Button.tsx';
 import { SettingsSection, SettingsToggle } from '../settings/SettingsSection.tsx';
 
 interface SpaceMcpSettingsProps {
@@ -37,8 +36,6 @@ function sourceTypeLabel(sourceType: string): string {
 }
 
 export function SpaceMcpSettings({ spaceId, disabled = false }: SpaceMcpSettingsProps) {
-  const [refreshing, setRefreshing] = useState(false);
-
   useSignalEffect(() => {
     spaceMcpStore.subscribe(spaceId).catch((err) => {
       // eslint-disable-next-line no-console
@@ -113,47 +110,10 @@ export function SpaceMcpSettings({ spaceId, disabled = false }: SpaceMcpSettings
     }
   }
 
-  async function handleRefreshImports(): Promise<void> {
-    const hub = connectionManager.getHubIfConnected();
-    if (!hub) {
-      toast.error('Not connected to server');
-      return;
-    }
-    try {
-      setRefreshing(true);
-      const result = await hub.request<McpImportsRefreshResponse>('mcp.imports.refresh', {});
-      const summary =
-        result.imported > 0 || result.removed > 0
-          ? `Refreshed: ${result.imported} imported, ${result.removed} removed`
-          : 'No changes from .mcp.json scan';
-      toast.success(summary);
-      for (const note of result.notes) {
-        toast.info(note);
-      }
-    } catch (err) {
-      toast.error(`Refresh failed: ${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setRefreshing(false);
-    }
-  }
-
   return (
     <SettingsSection
       title="Tools"
       description="Enable or disable MCP servers for tasks spawned in this space. Each toggle overrides the global default. Changes apply to new sessions; already-running tasks keep the MCP set they started with."
-      actions={
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          loading={refreshing}
-          disabled={disabled || refreshing}
-          onClick={handleRefreshImports}
-          data-testid="space-mcp-refresh-imports"
-        >
-          Refresh imports
-        </Button>
-      }
     >
       <div data-testid="space-mcp-settings">
         {loading && totalEntries === 0 ? (
@@ -165,10 +125,7 @@ export function SpaceMcpSettings({ spaceId, disabled = false }: SpaceMcpSettings
           <div class="st-group">
             <div class="st-empty">
               <p class="st-empty-title">No MCP servers configured</p>
-              <p class="st-empty-desc">
-                Add one in global MCP settings, or drop a .mcp.json into the space workspace and
-                press Refresh imports.
-              </p>
+              <p class="st-empty-desc">Add one in global MCP settings.</p>
             </div>
           </div>
         ) : (

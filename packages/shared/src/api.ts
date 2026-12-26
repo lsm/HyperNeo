@@ -339,17 +339,6 @@ export interface EvolutionMetricSnapshotListResponse {
   snapshots: MetricSnapshot[];
 }
 
-export interface McpImportsRefreshRequest {
-  workspacePath?: string;
-}
-
-export interface McpImportsRefreshResponse {
-  ok: boolean;
-  imported: number;
-  removed: number;
-  notes: string[];
-}
-
 export interface McpRegistryListResponse {
   servers: AppMcpServer[];
 }
