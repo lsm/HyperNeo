@@ -92,3 +92,16 @@ test('the internal helper brief uses the requested Remote Control state', () => 
     'To turn Remote Control on or off, use set_remote_control with the requested enabled value.'
   );
 });
+
+test('changes only the window ordering advice on the next briefing', () => {
+  let ordered = false;
+  const pack = createComputerUsePack(undefined, () => ordered);
+  const original = NEO_PACK_COMPUTER_USE_INSTRUCTIONS;
+  const advice = original.split('\n\n').find((part) => part.includes('Independent windows'));
+  expect(advice).toBeTruthy();
+  expect(pack.guidance).toBe(original.replace(`${advice}\n\n`, ''));
+  expect(pack.instructions()).not.toContain('same window or its dialogs');
+  ordered = true;
+  expect(pack.guidance).toBe(original);
+  expect(pack.instructions()).toContain(original);
+});

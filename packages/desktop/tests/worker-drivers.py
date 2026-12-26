@@ -1687,6 +1687,14 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
         other = self.work / 'other'
         other.mkdir()
+        marker = self.root / 'desktop/window-wait.off'
+        marker.touch()
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            attempt = pool.submit(self.dispatch, 'get_window_state', target,
+                                  worker='worker-b', workDir=str(other))
+            busy = attempt.result(timeout=5)['result']
+        self.assertEqual((busy['reason'], busy['dispatched']), ('window_busy', False))
+        marker.unlink()
         with ThreadPoolExecutor(max_workers=1) as pool:
             waiting = pool.submit(self.dispatch, 'get_window_state', target,
                                   worker='worker-b', workDir=str(other))

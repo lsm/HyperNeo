@@ -1069,6 +1069,7 @@ impl Drivers {
                         let todos = request.todos.as_deref().unwrap_or_default();
                         let live =
                             |held: &leases::Target| target::alive(&held.instance, held.window);
+                        let wait = !self.records.join("window-wait.off").exists();
                         loop {
                             if Call::stopped(&call) {
                                 return Ok(Some(stopped()));
@@ -1082,7 +1083,7 @@ impl Drivers {
                             );
                             match taken {
                                 Ok(()) => break,
-                                Err(_) if Instant::now() + LEASE_POLL < deadline => {
+                                Err(_) if wait && Instant::now() + LEASE_POLL < deadline => {
                                     tokio::time::sleep(LEASE_POLL).await
                                 }
                                 Err(holder) => {
