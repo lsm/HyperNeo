@@ -72,7 +72,8 @@ export function LiveFilePreview({
       }
       const next = await readLiveFile(hub, target, controller.signal);
       controller.signal.throwIfAborted();
-      if (!download || file?.kind !== 'video') setResult({ target, file: next });
+      if (!download || (file?.kind !== 'video' && file?.kind !== 'audio'))
+        setResult({ target, file: next });
       if (download) {
         const url = URL.createObjectURL(next.blob);
         const anchor = document.createElement('a');
@@ -86,7 +87,7 @@ export function LiveFilePreview({
         const reason = (error as { code?: string }).code ?? (error as Error).message;
         if (
           download &&
-          file?.kind === 'video' &&
+          (file?.kind === 'video' || file?.kind === 'audio') &&
           ![
             'forbidden',
             'FORBIDDEN',
@@ -195,7 +196,7 @@ export function LiveFilePreview({
               </button>
             )}
           </p>
-        ) : file.kind === 'video' ? (
+        ) : file.kind === 'video' || file.kind === 'audio' ? (
           <ArtifactVideo blob={file.blob} title={title} />
         ) : file.kind === 'image' ? (
           <ArtifactImage blob={file.blob} title={title} />

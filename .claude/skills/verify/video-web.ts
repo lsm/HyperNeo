@@ -12,6 +12,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
+import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createHttpWsServer } from '../../../packages/daemon/src/lib/runtime-server/index.ts';
 import { createWebSocketHandlers } from '../../../packages/daemon/src/routes/setup-websocket.ts';
@@ -228,19 +229,32 @@ try {
       paths.push(path);
     }
   }
-  const text = process.argv.includes('--inline')
-    ? 'Media samples: ' + paths.map((path) => '[' + path.split('/').at(-1) + '](' + path + ')').join(', ')
-    : 'Video samples: ' + paths.map((path) => `\`${path}\``).join(', ') + '.';
-  const publicationId = randomUUID();
-  assert(
-    new NeoPublicationRepository(db).append({
-      conversationId,
-      publicationId,
-      shortText: text,
-      fullText: text,
-      links: [],
-    }).accepted
-  );
+  let publicationId = randomUUID();
+  if (process.argv.includes('--inline')) {
+    const publish = createOperationMcpHandler(
+      () => app!.sessionManager.getOperationRegistry(),
+      () => ({ sessionId: neoId, role: 'neo' })
+    );
+    const text = 'Media samples: ' + paths.map(path => '[' + path.split('/').at(-1) + '](' + path + ')').join(', ');
+    const result = await publish({
+      name: 'neo.publication.publish',
+      input: { requestId: randomUUID(), text },
+    });
+    const response = JSON.parse(result.content[0].text);
+    assert(response.accepted, result.content[0].text);
+    publicationId = response.publication.publicationId;
+  } else {
+    const text = 'Video samples: ' + paths.map((path) => `\`${path}\``).join(', ') + '.';
+    assert(
+      new NeoPublicationRepository(db).append({
+        conversationId,
+        publicationId,
+        shortText: text,
+        fullText: text,
+        links: [],
+      }).accepted
+    );
+  }
   const counts = () => db.prepare('SELECT COUNT(*) AS n FROM artifact_files').get();
   const before = counts();
   const dist = resolve('packages/web/dist');

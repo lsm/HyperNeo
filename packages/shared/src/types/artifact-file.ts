@@ -24,6 +24,8 @@ export const PREVIEWABLE_FILE_EXTENSIONS: ReadonlySet<string> = new Set([
   'jpeg',
   'gif',
   'webp',
+  'wav',
+  'm4a',
   'mp4',
   'mov',
 ]);

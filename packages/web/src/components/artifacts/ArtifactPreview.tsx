@@ -29,6 +29,7 @@ export const KIND_LABELS = {
   json: 'JSON',
   log: 'Log',
   text: 'Text',
+  audio: 'Audio',
   video: 'Video',
 };
 

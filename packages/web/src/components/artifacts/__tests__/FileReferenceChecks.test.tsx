@@ -391,3 +391,37 @@ it('leaves saved attachments to the artifact cards instead of reading them as li
   expect(view.container.querySelector('li')).toBeNull();
   expect(request).not.toHaveBeenCalled();
 });
+
+it('waits for a tap before reading audio and reflects revoked access in the conversation', async () => {
+  connectionState.value = 'connected';
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce({
+      accepted: true,
+      kind: 'audio',
+      mediaType: 'audio/wav',
+      version: 'v1',
+      byteLength: 44,
+    })
+    .mockResolvedValueOnce({ accepted: false, reason: 'missing' });
+  vi.spyOn(connectionManager, 'getHubIfConnected').mockReturnValue({
+    request,
+  } as unknown as MessageHub);
+  const source = { kind: 'publication' as const, id: 'reply' };
+  render(<FileReferenceCards text="[Listen](/samples/take.wav)" source={source} />);
+  const play = await screen.findByRole('button', { name: 'take.wav' });
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(request.mock.calls[0][1].input.maxBytes).toBe(0);
+  fireEvent.click(play);
+  await screen.findByText(/This file isn't there/);
+  expect(request.mock.calls[1][1]).toMatchObject({
+    name: 'file.reference.read',
+    input: {
+      sourceMessageOrCard: source,
+      reference: '/samples/take.wav',
+      offset: 0,
+      maxBytes: 262144,
+    },
+  });
+  expect(document.querySelector('audio')).toBeNull();
+});

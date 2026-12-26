@@ -1,5 +1,10 @@
 import type { MessageHub } from '@hyperneo/shared';
-import { VIDEO_MAX_BYTES } from '@hyperneo/shared/types/video-container';
+import { ARTIFACT_DEFAULT_LIMITS } from '@hyperneo/shared/types/artifact-file';
+import {
+  matchingAudioType,
+  VIDEO_HEADER_BYTES,
+  VIDEO_MAX_BYTES,
+} from '@hyperneo/shared/types/video-container';
 import { signal } from '@preact/signals';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { ArtifactPreviewTarget } from './artifact-preview-store.ts';
@@ -13,7 +18,7 @@ type Reference = Extract<ArtifactPreviewTarget, { kind: 'reference' }> & { media
 type Chunk = {
   accepted: true;
   path?: string;
-  kind: 'text' | 'markdown' | 'html' | 'image' | 'video';
+  kind: 'text' | 'markdown' | 'html' | 'image' | 'audio' | 'video';
   data: string;
   version: string;
   byteLength: number;
@@ -315,9 +320,11 @@ async function collect(
     const limit =
       chunk.kind === 'video'
         ? VIDEO_MAX_BYTES
-        : chunk.kind === 'image'
-          ? 32 * 1024 * 1024
-          : 2 * 1024 * 1024;
+        : chunk.kind === 'audio'
+          ? ARTIFACT_DEFAULT_LIMITS.artifactBytes
+          : chunk.kind === 'image'
+            ? 32 * 1024 * 1024
+            : 2 * 1024 * 1024;
     if (chunk.byteLength > limit) throw new Error('size_limit');
     if (
       (first &&
@@ -354,7 +361,12 @@ async function present({ first, blob }: Awaited<ReturnType<typeof collect>>, tar
     if ('reason' in prepared) throw new Error(prepared.reason);
     blob = prepared.value;
   }
-  const text = first.kind === 'image' || first.kind === 'video' ? '' : await blob.text();
+  if (first.kind === 'audio') {
+    const header = new Uint8Array(await blob.slice(0, VIDEO_HEADER_BYTES).arrayBuffer());
+    const type = matchingAudioType(header, first.path ?? target.reference);
+    if (!type || blob.type !== type) throw new Error('unsupported_type');
+  }
+  const text = ['image', 'audio', 'video'].includes(first.kind) ? '' : await blob.text();
   return {
     path: first.path,
     kind: first.kind,

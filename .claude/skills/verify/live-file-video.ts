@@ -33,6 +33,7 @@ function movie(brand: string, length = 600007) {
 }
 const original = movie('mp42');
 const paths = [
+  'voice.m4a', 'voice.wav', 'bad.wav', '.env.m4a', 'linked.wav', 'large.wav',
   'clip.mp4',
   'clip.mov',
   'bad.mp4',
@@ -46,6 +47,10 @@ const paths = [
   '../outside.mp4',
 ];
 for (const [name, bytes] of Object.entries({
+  'voice.m4a': movie('M4A '),
+  'voice.wav': Buffer.from('RIFF0000WAVEfmt  0000data0000'),
+  'bad.wav': original,
+  '.env.m4a': movie('M4A '),
   'clip.mp4': original,
   'clip.mov': movie('qt  '),
   'bad.mp4': Buffer.from('not video'),
@@ -58,6 +63,9 @@ for (const [name, bytes] of Object.entries({
   await writeFile(join(workspace, name), bytes);
 await writeFile(join(workspace, 'large.mp4'), original.subarray(0, 24));
 await truncate(join(workspace, 'large.mp4'), 100 * 1024 * 1024 + 1);
+await symlink(join(workspace, 'voice.wav'), join(workspace, 'linked.wav'));
+await writeFile(join(workspace, 'large.wav'), '');
+await truncate(join(workspace, 'large.wav'), 64 * 1024 * 1024 + 1);
 await symlink(join(workspace, 'clip.mp4'), join(workspace, 'linked.mp4'));
 await writeFile(join(run, 'outside.mp4'), original);
 const app = await createDaemonApp({
@@ -149,6 +157,19 @@ try {
         })
       );
     });
+  for (const [name, type] of [['voice.m4a', 'audio/mp4'], ['voice.wav', 'audio/wav']]) {
+    const meta = await call(input(name, { maxBytes: 0 }));
+    assert.equal(meta.kind, 'audio');
+    assert.equal(meta.mediaType, type);
+    assert.equal(meta.data, '');
+    const chunk = await call(input(name, { offset: 4, maxBytes: 4, version: meta.version }));
+    assert.equal(Buffer.from(chunk.data!, 'base64').toString(), name.endsWith('wav') ? '0000' : 'ftyp');
+  }
+  assert.equal((await call(input('bad.wav'))).reason, 'unsupported_type');
+  assert.equal((await call(input('large.wav'))).reason, 'size_limit');
+  assert.equal((await call(input('.env.m4a'))).reason, 'forbidden');
+  assert.equal((await call(input('linked.wav'))).reason, 'forbidden');
+  assert.equal((await call(input('unmentioned.m4a'))).reason, 'source_unavailable');
   const first = await call(input());
   assert.equal(first.accepted, true, JSON.stringify(first));
   assert.equal(first.kind, 'video');

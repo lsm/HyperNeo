@@ -57,10 +57,13 @@ try {
     const page = await context.newPage();
     lastPage = page;
     let byteReads = 0;
+    let contentReads = 0;
     page.on('websocket', (socket) =>
       socket.on('framesent', ({ payload }) => {
         try {
           const message = JSON.parse(String(payload));
+          if (message.data?.name === 'file.reference.read' && message.data.input.maxBytes !== 0)
+            contentReads++;
           if (
             message.type === 'REQ' &&
             message.method === 'operation.invoke' &&
@@ -85,10 +88,12 @@ try {
       await page.getByText('Open preview', { exact: true }).first().waitFor();
       await shot('chat');
       assert.equal(await cards.count(), 3);
+      assert.equal(contentReads, 0);
       for (const ext of ['wav', 'm4a', 'mp4']) {
         const card = cards.filter({ hasText: 'sample.' + ext }).first();
+        const item = page.locator('li').filter({ hasText: 'sample.' + ext }).last();
         await card.click();
-        const player = page.locator('li ' + (ext === 'mp4' ? 'video' : 'audio')).last();
+        const player = item.locator(ext === 'mp4' ? 'video' : 'audio');
         await player.waitFor();
         assert(await player.evaluate(async (el) => {
           if (!el.controls || !el.paused || !el.src.startsWith('blob:')) return false;

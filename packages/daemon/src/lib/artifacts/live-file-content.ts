@@ -2,7 +2,11 @@ import {
   ARTIFACT_DEFAULT_LIMITS as limits,
   PREVIEWABLE_FILE_EXTENSIONS,
 } from '@hyperneo/shared/types/artifact-file';
-import { VIDEO_MAX_BYTES, videoExtension } from '@hyperneo/shared/types/video-container';
+import {
+  audioExtension,
+  VIDEO_MAX_BYTES,
+  videoExtension,
+} from '@hyperneo/shared/types/video-container';
 import { neoImageSize } from '../neo/image-size.ts';
 import { prepareArtifactHtml } from './html-preview.ts';
 
@@ -14,6 +18,7 @@ const images = new Map([
   ['webp', 'image/webp'],
 ]);
 export function liveFileByteLimit(extension: string): number | null {
+  if (audioExtension(extension)) return limits.artifactBytes;
   if (videoExtension(extension)) return VIDEO_MAX_BYTES;
   if (!PREVIEWABLE_FILE_EXTENSIONS.has(extension)) return null;
   return images.has(extension) ? limits.imageBytes : limits.documentPreviewBytes;
