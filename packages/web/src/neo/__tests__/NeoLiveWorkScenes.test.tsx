@@ -902,7 +902,13 @@ describe('Neo public work scenes', () => {
     const preview = `${'x'.repeat(2000)}\n\n[Document preview truncated]`;
     const full = testAskEntry('ask-doc', 'Ask with a long report', {
       state: 'waiting',
-      questions: [{ ...card('doc', 'ask-doc', 50), document: `${'x'.repeat(2000)}TAIL-OF-REPORT` }],
+      questions: [
+        {
+          ...card('doc', 'ask-doc', 50),
+          discardAction: true,
+          document: `${'x'.repeat(2000)}TAIL-OF-REPORT`,
+        },
+      ],
     });
     const hub = vi.spyOn(connectionManager, 'getHub').mockResolvedValue({
       request: vi.fn(async () => ({ ok: true, entry: testMatterEntry(full) })),
@@ -929,6 +935,7 @@ describe('Neo public work scenes', () => {
         };
       });
       const promoted = document.querySelector<HTMLElement>('[data-neo-cards]')!;
+      expect(within(promoted).getByRole('button', { name: 'Cancel card' })).toBeTruthy();
       await waitFor(() => {
         fireEvent.click(within(promoted).getByRole('button', { name: 'View full report' }));
         expect(screen.getByRole('dialog').textContent).toContain('TAIL-OF-REPORT');
