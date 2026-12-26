@@ -138,10 +138,10 @@ Door-bound (5): `session.get` → `session.get`, `session.list` → `session.lis
 `session.messages.list`, and `session.export`, which renders a stored transcript and belongs
 with the `message` reads.
 
-Stays outside (23): `session.create`, `session.delete`, `session.archive`,
+Stays outside (22): `session.create`, `session.delete`, `session.archive`,
 `session.setWorkspace`, `session.setWorktreeMode` (DB row plus a git worktree on disk);
 `session.model.get`, `session.model.switch`, `session.thinking.get`, `session.thinking.set`,
-`session.sandbox.switch`, `session.coordinator.switch`, `session.resetQuery`,
+`session.sandbox.switch`, `session.resetQuery`,
 `session.sdkResumeChoice` (mutate or restart the in-process SDK query);
 `session.cancelRateLimitRetry`, `session.retryNowAfterRateLimit` (in-memory timers);
 `session.appendVoiceDraft`, `session.clearInputDraftIf` (composer drafts);

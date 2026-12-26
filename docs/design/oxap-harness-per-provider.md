@@ -382,7 +382,6 @@ provider, thinking, tools, skills, MCP, sandbox and permission settings on
 | live `setPermissionMode` | `permissionMode` | admission (PR 2) |
 | live `setMaxThinkingTokens` | `maxThinkingTokens` | admission (PR 2) |
 | `session.sandbox.switch` | `sandbox` | admission (PR 2) |
-| `session.coordinator.switch` | `coordinatorMode`, which adds agents | refused like `agents` (PR 2) |
 | `tools.save`, `mcp.enablement.setOverride` / `clearOverride` at session scope | tool, skill and MCP preferences, copied to the live config | the shared `writePreferences` boundary (`write-session-tool-preferences.ts`) refuses before it writes (PR 2) |
 | rate-limit fallback switch | `provider`, `thinkingLevel` | goes through `ModelSwitchHandler`, so `decideSwitch` covers it |
 | query start provider pin (`query-runner.ts`) | normalized id of the same provider | out of scope: never changes provider |
@@ -475,7 +474,7 @@ Limits users will see, from code that already exists:
 
 - OXAP chats refuse system prompts, agents, tool guards, Space and Neo, and
   (from PR 2) permission modes other than `default`, tool restrictions,
-  sandbox rules, turn or budget limits, MCP servers, skills, coordinator mode, extra directories and thinking levels. They accept text
+  sandbox rules, turn or budget limits, MCP servers, skills, extra directories and thinking levels. They accept text
   only.
 - A run fails if the harness asks for a permission or asks the user a question
   (`unsupportedInteraction` in `oap-query.ts`). With Codex's `on-request` and

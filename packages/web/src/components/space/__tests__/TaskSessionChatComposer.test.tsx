@@ -186,7 +186,6 @@ it('passes thinkingLevel to ChatComposer', () => {
 it('passes disabled session features to ChatComposer', () => {
   renderComposer();
   expect(lastChatComposerProps?.features).toEqual({
-    coordinator: false,
     worktree: false,
     rewind: false,
     archive: false,

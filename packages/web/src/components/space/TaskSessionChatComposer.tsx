@@ -186,7 +186,6 @@ export function TaskSessionChatComposer({
         supportsQueueDelivery
         thinkingLevel={thinkingLevel}
         features={{
-          coordinator: false,
           worktree: false,
           rewind: false,
           archive: false,
@@ -198,14 +197,11 @@ export function TaskSessionChatComposer({
         modelSwitching={modelSwitching}
         modelLoading={modelLoading}
         contextUsage={contextInfo ?? undefined}
-        coordinatorMode={false}
-        coordinatorSwitching={false}
         sandboxEnabled={false}
         sandboxSwitching={false}
         isWaitingForInput={!canSend || isSending}
         isConnected={true}
         onModelSwitch={switchModel}
-        onCoordinatorModeChange={() => {}}
         onSandboxModeChange={() => {}}
         onSend={handleSend}
         onOpenTools={handleOpenTools}

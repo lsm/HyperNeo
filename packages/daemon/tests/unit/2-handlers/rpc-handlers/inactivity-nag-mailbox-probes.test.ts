@@ -176,7 +176,6 @@ describe('inactivity nag probes reconciled with mailbox admissions', () => {
 
   it('gives sessions the Space hooks', async () => {
     expect(db.sessionHooks?.queryStartGuard).toBeDefined();
-    expect(await db.sessionHooks!.copyRefusal!({ context: {} } as never)).toBeNull();
   });
 
   function seedWatchedAgent(): Fixture {

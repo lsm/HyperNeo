@@ -4557,7 +4557,6 @@ describe('AgentSession', () => {
         features: {
           rewind: false,
           worktree: false,
-          coordinator: false,
           archive: false,
           sessionInfo: false,
         },
@@ -4595,7 +4594,6 @@ describe('AgentSession', () => {
         features: {
           rewind: false,
           worktree: false,
-          coordinator: false,
           archive: false,
           sessionInfo: false,
         },
@@ -4625,7 +4623,6 @@ describe('AgentSession', () => {
         features: {
           rewind: true,
           worktree: true,
-          coordinator: false,
           archive: false,
           sessionInfo: true,
         },
@@ -4639,7 +4636,6 @@ describe('AgentSession', () => {
       expect(session.config.features).toEqual({
         rewind: true,
         worktree: true,
-        coordinator: false,
         archive: false,
         sessionInfo: true,
       });

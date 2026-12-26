@@ -55,7 +55,7 @@ try {
   assert.equal(Object.hasOwn(spaces.getSpace(untouched.id)!.config??{},'toolSelectionDefaults'),false);
   assert.equal(spaces.getSpace(untouched.id)!.updatedAt,1000);
   evidence.absentDefaultsRemainAbsent=true;
-  const readDefault=(id?:string)=>{const target=captureToolPreferenceRow(raw,id?{table:'spaces',id}:{table:'global_settings',id:1});return JSON.parse(String(target.row![id?'config':'settings'])).toolSelectionDefaults as SessionToolSelection;};
+  const readDefault=(id?:string)=>{const target=captureToolPreferenceRow(raw,id?{table:'extension_defaults',id}:{table:'global_settings',id:1});return JSON.parse(String(target.row![id?'config':'settings'])).toolSelectionDefaults as SessionToolSelection;};
   const update={mutations:[{repository:'registry' as const,method:'update' as const,args:[server.id,{enabled:true}] as [string,{enabled:boolean}]}],edits:[{key:`mcp:${server.id}` as const,selected:true}]};
   const prepare=raw.prepare.bind(raw);
   raw.prepare=((...args:Parameters<typeof raw.prepare>)=>{if(new Error().stack?.includes('/packages/daemon/src/storage/repositories/tool-default-transition.ts'))throw new Error('main-thread default transition SQL');return prepare(...args);}) as typeof raw.prepare;
