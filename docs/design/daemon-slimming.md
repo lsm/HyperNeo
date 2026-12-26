@@ -102,7 +102,8 @@ Each name was searched in every tracked file: all packages, build scripts, workf
 5. **`lib/` files and MCP import** (8 names). Estimate: 7 files, 180 lines, at least 62 test lines.
 6. **Providers, drivers and the small folders** (6 names). Estimate: 6 files, 62 lines, at least 17 test lines.
 
-- **135 of the 450 lines have a condition.** They are `refreshFromFile` and the write path only it uses. Its tests also check MCP import code that stays, so they must move to `refreshAll` before it is deleted. Without this part, step 2 is 38 names, 26 files and 315 lines.
+- **135 of the 450 lines have a condition.** They are `refreshFromFile` and the write path only it uses. Its tests also check MCP import code that stays, so they must move to `refreshAll` before it is deleted. The moved tests must still prove two things: default settings change in one transaction and roll back on failure (`mcp-import-defaults.test.ts`), and the first sweep renames an old row with a bare name but keeps its ID and enabled state (`mcp-import-service.test.ts`). That old row is written directly to the database, not made by an import. Without this part, step 2 is 38 names, 26 files and 315 lines.
+- **`cancelForSession` also has a condition.** Its test in `message-delivery-v2.test.ts` is the one that checks that pending and claimed jobs are both removed and another session's job stays. Those checks must run through `cancelForSessionWithMessages` before the wrapper is deleted.
 - **Other tests move first too:** those of `shouldCompact`, `setAskUserQuestionHook` and the three `interrupt…` methods, where they check code that stays.
 - **These stay although only tests name them:** methods that tests use to check live behaviour (for example `detachRuntimeMcpServer` and `hasRecoveryInterceptedResultAfter`), test reset functions, old migration steps, callbacks that a library calls, and the four functions #10599 kept on purpose.
 
@@ -211,7 +212,7 @@ After steps 1 to 3 and the first 10 PRs of step 5, count again. Ten PRs cover ab
 
 ## Features the owner chose to remove
 
-On 25 December the owner chose to remove the Git history of Neo's home folder, `@` file suggestions in the message box, importing MCP servers from Claude's configuration, rewinding a chat and its files, copying a session, and coordinator mode inside a session. Talking to other people's Neo and extending Neo's rules with your own files stay.
+On 25 December the owner chose to remove the Git history of Neo's home folder, `@` file suggestions in the message box, importing MCP servers from Claude's configuration, rewinding a chat and its files, copying a session, and coordinator mode inside a session. Talking to other people's Neo and extending Neo's rules with your own files stay. The plugin bridge for Claude Desktop is undecided.
 
 Each removal gets its own plan, and its savings are not in the forecast above. Two slices overlap: `refreshFromFile` in slice 5 goes with the MCP import, and slice 14 is dropped if coordinator mode goes first.
 
