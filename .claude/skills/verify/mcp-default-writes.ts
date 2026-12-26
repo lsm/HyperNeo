@@ -58,33 +58,33 @@ try {
   const implicit=spaces.createSpace({slug:'implicit',name:'Implicit',workspacePath:join(run,'implicit')});
   raw.prepare('UPDATE spaces SET stopped=1,updated_at=777 WHERE id=?').run(implicit.id);
   let notices=0;stopEvents=app.internalEventBus.subscribe('mcp.registry.changed',()=>{notices++;},{subscriberName:'mcp-default-proof'});
-  for(const method of ['mcp.enablement.clearOverride','space.mcp.clearOverride']){
-    assert.deepEqual(await hub.request(method,{scopeType:'space',scopeId:implicit.id,spaceId:implicit.id,serverId:legacy.id}),method==='space.mcp.clearOverride'?{ok:true}:{deleted:false});
-    assert.equal(Object.hasOwn(spaces.getSpace(implicit.id)!.config??{},'toolSelectionDefaults'),false);
-    assert.equal(spaces.getSpace(implicit.id)!.updatedAt,777);assert.equal(notices,0);
-  }
+  assert.deepEqual(await hub.request('space.mcp.clearOverride',{spaceId:implicit.id,serverId:legacy.id}),{ok:true});
+  assert.equal(Object.hasOwn(spaces.getSpace(implicit.id)!.config??{},'toolSelectionDefaults'),false);
+  assert.equal(spaces.getSpace(implicit.id)!.updatedAt,777);assert.equal(notices,0);
   raw.prepare('UPDATE spaces SET config=? WHERE id=?').run(JSON.stringify({toolSelectionDefaults:{version:1,choices:{[`mcp:${legacy.id}`]:{selected:true,aliases:['legacy-bypass']}}}}),implicit.id);
   app.db.mcpEnablement.setOverride('space',implicit.id,legacy.id,true);
-  assert.deepEqual(await hub.request('mcp.enablement.clearOverride',{scopeType:'space',scopeId:implicit.id,serverId:legacy.id}),{deleted:true});
+  assert.deepEqual(await hub.request('space.mcp.clearOverride',{spaceId:implicit.id,serverId:legacy.id}),{ok:true});
+  assert.equal(app.db.mcpEnablement.getOverride('space',implicit.id,legacy.id),null);
   assert.equal(selected(implicit.id,legacy.id),false);
   app.db.appMcpServers.delete(legacy.id);
   evidence.unchangedImportClearPreserved=true;evidence.canonicalMissingKeyRemainsOff=true;
-  for(const method of ['mcp.enablement.setOverride','mcp.enablement.clearOverride'])await assert.rejects(hub.request(method,{scopeType:'space',scopeId:'missing-proof-space',serverId:server.id,enabled:true}),/Space not found: missing-proof-space/);
+  for(const method of ['mcp.enablement.setOverride','mcp.enablement.clearOverride'])await assert.rejects(hub.request(method,{scopeType:'space',scopeId:fixtures[0].id,serverId:server.id,enabled:true}),/Unsupported scopeType: space/);
+  assert.equal(app.db.mcpEnablement.getOverride('space',fixtures[0].id,server.id),null);
+  evidence.spaceScopeRefused=true;
+  for(const method of ['space.mcp.setEnabled','space.mcp.clearOverride'])await assert.rejects(hub.request(method,{spaceId:'missing-proof-space',serverId:server.id,enabled:true}),/Space not found: missing-proof-space/);
   assert.deepEqual(app.db.mcpEnablement.listForScope('space','missing-proof-space'),[]);
   evidence.contextualMissingSpace=true;
   await hub.request('mcp.registry.setEnabled',{id:server.id,enabled:true});
   assert.equal(selected(undefined),true);assert.equal(selected(fixtures[0].id),true);assert.equal(selected(fixtures[1].id),false);
   const empty=spaces.createSpace({slug:'empty-known',name:'Empty known',workspacePath:join(run,'empty-known')});
-  for(const method of ['mcp.enablement.clearOverride','space.mcp.clearOverride']){
-    raw.prepare('UPDATE spaces SET config=?,stopped=1 WHERE id=?').run(JSON.stringify({toolSelectionDefaults:{version:1,choices:{}}}),empty.id);
-    await hub.request(method,{scopeType:'space',scopeId:empty.id,spaceId:empty.id,serverId:server.id});
-    assert.equal(readDefault(empty.id).choices[`mcp:${server.id}`]?.selected,true);
-  }
+  raw.prepare('UPDATE spaces SET config=?,stopped=1 WHERE id=?').run(JSON.stringify({toolSelectionDefaults:{version:1,choices:{}}}),empty.id);
+  await hub.request('space.mcp.clearOverride',{spaceId:empty.id,serverId:server.id});
+  assert.equal(readDefault(empty.id).choices[`mcp:${server.id}`]?.selected,true);
   evidence.knownGlobalClearInherited=true;
-  await hub.request('mcp.enablement.setOverride',{scopeType:'space',scopeId:fixtures[1].id,serverId:server.id,enabled:true});
+  await hub.request('space.mcp.setEnabled',{spaceId:fixtures[1].id,serverId:server.id,enabled:true});
   assert.equal(selected(fixtures[1].id),true);
-  assert.deepEqual(await hub.request('mcp.enablement.clearOverride',{scopeType:'space',scopeId:fixtures[1].id,serverId:server.id}),{deleted:true});
-  assert.deepEqual(await hub.request('mcp.enablement.clearOverride',{scopeType:'space',scopeId:fixtures[1].id,serverId:server.id}),{deleted:false});
+  assert.deepEqual(await hub.request('space.mcp.clearOverride',{spaceId:fixtures[1].id,serverId:server.id}),{ok:true});
+  assert.equal(app.db.mcpEnablement.getOverride('space',fixtures[1].id,server.id),null);
   await hub.request('space.mcp.setEnabled',{spaceId:fixtures[0].id,serverId:server.id,enabled:false});assert.equal(selected(fixtures[0].id),false);
   assert.deepEqual(await hub.request('space.mcp.clearOverride',{spaceId:fixtures[0].id,serverId:server.id}),{ok:true});
   assert.deepEqual(await hub.request('space.mcp.clearOverride',{spaceId:fixtures[0].id,serverId:server.id}),{ok:true});assert.equal(selected(fixtures[0].id),true);
@@ -107,10 +107,10 @@ try {
   await app.sessionManager.interruptInMemorySession(sessionId);
   const session=(await hub.request<{session:Session}>('session.get',{sessionId})).session;assert.deepEqual(session.config.toolSelection,original);assert.deepEqual(session.config.sdkToolsPreset,['Read']);
   assert.equal((await hub.request<{state:string}>('session.getToolInventory',{sessionId})).state,'not_running');assert.deepEqual((await client.listTools()).tools.map(tool=>tool.name),['navigate']);
-  evidence.registryCrudAndIntent=true;evidence.bothSpaceApis=true;evidence.repeatedClear=true;evidence.parallelToggles=true;evidence.rollbackWithoutNotification=true;evidence.absentTemplatePreserved=true;evidence.frozenSessionPreserved=true;
+  evidence.registryCrudAndIntent=true;evidence.spaceApi=true;evidence.repeatedClear=true;evidence.parallelToggles=true;evidence.rollbackWithoutNotification=true;evidence.absentTemplatePreserved=true;evidence.frozenSessionPreserved=true;
   evidence.defaults=readDefault();evidence.original=original;evidence.sessionId=sessionId;
 } finally {stopEvents();await transport?.close();await app?.cleanup();await client.close();await mcp.close();writeFileSync(join(run,'evidence/mcp-default-writes.json'),JSON.stringify(evidence,null,2));}
 const restarted=await createDaemonApp({config:{...getConfig({host:'127.0.0.1',port:0,dbPath:join(run,'data/daemon.db'),workspaceRoot:join(run,'workspace')}),disableWorktrees:true,disableGoalProcessing:true},verbose:false});
 const hub2=new MessageHub({defaultSessionId:'global'});const connection=connect(restarted.server.port);hub2.registerTransport(connection);
-try {assert.notEqual(restarted.server.port,8399);await connection.initialize();assert.deepEqual((await hub2.request<{session:Session}>('session.get',{sessionId:evidence.sessionId})).session.config.toolSelection,evidence.original);const settings=captureToolPreferenceRow(restarted.db.getDatabase(),{table:'global_settings',id:1});assert.deepEqual(JSON.parse(String(settings.row!.settings)).toolSelectionDefaults,evidence.defaults);evidence.restartRetainedDefaults=true;evidence.pass=true;console.log('PASS MCP default RPC wiring: registry CRUD, both Space APIs, repeated clear, concurrent toggles, rollback/no notification, frozen session and restart; no SDK/UI flip');}
+try {assert.notEqual(restarted.server.port,8399);await connection.initialize();assert.deepEqual((await hub2.request<{session:Session}>('session.get',{sessionId:evidence.sessionId})).session.config.toolSelection,evidence.original);const settings=captureToolPreferenceRow(restarted.db.getDatabase(),{table:'global_settings',id:1});assert.deepEqual(JSON.parse(String(settings.row!.settings)).toolSelectionDefaults,evidence.defaults);evidence.restartRetainedDefaults=true;evidence.pass=true;console.log('PASS MCP default RPC wiring: registry CRUD, Space API, generic Space scope refused, repeated clear, concurrent toggles, rollback/no notification, frozen session and restart; no SDK/UI flip');}
 finally {await connection.close();await restarted.cleanup();writeFileSync(join(run,'evidence/mcp-default-writes.json'),JSON.stringify(evidence,null,2));}

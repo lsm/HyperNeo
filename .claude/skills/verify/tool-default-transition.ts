@@ -10,6 +10,7 @@ import { Server } from '../../../packages/daemon/node_modules/@modelcontextproto
 import { InMemoryTransport } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/inMemory.js';
 import { ListToolsRequestSchema } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/types.js';
 
+import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 const run=resolve(process.argv[2]);
 assert.equal(process.env.NODE_ENV,'test');
 assert.equal(process.env.HOME,join(run,'home'));
@@ -33,7 +34,7 @@ try {
   app=await createDaemonApp({config:{...getConfig({host:'127.0.0.1',port:0,dbPath:join(run,'data/daemon.db'),workspaceRoot:join(run,'workspace')}),disableWorktrees:true,disableGoalProcessing:true},verbose:false});
   assert.notEqual(app.server.port,8399);
   const hub=new MessageHub({defaultSessionId:'global'});
-  transport=new WebSocketClientTransport({url:`ws://127.0.0.1:${app.server.port}/ws`,autoReconnect:false});
+  transport=new WebSocketClientTransport({url:`ws://127.0.0.1:${app.server.port}/ws`,autoReconnect:false,createSocket:(url)=>createLocalSocket(url,join(run,'data/local-rpc.credential'))});
   hub.registerTransport(transport);await transport.initialize();
   for(const server of (await hub.request<{servers:{id:string}[]}>('mcp.registry.list',{})).servers)await hub.request('mcp.registry.setEnabled',{id:server.id,enabled:false});
   const {server}=await hub.request<{server:{id:string}}>('mcp.registry.create',{name:'default-fixture',sourceType:'stdio',command:'not-executed',enabled:false});
@@ -71,7 +72,7 @@ try {
   assert.equal(readDefault(fixtures[1].id).choices[`mcp:${server.id}`]!.selected,true);
   await app.sessionManager.interruptInMemorySession(sessionId);
   assert.deepEqual((await hub.request<{session:Session}>('session.get',{sessionId})).session.config.toolSelection,original);
-  assert.equal((await app.db.gateway.call(toolDefaultTransitions,'apply',{spaceId:fixtures[0].id,mutations:[{repository:'overrides',method:'clearOverride',args:['space',fixtures[0].id,server.id]}],edits:[{key:`mcp:${server.id}`,selected:null}]})).ok,true);
+  assert.equal((await app.db.gateway.call(toolDefaultTransitions,'apply',{extensionScopeId:fixtures[0].id,mutations:[{repository:'overrides',method:'clearOverride',args:['space',fixtures[0].id,server.id]}],edits:[{key:`mcp:${server.id}`,selected:null}]})).ok,true);
   assert.equal(readDefault(fixtures[0].id).choices[`mcp:${server.id}`]!.selected,true);
   const before=readDefault();
   assert.deepEqual(await app.db.gateway.call(toolDefaultTransitions,'apply',{mutations:[{repository:'registry',method:'update',args:[server.id,{enabled:false}]},{repository:'skills',method:'setEnabled',args:['missing',true]}],edits:[{key:`mcp:${server.id}`,selected:false}]}),{ok:false,reason:'superseded'});
@@ -103,7 +104,7 @@ try {
   writeFileSync(join(run,'evidence/tool-default-transition.json'),JSON.stringify(evidence,null,2));
 }
 const restarted=await createDaemonApp({config:{...getConfig({host:'127.0.0.1',port:0,dbPath:join(run,'data/daemon.db'),workspaceRoot:join(run,'workspace')}),disableWorktrees:true,disableGoalProcessing:true},verbose:false});
-const hub2=new MessageHub({defaultSessionId:'global'});const connection=new WebSocketClientTransport({url:`ws://127.0.0.1:${restarted.server.port}/ws`,autoReconnect:false});hub2.registerTransport(connection);
+const hub2=new MessageHub({defaultSessionId:'global'});const connection=new WebSocketClientTransport({url:`ws://127.0.0.1:${restarted.server.port}/ws`,autoReconnect:false,createSocket:(url)=>createLocalSocket(url,join(run,'data/local-rpc.credential'))});hub2.registerTransport(connection);
 try {
   assert.notEqual(restarted.server.port,8399);await connection.initialize();
   assert.deepEqual((await hub2.request<{session:Session}>('session.get',{sessionId:evidence.sessionId})).session.config.toolSelection,evidence.original);

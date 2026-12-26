@@ -152,48 +152,25 @@ describe('MCP default RPC writes', () => {
     expect(registry.get(server.id)).toBeNull();
     expect(globalDefaults().choices[`mcp:${server.id}`].selected).toBe(false);
   });
-  it.each(['mcp.enablement', 'space.mcp'])(
-    '%s set and clear persist Space defaults and preserve global intent',
-    async (prefix) => {
-      registry.update('browser', { enabled: true });
-      db.prepare('UPDATE global_settings SET settings=? WHERE id=1').run(
-        JSON.stringify({ toolSelectionDefaults: selection(true) })
-      );
-      await call(prefix === 'space.mcp' ? 'space.mcp.setEnabled' : 'mcp.enablement.setOverride', {
-        scopeType: 'space',
-        scopeId: 'space',
-        spaceId: 'space',
-        serverId: 'browser',
-        enabled: false,
-      });
-      expect(spaceDefaults()).toEqual(selection());
-      const method =
-        prefix === 'space.mcp' ? 'space.mcp.clearOverride' : 'mcp.enablement.clearOverride';
-      const params = {
-        scopeType: 'space',
-        scopeId: 'space',
-        spaceId: 'space',
-        serverId: 'browser',
-      };
-      await call(method, params);
-      expect(spaceDefaults()).toEqual(selection(true));
-      expect(overrides.getOverride('space', 'space', 'browser')).toBeNull();
-      const repeated = await call(method, params);
-      expect(repeated).toEqual(prefix === 'space.mcp' ? { ok: true } : { deleted: false });
-      expect(globalDefaults()).toEqual(selection(true));
-    }
-  );
+  it('space.mcp set and clear persist Space defaults and preserve global intent', async () => {
+    registry.update('browser', { enabled: true });
+    db.prepare('UPDATE global_settings SET settings=? WHERE id=1').run(
+      JSON.stringify({ toolSelectionDefaults: selection(true) })
+    );
+    const params = { spaceId: 'space', serverId: 'browser' };
+    await call('space.mcp.setEnabled', { ...params, enabled: false });
+    expect(spaceDefaults()).toEqual(selection());
+    await call('space.mcp.clearOverride', params);
+    expect(spaceDefaults()).toEqual(selection(true));
+    expect(overrides.getOverride('space', 'space', 'browser')).toBeNull();
+    expect(await call('space.mcp.clearOverride', params)).toEqual({ ok: true });
+    expect(globalDefaults()).toEqual(selection(true));
+  });
   it('clears a missing legacy override when the canonical Space default differs', async () => {
     db.prepare("UPDATE spaces SET config=? WHERE id='space'").run(
       JSON.stringify({ toolSelectionDefaults: selection(true) })
     );
-    expect(
-      await call('mcp.enablement.clearOverride', {
-        scopeType: 'space',
-        scopeId: 'space',
-        serverId: 'browser',
-      })
-    ).toEqual({ deleted: false });
+    await call('space.mcp.clearOverride', { spaceId: 'space', serverId: 'browser' });
     expect(spaceDefaults()).toEqual(selection());
     expect(publish).toHaveBeenCalled();
   });
@@ -222,50 +199,44 @@ describe('MCP default RPC writes', () => {
     expect(publish).not.toHaveBeenCalled();
   });
   it.each(['mcp.enablement.setOverride', 'mcp.enablement.clearOverride'])(
-    '%s identifies a missing Space without writing or publishing',
+    '%s refuses a Space scope without writing or publishing',
     async (method) => {
       await expect(
-        call(method, {
-          scopeType: 'space',
-          scopeId: 'missing-space',
-          serverId: 'browser',
-          enabled: true,
-        })
-      ).rejects.toThrow('Space not found: missing-space');
-      expect(overrides.listForScope('space', 'missing-space')).toEqual([]);
-      expect(globalDefaults()).toEqual(selection());
+        call(method, { scopeType: 'space', scopeId: 'space', serverId: 'browser', enabled: true })
+      ).rejects.toThrow('Unsupported scopeType: space');
+      expect(overrides.listForScope('space', 'space')).toEqual([]);
       expect(spaceDefaults()).toEqual(selection());
       expect(publish).not.toHaveBeenCalled();
     }
   );
-  it.each(['mcp.enablement.clearOverride', 'space.mcp.clearOverride'])(
-    '%s does not invent a local choice for an unchanged clear after a legacy import',
+  it.each(['space.mcp.setEnabled', 'space.mcp.clearOverride'])(
+    '%s identifies a missing Space without writing or publishing',
     async (method) => {
-      db.prepare("DELETE FROM skills WHERE id='wrapper'").run();
-      registry.update('browser', { enabled: true });
-      const global = { version: 1, choices: {} };
-      db.prepare('UPDATE global_settings SET settings=? WHERE id=1').run(
-        JSON.stringify({ toolSelectionDefaults: global })
-      );
-      for (const config of [{}, { toolSelectionDefaults: { version: 1, choices: {} } }]) {
-        db.prepare("UPDATE spaces SET config=?,updated_at=777 WHERE id='space'").run(
-          JSON.stringify(config)
-        );
-        expect(
-          await call(method, {
-            scopeType: 'space',
-            scopeId: 'space',
-            spaceId: 'space',
-            serverId: 'browser',
-          })
-        ).toEqual(method === 'space.mcp.clearOverride' ? { ok: true } : { deleted: false });
-        expect(spaces.getSpace('space')!.config).toEqual(config);
-        expect(spaces.getSpace('space')!.updatedAt).toBe(777);
-        expect(globalDefaults()).toEqual(global);
-        expect(publish).not.toHaveBeenCalled();
-      }
+      await expect(
+        call(method, { spaceId: 'missing-space', serverId: 'browser', enabled: true })
+      ).rejects.toThrow('Space not found: missing-space');
+      expect(overrides.listForScope('space', 'missing-space')).toEqual([]);
+      expect(publish).not.toHaveBeenCalled();
     }
   );
+  it('space.mcp.clearOverride does not invent a local choice for an unchanged clear after a legacy import', async () => {
+    db.prepare("DELETE FROM skills WHERE id='wrapper'").run();
+    registry.update('browser', { enabled: true });
+    const global = { version: 1, choices: {} };
+    db.prepare('UPDATE global_settings SET settings=? WHERE id=1').run(
+      JSON.stringify({ toolSelectionDefaults: global })
+    );
+    for (const config of [{}, { toolSelectionDefaults: { version: 1, choices: {} } }]) {
+      db.prepare("UPDATE spaces SET config=?,updated_at=777 WHERE id='space'").run(
+        JSON.stringify(config)
+      );
+      await call('space.mcp.clearOverride', { spaceId: 'space', serverId: 'browser' });
+      expect(spaces.getSpace('space')!.config).toEqual(config);
+      expect(spaces.getSpace('space')!.updatedAt).toBe(777);
+      expect(globalDefaults()).toEqual(global);
+      expect(publish).not.toHaveBeenCalled();
+    }
+  });
   it('keeps an absent global key off when clearing an actual local choice', async () => {
     db.prepare("DELETE FROM skills WHERE id='wrapper'").run();
     registry.update('browser', { enabled: true });
@@ -276,34 +247,21 @@ describe('MCP default RPC writes', () => {
       JSON.stringify({ toolSelectionDefaults: selection(true) })
     );
     overrides.setOverride('space', 'space', 'browser', true);
-    expect(
-      await call('mcp.enablement.clearOverride', {
-        scopeType: 'space',
-        scopeId: 'space',
-        serverId: 'browser',
-      })
-    ).toEqual({ deleted: true });
+    await call('space.mcp.clearOverride', { spaceId: 'space', serverId: 'browser' });
+    expect(overrides.getOverride('space', 'space', 'browser')).toBeNull();
     expect(spaceDefaults()).toEqual(selection());
     expect(publish).toHaveBeenCalled();
   });
-  it.each(['mcp.enablement.clearOverride', 'space.mcp.clearOverride'])(
-    '%s inherits a known global on into an empty local template',
-    async (method) => {
-      db.prepare('UPDATE global_settings SET settings=? WHERE id=1').run(
-        JSON.stringify({ toolSelectionDefaults: selection(true) })
-      );
-      db.prepare("UPDATE spaces SET config=?,updated_at=777 WHERE id='space'").run(
-        JSON.stringify({ toolSelectionDefaults: { version: 1, choices: {} } })
-      );
-      await call(method, {
-        scopeType: 'space',
-        scopeId: 'space',
-        spaceId: 'space',
-        serverId: 'browser',
-      });
-      expect(spaceDefaults().choices['mcp:browser']?.selected).toBe(true);
-      expect(globalDefaults()).toEqual(selection(true));
-      expect(publish).toHaveBeenCalled();
-    }
-  );
+  it('space.mcp.clearOverride inherits a known global on into an empty local template', async () => {
+    db.prepare('UPDATE global_settings SET settings=? WHERE id=1').run(
+      JSON.stringify({ toolSelectionDefaults: selection(true) })
+    );
+    db.prepare("UPDATE spaces SET config=?,updated_at=777 WHERE id='space'").run(
+      JSON.stringify({ toolSelectionDefaults: { version: 1, choices: {} } })
+    );
+    await call('space.mcp.clearOverride', { spaceId: 'space', serverId: 'browser' });
+    expect(spaceDefaults().choices['mcp:browser']?.selected).toBe(true);
+    expect(globalDefaults()).toEqual(selection(true));
+    expect(publish).toHaveBeenCalled();
+  });
 });

@@ -1,10 +1,9 @@
-import { writeToolDefaults, writeSpaceMcpDefault } from '../tools/write-tool-defaults.ts';
+import { writeToolDefaults } from '../tools/write-tool-defaults.ts';
 import type { SessionToolPreferenceWriter } from '../tools/write-session-tool-preferences.ts';
 import type { MessageHub, RequestHandler } from '@hyperneo/shared';
 import type {
   AppMcpServer,
   CreateAppMcpServerRequest,
-  McpEnablementScopeType,
   SessionMcpListRequest,
   UpdateAppMcpServerRequest,
 } from '@hyperneo/shared';
@@ -162,11 +161,9 @@ export function registerAppMcpHandlers(messageHub: MessageHub, ctx: AppMcpHandle
   });
 }
 
-const MCP_ENABLEMENT_SCOPE_TYPES = new Set<McpEnablementScopeType>(['space', 'session']);
-
-function assertScopeType(value: unknown): asserts value is McpEnablementScopeType {
+function assertSessionScope(value: unknown): asserts value is 'session' {
   if (!value) throw new Error('scopeType is required');
-  if (!MCP_ENABLEMENT_SCOPE_TYPES.has(value as McpEnablementScopeType)) {
+  if (value !== 'session') {
     throw new Error(`Unsupported scopeType: ${String(value)}`);
   }
 }
@@ -179,7 +176,7 @@ export function setupAppMcpHandlers(
 ): void {
   messageHub.onRequest('mcp.enablement.setOverride', async (data) => {
     const { scopeType, scopeId, serverId, enabled } = data as McpEnablementSetOverrideRequest;
-    assertScopeType(scopeType);
+    assertSessionScope(scopeType);
     if (!scopeId) throw new Error('scopeId is required');
     if (!serverId) throw new Error('serverId is required');
     if (typeof enabled !== 'boolean') throw new Error('enabled must be a boolean');
@@ -189,12 +186,8 @@ export function setupAppMcpHandlers(
       throw new Error(`MCP server not found: ${serverId}`);
     }
 
-    const result =
-      scopeType === 'session'
-        ? await writePreferences(scopeId, { kind: 'mcp', serverId, enabled })
-        : undefined;
-    if (result && !result.ok) throw new Error(result.reason);
-    if (scopeType === 'space') await writeSpaceMcpDefault(db, scopeId, serverId, enabled);
+    const result = await writePreferences(scopeId, { kind: 'mcp', serverId, enabled });
+    if (!result.ok) throw new Error(result.reason);
     const override = { scopeType, scopeId, serverId, enabled };
 
     internalEventBus
@@ -206,19 +199,14 @@ export function setupAppMcpHandlers(
 
   messageHub.onRequest('mcp.enablement.clearOverride', async (data) => {
     const { scopeType, scopeId, serverId } = data as McpEnablementClearOverrideRequest;
-    assertScopeType(scopeType);
+    assertSessionScope(scopeType);
     if (!scopeId) throw new Error('scopeId is required');
     if (!serverId) throw new Error('serverId is required');
 
-    const result =
-      scopeType === 'session'
-        ? await writePreferences(scopeId, { kind: 'mcp', serverId, enabled: null })
-        : undefined;
-    if (result && !result.ok) throw new Error(result.reason);
-    const defaults =
-      scopeType === 'space' ? await writeSpaceMcpDefault(db, scopeId, serverId, null) : undefined;
-    const deleted = result?.ok ? !!result.deleted : !!defaults?.deleted;
-    if (deleted || (result?.ok && result.changed) || defaults?.changed) {
+    const result = await writePreferences(scopeId, { kind: 'mcp', serverId, enabled: null });
+    if (!result.ok) throw new Error(result.reason);
+    const deleted = !!result.deleted;
+    if (deleted || result.changed) {
       internalEventBus
         .publish('mcp.registry.changed', { sessionId: 'global' })
         .catch((err) => log.warn('Failed to emit mcp.registry.changed:', err));

@@ -11,16 +11,15 @@ changes the legacy row, but the global canonical default stays off. With wiring:
 - Through the real registry create/update/setEnabled/delete RPCs, inspect matching
   global and Space templates in the synthetic DB. A disabled legacy wrapper must
   not mask explicit catalog intent. Existing session choices stay frozen.
-- Exercise mcp.enablement set/clear at Space scope and space.mcp set/clear.
-  Preserve explicit Space vetoes and clear to canonical global defaults. Repeating
-  clear with no legacy row remains accepted, with the original RPC response shape.
-- Send generic Space-scope set and clear requests for a missing Space. Both
-  errors identify it as `Space not found: <id>`; no override, defaults or success
-  notification is written. Require contextualMissingSpace=true. Mapping uses the
-  authoritative worker refusal rather than adding a caller-thread pre-read.
+- Exercise space.mcp set/clear. Preserve explicit Space vetoes and clear to
+  canonical global defaults. Repeating clear with no legacy row remains accepted.
+- mcp.enablement set/clear accept session scope only. A Space scope is refused
+  as `Unsupported scopeType: space` and writes nothing. Require
+  spaceScopeRefused=true. space.mcp requests for a missing Space say
+  `Space not found: <id>`: contextualMissingSpace=true.
 - Simulate a legacy import that enabled a server outside the transition while
   its key is absent from canonical global defaults. Clearing with no legacy
-  override or local choice is a true no-op through both Space APIs: preserve
+  override or local choice is a true no-op through space.mcp: preserve
   absent/empty templates, timestamps and notification silence. Require
   unchangedImportClearPreserved=true. An actual local reset still treats an absent
   canonical global key as off; never infer an enable from legacy flags. Require
@@ -38,7 +37,7 @@ changes the legacy row, but the global canonical default stays off. With wiring:
   Inventory remains not_running; the synthetic MCP protocol lists navigate.
 
 Require evidence/mcp-default-writes.json pass=true and true registryCrudAndIntent,
-bothSpaceApis, repeatedClear, parallelToggles, rollbackWithoutNotification,
+spaceApi, spaceScopeRefused, repeatedClear, parallelToggles, rollbackWithoutNotification,
 absentTemplatePreserved, frozenSessionPreserved and restartRetainedDefaults.
 mcpDefaultCallerWired=true and skillDefaultCallerWired=true (see skill-default-writes);
 sdkConsumerWired, sdkApplyVerified and queryStarted remain false. No attachment

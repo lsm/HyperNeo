@@ -30,7 +30,7 @@ export interface SessionToolChoiceInput {
 interface Definition {
   key: SessionToolChoiceKey;
   exists: boolean;
-  spaceOnly: boolean;
+  needsExtensionScope: boolean;
   aliases: string[];
   legacyAliases: string[];
   legacySelected: boolean;
@@ -65,7 +65,7 @@ function definitions(input: SessionToolChoiceInput): Definition[] {
     return {
       key: `mcp:${id}`,
       exists: !!server,
-      spaceOnly: false,
+      needsExtensionScope: false,
       aliases,
       legacyAliases,
       legacySelected: enabled.has(id) && legacyAliases.length > 0,
@@ -75,18 +75,18 @@ function definitions(input: SessionToolChoiceInput): Definition[] {
     input.skills
       .filter((skill) => !wrappers.includes(skill))
       .map((skill) => {
-        const spaceOnly = skill.config.type === 'builtin' && !!skill.config.spaceOnly;
+        const needsExtensionScope = skill.config.type === 'builtin' && !!skill.config.spaceOnly;
         const exists =
           (skill.sourceType === 'builtin' && skill.config.type === 'builtin') ||
           (skill.sourceType === 'plugin' && skill.config.type === 'plugin');
         return {
           key: `skill:${skill.id}` as SessionToolChoiceKey,
           exists,
-          spaceOnly,
+          needsExtensionScope,
           aliases: [],
           legacyAliases: [],
           legacySelected:
-            exists && skillOn(skill) && (!spaceOnly || !!input.session.context?.spaceId),
+            exists && skillOn(skill) && (!needsExtensionScope || !!input.session.context?.spaceId),
         };
       })
   );
@@ -119,7 +119,7 @@ function resolveChoices(
   const known = new Set(defs.map((def) => def.key));
   const missing = (Object.keys(selection.choices) as SessionToolChoiceKey[])
     .filter((key) => !known.has(key))
-    .map((key) => ({ key, exists: false, spaceOnly: false, aliases: [] }));
+    .map((key) => ({ key, exists: false, needsExtensionScope: false, aliases: [] }));
   return [...defs, ...missing].map((def) => {
     const saved = selection.choices[def.key];
     const aliases = [...new Set(saved?.aliases?.length ? saved.aliases : def.aliases)];
@@ -127,7 +127,7 @@ function resolveChoices(
       ? 'missing-definition'
       : input.denied?.includes(def.key)
         ? 'policy-denied'
-        : def.spaceOnly && !input.session.context?.spaceId
+        : def.needsExtensionScope && !input.session.context?.spaceId
           ? 'space-required'
           : !saved?.selected
             ? 'off'

@@ -1,4 +1,4 @@
-import { writeSpaceMcpDefault } from '../../../daemon/src/lib/tools/write-tool-defaults.ts';
+import { writeExtensionMcpDefault } from '../../../daemon/src/lib/tools/write-tool-defaults.ts';
 import type {
   MessageHub,
   SpaceMcpSetEnabledRequest,
@@ -53,7 +53,7 @@ export function setupSpaceMcpHandlers(
       throw new Error(`MCP server not found: ${serverId}`);
     }
 
-    await writeSpaceMcpDefault(db, spaceId, serverId, enabled);
+    await writeExtensionMcpDefault(db, spaceId, serverId, enabled);
     emitChanged(internalEventBus);
     log.info(
       `space.mcp.setEnabled: space=${spaceId} server=${serverId} (${server.name}) enabled=${enabled}`
@@ -71,7 +71,7 @@ export function setupSpaceMcpHandlers(
     }
     await assertSpaceExists(spaceManager, spaceId);
 
-    const cleared = await writeSpaceMcpDefault(db, spaceId, serverId, null);
+    const cleared = await writeExtensionMcpDefault(db, spaceId, serverId, null);
     if (cleared.deleted || cleared.changed) {
       emitChanged(internalEventBus);
       log.info(`space.mcp.clearOverride: space=${spaceId} server=${serverId}`);

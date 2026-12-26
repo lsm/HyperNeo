@@ -7,6 +7,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { ChangeRecorder, defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
 import type { ReactiveDatabase } from '../reactive-database.ts';
+import { EXTENSION_SCOPE } from '../../lib/mcp/resolve-mcp-servers.ts';
 import { extensionToolDefaults } from '../schema/extensions.ts';
 import { McpEnablementRepository } from './mcp-enablement-repository.ts';
 import {
@@ -32,10 +33,18 @@ export type ToolDefaultMutation =
       AppMcpServerRepository,
       'create' | 'update' | 'delete' | 'deleteOAuth' | 'replaceOAuthUrl'
     >)
-  | { repository: 'overrides'; method: 'setOverride'; args: ['space', string, string, boolean] }
-  | { repository: 'overrides'; method: 'clearOverride'; args: ['space', string, string] };
+  | {
+      repository: 'overrides';
+      method: 'setOverride';
+      args: [typeof EXTENSION_SCOPE, string, string, boolean];
+    }
+  | {
+      repository: 'overrides';
+      method: 'clearOverride';
+      args: [typeof EXTENSION_SCOPE, string, string];
+    };
 export interface ToolDefaultTransition {
-  spaceId?: string;
+  extensionScopeId?: string;
   mutations: ToolDefaultMutation[];
   edits: Array<{ key: SessionToolChoiceKey; selected: boolean | null }>;
 }
@@ -62,8 +71,8 @@ function capture(db: Database, request: ToolDefaultTransition) {
   };
   const global = captureToolPreferenceRow(db, { table: 'global_settings', id: 1 });
   const extension = extensionToolDefaults();
-  const targets = request.spaceId
-    ? [captureToolPreferenceRow(db, { table: 'extension_defaults', id: request.spaceId })]
+  const targets = request.extensionScopeId
+    ? [captureToolPreferenceRow(db, { table: 'extension_defaults', id: request.extensionScopeId })]
     : [
         global,
         ...(extension
@@ -74,7 +83,7 @@ function capture(db: Database, request: ToolDefaultTransition) {
         ).map(({ id }) => captureToolPreferenceRow(db, { table: 'extension_defaults', id })),
       ];
   const sources =
-    request.spaceId && request.edits.some((edit) => edit.selected === null)
+    request.extensionScopeId && request.edits.some((edit) => edit.selected === null)
       ? [global, ...targets]
       : targets;
   const defaults = new Map<string | number, SessionToolSelection | undefined>();
@@ -101,7 +110,9 @@ function catalog(repos: {
   return {
     skills: repos.skills.findAll(),
     registry: repos.registry.list(),
-    overrides: repos.overrides.listAll().filter((override) => override.scopeType === 'space'),
+    overrides: repos.overrides
+      .listAll()
+      .filter((override) => override.scopeType === EXTENSION_SCOPE),
   };
 }
 type Prepared = Extract<ReturnType<typeof capture>, { value: unknown }>['value'];
@@ -114,15 +125,15 @@ function commit(
   const results: unknown[] = [];
   const outcome = commitToolPreferenceRows(db, prepared.targets, () => {
     for (const mutation of request.mutations) {
-      if ((mutation.repository === 'overrides') !== !!request.spaceId)
+      if ((mutation.repository === 'overrides') !== !!request.extensionScopeId)
         throw new Error('Default mutation scope mismatch');
       if (!methods[mutation.repository].includes(mutation.method))
         throw new Error('Unsupported default mutation');
       if (
         mutation.repository === 'overrides' &&
-        (mutation.args[0] !== 'space' || mutation.args[1] !== request.spaceId)
+        (mutation.args[0] !== EXTENSION_SCOPE || mutation.args[1] !== request.extensionScopeId)
       )
-        throw new Error('Space override scope mismatch');
+        throw new Error('Extension override scope mismatch');
       const repo = prepared.repos[mutation.repository] as unknown as Record<
         string,
         (...args: unknown[]) => unknown
@@ -171,10 +182,10 @@ function commit(
         overrides: [],
       });
     for (const target of prepared.targets) {
-      const spaceId = target.key.table === 'extension_defaults' ? target.key.id : undefined;
+      const scopeId = target.key.table === 'extension_defaults' ? target.key.id : undefined;
       const session = {
-        id: `defaults:${spaceId ?? 'global'}`,
-        context: spaceId ? { spaceId } : {},
+        id: `defaults:${scopeId ?? 'global'}`,
+        context: scopeId ? { spaceId: scopeId } : {},
       };
       const edits = [...requested.values()]
         .filter(
@@ -186,10 +197,10 @@ function commit(
         )
         .filter(
           (edit) =>
-            request.spaceId ||
-            !spaceId ||
+            request.extensionScopeId ||
+            !scopeId ||
             !prepared.before.overrides.some(
-              (override) => override.scopeId === spaceId && `mcp:${override.serverId}` === edit.key
+              (override) => override.scopeId === scopeId && `mcp:${override.serverId}` === edit.key
             )
         )
         .map((edit) => ({
