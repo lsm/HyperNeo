@@ -1,4 +1,3 @@
-import { missingScreenshots } from './ui-screenshots.ts';
 import { signoffComparison } from './merge-preview.ts';
 import type { ArtifactRef } from '@hyperneo/shared/types/artifact-file';
 import type { ReactiveDatabase } from '../../../../storage/reactive-database.ts';
@@ -12,6 +11,7 @@ import {
   codingMergeSignoffHeldBack,
   currentMergeSignoff,
   incompleteMergePreview,
+  mergeComparison,
   planCodingMergeSignoff,
 } from './merge-signoff.ts';
 import type { CodingMergePolicy } from './pr-ledger.ts';
@@ -53,12 +53,15 @@ class CodingMergeSignoffRepository {
     facts: Extract<CodingDaemonMergeFacts, { ok: true }>,
     policy: CodingMergePolicy,
     preview?: { askId: string; files: ArtifactRef[] }
-  ): boolean | 'screenshots' | { askId: string; images: ReturnType<typeof signoffComparison> } {
+  ):
+    | boolean
+    | 'screenshots'
+    | { askId: string; comparison: string; images: ReturnType<typeof signoffComparison> } {
     const key = codingPrKey(url) ?? url;
     const scopes = new CodingTodoPrRepository(this.db).mergeCardReceipts(key, facts.head);
     if (!scopes.length || new Set(scopes.map(({ askId }) => askId)).size !== 1) return false;
     const store = this.store;
-    const required = missingScreenshots({ files: facts.files, labels: facts.labels });
+    const required = mergeComparison(key, facts);
     let { id, card } = currentMergeSignoff(store, key, facts.head, required);
     if (card && incompleteMergePreview(card, required)) {
       if (!store.retireQuestion(card, 'Rechecking merge previews', null, Date.now())) return false;
@@ -72,10 +75,10 @@ class CodingMergeSignoffRepository {
       )
     );
     if (plan !== 'open') return plan === 'waiting';
-    if (required) {
+    if (required !== false) {
       const images = signoffComparison(key, facts.body);
       if (!images.length) return 'screenshots';
-      if (!preview) return { askId: scopes[0].askId, images };
+      if (!preview) return { askId: scopes[0].askId, comparison: required, images };
       if (preview.askId !== scopes[0].askId || preview.files.length !== images.length) return false;
     }
     openDaemonCard(

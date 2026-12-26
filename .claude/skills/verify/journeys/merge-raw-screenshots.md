@@ -13,7 +13,11 @@ unrelated headings each leave zero cards. Restore the Before and After headings.
 Review.swift and Overview.kt alone must allow a text card.
 Leave an unrelated logo unreadable. Put six Before links ahead of the first
 After link. Expect one card with five Before previews and one After preview.
-Simulate an older card with only Before. Replace the embedded images with plain
+Edit only the prose and check the card ID stays the same. Replace the comparison
+on the same head and expect a new card. Check that a different image path
+invalidates a press and that a recorded answer only covers its own comparison.
+Remove the links and expect zero open
+cards. Restore the grouped comparison. Simulate an older card with only Before. Replace the embedded images with plain
 Before and After Markdown links to blob URLs ending in `?raw=true`. The next request must retire it and
 open exactly one replacement with both images. Open Before at desktop
 width and After at phone width. Check that both decode and the Chinese Merge

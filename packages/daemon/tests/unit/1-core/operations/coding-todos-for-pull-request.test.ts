@@ -296,7 +296,7 @@ describe('asking the human to sign a merge', () => {
       expect(await f.ask()).toBe(true);
       f.db.exec(`UPDATE neo_questions SET state = 'answered', answered_by = 'button',
         answer = '${JSON.stringify(CODING_MERGE_PRESS)}'`);
-      expect(f.repo.mergeConsent(url(7), head, true)).toBeUndefined();
+      expect(f.repo.mergeConsent(url(7), head, 'new-comparison')).toBeUndefined();
       const root = `https://github.com/acme/app/raw/${head}`;
       expect(await f.ask(`![Before](${root}/one.png) ![After](${root}/two.png)`)).toMatchObject({
         askId: 'open',

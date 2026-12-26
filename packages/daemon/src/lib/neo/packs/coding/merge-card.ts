@@ -7,7 +7,7 @@ import { codingApprovalUrl } from './pr-approved.ts';
 import { codingMergeGithubSchemas } from './merge-operation.ts';
 import { codingNamedPrKeys } from './turn-owner.ts';
 import { codingPrKey } from './pr-key.ts';
-import { incompleteMergePreview } from './merge-signoff.ts';
+import { comparisonKey, incompleteMergePreview } from './merge-signoff.ts';
 import { CODING_MERGE_SIGNOFF } from './merge-signoff-text.ts';
 import type { CodingTodoPrRepository } from './todo-prs.ts';
 import { z } from 'zod';
@@ -353,12 +353,34 @@ export function codingMergeCardPolicy(
     return reject(
       'merge_card_scope_conflict: this approval belongs to another matter. Discard and reissue it.'
     );
-  if (question.cause !== CODING_MERGE_SIGNOFF || check.params.comparisonRequired !== false)
-    return null;
+  if (question.cause !== CODING_MERGE_SIGNOFF) return null;
+  const comparison = check.params.comparison;
   return {
     kind: 'verify',
-    key: identity.url,
+    key: JSON.stringify([identity, comparison]),
     verify: async () => {
+      if (comparison) {
+        const result = await runCodingGh(
+          ['gh', 'pr', 'view', identity.url, '--json', 'url,headRefOid,state,body'],
+          'graphql'
+        );
+        const live = PullRequestHead.extend({ body: z.string() }).safeParse(
+          result.ok ? result.data : null
+        );
+        if (!live.success)
+          return reject('merge_card_body_unreadable: retry when screenshots can be verified.');
+        return (
+          verifyApproval(identity, true, live.data) ??
+          (comparisonKey(identity.url, live.data.body) === comparison
+            ? null
+            : {
+                ...reject(
+                  'question_superseded: comparison screenshots changed. Wait for a new card.'
+                ),
+                retire: true,
+              })
+        );
+      }
       const ui = await read(identity.url, 'ui');
       if (ui === null)
         return reject('merge_card_labels_unreadable: retry when PR labels can be verified.');

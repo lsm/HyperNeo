@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
+import { codingMergeCardPolicy } from '../../../packages/daemon/src/lib/neo/packs/coding/merge-card.ts';
+import { comparisonKey } from '../../../packages/daemon/src/lib/neo/packs/coding/merge-signoff.ts';
 import { CodingTodoPrRepository } from '../../../packages/daemon/src/lib/neo/packs/coding/todo-prs.ts';
 
 const [run, sessionId] = process.argv.slice(2);
@@ -30,7 +32,8 @@ try {
   const todo = store.addTodo('signoff-todo', ask.id, { title: 'Synthetic change', instruction: 'Build',
     named: null, doneWhen: 'Merged', check: { pack: 'coding', kind: 'pr_merged', params: { urls: [url] } } }, now);
   store.updateTodo(todo, { state: 'doing' }, now);
-  new CodingTodoPrRepository(db).record(todo.id,
+  const prs = new CodingTodoPrRepository(db);
+  prs.record(todo.id,
     [{ url, state: 'OPEN', checks: 'passing', review: 'approved', head }], now);
   const base = 'repos/synthetic/merge/git';
   const tree = 'c'.repeat(40);
@@ -53,6 +56,7 @@ try {
   writeFileSync(run + '/bin/gh', [
     '#!/bin/bash', 'cd "$(dirname "$0")/.."',
     'echo "$*" >> evidence/gh.log',
+    'if [[ "$1 $2 $3" == "pr view ' + url + '" ]]; then cat live.json; exit; fi',
     '[[ "$3" == "' + host + '" ]] || exit 1',
     '[[ "$4" =~ ^repos/synthetic/merge/git/(trees|commits|blobs)/[a-f0-9]{40}$ ]] || exit 1',
     'if [[ "$4" == */blobs/' + entries[1].sha + ' && ! -f recovered ]]; then exit 1; fi',
@@ -101,6 +105,20 @@ try {
   assert.equal(await request(body), true);
   assert.equal(store.getQuestion(original.id)?.state, 'retired');
   assert.equal(active().artifacts?.length, 2);
+  const signed = active();
+  const check = codingMergeCardPolicy(prs, {kind:'answer', question:signed});
+  assert(check?.kind === 'verify');
+  const publish = (body: string) => writeFileSync(run + '/live.json', JSON.stringify({url, headRefOid: head, state: 'OPEN', body}));
+  publish(body.replace('new.png', 'different.png'));
+  assert.equal((await check.verify())?.retire, true);
+  publish(body);
+  assert.equal(await check.verify(), null);
+  db.prepare("UPDATE neo_questions SET state='answered', answered_by='button', answer=? WHERE id=?").run(JSON.stringify('Merge'), signed.id);
+  assert.equal(prs.mergeConsent(url, head, comparisonKey(url, body)), true);
+  assert.equal(prs.mergeConsent(url, head, comparisonKey(url, grouped)), undefined);
+  assert.equal(prs.mergeConsent(url, head, comparisonKey(url, '')), undefined);
+  console.log('Same head: changed previews rejected before and after signing.');
+  assert.equal(await request(grouped), true);
   assert.equal(await request(''), 'screenshots');
   assert.equal(active(), undefined);
   assert.equal(await request(grouped), true);
@@ -114,6 +132,7 @@ try {
     }), legacy.id);
   const blob = root.replace('/raw/', '/blob/');
   const links = body.replace(/\| <img.*\|/, `| [Before](${blob}/old.png?raw=true) | [After](${blob}/new.png?raw=true) |`);
+  publish(links);
   assert.equal(await request(links, 'app/src/main/java/app/ui/Home.kt'), true);
   assert.equal(store.getQuestion(legacy.id)?.state, 'retired');
   const [card] = store.listQuestions(ask.id).filter(q => q.state === 'open');

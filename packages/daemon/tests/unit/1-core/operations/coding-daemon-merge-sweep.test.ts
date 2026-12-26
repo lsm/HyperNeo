@@ -133,10 +133,10 @@ const spawn: SpawnFn = (args) => {
     (hideOutcome && state === 'MERGED' && args[2] !== 'merge') ||
     (mergeFailed && args[2] === 'merge');
   const page = args.includes('per_page=100');
-  const body = JSON.stringify((page ? (data as unknown[])[0] : data) ?? {});
+  const responseBody = JSON.stringify((page ? (data as unknown[])[0] : data) ?? {});
   return {
     stdout: new Response(
-      (page ? 'HTTP/2.0 200 OK\r\n\r\n' : '') + body.replaceAll(url, candidateUrl)
+      (page ? 'HTTP/2.0 200 OK\r\n\r\n' : '') + responseBody.replaceAll(url, candidateUrl)
     ).body,
     stderr: new Response(mergeFailed && args[2] === 'merge' ? 'Required check still settling' : '')
       .body,

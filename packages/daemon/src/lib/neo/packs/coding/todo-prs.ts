@@ -199,18 +199,21 @@ export class CodingTodoPrRepository {
     );
   }
 
-  mergePreviewOwner(url: string, head: string, count?: number) {
+  mergePreviewOwner(url: string, head: string, preview: number | string) {
     const { card } = currentMergeSignoff(
       new NeoAskTodoRepository(this.db),
       url,
       head,
-      count === undefined
+      typeof preview === 'string' ? preview : undefined
     );
     const scopes = this.mergeCardReceipts(url, head);
     const owner = scopes[0]?.askId;
     if (!owner || scopes.some((row) => row.askId !== owner)) return null;
-    if (count === undefined) return card ? null : owner;
-    return card?.askId === owner && card.state === 'open' && (card.artifacts?.length ?? 0) < count
+    if (typeof preview === 'string') return card ? null : owner;
+    return card?.askId === owner &&
+      card.state === 'open' &&
+      card.retireWhen?.params.comparison === false &&
+      (card.artifacts?.length ?? 0) < preview
       ? owner
       : null;
   }
@@ -479,12 +482,12 @@ export class CodingTodoPrRepository {
       );
   }
 
-  mergeConsent(url: string, revision: string, comparisonRequired = false): CodingMergeConsent {
+  mergeConsent(url: string, revision: string, comparison?: string | false): CodingMergeConsent {
     const key = codingPrKey(url) ?? url;
     const plans = this.plansForPr(key);
     const store = new NeoAskTodoRepository(this.db);
     if (!plans.length)
-      return codingMergeSigned(currentMergeSignoff(store, key, revision, comparisonRequired).card)
+      return codingMergeSigned(currentMergeSignoff(store, key, revision, comparison).card)
         ? true
         : undefined;
     const active = plans.filter(
@@ -496,15 +499,9 @@ export class CodingTodoPrRepository {
   readMergeConsent(
     url: string,
     revision: string,
-    comparisonRequired = false
+    comparison?: string | false
   ): Promise<CodingMergeConsent> {
-    return gatewayFor(this.db).call(
-      codingTodoPrReads,
-      'mergeConsent',
-      url,
-      revision,
-      comparisonRequired
-    );
+    return gatewayFor(this.db).call(codingTodoPrReads, 'mergeConsent', url, revision, comparison);
   }
 
   planPrMerged(url: string, todoId?: string | null): boolean {

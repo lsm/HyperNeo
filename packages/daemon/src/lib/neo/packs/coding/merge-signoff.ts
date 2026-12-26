@@ -19,36 +19,44 @@ export function currentMergeSignoff(
   store: { getQuestion(id: string): NeoQuestion | null },
   url: string,
   head: string,
-  comparisonRequired = false
+  comparison?: string | false
 ) {
   let id = codingMergeSignoffId(url, head);
   let card = store.getQuestion(id);
   while (card?.cause === CODING_MERGE_SIGNOFF) {
-    const textOnly = codingMergeSigned(card) && card.retireWhen?.params.comparisonRequired !== true;
-    if (card.state !== 'retired' && !textOnly) break;
+    const signed = codingMergeSigned(card);
+    if (card.state !== 'retired' && !signed) break;
     const next = neoDerivedId(`${CODING_MERGE_SIGNOFF}:${id}`);
     const replacement = store.getQuestion(next);
-    if (textOnly && !comparisonRequired && !replacement) break;
+    if (
+      signed &&
+      !replacement &&
+      (comparison === undefined || comparison === (card.retireWhen?.params.comparison ?? false))
+    )
+      break;
     id = next;
     card = replacement;
   }
   return { id, card };
 }
 
-export const missingMergeScreenshots = (
+export function comparisonKey(url: string, body?: string) {
+  const images = signoffComparison(url, body);
+  return images.length ? neoDerivedId(JSON.stringify(images)) : '';
+}
+
+export const mergeComparison = (
   url: string,
   facts: Extract<CodingDaemonMergeFacts, { ok: true }>
 ) =>
   missingScreenshots({ files: facts.files, labels: facts.labels }) &&
-  !signoffComparison(url, facts.body).length;
+  comparisonKey(url, facts.body);
 
 export const codingMergeNeedsOnlySignoff = (
-  url: string,
   facts: CodingDaemonMergeFacts,
   policy: CodingMergePolicy
 ) =>
   facts.ok &&
-  !missingMergeScreenshots(url, facts) &&
   facts.planConsent === undefined &&
   decideCodingDaemonMerge(facts, policy).kind === 'needs_human_signoff' &&
   decideCodingDaemonMerge({ ...facts, planConsent: true }, policy).kind === 'merge';
@@ -78,17 +86,18 @@ export function codingMergeSignoffCard(
       params: {
         urls: [url],
         head: facts.head,
-        comparisonRequired: missingScreenshots({ files: facts.files, labels: facts.labels }),
+        comparison: mergeComparison(url, facts),
       },
     },
   };
 }
 
-export function incompleteMergePreview(card: NeoQuestion, required?: boolean) {
+export function incompleteMergePreview(card: NeoQuestion, required?: string | false) {
   if (card.cause !== CODING_MERGE_SIGNOFF || card.state !== 'open') return false;
-  const stored = card.retireWhen?.params.comparisonRequired;
-  if (typeof stored !== 'boolean' || (required !== undefined && required !== stored)) return true;
-  if (!stored) return false;
+  const stored = card.retireWhen?.params.comparison;
+  if (required !== undefined && required !== stored) return true;
+  if (stored === false) return false;
+  if (typeof stored !== 'string' || !stored) return true;
   return !['Before', 'After'].every((label) =>
     card.artifacts?.some(
       (file) => 'kind' in file && file.kind === 'image' && file.title.startsWith(label + ' — ')

@@ -1,4 +1,4 @@
-import { missingScreenshots, signoffScreenshotReason } from './ui-screenshots.ts';
+import { signoffScreenshotReason } from './ui-screenshots.ts';
 import type { CodingMergeConsent } from './todo-prs.ts';
 import { CodingAssignmentsRepository } from './assignments.ts';
 import { type CodingAttend, codingPrHeadEvent } from './attention.ts';
@@ -40,7 +40,7 @@ import {
   decideCodingDaemonMerge,
 } from './daemon-merge-gates.ts';
 import { codingMergeGithubSchemas } from './merge-operation.ts';
-import { codingMergeNeedsOnlySignoff, missingMergeScreenshots } from './merge-signoff.ts';
+import { codingMergeNeedsOnlySignoff, mergeComparison } from './merge-signoff.ts';
 
 const log = new Logger('CodingDaemonMerge');
 const CODING_MERGE_REREAD_MS = 600_000;
@@ -97,7 +97,7 @@ export function createCodingDaemonMergeSweep(
   planConsent?: (
     url: string,
     head: string,
-    comparisonRequired?: boolean
+    comparison?: string | false
   ) => Promise<CodingMergeConsent>
 ) {
   const actor = 'daemon:coding-sweep';
@@ -216,11 +216,10 @@ export function createCodingDaemonMergeSweep(
   };
   const withConsent = async (observed: Observed): Promise<Observed> => {
     if (!observed.facts.ok || !planConsent) return observed;
-    const { files, labels } = observed.facts;
     const consent = await planConsent(
       observed.url,
       observed.facts.head,
-      missingScreenshots({ files, labels })
+      mergeComparison(observed.url, observed.facts)
     );
     return {
       ...observed,
@@ -494,13 +493,13 @@ export function createCodingDaemonMergeSweep(
         const { facts: consented } = await withConsent({ ...candidate, facts: current });
         const signoff =
           consented.ok &&
-          codingMergeNeedsOnlySignoff(candidate.url, consented, candidate.policy) &&
+          codingMergeNeedsOnlySignoff(consented, candidate.policy) &&
           (await delivery.signoff?.(candidate.url, consented, candidate.policy));
         if (signoff === true) continue;
         const screenshots =
           signoff === 'capture_failed' ||
           signoff === 'screenshots' ||
-          (consented.ok && missingMergeScreenshots(candidate.url, consented));
+          (consented.ok && mergeComparison(candidate.url, consented) === '');
         const instructions =
           'Link or embed images from this repository using /raw/ or /blob/ with a full commit SHA. Label the columns, links or images Before and After.';
         const failure =
