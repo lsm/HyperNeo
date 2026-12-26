@@ -7,7 +7,6 @@ import {
   type Model,
   type SessionEvent as CurrentEvent,
 } from '@microsoft/copilot-sdk';
-import superpipe, { type PipelineAPI } from 'superpipe';
 import { isAbsolute } from 'node:path';
 import { buildSafeProcessEnv } from '../safe-process-env.ts';
 import { workStartConfiguration } from './start-configuration.ts';
@@ -69,7 +68,7 @@ const sendsReply = (request: unknown) =>
   typeof request.fullCommandText === 'string' &&
   isReplyCommand(request.fullCommandText);
 
-function projectEvent(state: WorkerState, event: SessionEvent): WorkerState {
+export function projectCopilotEvent(state: WorkerState, event: SessionEvent): WorkerState {
   const next = structuredClone(state);
   if (!['failed', 'stopped', 'done'].includes(next.status)) {
     const autoApproved =
@@ -159,11 +158,6 @@ function projectEvent(state: WorkerState, event: SessionEvent): WorkerState {
       }
   return next;
 }
-
-export const projectCopilotEvent = (superpipe({})('copilot-worker-event') as PipelineAPI)
-  .input(['state', 'event'])
-  .pipe(projectEvent, ['state', 'event'], 'state')
-  .end('state') as (state: WorkerState, event: SessionEvent) => WorkerState;
 
 function bounded<T>(promise: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout>;
