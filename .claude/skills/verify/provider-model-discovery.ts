@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { getProviderRegistry } from '../../../packages/daemon/src/lib/providers/registry.ts';
 
 const run = resolve(process.argv.at(-1)!);
 const key = 'synthetic-list-key';
@@ -20,6 +21,21 @@ assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 mkdirSync(join(run, 'evidence'), { recursive: true });
 
+type Mode = 'accepted' | 'refused401' | 'refused403' | 'error500' | 'timeout';
+const statusForMode: Record<Mode, number> = {
+  accepted: 200,
+  refused401: 401,
+  refused403: 403,
+  error500: 500,
+  timeout: 0,
+};
+let mode: Mode = 'accepted';
+const typedKey = 'synthetic-typed-key';
+const observed: string[] = [];
+let successBody: unknown;
+let tenantChallenges = 0;
+let challengeSignal: AbortSignal | undefined;
+let independentTimeouts = 0;
 let requests: { url: string; keySent: boolean }[] = [];
 let listedModel = '';
 const loopbackFetch = globalThis.fetch;
@@ -27,8 +43,28 @@ globalThis.fetch = Object.assign(
   async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : String(input);
     if (['127.0.0.1', 'localhost'].includes(new URL(url).hostname)) return loopbackFetch(input, init);
-    if (!url.endsWith('/models')) return new Response('not found', { status: 404 });
     const headers = new Headers(init?.headers);
+    if (url === 'https://custom-proof.example/v1/models') {
+      if (headers.get('x-tenant') !== 'proof') return new Response(null, { status: 403 });
+      if (!headers.has('x-api-key')) {
+        assert(init?.signal);
+        challengeSignal = init.signal;
+        tenantChallenges++;
+        return new Response(null, { status: 401 });
+      }
+      assert(init?.signal);
+      if (init.signal !== challengeSignal) independentTimeouts++;
+    }
+    if (headers.get('x-api-key') === typedKey || headers.get('authorization') === `Bearer ${typedKey}`) {
+      observed.push(url);
+      if (mode === 'timeout') throw new DOMException('probe timeout', 'TimeoutError');
+      return Response.json(successBody, { status: statusForMode[mode] });
+    }
+    if (headers.get('authorization') === 'Bearer replacement') {
+      requests.push({ url, keySent: true });
+      return new Response(null, { status: 403 });
+    }
+    if (!url.endsWith('/models')) return new Response('not found', { status: 404 });
     requests.push({ url, keySent: headers.get('authorization') === `Bearer ${key}` });
     return Response.json({ data: [{ id: listedModel }] });
   },
@@ -72,6 +108,7 @@ try {
     });
 
   const results: Record<string, unknown> = {};
+  await checkTypedKeys(call);
   for (const [sortOrder, { providerId, url, model }] of providers.entries()) {
     listedModel = model;
     requests = [];
@@ -96,6 +133,11 @@ try {
     };
     const first = await seen();
     const again = await seen();
+    const verdict = await getProviderRegistry().checkKey({ providerId, apiKey: 'replacement' });
+    assert.equal(verdict, 'refused');
+    assert.equal(requests.length, 1);
+    requests = [];
+    assert.deepEqual(await seen(), again);
     const forced = await seen({ force: true });
     const custom = await seen({ baseUrl: proxy });
     const customAgain = await seen({ baseUrl: proxy });
@@ -106,7 +148,7 @@ try {
     const expected = { models: [model], sent: usesProxy ? [{ url: `${proxy}/models`, keySent: true }] : [] };
     assert.deepEqual(custom, expected);
     assert.deepEqual(customAgain, expected);
-    results[providerId] = { withoutKey, first, again, forced, custom, customAgain };
+    results[providerId] = { withoutKey, first, again, verdict, forced, custom, customAgain };
   }
   writeFileSync(join(run, 'evidence/provider-model-discovery.json'), JSON.stringify(results, null, 2));
   console.log(JSON.stringify({ passed: true, providers: Object.keys(results) }));
@@ -115,4 +157,72 @@ try {
   await app?.cleanup();
   globalThis.fetch = loopbackFetch;
   writeFileSync(join(run, 'evidence/cleanup.json'), JSON.stringify({ daemonStopped: true }));
+}
+
+async function checkTypedKeys(call: (method: string, data: unknown) => Promise<unknown>) {
+  const models = { data: [{ id: 'example' }] };
+  const providerCases = [
+    ['anthropic', 'https://api.anthropic.com/v1/models', models],
+    ['openrouter', 'https://openrouter.ai/api/v1/key', { data: { limit: null } }],
+    ['kimi', 'https://api.kimi.com/coding/v1/usages', { usage: {} }],
+    ['glm', 'https://open.bigmodel.cn/api/paas/v4/models', models],
+    ['command-code', 'https://api.commandcode.ai/v1/billing/credits', { credits: {} }],
+    ['deepseek', 'https://api.deepseek.com/user/balance', { is_available: false }],
+    ['minimax', 'https://api.minimax.io/v1/models', models],
+    ['opencode', 'https://opencode.ai/inference/go/v1/usage', { usage: { rolling: {} } }],
+    ['ollama-cloud', 'https://ollama.com/api/me', { name: 'example' }],
+    ['custom:proof-key-check', 'https://custom-proof.example/v1/models', models],
+  ] as const;
+  await call('customEndpoints.add', {
+    endpoint: {
+      id: 'proof-key-check',
+      name: 'Proof Key Check',
+      type: 'anthropic-messages',
+      baseUrl: 'https://custom-proof.example/v1',
+      headers: { 'X-Tenant': 'proof' },
+      models: [{ id: 'proof-model', name: 'Proof Model' }],
+    },
+  });
+
+  const registry = getProviderRegistry();
+  const listBefore = await call('providers.list', {});
+  const auth = () => Promise.all(providerCases.map(([id]) => registry.get(id)?.getAuthStatus?.()));
+  const authBefore = await auth();
+  const results: Record<string, Record<Mode, string>> = {};
+  const modes: Mode[] = ['accepted', 'refused401', 'refused403', 'error500', 'timeout'];
+  const expected = {
+    accepted: 'accepted',
+    refused401: 'refused',
+    refused403: 'refused',
+    error500: 'unknown',
+    timeout: 'unknown',
+  } as const;
+  for (const [providerId, url, body] of providerCases) {
+    successBody = body;
+    const outcomes = {} as Record<Mode, string>;
+    for (const checkMode of [...modes, 'accepted' as const]) {
+      mode = checkMode;
+      const before = observed.length;
+      outcomes[mode] = await registry.checkKey({ providerId, apiKey: typedKey });
+      assert.deepEqual(observed.slice(before), [url]);
+      assert.equal(outcomes[mode], expected[mode]);
+    }
+    results[providerId] = outcomes;
+  }
+  assert.equal(tenantChallenges, modes.length + 1);
+  assert.equal(independentTimeouts, tenantChallenges, 'key request reused the challenge timeout');
+  const listAfter = await call('providers.list', {});
+  const authAfter = await auth();
+  assert.deepEqual(listAfter, listBefore, 'key checks changed provider records');
+  assert.deepEqual(authAfter, authBefore, 'key checks changed auth status');
+  const custom = registry.get('custom:proof-key-check') as
+    | { getConfig?: () => { apiKey?: string } }
+    | undefined;
+  assert.equal(custom?.getConfig?.().apiKey, undefined, 'custom endpoint kept the typed key');
+
+  writeFileSync(
+    join(run, 'evidence/provider-key-check.json'),
+    JSON.stringify({ results, observed }, null, 2)
+  );
+  console.log(JSON.stringify({ passed: true, providers: Object.keys(results), requests: observed.length }));
 }
