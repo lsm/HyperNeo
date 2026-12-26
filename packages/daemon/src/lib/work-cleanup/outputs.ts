@@ -1,3 +1,4 @@
+import superpipe, { type PipelineAPI } from 'superpipe';
 import { lstat, readFile, readdir, realpath, rmdir, unlink } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { identity, registry, receipt, outputs } from './output-ownership.ts';
@@ -32,34 +33,59 @@ async function disposable(
   return true;
 }
 
-export async function releaseWorkerOutputs(db: Database, ref?: WorkRef) {
-  const names = new Set(await readdir(registry()).catch(() => []));
-  if (!names.size) return;
-  const finished = (path?: string) =>
-    db.gateway.call(workCleanupReads, 'finishedOutputs', ref, path);
-  for (const folder of await finished()) {
-    for (const path of outputs(folder)) {
-      if (!names.has(basename(receipt(path)))) continue;
-      try {
-        const owner = await readFile(receipt(path), 'utf8');
-        if (owner !== (await identity(folder, path))) continue;
-        const files = new Map<string, bigint>();
-        const directories: string[] = [];
-        const canonical = await realpath(path);
-        if (!(await disposable(canonical, files, directories)) || (await folderInUse(path, true)))
-          continue;
-        if (!(await finished(path)).includes(folder) || owner !== (await identity(folder, path)))
-          continue;
-        for (const [file, ino] of files) {
-          if ((await realpath(file)) !== file || (await lstat(file, { bigint: true })).ino !== ino)
-            throw new Error('Worker output changed');
-          await unlink(file);
+export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as PipelineAPI)
+  .input(['db', 'ref'])
+  .pipe(async () => new Set(await readdir(registry()).catch(() => [])), undefined, 'names')
+  .pipe(
+    async (db: Database, ref: WorkRef | undefined, names: Set<string>) => {
+      if (!names.size) return;
+      const finished = (path?: string) =>
+        db.gateway.call(workCleanupReads, 'finishedOutputs', ref, path);
+      for (const folder of await finished()) {
+        for (const path of outputs(folder)) {
+          if (!names.has(basename(receipt(path)))) continue;
+          try {
+            const owner = await readFile(receipt(path), 'utf8');
+            if (!owner.startsWith(folder + '\n')) continue;
+            const present = await lstat(path).catch((error: NodeJS.ErrnoException) => {
+              if (error.code === 'ENOENT') return null;
+              throw error;
+            });
+            if (!present) {
+              if (owner === (await readFile(receipt(path), 'utf8'))) await unlink(receipt(path));
+              continue;
+            }
+            if (owner !== (await identity(folder, path))) continue;
+            const files = new Map<string, bigint>();
+            const directories: string[] = [];
+            const canonical = await realpath(path);
+            if (
+              !(await disposable(canonical, files, directories)) ||
+              (await folderInUse(path, true))
+            )
+              continue;
+            if (
+              !(await finished(path)).includes(folder) ||
+              owner !== (await identity(folder, path))
+            )
+              continue;
+            for (const [file, ino] of files) {
+              if (
+                (await realpath(file)) !== file ||
+                (await lstat(file, { bigint: true })).ino !== ino
+              )
+                throw new Error('Worker output changed');
+              await unlink(file);
+            }
+            for (const directory of directories) await rmdir(directory);
+            await unlink(receipt(path));
+          } catch {
+            continue;
+          }
         }
-        for (const directory of directories) await rmdir(directory);
-        await unlink(receipt(path));
-      } catch {
-        continue;
       }
-    }
-  }
-}
+    },
+    ['db', 'ref', 'names'],
+    'released'
+  )
+  .endAsync('released') as (db: Database, ref?: WorkRef) => Promise<void>;

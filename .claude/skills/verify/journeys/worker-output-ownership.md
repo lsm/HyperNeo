@@ -11,3 +11,7 @@ roots. Todo release archives the last owner and removes idle scratch. An open ob
 builds. After closing the file, a source backup protects the folder until moved
 to the retained workspace. The next sweep removes builds. Pre-existing and
 replaced directories retain their object files after archive and sweep.
+
+The sweep keeps the original receipt for a replaced directory and drops it
+when the path disappears. A missing session or unusable worker alone cannot
+prove completion. Without a confirmed archive, retain the output for recovery.
