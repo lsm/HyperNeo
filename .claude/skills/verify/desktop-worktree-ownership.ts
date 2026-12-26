@@ -1,8 +1,11 @@
+import { workerWorkLocations } from '../../../packages/daemon/src/lib/work-locations.ts';
+import { prepareWorkerOutputs } from '../../../packages/daemon/src/lib/work-cleanup/output-ownership.ts';
+import { releaseWorkerOutputs } from '../../../packages/daemon/src/lib/work-cleanup/outputs.ts';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
@@ -124,7 +127,24 @@ const codex = createCodexDesktopAdapter({
   bootstrapServer: codexServer,
   readApprovalReviews: async () => approvalReviews,
   prepareDesktopProject: async () => 'project-proof',
-  startDesktopTurn: async () => 'turn-proof',
+  startDesktopTurn: async () => {
+    const { builds, scratch } = workerWorkLocations(codexDirectory);
+    const claimed = [builds, scratch].every(path => existsSync(path) &&
+      existsSync(join(run, 'data/work/output-owners', basename(path) + '.' + basename(dirname(path)))));
+    const previous = { adapter: 'codex-desktop', id: 'previous-worker' };
+    await app.db.gateway.call(workStartedSessionWrites, 'recordStarted', previous, codexDirectory, {
+      startedBy: 'fixture', machine, folder: codexDirectory, harness: previous.adapter,
+    });
+    await app.db.gateway.call(workStartedSessionWrites, 'recordArchived', previous, 'fixture');
+    if (!claimed) await prepareWorkerOutputs(codexDirectory);
+    const object = join(builds, 'compiled.o');
+    writeFileSync(object, 'opening turn');
+    await releaseWorkerOutputs(app.db, previous);
+    const kept = existsSync(object);
+    sweepEvidence.opening = { claimed, kept };
+    assert.deepEqual({ claimed, kept }, { claimed: true, kept: true });
+    return 'turn-proof';
+  },
 });
 const claudeDirectory = join(source, '.claude/worktrees/neo-proof-wo');
 const projectsDir = join(run, 'claude-projects');
@@ -251,6 +271,7 @@ try {
     const result = (await start.execute(
       {
         adapter: adapter.id,
+        ...(adapter === codex ? { todoId: 'opening' } : {}),
         place: { folder: source, name: 'Proof repo', machine },
         title: 'Proof',
         message: 'Synthetic start',
