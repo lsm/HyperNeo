@@ -4,7 +4,8 @@ import { collapseDesktopObservations } from '../desktop-observation-collapse.ts'
 import { Logger } from '../../logger.js';
 import { createHttpWsServer } from '../../runtime-server/index.js';
 import type { AnthropicRequest } from '../provider-anthropic-compat/translator.js';
-import { sendJsonError, sendRetryableUpstreamError } from '../shared/json-error-response.js';
+import { sendJsonError } from '../shared/json-error-response.js';
+import { abortOnDisconnect, jsonResponse, retryNormalized } from '../shared/openai-bridge.js';
 import {
   isJsonContentType,
   normalizeUpstreamError,
@@ -91,12 +92,17 @@ function presentsToken(req: Request, token: string): boolean {
   );
 }
 
+function decodeJson<T>(bytes: ArrayBuffer): T {
+  return JSON.parse(new TextDecoder().decode(bytes)) as T;
+}
+
+function encodeJson(value: unknown): ArrayBuffer {
+  return new TextEncoder().encode(JSON.stringify(value)).buffer as ArrayBuffer;
+}
+
 function disableThinking(bodyBytes: ArrayBuffer): ArrayBuffer {
-  const body: Partial<AnthropicRequest> = JSON.parse(new TextDecoder().decode(bodyBytes));
-  const encoded = new TextEncoder().encode(
-    JSON.stringify({ ...body, thinking: { type: 'disabled' } })
-  );
-  return encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength);
+  const body = decodeJson<Partial<AnthropicRequest>>(bodyBytes);
+  return encodeJson({ ...body, thinking: { type: 'disabled' } });
 }
 
 const MIN_THINKING_BUDGET = 1024;
@@ -106,12 +112,13 @@ function enforceThinking(
   desired: SessionThinkingConfig,
   disableThinkingWithChatTemplate: boolean
 ): ArrayBuffer {
-  const text = new TextDecoder().decode(bodyBytes);
-  const body: Partial<AnthropicRequest> & {
-    chat_template_kwargs?: Record<string, unknown>;
-    output_config?: { effort?: unknown };
-    reasoning_effort?: unknown;
-  } = JSON.parse(text);
+  const body = decodeJson<
+    Partial<AnthropicRequest> & {
+      chat_template_kwargs?: Record<string, unknown>;
+      output_config?: { effort?: unknown };
+      reasoning_effort?: unknown;
+    }
+  >(bodyBytes);
   if (desired?.type === 'disabled') {
     body.thinking = desired;
     if (disableThinkingWithChatTemplate) {
@@ -138,8 +145,7 @@ function enforceThinking(
     if (body.output_config?.effort !== undefined) body.output_config.effort = effort;
     if (body.reasoning_effort !== undefined) body.reasoning_effort = effort;
   }
-  const encoded = new TextEncoder().encode(JSON.stringify(body));
-  return encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength);
+  return encodeJson(body);
 }
 
 export async function createAnthropicMessagesBridgeServer(
@@ -167,27 +173,22 @@ export async function createAnthropicMessagesBridgeServer(
         return sendJsonError(401, 'authentication_error', 'Unauthorized');
       }
       if (url.pathname === '/v1/models' && req.method === 'GET') {
-        if (config.models?.length) {
-          const data = config.models.map((model) => ({
-            id: model.id,
-            type: 'model',
-            display_name: model.display_name,
-            context_window: model.context_window,
-            max_context_window: model.context_window,
-            model_context_window: model.context_window,
-            max_input_tokens: model.context_window,
-            max_tokens: model.max_tokens ?? 16384,
-          }));
-          return new Response(JSON.stringify({ data, has_more: false }), {
-            headers: { 'Content-Type': 'application/json' },
+        if (!config.models?.length) {
+          return jsonResponse({
+            data: [{ id: 'default', type: 'model', display_name: 'Custom Anthropic Endpoint' }],
           });
         }
-        return new Response(
-          JSON.stringify({
-            data: [{ id: 'default', type: 'model', display_name: 'Custom Anthropic Endpoint' }],
-          }),
-          { headers: { 'Content-Type': 'application/json' } }
-        );
+        const data = config.models.map((model) => ({
+          id: model.id,
+          type: 'model',
+          display_name: model.display_name,
+          context_window: model.context_window,
+          max_context_window: model.context_window,
+          model_context_window: model.context_window,
+          max_input_tokens: model.context_window,
+          max_tokens: model.max_tokens ?? 16384,
+        }));
+        return jsonResponse({ data, has_more: false });
       }
 
       const isMessages = url.pathname === '/v1/messages' && req.method === 'POST';
@@ -200,37 +201,29 @@ export async function createAnthropicMessagesBridgeServer(
       try {
         bodyBytes = await req.arrayBuffer();
         if (config.collapseDesktopObservations?.()) {
-          const body: AnthropicRequest = JSON.parse(new TextDecoder().decode(bodyBytes));
+          const body = decodeJson<AnthropicRequest>(bodyBytes);
           const collapsed = collapseDesktopObservations(body);
-          if (collapsed !== body)
-            bodyBytes = new TextEncoder().encode(JSON.stringify(collapsed)).buffer;
+          if (collapsed !== body) bodyBytes = encodeJson(collapsed);
         }
       } catch {
         return sendJsonError(400, 'invalid_request_error', 'Bad Request');
       }
 
       const sessionId = extractSessionIdFromRequest(req);
-      if (isMessages && sessionId && sessionThinking.has(sessionId)) {
-        const desired =
-          config.thinkingSupported === false ? undefined : sessionThinking.get(sessionId);
-        try {
+      const policySession = config.sessionHeader ? req.headers.get(config.sessionHeader) : null;
+      try {
+        if (isMessages && sessionId && sessionThinking.has(sessionId)) {
           bodyBytes = enforceThinking(
             bodyBytes,
-            desired,
+            config.thinkingSupported === false ? undefined : sessionThinking.get(sessionId),
             config.disableThinkingWithChatTemplate === true
           );
-        } catch {
-          return sendJsonError(400, 'invalid_request_error', 'Bad Request: invalid JSON');
         }
-      }
-
-      const policySession = config.sessionHeader ? req.headers.get(config.sessionHeader) : null;
-      if (isMessages && policySession && config.disableThinkingFor?.(policySession)) {
-        try {
+        if (isMessages && policySession && config.disableThinkingFor?.(policySession)) {
           bodyBytes = disableThinking(bodyBytes);
-        } catch {
-          return sendJsonError(400, 'invalid_request_error', 'Bad Request: invalid JSON');
         }
+      } catch {
+        return sendJsonError(400, 'invalid_request_error', 'Bad Request: invalid JSON');
       }
 
       const target = isMessages ? messagesUrl : countTokensUrl;
@@ -256,12 +249,7 @@ export async function createAnthropicMessagesBridgeServer(
         ...config.headers,
       };
 
-      const upstreamAbort = new AbortController();
-      if (req.signal.aborted) {
-        upstreamAbort.abort();
-      } else {
-        req.signal.addEventListener('abort', () => upstreamAbort.abort(), { once: true });
-      }
+      const upstreamAbort = abortOnDisconnect(req.signal);
       let upstreamResponse: Response;
       try {
         upstreamResponse = await fetchImpl(target, {
@@ -288,11 +276,11 @@ export async function createAnthropicMessagesBridgeServer(
         }
         const normalized = normalizeUpstreamError(text, upstreamResponse.status);
         if (normalized) {
-          logger.warn(
-            `anthropic-messages-bridge: normalized upstream error to retryable ` +
-              `${normalized.type} (${normalized.status}): ${normalized.message.slice(0, 200)}`
+          return retryNormalized(
+            logger,
+            'anthropic-messages-bridge: normalized upstream error',
+            normalized
           );
-          return sendRetryableUpstreamError(normalized);
         }
         return sendJsonError(
           upstreamResponse.status,
@@ -302,22 +290,19 @@ export async function createAnthropicMessagesBridgeServer(
       }
 
       const upstreamContentType = upstreamResponse.headers.get('content-type') ?? '';
-      const isJsonBody = isJsonContentType(upstreamContentType);
-      if (upstreamResponse.ok && isJsonBody && (isMessages || isCountTokens)) {
+      if (isJsonContentType(upstreamContentType)) {
         const bodyText = await upstreamResponse.text();
         const normalized = normalizeUpstreamError(bodyText, upstreamResponse.status);
         if (normalized) {
-          logger.warn(
-            `anthropic-messages-bridge: normalized 200-with-body upstream error to retryable ` +
-              `${normalized.type} (${normalized.status}): ${normalized.message.slice(0, 200)}`
+          return retryNormalized(
+            logger,
+            'anthropic-messages-bridge: normalized 200-with-body upstream error',
+            normalized
           );
-          return sendRetryableUpstreamError(normalized);
         }
         return new Response(bodyText, {
           status: upstreamResponse.status,
-          headers: {
-            'Content-Type': upstreamContentType || 'application/json',
-          },
+          headers: { 'Content-Type': upstreamContentType },
         });
       }
 
