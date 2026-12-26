@@ -12,6 +12,8 @@ root of your worktree.
 
 For DeepSeek plan checks, verify [the thinking level at session open](journeys/deepseek-thinking.md).
 
+For the OpenAI Responses bridge, check [stream endings](journeys/responses-stream-end.md).
+
 For standalone Mac builds, check [native embeddings and desktop health](journeys/mac-release-embeddings.md).
 
 For a version bump, check [release version metadata](journeys/release-version-metadata.md).
