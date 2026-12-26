@@ -35,7 +35,11 @@ export function neoPlanContextHooks(
   readFacts: (withUnanswered?: boolean) => Promise<NeoPlanFacts>,
   searchMemories?: (query: string) => Promise<readonly NeoMemory[]>,
   turns?: NeoTurnContext,
-  stop?: { sessionId: string; humanInputs: () => readonly string[] }
+  stop?: {
+    sessionId: string;
+    humanInputs: () => readonly string[];
+    location?: () => Promise<string | null>;
+  }
 ): Pick<NonNullable<Options['hooks']>, 'SessionStart' | 'UserPromptSubmit' | 'Stop'> {
   const context = createNeoPlanContext(readFacts, 12_000, turns);
   const start: HookCallback = async (input) => {
@@ -48,10 +52,14 @@ export function neoPlanContextHooks(
     };
   };
   const prompt: HookCallback = async (input) => {
-    const human = searchMemories && humanMessageText((input as UserPromptSubmitHookInput).prompt);
+    const { prompt } = input as UserPromptSubmitHookInput;
+    const human = searchMemories && humanMessageText(prompt);
     const additionalContext = [
       await context('prompt'),
       human ? memoryContext(await searchMemories(human)) : null,
+      human && stop?.humanInputs().some((id) => prompt.includes(`<human-message id="${id}"`))
+        ? await stop.location?.()
+        : null,
     ]
       .filter(Boolean)
       .join('\n\n');
