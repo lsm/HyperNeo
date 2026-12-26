@@ -1,6 +1,6 @@
 import { neoImageSize } from '../neo/image-size.ts';
 import { isRecord } from '../record.ts';
-import { decodedBytes, SERVED_MEDIA_TYPES } from './message-image-link.ts';
+import { decodedBytes, messageContent, SERVED_MEDIA_TYPES } from './message-image-link.ts';
 
 type Json = Record<string, unknown>;
 type Pixels = { mediaType: string; data: string };
@@ -35,8 +35,7 @@ function imagesOf(block: Json, structured: Pixels | null): Pixels[] {
 }
 
 function readImageGroups(message: Json): { toolUseId: string; images: Pixels[] }[] {
-  const inner = message.message;
-  const content = isRecord(inner) && Array.isArray(inner.content) ? inner.content : [];
+  const content = messageContent(message);
   const structured = structuredImage(message.tool_use_result);
   return content.flatMap((block) =>
     !isRecord(block) || block.type !== 'tool_result' || typeof block.tool_use_id !== 'string'

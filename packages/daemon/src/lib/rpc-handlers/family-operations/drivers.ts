@@ -150,7 +150,6 @@ import { startCodexDesktopTurn } from '../../drivers/codex-desktop-handoff.ts';
 import {
   createCodexDesktopAdapter,
   type CodexDesktopAdapterDeps,
-  type CodexSnapshot,
 } from '../../drivers/codex-desktop-adapter.ts';
 import {
   createCodexLiveRequests,
@@ -316,12 +315,27 @@ async function checkoutAt(gitRoot: string | null): Promise<GitCheckout | null> {
   return gitRoot && repo ? { repo, linked: repo !== gitRoot } : null;
 }
 
+const claudeHome = (directory: string) => join(homedir(), '.claude', directory);
+
+const claudeRunningLink = (session: Parameters<typeof readClaudeRunningLink>[0]) =>
+  readClaudeRunningLink(session, claudeHome('sessions'), spawnInWorker);
+
+const localFolders = () => ({
+  folderExists: existsSync,
+  makeFolder: (folder: string) => mkdirSync(folder),
+  homeDir: homedir(),
+});
+
+const installedExecutable = (name: string) =>
+  findExecutable(name) ?? findExecutable(name, join(homedir(), '.local', 'bin'));
+
 async function readGitCheckout(folder: string): Promise<GitCheckout | null> {
   return checkoutAt((await new WorktreeManager().detectGitSupport(folder)).gitRoot);
 }
 
 export function hyperneoSessionControl(context: FamilyOperationContext): HyperneoSessionControl {
   const { sessionManager, internalEventBus, db } = context.deps;
+  const config = (sessionId: string) => sessionManager.getSessionFromDB(sessionId)?.config;
   return {
     compact: async (ref) => {
       const session = await sessionManager.getSessionForControl(ref.id);
@@ -369,12 +383,11 @@ export function hyperneoSessionControl(context: FamilyOperationContext): Hyperne
       const processing = sessionManager.getCachedSession(ref.id)?.getProcessingState().status;
       if (processing && !['idle', 'interrupted'].includes(processing))
         return reject('busy', 'The HyperNeo session still has a live turn.');
-      if (session.status === 'archived') {
-        const worktree = await sessionManager.cleanupArchivedWorktree(ref.id);
-        return { ok: true, value: { archived: false, ...(worktree ? { worktree } : {}) } };
-      }
-      const worktree = await sessionManager.archiveSessionResources(ref.id, 'work_archive');
-      return { ok: true, value: { archived: true, ...(worktree ? { worktree } : {}) } };
+      const archived = session.status !== 'archived';
+      const worktree = archived
+        ? await sessionManager.archiveSessionResources(ref.id, 'work_archive')
+        : await sessionManager.cleanupArchivedWorktree(ref.id);
+      return { ok: true, value: { archived, ...(worktree ? { worktree } : {}) } };
     },
     unarchive: async (ref) => {
       const restored = await sessionManager.getSessionLifecycle().unarchive(ref.id);
@@ -427,12 +440,11 @@ export function hyperneoSessionControl(context: FamilyOperationContext): Hyperne
           ? newestAvailableModel(await readAvailableModels())
           : null;
     },
-    effort: (sessionId) =>
-      parseThinking(sessionManager.getSessionFromDB(sessionId)?.config?.thinkingLevel) ?? null,
-    model: (sessionId) => sessionManager.getSessionFromDB(sessionId)?.config?.model ?? null,
+    effort: (sessionId) => parseThinking(config(sessionId)?.thinkingLevel) ?? null,
+    model: (sessionId) => config(sessionId)?.model ?? null,
     desktopStartModel: (sessionId) =>
       sessionManager.getSessionFromDB(sessionId)?.metadata.desktopControlChain?.[0]?.model,
-    provider: (sessionId) => sessionManager.getSessionFromDB(sessionId)?.config?.provider ?? null,
+    provider: (sessionId) => config(sessionId)?.provider ?? null,
     chooseWorktree: async (sessionId) => {
       await sessionManager.getSessionLifecycle().completeWorktreeChoice(sessionId, 'worktree');
     },
@@ -488,21 +500,21 @@ function claudeCodeAdapters(
   usageLimited: DriverLimitRecorder
 ): WorkAdapter[] {
   const cache: ClaudeRecordCache = new Map();
+  const desktopRecords = async () =>
+    existsSync(CLAUDE_DESKTOP_SESSIONS)
+      ? readClaudeDesktopRecords(CLAUDE_DESKTOP_SESSIONS, cache)
+      : [];
   return [
     createClaudeCodeAdapter({
       usageLimited,
       sendInbox: inbox?.send,
       desktopSend: desktop?.send,
       desktopStatus: desktop?.status,
-      desktopRecords: async () =>
-        existsSync(CLAUDE_DESKTOP_SESSIONS)
-          ? readClaudeDesktopRecords(CLAUDE_DESKTOP_SESSIONS, cache)
-          : [],
-      projectsDir: join(homedir(), '.claude', 'projects'),
+      desktopRecords,
+      projectsDir: claudeHome('projects'),
       liveSessions: sharedLiveSessions(spawnInWorker).fresh,
       liveSessionsListed: sharedLiveSessions(spawnInWorker).listed,
-      runningLink: (session) =>
-        readClaudeRunningLink(session, join(homedir(), '.claude', 'sessions'), spawnInWorker),
+      runningLink: claudeRunningLink,
       ownedSessions,
       machine: hostname(),
       spawn: spawnInWorker,
@@ -510,13 +522,7 @@ function claudeCodeAdapters(
       unarchiveSession: (sessionId, dir) => unarchiveSession(sessionId, { dir }),
       searchChats: (text) => searchChats(text, ['claude']),
       desktopSessions: shareInFlight(
-        async () =>
-          new Set(
-            (existsSync(CLAUDE_DESKTOP_SESSIONS)
-              ? await readClaudeDesktopRecords(CLAUDE_DESKTOP_SESSIONS, cache)
-              : []
-            ).flatMap((record) => record.cliSessionId ?? [])
-          )
+        async () => new Set((await desktopRecords()).flatMap((record) => record.cliSessionId ?? []))
       ),
     }),
   ];
@@ -525,16 +531,10 @@ function claudeCodeAdapters(
 function claudeDesktopAdapters(
   searchChats: (text: string, kinds: readonly WorkChatKind[]) => Promise<readonly WorkChatMatch[]>,
   prepareExecution: WorkExecutionPreparer,
-  inbox: FamilyOperationContext['claudeInbox'],
-  permissionMode: () => string,
-  readInput: NonNullable<ClaudeDesktopAdapterDeps['readInput']>,
-  readRecords: NonNullable<ClaudeDesktopAdapterDeps['readRecords']>,
-  trustedWorker: NonNullable<ClaudeDesktopAdapterDeps['trustedWorker']>,
-  startedIdentity: NonNullable<ClaudeDesktopAdapterDeps['startedIdentity']>,
-  slotWorkers: NonNullable<ClaudeDesktopAdapterDeps['slotWorkers']>,
   usageLimited: DriverLimitRecorder,
   context: FamilyOperationContext
 ): WorkAdapter[] {
+  const inbox = context.claudeInbox;
   const sessionsDir = CLAUDE_DESKTOP_SESSIONS;
   const shutdown = new AbortController();
   const { signal } = shutdown;
@@ -547,24 +547,24 @@ function claudeDesktopAdapters(
     };
   const deps: ClaudeDesktopAdapterDeps = {
     usageLimited,
-    readInput,
+    readInput: (sessionId, marker) =>
+      context.deps.db.gateway.call(readWorkInput, 'find', sessionId, {
+        adapter: 'claude-code',
+        marker,
+      }),
     sessionsDir,
-    readRecords,
+    readRecords: (directory) => context.deps.db.readClaudeRecordsAsync(directory),
     sendInbox: inbox && whileRunning(inbox.send),
     admitInbox: inbox?.admit,
     prepareExecution,
-    projectsDir: join(homedir(), '.claude', 'projects'),
+    projectsDir: claudeHome('projects'),
     machine: hostname(),
     liveSessions: whileRunning(live.fresh),
     liveSessionsListed: whileRunning(live.listed),
     liveSessionsCurrent: whileRunning(live.current),
-    runningLink: whileRunning((session) =>
-      readClaudeRunningLink(session, join(homedir(), '.claude', 'sessions'), spawnInWorker)
-    ),
+    runningLink: whileRunning(claudeRunningLink),
     spawn: whileRunning(spawnInWorker),
-    folderExists: existsSync,
-    makeFolder: (folder: string) => mkdirSync(folder),
-    homeDir: homedir(),
+    ...localFolders(),
     language: () => expectedReportLanguage(context.deps.db.getGlobalSettings().language),
     helperDir: join(getDataDir(), 'claude-desktop-helper'),
     createsHelpers: process.env.NODE_ENV !== 'test' || homedir() !== userInfo().homedir,
@@ -573,11 +573,21 @@ function claudeDesktopAdapters(
     sleep: (ms) => delay(ms, undefined, { signal }),
     now: Date.now,
     searchChats: (text) => searchChats(text, ['claude']),
-    permissionMode,
-    trustedWorker,
-    startedIdentity,
+    permissionMode: () => neoWorkerPermissionMode(context.deps.db.getGlobalSettings().neo),
+    trustedWorker: (id) =>
+      context.deps.db.gateway.call(workStartedSessionReads, 'trustedWorker', {
+        adapter: 'claude-desktop',
+        id,
+      }),
+    startedIdentity: (id) =>
+      context.deps.db.gateway.call(workStartedSessionReads, 'startedIdentity', {
+        adapter: 'claude-desktop',
+        id,
+      }),
     processCap: Math.max(6, Math.floor(totalmem() / 3 / 1024 ** 3)),
-    slotWorkers: whileRunning(slotWorkers),
+    slotWorkers: whileRunning(async () =>
+      context.deps.db.gateway.call(workStartedSessionReads, 'slotWorkers', 'claude-desktop')
+    ),
     helperBlocked: async (id, detail, since) => {
       if (signal.aborted) return;
       await context.neoAttention?.({
@@ -639,9 +649,7 @@ function copilotAdapters(
     worktreesDir: join(workerRoot(), 'copilot-worktrees'),
     machine: hostname(),
     env: process.env,
-    homeDir: homedir(),
-    folderExists: existsSync,
-    makeFolder: (folder) => mkdirSync(folder),
+    ...localFolders(),
     desktop,
     desktopOnline,
     saveSessions: (rows) =>
@@ -659,18 +667,9 @@ function copilotAdapters(
 
 function codexDesktopAdapters(
   statePath: string | null,
-  readSnapshot: (
-    statePath: string,
-    includeClosed: boolean,
-    idPrefix?: string,
-    fullTitles?: boolean,
-    reconcileIndexed?: boolean
-  ) => Promise<CodexSnapshot>,
-  readApprovalReviews: FamilyOperationContext['deps']['db']['readCodexApprovalReviewsAsync'],
-  readThread: FamilyOperationContext['deps']['db']['readCodexThreadAsync'],
+  context: FamilyOperationContext,
   searchChats: (text: string, kinds: readonly WorkChatKind[]) => Promise<readonly WorkChatMatch[]>,
   prepareExecution: WorkExecutionPreparer,
-  admitWork: FamilyOperationContext['deps']['admitCodexWork'],
   recoverAppServer: () => Promise<boolean>,
   syncSessions: () => void,
   startLiveRequests: (statePath: string) => CodexLiveRequests,
@@ -682,12 +681,19 @@ function codexDesktopAdapters(
     createCodexDesktopAdapter({
       statePath,
       liveRequests: startLiveRequests(statePath),
-      readSnapshot,
-      readApprovalReviews: () => readApprovalReviews(statePath),
-      readThread,
+      readSnapshot: (path, includeClosed, idPrefix, fullTitles, reconcileIndexed) =>
+        context.deps.db.readCodexSnapshotAsync(
+          path,
+          includeClosed,
+          idPrefix,
+          fullTitles,
+          reconcileIndexed
+        ),
+      readApprovalReviews: () => context.deps.db.readCodexApprovalReviewsAsync(statePath),
+      readThread: (path, id) => context.deps.db.readCodexThreadAsync(path, id),
       desktopSocketPath: join(codexHome, 'ipc', 'ipc.sock'),
       prepareExecution,
-      admitWork,
+      admitWork: context.deps.admitCodexWork,
       worktreesDir: join(codexHome, 'worktrees'),
       machine: hostname(),
       now: Date.now,
@@ -705,9 +711,7 @@ function codexDesktopAdapters(
       prepareDesktopProject: ensureCodexDesktopProject,
       startDesktopTurn: (threadId, request) =>
         startCodexDesktopTurn(join(codexHome, 'ipc', 'ipc.sock'), spawnInWorker, threadId, request),
-      folderExists: existsSync,
-      makeFolder: (folder: string) => mkdirSync(folder),
-      homeDir: homedir(),
+      ...localFolders(),
       gitCheckout: readGitCheckout,
       newId: () => crypto.randomUUID(),
       searchChats: (text) => searchChats(text, ['codex']),
@@ -755,9 +759,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     });
   const db = () => context.deps.db.getDatabase();
   const machine = hostname();
-  const cursorPath =
-    findExecutable('cursor-agent') ??
-    findExecutable('cursor-agent', join(homedir(), '.local', 'bin'));
+  const cursorPath = installedExecutable('cursor-agent');
   const recentVectors = new Map<string, { at: number; semantic: ReturnType<typeof embedQuery> }>();
   const recentSearches = new Map<
     string,
@@ -812,32 +814,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
   const usageLimited: DriverLimitRecorder = (said) => health.usageLimited(said);
   const gate = (adapter: WorkAdapter) =>
     gateLimitedDriver(adapter, { read: () => health.read(), now: Date.now });
-  const desktop = claudeDesktopAdapters(
-    searchChats,
-    prepareExecution,
-    context.claudeInbox,
-    () => neoWorkerPermissionMode(context.deps.db.getGlobalSettings().neo),
-    (sessionId, marker) =>
-      context.deps.db.gateway.call(readWorkInput, 'find', sessionId, {
-        adapter: 'claude-code',
-        marker,
-      }),
-    (sessionsDir) => context.deps.db.readClaudeRecordsAsync(sessionsDir),
-    (id) =>
-      context.deps.db.gateway.call(workStartedSessionReads, 'trustedWorker', {
-        adapter: 'claude-desktop',
-        id,
-      }),
-    (id) =>
-      context.deps.db.gateway.call(workStartedSessionReads, 'startedIdentity', {
-        adapter: 'claude-desktop',
-        id,
-      }),
-    async () =>
-      context.deps.db.gateway.call(workStartedSessionReads, 'slotWorkers', 'claude-desktop'),
-    usageLimited,
-    context
-  );
+  const desktop = claudeDesktopAdapters(searchChats, prepareExecution, usageLimited, context);
   context.driverChecks?.push(
     ...cuChecks(() => context.deps.db.getGlobalSettings().codexCuAutoReap !== false)
   );
@@ -857,19 +834,9 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
   const codex = () =>
     codexDesktopAdapters(
       codexState.path(),
-      (statePath, includeClosed, idPrefix, fullTitles, reconcileIndexed) =>
-        context.deps.db.readCodexSnapshotAsync(
-          statePath,
-          includeClosed,
-          idPrefix,
-          fullTitles,
-          reconcileIndexed
-        ),
-      (statePath) => context.deps.db.readCodexApprovalReviewsAsync(statePath),
-      (statePath, id) => context.deps.db.readCodexThreadAsync(statePath, id),
+      context,
       searchChats,
       prepareExecution,
-      context.deps.admitCodexWork,
       recoverCodexAppServer,
       () => syncSessions('codex-desktop'),
       (statePath) =>
@@ -918,8 +885,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
         ? [copilotDesktop]
         : [];
   stopOrphanedSessions(context.deps.db.gateway, ['antigravity-cli', 'cursor-cli'], Date.now());
-  const antigravityPath =
-    findExecutable('agy') ?? findExecutable('agy', join(homedir(), '.local/bin'));
+  const antigravityPath = installedExecutable('agy');
   const antigravityDesktopState = antigravityDesktopStatePath(homedir());
 
   const antigravityDesktop = createAntigravityDesktopDiscovery(
@@ -1009,9 +975,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       sessions: hyperneoSessionControl(context),
       neoFolder: async () =>
         (await context.deps.db.gateway.run(neoRootFolderRead, null)) ?? neoFolder(),
-      folderExists: existsSync,
-      makeFolder: (folder: string) => mkdirSync(folder),
-      homeDir: homedir(),
+      ...localFolders(),
     }),
     ...codex(),
     ...(antigravity ? [antigravity] : []),
@@ -1025,6 +989,10 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       usageLimited
     ).map(gate),
   ];
+  const desktopHistory = () => [
+    ...(existsSync(antigravityDesktopState) ? [antigravityDesktop] : []),
+    ...(existsSync(cursorState) ? [cursorDesktop] : []),
+  ];
   const currentAdapters = () => {
     codexState.check();
     return [
@@ -1032,8 +1000,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       ...(context.extensionAdapters?.({ searchChats: ownChats }) ?? []),
       ...adapters.slice(1),
       ...copilot(),
-      ...(existsSync(antigravityDesktopState) ? [antigravityDesktop] : []),
-      ...(existsSync(cursorState) ? [cursorDesktop] : []),
+      ...desktopHistory(),
     ];
   };
   const folder = neoUserFolder(context.deps.config.workspaceRoot);
@@ -1047,9 +1014,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     context.deps.jobProcessor,
     currentAdapters
   );
-  context.driverChecks?.push(
-    syncClaudeOnChange(syncSessions, join(homedir(), '.claude', 'sessions'))
-  );
+  context.driverChecks?.push(syncClaudeOnChange(syncSessions, claudeHome('sessions')));
   recordHyperneoSessionChanges(
     context.deps.reactiveDb,
     (sessionId) => {
@@ -1067,6 +1032,19 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
   const pendingReuseQuestions = new Map<string, Promise<void>>();
   const claudeUsage = createClaudeLoginUsage(claudeLoginUsageSource(CLAUDE_DESKTOP_SESSIONS));
   const codexUsage = createCodexLoginUsage(codexLoginUsageSource);
+  const invoke = (name: string, input: unknown, caller: OperationCaller) =>
+    invokeOperation(context.deps.sessionManager.getOperationRegistry(), name, input, caller);
+  const askTodos = () => new NeoAskTodoRepository(db());
+  const todoSessions = () => new NeoTodoSessionRepository(db());
+  const openTodo = (todoId: string) => {
+    const store = askTodos();
+    const todo = store.getTodo(todoId);
+    const ask = todo ? store.getMatter(todo.askId) : null;
+    return todo && ask?.status === 'open' && ['todo', 'doing', 'blocked'].includes(todo.state)
+      ? { store, todo, ask }
+      : null;
+  };
+  const needsPlan = (detail: string) => ({ reason: reject('todo_required', detail, true) });
   const deps = {
     adapters: currentAdapters,
     availableModels: readAvailableModels,
@@ -1081,7 +1059,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     syncSessions,
     qualifyReplyOrigin: (from: string) => qualifyRemoteOrigin(from, remoteDaemons.replyDaemonId),
     preparePlanCheck: (async (input, caller) => {
-      const store = new NeoAskTodoRepository(db());
+      const store = askTodos();
       const todo = input.todoId ? store.getCheckable(input.todoId) : null;
       if (!todo?.plan && !caller.planCheckAttempt) return { value: input };
       if (
@@ -1089,29 +1067,19 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
         caller.role !== 'neo' ||
         store.getMatter(todo.askId)?.sessionId !== caller.sessionId
       )
-        return { reason: reject('todo_required', 'Choose an open plan on your ask.', true) };
+        return needsPlan('Choose an open plan on your ask.');
       const facts = store.planFacts(todo);
-      if (!facts.plan)
-        return { reason: reject('todo_required', 'Choose an open plan on your ask.', true) };
-      if (!facts.steps.length)
-        return {
-          reason: reject('todo_required', 'Add dependent steps before checking the plan.', true),
-        };
+      if (!facts.plan) return needsPlan('Choose an open plan on your ask.');
+      if (!facts.steps.length) return needsPlan('Add dependent steps before checking the plan.');
       if (!facts.subject)
-        return {
-          reason: reject(
-            'todo_required',
-            'Wait for the current design revision before checking the plan.',
-            true
-          ),
-        };
+        return needsPlan('Wait for the current design revision before checking the plan.');
       const attempt = currentPlanAttempt(facts);
       if (
         caller.planCheckAttempt
           ? attempt?.id !== caller.planCheckAttempt || attempt.outcome !== null
           : facts.managed || recordedPlanAttempt(todo)
       )
-        return { reason: reject('todo_required', 'The daemon owns the current plan check.', true) };
+        return needsPlan('The daemon owns the current plan check.');
       const packFacts = await neoPackPlanFacts(todo, facts.steps, context.neoPacks());
       return {
         value: {
@@ -1137,16 +1105,9 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       policy: createCodingStartPlacePolicy(db()),
     }),
     acceptedTodo: (todoId: string) => {
-      const store = new NeoAskTodoRepository(db());
-      const todo = store.getTodo(todoId);
-      const ask = todo ? store.getMatter(todo.askId) : null;
-      if (
-        !todo ||
-        !ask ||
-        ask.status !== 'open' ||
-        !['todo', 'doing', 'blocked'].includes(todo.state)
-      )
-        return false;
+      const open = openTodo(todoId);
+      if (!open) return false;
+      const { store, ask } = open;
       const questions = store.listQuestions(ask.id);
       return (
         'value' in
@@ -1171,23 +1132,13 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       const alternate = remoteDaemons.alternateSessionHost(ref.daemon);
       return alternate !== undefined && sentFrom(alternate);
     },
-    isOpenTodo: (todoId: string, sessionId: string) => {
-      const store = new NeoAskTodoRepository(db());
-      const todo = store.getTodo(todoId);
-      const ask = todo ? store.getMatter(todo.askId) : null;
-      return (
-        !!todo &&
-        ['todo', 'doing', 'blocked'].includes(todo.state) &&
-        ask?.status === 'open' &&
-        ask.sessionId === sessionId
-      );
-    },
+    isOpenTodo: (todoId: string, sessionId: string) =>
+      openTodo(todoId)?.ask.sessionId === sessionId,
     todoWorker: {
-      on: (todoId, ref) => new NeoTodoSessionRepository(db()).sendsNow(todoId, ref),
-      runs: (todoId, ref) =>
-        neoWorkerKey(new NeoTodoSessionRepository(db()).readRef(todoId)) === neoWorkerKey(ref),
+      on: (todoId, ref) => todoSessions().sendsNow(todoId, ref),
+      runs: (todoId, ref) => neoWorkerKey(todoSessions().readRef(todoId)) === neoWorkerKey(ref),
       wait: (todoId, ref, message) =>
-        new NeoTodoSessionRepository(db()).write('queueOn', todoId, ref, message, {
+        todoSessions().write('queueOn', todoId, ref, message, {
           requeueDoing: true,
         }),
     } satisfies WorkVerbDeps['todoWorker'],
@@ -1221,7 +1172,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       facts?: Parameters<NonNullable<WorkVerbDeps['recordStarted']>>[2]
     ) => gatewayFor(db()).call(workStartedSessionWrites, 'recordStarted', ref, directory, facts),
     recordPrepared: (todoId: string, ref: WorkRef) =>
-      new NeoTodoSessionRepository(db()).write('recordPrepared', todoId, ref),
+      todoSessions().write('recordPrepared', todoId, ref),
     freeWorkers: async (adapter: string, todoId?: string, sessionId?: string) =>
       new Map(
         await gatewayFor(db()).call(
@@ -1282,12 +1233,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
             prefix
           );
           if (shouldOpenReuseQuestion(existing)) {
-            const outcome = await invokeOperation(
-              context.deps.sessionManager.getOperationRegistry(),
-              'pack.preferences.ask',
-              question,
-              caller
-            );
+            const outcome = await invoke('pack.preferences.ask', question, caller);
             if (outcome.kind !== 'completed' || !(outcome.value as { ok?: boolean })?.ok)
               await noteFailure(outcome);
           }
@@ -1308,7 +1254,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       gatewayFor(db()).call(workStartedSessionWrites, 'markUnusable', ref, reason),
     roleContext: async (todoId: string | undefined, adapter: string, preparationPack?: string) => {
       const [todo, roles, preparations] = await Promise.all([
-        todoId ? new NeoAskTodoRepository(db()).read('getTodo', todoId) : null,
+        todoId ? askTodos().read('getTodo', todoId) : null,
         todoId ? gatewayFor(db()).call(workStartedSessionReads, 'todoRoles', todoId) : [],
         gatewayFor(db()).call(workStartedSessionReads, 'workerPreparations', adapter),
       ]);
@@ -1329,36 +1275,22 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       model?: string,
       effort?: string,
       shareWith?: readonly string[]
-    ) =>
-      new NeoTodoSessionRepository(db()).write(
-        'claimWorker',
-        ref,
-        todoId ?? null,
-        role,
-        model,
-        effort,
-        shareWith
-      ),
+    ) => todoSessions().write('claimWorker', ref, todoId ?? null, role, model, effort, shareWith),
     unclaimWorker: (todoId: string, ref: WorkRef, role?: string) =>
-      new NeoTodoSessionRepository(db()).write('unclaimWorker', todoId, ref, role),
+      todoSessions().write('unclaimWorker', todoId, ref, role),
     bindStartedTodo: (todoId: string, ref: WorkRef) =>
-      new NeoTodoSessionRepository(db()).write('bindStarted', todoId, ref, Date.now()),
+      todoSessions().write('bindStarted', todoId, ref, Date.now()),
     recordWorkerReuse: (
       todoId: string,
       value: Parameters<NonNullable<WorkVerbDeps['recordWorkerReuse']>>[1]
-    ) => new NeoTodoSessionRepository(db()).write('recordWorkerReuse', todoId, value),
+    ) => todoSessions().write('recordWorkerReuse', todoId, value),
     reportUncertain: async (report: WorkSendUncertainty) => {
       const message = uncertainHandoffMessage(
         report,
         new NeoRepository(db()).defaultBinding()?.sessionId
       );
       if (!message.ok) throw new Error(message.error);
-      const outcome = await invokeOperation(
-        context.deps.sessionManager.getOperationRegistry(),
-        'message.send',
-        message.input,
-        { source: 'rpc' }
-      );
+      const outcome = await invoke('message.send', message.input, { source: 'rpc' });
       if (outcome.kind !== 'completed' || (outcome.value as { kind: string }).kind !== 'accepted')
         throw new Error(JSON.stringify(outcome));
     },
@@ -1400,8 +1332,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     }
     const to = sessionSender(from) ?? new NeoRepository(db()).defaultBinding()?.sessionId;
     if (!to) throw new Error('No originating Neo for the worker input report.');
-    const result = await invokeOperation(
-      context.deps.sessionManager.getOperationRegistry(),
+    const result = await invoke(
       'message.send',
       {
         to,
@@ -1422,11 +1353,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     after: number,
     cursor?: WorkTurnPage['nextCursor']
   ) => {
-    const desktopHistory = [
-      ...(existsSync(antigravityDesktopState) ? [antigravityDesktop] : []),
-      ...(existsSync(cursorState) ? [cursorDesktop] : []),
-    ];
-    for (const adapter of [...adapters, ...copilot(), ...desktopHistory]) {
+    for (const adapter of [...adapters, ...copilot(), ...desktopHistory()]) {
       const page = await adapter.readTurns?.(sessionId, around, before, after, cursor);
       if (page) return page;
     }
@@ -1448,12 +1375,11 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       sessions: context.deps.sessionManager,
       readBinding,
     }),
-    createPrepareSendOperation(
-      () => new NeoTodoSessionRepository(db()),
-      (id) => currentAdapters().find((adapter) => adapter.id === id)
+    createPrepareSendOperation(todoSessions, (id) =>
+      currentAdapters().find((adapter) => adapter.id === id)
     ),
     createWorkerReleaseOperation(
-      () => new NeoTodoSessionRepository(db()),
+      todoSessions,
       createOperationInvoker(() => context.deps.sessionManager.getOperationRegistry()),
       (id) => currentAdapters().find((adapter) => adapter.id === id)
     ),

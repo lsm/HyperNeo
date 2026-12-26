@@ -387,6 +387,27 @@ export function observeStatementExecution<T>(
   operation: 'get' | 'all' | 'run',
   invoke: () => T
 ): T {
+  return observeTimed(observer, descriptor, operation, invoke, (result) =>
+    operation === 'get'
+      ? { rowsReturned: result === null || result === undefined ? 0 : 1 }
+      : operation === 'all'
+        ? { rowsReturned: Array.isArray(result) ? result.length : 0 }
+        : {
+            rowsChanged:
+              typeof result === 'object' && result !== null && 'changes' in result
+                ? Number((result as { changes: number }).changes) || 0
+                : 0,
+          }
+  );
+}
+
+function observeTimed<T>(
+  observer: SQLiteQueryObserver,
+  descriptor: SQLiteQueryDescriptor,
+  operation: 'get' | 'all' | 'run' | 'exec' | 'transaction',
+  invoke: () => T,
+  rows?: (result: T) => { rowsReturned?: number; rowsChanged?: number }
+): T {
   const cpuStartedMs = threadCpuMs();
   const start = performance.now();
   try {
@@ -397,16 +418,7 @@ export function observeStatementExecution<T>(
       durationMs: performance.now() - start,
       cpuStartedMs,
       outcome: 'ok',
-      ...(operation === 'get'
-        ? { rowsReturned: result === null || result === undefined ? 0 : 1 }
-        : operation === 'all'
-          ? { rowsReturned: Array.isArray(result) ? result.length : 0 }
-          : {
-              rowsChanged:
-                typeof result === 'object' && result !== null && 'changes' in result
-                  ? Number((result as { changes: number }).changes) || 0
-                  : 0,
-            }),
+      ...rows?.(result),
     });
     return result;
   } catch (error) {
@@ -552,32 +564,7 @@ export function observeExecExecution<T>(
   invoke: () => T,
   operation: 'exec' | 'transaction' = 'exec'
 ): T {
-  const descriptor = createSQLiteQueryDescriptor(sql);
-  const cpuStartedMs = threadCpuMs();
-  const start = performance.now();
-  try {
-    const result = invoke();
-    observer.recordExecution({
-      descriptor,
-      operation,
-      durationMs: performance.now() - start,
-      cpuStartedMs,
-      outcome: 'ok',
-    });
-    return result;
-  } catch (error) {
-    if (isSqliteBusyError(error))
-      rememberBusyContext(error, { phase: operation, fingerprint: descriptor.fingerprint });
-    observer.recordExecution({
-      descriptor,
-      operation,
-      durationMs: performance.now() - start,
-      cpuStartedMs,
-      outcome: 'error',
-      busy: isSqliteBusyError(error),
-    });
-    throw error;
-  }
+  return observeTimed(observer, createSQLiteQueryDescriptor(sql), operation, invoke);
 }
 
 export function createObservedTransaction<A extends unknown[], R>(
