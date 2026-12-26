@@ -52,7 +52,7 @@ class CodingMergeSignoffRepository {
     facts: Extract<CodingDaemonMergeFacts, { ok: true }>,
     policy: CodingMergePolicy,
     preview?: { askId: string; files: ArtifactRef[] }
-  ): boolean | { askId: string } {
+  ): boolean | 'screenshots' | { askId: string; images: ReturnType<typeof signoffImages> } {
     const key = codingPrKey(url) ?? url;
     const scopes = new CodingTodoPrRepository(this.db).mergeCardReceipts(key, facts.head);
     if (!scopes.length || new Set(scopes.map(({ askId }) => askId)).size !== 1) return false;
@@ -67,13 +67,11 @@ class CodingMergeSignoffRepository {
     );
     if (plan !== 'open') return plan === 'waiting';
     if (missingScreenshots({ files: facts.files, labels: facts.labels })) {
-      if (!preview) return { askId: scopes[0].askId };
-      if (
-        preview.askId !== scopes[0].askId ||
-        preview.files.length < 2 ||
-        preview.files.length !== signoffImages(key, facts.body ?? '').length
-      )
-        return false;
+      const images = signoffImages(key, facts.body ?? '');
+      const labels = new Set(images.map(({ label }) => label));
+      if (!labels.has('Before') || !labels.has('After')) return 'screenshots';
+      if (!preview) return { askId: scopes[0].askId, images };
+      if (preview.askId !== scopes[0].askId || preview.files.length !== images.length) return false;
     }
     openDaemonCard(
       store,

@@ -490,7 +490,9 @@ export function createCodingDaemonMergeSweep(
         if (signoff === true) continue;
         const screenshots =
           signoff === 'screenshots' || (consented.ok && missingScreenshots(consented));
-        const request = `${candidate.url} Add before and after screenshots to the PR body as embedded images from this repository using /raw/ or /blob/ with a full commit SHA. The Merge card waits until both previews load.`;
+        const instructions =
+          'Embed images from this repository using /raw/ or /blob/ with a full commit SHA. Label the table columns or image alt text Before and After.';
+        const request = `${candidate.url} Add comparison screenshots to the PR body. ${instructions}`;
         if (screenshots) {
           const { owner: org, repo, number } = parsePrUrl(candidate.url)!;
           const { owner } = await events.routeLater({ repo: `${org}/${repo}`, number: +number });
@@ -512,7 +514,7 @@ export function createCodingDaemonMergeSweep(
           candidate,
           0,
           screenshots
-            ? `${candidate.url} ${signoffScreenshotReason} Use embedded /raw/ or /blob/ images from this repository at a full commit SHA.`
+            ? `${candidate.url} ${signoffScreenshotReason} ${instructions}`
             : `${candidate.url} requires human sign-off or a resolved merge policy; daemon merge is held.`
         );
         if (!notified) signoffHolds.delete(candidate.url);

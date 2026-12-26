@@ -6,6 +6,8 @@ with Playwright on NODE_PATH. Use only the synthetic GitHub stub.
 
 The Swift view change must leave zero cards with no image, one image or an
 unavailable second blob. Restore the second blob at the separate asset commit.
+With both blobs readable, check that two After labels, two Before labels and
+unrelated headings each leave zero cards. Restore the Before and After headings.
 Expect one card with both attachments on first read. Open Before at desktop
 width and After at phone width. Check that both decode and the Chinese Merge
 button records one answer. The GitHub log must contain only repository API

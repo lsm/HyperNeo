@@ -35,10 +35,8 @@ export async function askMergeSignoff(
 ) {
   const gateway = gatewayFor(db);
   const result = await gateway.call(codingMergeSignoffWrites, 'ask', url, facts, policy);
-  if (typeof result === 'boolean') return result;
-  const { askId } = result;
-  const images = signoffImages(url, facts.body ?? '');
-  if (images.length < 2) return 'screenshots';
+  if (typeof result !== 'object') return result;
+  const { askId, images } = result;
   const current = async () =>
     (await gateway.call(codingTodoPrReads, 'mergePreviewOwner', url, facts.head)) === askId;
   const files = await captureImages(db, askId, url, images, current);
