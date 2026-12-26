@@ -90,17 +90,15 @@ try {
     return { todo, inputs, told };
   };
 
-  const first = await edit('check passed, doer asked');
-  assert.match(first.value.reason, /^remaining_unreported:/);
-  assert.equal(first.inputs.length, 1);
-
-  const waiting = await sweep('no reply yet');
-  assert.equal(waiting.inputs.length, 1);
-
   const gateway = gatewayFor(db);
   const call = gateway.call.bind(gateway) as (...args: unknown[]) => Promise<unknown>;
+  let loseDelivery = false;
   let duringDelivery: (() => Promise<void>) | null = null;
   gateway.call = (async (...args: unknown[]) => {
+    if (args[0] === workerInputWrites && loseDelivery) {
+      loseDelivery = false;
+      return new Promise(() => {});
+    }
     const value = await call(...args);
     if (args[0] === workerInputWrites && duringDelivery) {
       const reply = duringDelivery;
@@ -109,19 +107,41 @@ try {
     }
     return value;
   }) as typeof gateway.call;
+
+  const clock = Date.now;
+  const frozen = clock();
+  Date.now = () => frozen;
+  loseDelivery = true;
+  const stopped = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
+  void stopped.todoRunner.checkNow(['lane'], () => {});
+  for (let wait = 0; loseDelivery && wait < 200; wait += 1) await new Promise((done) => setTimeout(done, 10));
+  assert.equal(loseDelivery, false, 'the first delivery was interrupted');
+  const restarted = await sweep('the daemon restarts before the question is delivered');
+  assert.equal(restarted.inputs.length, 1, 'the question is sent after the restart');
+
+  const first = await edit('check passed, doer asked');
+  assert.match(first.value.reason, /^remaining_unreported:/);
+  assert.equal(first.inputs.length, 1);
+
+  const waiting = await sweep('no reply yet');
+  assert.equal(waiting.inputs.length, 1);
+
   const unrelated = await invokeOperation(app.sessionManager.getOperationRegistry(), 'message.send', { to: owner, kind: 'done', text: 'Unrelated' }, { source: 'mcp', sessionId: 'stranger', role: 'direct_task_worker' });
   assert.equal(unrelated.kind, 'completed', JSON.stringify(unrelated));
   assert.equal((await sweep('another session replies done')).inputs.length, 1);
 
   await answer('All of it is done.');
-  duringDelivery = () => answer('Done, as I said.');
-  const again = await sweep('done reply without remaining; the next one arrives while the question is sent');
+  const again = await sweep('done reply without remaining');
   assert.equal(again.inputs.length, 2, 'the doer is asked again');
   assert.match(again.inputs[1].message, /had no remaining/);
-  assert.equal(duringDelivery, null);
+  const open = await sweep('the second question is open, asked in the same millisecond');
+  assert.equal(open.todo.state, 'doing', 'the first reply does not answer the second question');
+  assert.equal(open.inputs.length, 2);
+  Date.now = clock;
 
+  await answer('Done, as I said.');
   const stuck = await sweep('second done reply without remaining');
-  assert.equal(stuck.todo.state, 'blocked', 'a reply that arrived during delivery counts');
+  assert.equal(stuck.todo.state, 'blocked');
   assert.match(stuck.todo.blockedReason ?? '', /^remaining_unanswered:/);
   assert.equal(stuck.inputs.length, 2);
   assert(stuck.told > 0, 'Neo is told');
@@ -138,7 +158,7 @@ try {
   const done = await sweep('the answer sent during delivery closes the todo');
   assert.equal(done.todo.state, 'done');
   assert.equal(done.todo.report, 'Merged 2 PRs.');
-  console.log('PASS: another session ignored; replies sent during delivery counted; blocked and told Neo once; questions=3');
+  console.log('PASS: interrupted question resent; another session ignored; same-millisecond retry kept apart; reply during delivery counted; blocked and told Neo once; questions=3');
 } catch (error) {
   observed.push({ error: String(error) });
   throw error;

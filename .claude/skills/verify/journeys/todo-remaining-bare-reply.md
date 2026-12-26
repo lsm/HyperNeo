@@ -11,10 +11,11 @@ The helper starts an isolated daemon with one doing todo whose evidence check pa
 and whose doer is a local session. After the daemon asks what remains, the doer
 answers through the `report` tool with `kind: done` and no `remaining`:
 
+- a question interrupted by a restart before delivery is sent again;
 - another session's `done` changes nothing;
-- the next check asks once more and says the reply had no `remaining`;
-- a second such reply, even one sent while the question is still being delivered,
-  blocks the todo with `remaining_unanswered` and tells Neo once;
+- the next check asks once more and says the reply had no `remaining`, and the first
+  reply does not count against that second question, even in the same millisecond;
+- a second such reply blocks the todo with `remaining_unanswered` and tells Neo once;
 - a later answer with `remaining` still continues or closes the todo, also when it
   arrives during delivery, and the todo keeps its result.
 
