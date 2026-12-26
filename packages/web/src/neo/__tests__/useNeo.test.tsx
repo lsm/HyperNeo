@@ -228,6 +228,7 @@ describe('useNeo question actions', () => {
             <button onClick={() => void neo.answerQuestion('q1', 'yes')}>Answer</button>
           )}
           <button disabled={!!neo.busyWork}>Next card</button>
+          {neo.acceptedAnswers.has('q1') && <p>Answered</p>}
           {neo.error && <p role="alert">{neo.error}</p>}
         </>
       );
@@ -239,10 +240,12 @@ describe('useNeo question actions', () => {
       expect(request.mock.calls.some(([, call]) => call.name === 'neo.snapshot')).toBe(true)
     );
     expect(screen.getByText('Next card').hasAttribute('disabled')).toBe(false);
+    expect(screen.getByText('Answered')).toBeTruthy();
     refresh.reject(new Error('Refresh failed'));
     expect((await screen.findByRole('alert')).textContent).toBe('Refresh failed');
     await act(async () => void fireEvent.click(answer));
     expect(submissions).toBe(1);
+    expect(screen.getByText('Answered')).toBeTruthy();
   });
 
   it('keeps a refused answer out of the connection alert and tells the human it failed', async () => {
@@ -271,6 +274,10 @@ describe('useNeo question actions', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Merge' }));
     expect(await screen.findByText('That change did not go through.')).toBeTruthy();
     expect(screen.queryByText(/merge_card_scope_conflict/)).toBeNull();
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Merge' })));
+    expect(
+      request.mock.calls.filter(([, call]) => call.name === 'neo.question.answer')
+    ).toHaveLength(2);
     expect(screen.queryByRole('alert', { name: 'Connection' })).toBeNull();
   });
 });

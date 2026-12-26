@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useSignal } from '@preact/signals';
 import { generateUUID } from '@hyperneo/shared';
 import type {
   NeoResult,
@@ -7,7 +8,7 @@ import type {
   NeoWorkingSession,
 } from '@hyperneo/shared/types/neo-snapshot';
 import type { CardAnswer } from './NeoAskTodos.tsx';
-import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import type { NeoQuestionAnswer, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { MatterEntry } from './matter-client.ts';
 import { connectionManager } from '../lib/connection-manager.ts';
 import { t } from '../lib/i18n/index.ts';
@@ -47,7 +48,8 @@ export function useNeo() {
   useEffect(() => keepNeoVoiceSends((ask) => ask.state !== 'accepted'), []);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [error, setError] = useState('');
-  const [busyWork, setBusyWork] = useState<string | null>(null);
+  const busyWork = useSignal<string | null>(null);
+  const acceptedAnswers = useSignal(new Map<string, NeoQuestionAnswer>());
   const [attempt, setAttempt] = useState(0);
   const generation = useRef(0);
   const refreshGeneration = useRef(0);
@@ -160,8 +162,8 @@ export function useNeo() {
   );
 
   async function settleAsk(askId: string, status: 'done' | 'dropped') {
-    if (busyWork) return;
-    setBusyWork(askId);
+    if (busyWork.peek()) return;
+    busyWork.value = askId;
     setError('');
     try {
       const hub = await connectionManager.getHub();
@@ -189,7 +191,7 @@ export function useNeo() {
       }
       await refresh();
     } finally {
-      if (alive.current) setBusyWork(null);
+      if (alive.current) busyWork.value = null;
     }
   }
 
@@ -271,21 +273,31 @@ export function useNeo() {
     input: object,
     failure: string
   ) {
-    if (busyWork) return;
-    setBusyWork(questionId);
+    if (busyWork.peek() || acceptedAnswers.peek().has(questionId)) return;
+    busyWork.value = questionId;
     setError('');
     try {
       const hub = await connectionManager.getHub();
-      const result = await invokeOperation<NeoResult<{ ok: true }>>(hub, operation, input);
+      const result = await invokeOperation<
+        NeoResult<{ ok: true; question: { answer: NeoQuestionAnswer | null } }>
+      >(hub, operation, input);
       if (!result.ok) {
         if (alive.current) toast.info(t('todo.controlFailed'));
         return;
       }
-      await refresh();
+      if (operation === 'neo.question.answer') {
+        const answer = result.question.answer;
+        if (answer !== null)
+          acceptedAnswers.value = new Map(acceptedAnswers.peek()).set(questionId, answer);
+        void refresh().catch((cause) => {
+          if (alive.current)
+            setError(cause instanceof Error ? cause.message : 'Could not refresh Neo.');
+        });
+      } else await refresh();
     } catch (cause) {
       if (alive.current) setError(cause instanceof Error ? cause.message : failure);
     } finally {
-      if (alive.current) setBusyWork(null);
+      if (alive.current) busyWork.value = null;
     }
   }
 
@@ -317,7 +329,8 @@ export function useNeo() {
     sessionId,
     error,
     setError,
-    busyWork,
+    busyWork: busyWork.value,
+    acceptedAnswers: acceptedAnswers.value,
     open,
     refresh,
     settleAsk,

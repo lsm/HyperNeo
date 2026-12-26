@@ -33,7 +33,7 @@ import { connectionState, reconnectAttemptCount } from '../lib/state.ts';
 import { toast } from '../lib/toast.ts';
 import { readNeoAskImages } from './conversation-ask-client.ts';
 import { NeoTopicChips } from './NeoTopicChips.tsx';
-import { NeoAskTodos, QuestionBox } from './NeoAskTodos.tsx';
+import { AcceptedAnswers, NeoAskTodos, QuestionBox } from './NeoAskTodos.tsx';
 import { NeoHumanQueue, type NeoInboxTab, neoHumanQueueHolds } from './NeoHumanQueue.tsx';
 import { NeoWorkSearch, NeoWorkSearchButton, WORK_SEARCH_TRIGGER } from './NeoWorkSearch.tsx';
 import { type MatterSearchHit, useNeoWorkSearch } from './useNeoWorkSearch.ts';
@@ -272,11 +272,12 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
         ...queue,
         items: queue.items.filter(
           (item) =>
-            !item.askId || !goals.has(item.askId) || item.step === 'you' || item.step === 'held'
+            !('questionId' in item && neo.acceptedAnswers?.has(item.questionId)) &&
+            (!item.askId || !goals.has(item.askId) || item.step === 'you' || item.step === 'held')
         ),
       }
     );
-  }, [view?.humanQueue, view?.todoAsks]);
+  }, [view?.humanQueue, view?.todoAsks, neo.acceptedAnswers]);
   const modelHold = shownModelHold(view?.working ?? []);
   const publicConversation =
     neo.viewPublicConversation?.conversationId || publicationConversationId(neo.sessionId)
@@ -1008,7 +1009,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
   useNeoApprovalBanner(view?.todoAsks, view?.standaloneQuestions, ({ askId, questionId }) =>
     askId ? openWork(`neo-ref-question-${questionId}`) : openStandaloneQuestion(questionId)
   );
-  return (
+  const content = (
     <div
       ref={shell}
       style={{
@@ -1779,4 +1780,5 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
       />
     </div>
   );
+  return <AcceptedAnswers.Provider value={neo.acceptedAnswers}>{content}</AcceptedAnswers.Provider>;
 }

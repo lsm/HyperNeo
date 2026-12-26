@@ -13,7 +13,8 @@ import { withBrowserHelpers } from '@hyperneo/shared/types/neo-desktop-apps';
 import { workerEngine } from '@hyperneo/shared/types/worker-identity';
 import { useSignal } from '@preact/signals';
 import { memo } from 'preact/compat';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { createContext } from 'preact';
+import { useContext, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { ArtifactCards } from '../components/artifacts/ArtifactCards.tsx';
 import { FileReferenceCards } from '../components/artifacts/FileReferenceCards.tsx';
 import MarkdownRenderer from '../components/chat/MarkdownRenderer.tsx';
@@ -777,6 +778,8 @@ const desktopProposal = (question: NeoQuestionEntry) =>
   question.kind === 'yesno' &&
   !!question.textCodes?.some(({ code }) => /^question\.proposal\w*Apps$/.test(code));
 
+export const AcceptedAnswers = createContext<ReadonlyMap<string, NeoQuestionAnswer>>(new Map());
+
 export function QuestionBox({
   question: stored,
   disabled,
@@ -817,6 +820,14 @@ export function QuestionBox({
     }
   };
   const [picked, setPicked] = useState<string[]>([]);
+  const answer = useContext(AcceptedAnswers)?.get(question.id);
+  if (answer !== undefined)
+    return (
+      <p role="status" class="mt-3 break-words text-sm text-fg-muted">
+        {t('ask.answered')} ·{' '}
+        {neoQuestionAnswerLabel({ ...question, answer, answeredBy: 'button' }, [])}
+      </p>
+    );
   const desktop = desktopProposal(stored);
   const toggle = (value: string, on: boolean) =>
     setPicked((current) => (on ? [...current, value] : current.filter((item) => item !== value)));
