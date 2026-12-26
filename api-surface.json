@@ -16018,6 +16018,7 @@
                   "markdown",
                   "html",
                   "image",
+                  "audio",
                   "video"
                 ],
                 "type": "string"
@@ -16049,6 +16050,8 @@
                   "image/jpeg",
                   "image/gif",
                   "image/webp",
+                  "audio/mp4",
+                  "audio/wav",
                   "video/mp4",
                   "video/quicktime"
                 ],

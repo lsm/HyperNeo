@@ -13,7 +13,8 @@ import {
 } from '../../lib/artifact-preview-store.ts';
 import { t } from '../../lib/i18n/index.ts';
 import { type GalleryPhoto, PhotoLightbox } from '../PhotoLightbox.tsx';
-import { galleryPage, watchLiveFile } from '../../lib/live-file-client.ts';
+import { ArtifactVideo } from './ArtifactVideo.tsx';
+import { galleryPage, readLiveFile, watchLiveFile } from '../../lib/live-file-client.ts';
 import { fileRow } from '../../lib/file-row.ts';
 import { connectionManager } from '../../lib/connection-manager.ts';
 import { connectionState, systemState } from '../../lib/state.ts';
@@ -41,6 +42,73 @@ const fileReferences = (superpipe({})('public-file-reference-cards') as Pipeline
   .end('files') as (
   texts: readonly string[]
 ) => Extract<PreviewReferenceCandidate, { kind: 'local' }>[];
+
+function InlinePlayer({
+  hub,
+  target,
+  title,
+  preview,
+}: {
+  hub: MessageHub;
+  target: Parameters<typeof readLiveFile>[1];
+  title: string;
+  preview: () => void;
+}) {
+  const [state, setState] = useState<Blob | 'loading' | 'failed'>();
+  const active = useRef<AbortController | null>(null);
+  useEffect(() => () => active.current?.abort(), []);
+  async function load() {
+    const controller = new AbortController();
+    active.current = controller;
+    setState('loading');
+    try {
+      const file = await readLiveFile(hub, target, controller.signal);
+      if (!controller.signal.aborted)
+        setState(file.kind === 'audio' || file.kind === 'video' ? file.blob : 'failed');
+    } catch {
+      if (!controller.signal.aborted) setState('failed');
+    }
+  }
+  return (
+    <li class="col-span-full min-w-0 rounded-[10px] border border-line bg-surface px-3 py-2 text-sm">
+      <div class="flex items-center gap-3">
+        {state instanceof Blob ? (
+          <span class="min-w-0 flex-1 truncate">{title}</span>
+        ) : (
+          <button
+            type="button"
+            class="flex min-w-0 flex-1 items-center gap-2 text-fg"
+            disabled={state === 'loading'}
+            onClick={load}
+          >
+            <span aria-hidden="true" class="text-accent">
+              ▶
+            </span>
+            <span class="truncate">{title}</span>
+            {state === 'loading'
+              ? t('artifact.loading')
+              : state === 'failed'
+                ? t('artifact.checkAgain')
+                : null}
+          </button>
+        )}
+        <button
+          type="button"
+          class="shrink-0 text-accent"
+          aria-label={t('artifact.openCurrentNamed', { name: title })}
+          onClick={preview}
+        >
+          {t('artifact.openPreview')}
+        </button>
+      </div>
+      {state instanceof Blob && (
+        <div class="mt-2">
+          <ArtifactVideo blob={state} title={title} />
+        </div>
+      )}
+    </li>
+  );
+}
 
 function FileCard({
   reference,
@@ -99,6 +167,17 @@ function FileCard({
     } else if (row.tap !== 'open') return;
     if (media) openGallery(media.id);
     else openArtifactPreview({ ...target }, title);
+  }
+  if (
+    hub &&
+    source.kind === 'publication' &&
+    typeof check === 'object' &&
+    'ready' in check &&
+    (check.kind === 'audio' || check.kind === 'video')
+  ) {
+    return (
+      <InlinePlayer key={check.version} hub={hub} target={target} title={title} preview={tap} />
+    );
   }
   return (
     <li class={thumbnail ? 'min-w-0' : 'col-span-full'}>

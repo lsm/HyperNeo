@@ -57,10 +57,13 @@ try {
     const page = await context.newPage();
     lastPage = page;
     let byteReads = 0;
+    let contentReads = 0;
     page.on('websocket', (socket) =>
       socket.on('framesent', ({ payload }) => {
         try {
           const message = JSON.parse(String(payload));
+          if (message.data?.name === 'file.reference.read' && message.data.input.maxBytes !== 0)
+            contentReads++;
           if (
             message.type === 'REQ' &&
             message.method === 'operation.invoke' &&
@@ -77,6 +80,37 @@ try {
         path: join(run, 'evidence', `${name}-${width}.png`),
       });
     };
+    if (process.argv.includes('--inline')) {
+      await page.goto(base + '/neo');
+      await page.getByText('Media samples:', { exact: false }).first().waitFor();
+      const cards = page.locator('li button').filter({ hasText: /(?:sample|movie)[.]/ });
+      await cards.first().waitFor();
+      await page.getByText('Open preview', { exact: true }).first().waitFor();
+      await shot('chat');
+      assert.equal(await cards.count(), 3);
+      assert.equal(contentReads, 0);
+      const movie = paths[0].split('/').at(-1);
+      for (const name of ['sample.wav', 'sample.m4a', movie]) {
+        const card = cards.filter({ hasText: name }).first();
+        const item = page.locator('li').filter({ hasText: name }).last();
+        await card.click();
+        const player = item.locator(name === movie ? 'video' : 'audio');
+        await player.waitFor();
+        assert(await player.evaluate(async (el) => {
+          if (!el.controls || !el.paused || !el.src.startsWith('blob:')) return false;
+          el.muted = true;
+          await el.play();
+          el.currentTime = 2;
+          await new Promise(resolve => el.addEventListener('seeked', resolve, { once: true }));
+          el.pause();
+          return el.currentTime >= 2 && (el.tagName !== 'VIDEO' || el.videoWidth > 0);
+        }));
+        evidence.states.push({ width, name, played: true });
+      }
+      await shot('inline');
+      await context.close();
+      continue;
+    }
     const play = async () => {
       const video = page.locator('video');
       await video.waitFor();

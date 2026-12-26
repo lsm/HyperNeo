@@ -6,7 +6,8 @@ import { promisify } from 'node:util';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import {
-  matchingVideoType,
+  audioExtension,
+  matchingLiveMediaType,
   VIDEO_HEADER_BYTES,
   videoExtension,
 } from '@hyperneo/shared/types/video-container';
@@ -128,17 +129,17 @@ export function createLiveFileRead(
     }
     return content;
   }
-  async function video(fd: number, size: number, extension: string, input: Input) {
+  async function media(fd: number, size: number, extension: string, input: Input) {
     const header = await range(fd, 0, Math.min(size, VIDEO_HEADER_BYTES));
     if (!header) return { reason: 'file_changed' };
-    const mediaType = matchingVideoType(header, extension);
+    const mediaType = matchingLiveMediaType(header, extension);
     if (!mediaType) return { reason: 'unsupported_type' };
     if (input.offset > size) return { reason: 'invalid_offset' };
     const chunk = await range(fd, input.offset, Math.min(input.maxBytes, size - input.offset));
     if (!chunk) return { reason: 'file_changed' };
     return {
       value: {
-        kind: 'video' as const,
+        kind: mediaType.startsWith('audio/') ? ('audio' as const) : ('video' as const),
         mediaType,
         byteLength: size,
         nextOffset: input.offset + chunk.length,
@@ -166,8 +167,8 @@ export function createLiveFileRead(
         const version = fileVersion(initial);
         if (input.version && input.version !== version) return refusal('file_changed');
         if (size > limit) return refusal('size_limit');
-        if (videoExtension(extension)) {
-          const prepared = await video(fd, size, extension, input);
+        if (videoExtension(extension) || audioExtension(extension)) {
+          const prepared = await media(fd, size, extension, input);
           if (fileVersion(await statDescriptor(fd, { bigint: true })) !== version)
             return refusal('file_changed');
           return 'reason' in prepared
@@ -227,7 +228,7 @@ export function createLiveFileRead(
   return defineOperation({
     name: 'file.reference.read',
     description:
-      'Paired-human current text/Markdown, sanitized HTML, raster image or video read from an exact reference in a readable stored source. No registration or copy. Successful reads include the owning daemon’s absolute path for ordinary question text. Returns at most 256 KiB decoded bytes from text/HTML of at most 2 MiB, raster images of at most 32 MiB/16 million pixels or MP4/modern QuickTime video of at most 16 MiB. Video reads take the media type from a bounded container header, not the extension, and read the requested range through the same anchored descriptor. HTML is sanitized before chunking and must render in an opaque-origin sandbox, without scripts or automatic external assets. Request maxBytes 0 at offset 0 to check metadata with empty data. Continue with nextOffset and version. Reopen without version for current content. A changed version requires discarding partial bytes and reopening.',
+      'Paired-human current text/Markdown, sanitized HTML, raster image, audio or video read from an exact reference in a readable stored source. No registration or copy. Successful reads include the owning daemon’s absolute path for ordinary question text. Returns at most 256 KiB decoded bytes from text/HTML of at most 2 MiB, raster images of at most 32 MiB/16 million pixels, WAV/M4A audio of at most 64 MiB or MP4/modern QuickTime video of at most 100 MiB. Media reads take the media type from a bounded container header, not the extension, and read the requested range through the same anchored descriptor. HTML is sanitized before chunking and must render in an opaque-origin sandbox, without scripts or automatic external assets. Request maxBytes 0 at offset 0 to check metadata with empty data. Continue with nextOffset and version. Reopen without version for current content. A changed version requires discarding partial bytes and reopening.',
     inputSchema,
     resultSchema: z.union([
       z.strictObject({
@@ -249,13 +250,15 @@ export function createLiveFileRead(
       z.strictObject({
         accepted: z.literal(true),
         path: z.string(),
-        kind: z.enum(['text', 'markdown', 'html', 'image', 'video']),
+        kind: z.enum(['text', 'markdown', 'html', 'image', 'audio', 'video']),
         mediaType: z
           .enum([
             'image/png',
             'image/jpeg',
             'image/gif',
             'image/webp',
+            'audio/mp4',
+            'audio/wav',
             'video/mp4',
             'video/quicktime',
           ])

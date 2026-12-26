@@ -2,13 +2,14 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { t } from '../../lib/i18n/index.ts';
 
 export function ArtifactVideo({ blob, title }: { blob: Blob; title: string }) {
-  const video = useRef<HTMLVideoElement>(null);
+  const Player = blob.type.startsWith('audio/') ? 'audio' : 'video';
+  const player = useRef<HTMLMediaElement | null>(null);
   const [source, setSource] = useState<{ blob: Blob; url: string }>();
   const [failed, setFailed] = useState<string>();
   const url = source?.blob === blob ? source.url : undefined;
   useLayoutEffect(() => {
     const next = URL.createObjectURL(blob);
-    const element = video.current;
+    const element = player.current;
     setSource({ blob, url: next });
     return () => {
       element?.pause();
@@ -19,11 +20,13 @@ export function ArtifactVideo({ blob, title }: { blob: Blob; title: string }) {
   }, [blob]);
   return url && failed === url ? (
     <p role="status" class="text-sm text-fg-muted">
-      {t('artifact.videoError')}
+      {t(Player === 'audio' ? 'artifact.rowUnavailable' : 'artifact.videoError')}
     </p>
   ) : (
-    <video
-      ref={video}
+    <Player
+      ref={(element: HTMLMediaElement | null) => {
+        player.current = element;
+      }}
       src={url}
       aria-label={title}
       controls

@@ -127,6 +127,7 @@ For assistant and Neo photos, check [both message galleries](journeys/web-assist
 For session photos and Read images, check [one paged row](journeys/web-session-photo-row.md).
 For relay-only session media, follow [Read images and video uploads](journeys/relay-session-media.md).
 For web conversation media tiles, check [media-list tiles](journeys/web-conversation-media-6b.md).
+For playback in Neo replies, check [inline audio and video](journeys/neo-reply-playback.md).
 
 For phone Open on a Claude Desktop session, check [direct remote links](journeys/claude-phone-open.md).
 
