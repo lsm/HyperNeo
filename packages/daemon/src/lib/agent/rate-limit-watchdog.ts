@@ -192,9 +192,7 @@ export class RateLimitWatchdog {
     this.exhaustedRetryCycles =
       Number.isSafeInteger(exhaustedCycles) && exhaustedCycles >= 0 ? exhaustedCycles : 0;
     this.persistedExpiryCallback = onPersistedExpiry ?? null;
-    this.cooldownTimer = setTimeout(() => {
-      this.cooldownTimer = null;
-      this.currentRetryAt = null;
+    this.armCooldownTimer(remaining, () => {
       this.persistedCooldownArm = false;
       this.persistedEpisodeMessageUuid = null;
       this.retryFiredForEpisode = true;
@@ -202,7 +200,15 @@ export class RateLimitWatchdog {
       this.persistedExpiryCallback = null;
       expiry?.();
       this.notifyResume();
-    }, remaining);
+    });
+  }
+
+  private armCooldownTimer(delayMs: number, onElapsed: () => void): void {
+    this.cooldownTimer = setTimeout(() => {
+      this.cooldownTimer = null;
+      this.currentRetryAt = null;
+      onElapsed();
+    }, delayMs);
     if (
       this.cooldownTimer &&
       typeof this.cooldownTimer === 'object' &&
@@ -223,6 +229,28 @@ export class RateLimitWatchdog {
   private hold(): { reason: RateLimitHoldReason; since: number } {
     this.holdSince ??= Date.now();
     return { reason: this.lastHint?.hold ?? 'limit', since: this.holdSince };
+  }
+
+  private cooldownState(retryAt: number, extra: { retryCount?: number; manualRetry?: true } = {}) {
+    return {
+      retryCount: this.retryCount,
+      maxRetries: this.config.maxAutoRetries,
+      retryAt,
+      messageId: this.lastUserMessage?.uuid,
+      exhaustedCycles: this.exhaustedRetryCycles,
+      ...extra,
+      ...this.hold(),
+    };
+  }
+
+  private retireSupersededPause(): void {
+    if (
+      this.activePauseQueryGeneration === undefined ||
+      this.activePauseQueryGeneration === this.cooldownQueryGeneration
+    ) {
+      this.notifyResume();
+      this.activePauseQueryGeneration = undefined;
+    }
   }
 
   private querySuperseded(queryGeneration?: number): boolean {
@@ -520,17 +548,7 @@ export class RateLimitWatchdog {
           rollbackHintAndKind();
           if (this.cooldownTimer === timerAtFire && this.currentRetryAt !== null) {
             await this.stateManager
-              .setRateLimitCooldown(
-                {
-                  retryCount: this.retryCount,
-                  maxRetries: this.config.maxAutoRetries,
-                  retryAt: this.currentRetryAt,
-                  messageId: this.lastUserMessage?.uuid,
-                  exhaustedCycles: this.exhaustedRetryCycles,
-                  ...this.hold(),
-                },
-                queryGeneration
-              )
+              .setRateLimitCooldown(this.cooldownState(this.currentRetryAt), queryGeneration)
               .catch(() => {});
           }
         }
@@ -562,14 +580,7 @@ export class RateLimitWatchdog {
 
     const timerAtEntry = this.cooldownTimer;
     await this.stateManager.setRateLimitCooldown(
-      {
-        retryCount: displayRetryCount ?? this.retryCount,
-        maxRetries: this.config.maxAutoRetries,
-        retryAt,
-        messageId: this.lastUserMessage?.uuid,
-        exhaustedCycles: this.exhaustedRetryCycles,
-        ...this.hold(),
-      },
+      this.cooldownState(retryAt, { retryCount: displayRetryCount ?? this.retryCount }),
       queryGeneration
     );
 
@@ -601,23 +612,13 @@ export class RateLimitWatchdog {
     this.persistedEpisodeMessageUuid = null;
     this.persistedExpiryCallback = null;
     this.cooldownQueryGeneration = queryGeneration;
-    this.cooldownTimer = setTimeout(() => {
-      this.cooldownTimer = null;
-      this.currentRetryAt = null;
+    this.armCooldownTimer(decision.delayMs, () => {
       this.logger.info(
         `Cooldown elapsed; firing retry (step ${this.retryCount}/${this.config.maxAutoRetries}).`
       );
       void runLagPhase('timer:rate_limit_retry', () => this.fireCooldownRetry(errorMessage));
-    }, decision.delayMs);
+    });
     this.currentRetryAt = decision.retryAtMs;
-
-    if (
-      this.cooldownTimer &&
-      typeof this.cooldownTimer === 'object' &&
-      'unref' in this.cooldownTimer
-    ) {
-      this.cooldownTimer.unref();
-    }
     return true;
   }
 
@@ -627,13 +628,7 @@ export class RateLimitWatchdog {
         'Cooldown retry aborted at fire time: the originating query was superseded. ' +
           'Retiring its published pause.'
       );
-      if (
-        this.activePauseQueryGeneration === undefined ||
-        this.activePauseQueryGeneration === this.cooldownQueryGeneration
-      ) {
-        this.notifyResume();
-        this.activePauseQueryGeneration = undefined;
-      }
+      this.retireSupersededPause();
       return;
     }
     const entryGeneration = this.generation;
@@ -686,13 +681,7 @@ export class RateLimitWatchdog {
       this.logger.info(
         'Cooldown retry failed but the originating query was superseded; retiring its pause.'
       );
-      if (
-        this.activePauseQueryGeneration === undefined ||
-        this.activePauseQueryGeneration === this.cooldownQueryGeneration
-      ) {
-        this.notifyResume();
-        this.activePauseQueryGeneration = undefined;
-      }
+      this.retireSupersededPause();
       return;
     }
 
@@ -705,15 +694,7 @@ export class RateLimitWatchdog {
       this.startupExhausted = true;
       await this.stateManager
         .setRateLimitCooldown(
-          {
-            retryCount: this.retryCount,
-            maxRetries: this.config.maxAutoRetries,
-            retryAt: Date.now(),
-            messageId: this.lastUserMessage?.uuid,
-            exhaustedCycles: this.exhaustedRetryCycles,
-            manualRetry: true,
-            ...this.hold(),
-          },
+          this.cooldownState(Date.now(), { manualRetry: true }),
           queryGeneration
         )
         .catch((err: unknown) =>
@@ -726,14 +707,7 @@ export class RateLimitWatchdog {
     );
     try {
       await this.stateManager.setRateLimitCooldown(
-        {
-          retryCount: this.retryCount,
-          maxRetries: this.config.maxAutoRetries,
-          retryAt: Date.now() + STARTUP_RETRY_DELAY_MS,
-          messageId: this.lastUserMessage?.uuid,
-          exhaustedCycles: this.exhaustedRetryCycles,
-          ...this.hold(),
-        },
+        this.cooldownState(Date.now() + STARTUP_RETRY_DELAY_MS),
         queryGeneration
       );
     } catch (err) {
@@ -752,19 +726,10 @@ export class RateLimitWatchdog {
       );
       return;
     }
-    this.cooldownTimer = setTimeout(() => {
-      this.cooldownTimer = null;
-      this.currentRetryAt = null;
+    this.armCooldownTimer(STARTUP_RETRY_DELAY_MS, () => {
       void runLagPhase('timer:rate_limit_retry', () => this.fireCooldownRetry(errorMessage));
-    }, STARTUP_RETRY_DELAY_MS);
+    });
     this.currentRetryAt = Date.now() + STARTUP_RETRY_DELAY_MS;
-    if (
-      this.cooldownTimer &&
-      typeof this.cooldownTimer === 'object' &&
-      'unref' in this.cooldownTimer
-    ) {
-      this.cooldownTimer.unref();
-    }
   }
 
   private async fireImmediateFallback(
@@ -849,15 +814,7 @@ export class RateLimitWatchdog {
             );
             this.limitKind = this.lastHint.kind ?? 'usage_limit';
             await this.stateManager.setRateLimitCooldown(
-              {
-                retryCount: this.retryCount,
-                maxRetries: this.config.maxAutoRetries,
-                retryAt: Date.now(),
-                messageId: this.lastUserMessage?.uuid,
-                exhaustedCycles: this.exhaustedRetryCycles,
-                manualRetry: true,
-                ...this.hold(),
-              },
+              this.cooldownState(Date.now(), { manualRetry: true }),
               queryGeneration
             );
             if (episodeGeneration !== this.generation || this.querySuperseded(queryGeneration)) {
@@ -952,25 +909,11 @@ export class RateLimitWatchdog {
   ): Promise<void> {
     if (this.cooldownTimer !== null && this.currentRetryAt !== null) {
       if (this.currentRetryAt === staleRetryAtMs) return;
-      await this.stateManager.setRateLimitCooldown({
-        retryCount: this.retryCount,
-        maxRetries: this.config.maxAutoRetries,
-        retryAt: this.currentRetryAt,
-        messageId: this.lastUserMessage?.uuid,
-        exhaustedCycles: this.exhaustedRetryCycles,
-        ...this.hold(),
-      });
+      await this.stateManager.setRateLimitCooldown(this.cooldownState(this.currentRetryAt));
       return;
     }
     if (episodeGeneration === this.generation) {
-      await this.stateManager.setRateLimitCooldown({
-        retryCount: this.retryCount,
-        maxRetries: this.config.maxAutoRetries,
-        retryAt: Date.now(),
-        messageId: this.lastUserMessage?.uuid,
-        exhaustedCycles: this.exhaustedRetryCycles,
-        ...this.hold(),
-      });
+      await this.stateManager.setRateLimitCooldown(this.cooldownState(Date.now()));
     }
   }
 
