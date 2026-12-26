@@ -56,7 +56,6 @@ const app = await createDaemonApp({
   config: {
     ...getConfig({ port: Number(port), host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') }),
     disableWorktrees: true,
-    disableGoalProcessing: true,
   },
   verbose: false,
 });

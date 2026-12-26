@@ -613,9 +613,7 @@ For in-process helpers, `disableWorktrees` belongs inside the `config` supplied
 to `createDaemonApp`, not among the app options. Build it as
 `{ ...getConfig(overrides), disableWorktrees: true }`; `getConfig` does not accept
 that field as an override. Verify it through session.create
-in a disposable Git repository when worktree isolation matters. The parsed
-`disableGoalProcessing` field currently has no runtime consumer; it is not an
-isolation control. Metadata-only helpers that do not exercise jobs must await
+in a disposable Git repository when worktree isolation matters. Metadata-only helpers that do not exercise jobs must await
 `app.jobProcessor.stop()` before seeding fixtures, and use the fresh synthetic DB
 without saved goal work. Job journeys explicitly start the processor they test.
 
