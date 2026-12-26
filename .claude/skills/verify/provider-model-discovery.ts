@@ -34,6 +34,8 @@ const typedKey = 'synthetic-typed-key';
 const observed: string[] = [];
 let successBody: unknown;
 let tenantChallenges = 0;
+let challengeSignal: AbortSignal | undefined;
+let independentTimeouts = 0;
 let requests: { url: string; keySent: boolean }[] = [];
 let listedModel = '';
 const loopbackFetch = globalThis.fetch;
@@ -45,9 +47,13 @@ globalThis.fetch = Object.assign(
     if (url === 'https://custom-proof.example/v1/models') {
       if (headers.get('x-tenant') !== 'proof') return new Response(null, { status: 403 });
       if (!headers.has('x-api-key')) {
+        assert(init?.signal);
+        challengeSignal = init.signal;
         tenantChallenges++;
         return new Response(null, { status: 401 });
       }
+      assert(init?.signal);
+      if (init.signal !== challengeSignal) independentTimeouts++;
     }
     if (headers.get('x-api-key') === typedKey || headers.get('authorization') === `Bearer ${typedKey}`) {
       observed.push(url);
@@ -204,6 +210,7 @@ async function checkTypedKeys(call: (method: string, data: unknown) => Promise<u
     results[providerId] = outcomes;
   }
   assert.equal(tenantChallenges, modes.length + 1);
+  assert.equal(independentTimeouts, tenantChallenges, 'key request reused the challenge timeout');
   const listAfter = await call('providers.list', {});
   const authAfter = await auth();
   assert.deepEqual(listAfter, listBefore, 'key checks changed provider records');

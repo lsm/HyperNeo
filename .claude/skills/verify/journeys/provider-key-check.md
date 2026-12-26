@@ -11,7 +11,8 @@ Inspect `provider-key-check.json` for six fresh requests per provider across
 nine built-ins and one custom HTTPS endpoint. Confirm acceptance, refusals
 for 401 and 403, unknown for 500 and timeout, then a fresh acceptance.
 The custom endpoint requires the configured tenant header on both the
-anonymous challenge and the request carrying the typed key.
+anonymous challenge and the request carrying the typed key. Each request
+gets its own timeout signal.
 Provider records and auth status must stay unchanged.
 
 After two reads through Settings' model list RPC, the daemon has a warm cache.
