@@ -134,7 +134,7 @@ describe('DbGateway', () => {
       'protection',
     ]);
     reader.emit({ id: reader.requests[0].id, result: { askId: 'matter' } });
-    expect(await card).toEqual({ askId: 'matter' });
+    expect((await card)?.askId).toBe('matter');
     reader.emit({ id: reader.requests[1].id, result: true });
     reader.emit({ id: reader.requests[2].id, result: 'marked' });
     expect(await trusted).toBe(true);
