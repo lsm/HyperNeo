@@ -34,6 +34,7 @@ import { Logger } from '../logger.js';
 import { PROVIDER_MODEL_LOAD_TIMEOUT_MS } from './discovery-refresh-pipeline.js';
 import { usageWindowsFromControl } from './anthropic-usage-source.ts';
 import { runClaudeControlQuery } from './claude-control-query.ts';
+import { anthropicSdkConfig } from './shared/sdk-config.js';
 
 const logger = new Logger('anthropic-provider');
 
@@ -621,11 +622,7 @@ export class AnthropicProvider implements Provider {
       }
     }
 
-    return {
-      envVars,
-      isAnthropicCompatible: true,
-      apiVersion: 'v1',
-    };
+    return anthropicSdkConfig(envVars);
   }
 
   setModelCache(models: ModelInfo[]): void {

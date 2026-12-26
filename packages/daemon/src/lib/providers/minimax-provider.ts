@@ -13,7 +13,7 @@ import { applyRecordedFailureToAuthStatus } from './provider-failure-store.js';
 import { ApiKeyProvider } from './shared/api-key-provider.ts';
 import { buildModelListUrl } from './shared/model-list.js';
 import { mergeDiscoveredModels } from './shared/discovery-cache.js';
-import { PROVIDER_REQUEST_TIMEOUT_MS } from './shared/request-timeout.ts';
+import { anthropicSdkConfig, singleModelEnv } from './shared/sdk-config.js';
 
 export class MinimaxProvider extends ApiKeyProvider implements Provider {
   readonly id = 'minimax';
@@ -150,22 +150,12 @@ export class MinimaxProvider extends ApiKeyProvider implements Provider {
     const baseUrl = sessionConfig?.baseUrl || MinimaxProvider.BASE_URL;
     const routingModelId = this.ownsModel(modelId) ? modelId : 'MiniMax-M2.7';
 
-    const envVars: Record<string, string> = {
+    return anthropicSdkConfig({
       ANTHROPIC_BASE_URL: baseUrl,
       ANTHROPIC_AUTH_TOKEN: apiKey,
       ANTHROPIC_API_KEY: '',
-      API_TIMEOUT_MS: PROVIDER_REQUEST_TIMEOUT_MS,
-      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-      ANTHROPIC_DEFAULT_HAIKU_MODEL: routingModelId,
-      ANTHROPIC_DEFAULT_SONNET_MODEL: routingModelId,
-      ANTHROPIC_DEFAULT_OPUS_MODEL: routingModelId,
-    };
-
-    return {
-      envVars,
-      isAnthropicCompatible: true,
-      apiVersion: 'v1',
-    };
+      ...singleModelEnv(routingModelId),
+    });
   }
 
   translateModelIdForSdk(_modelId: string): string {
