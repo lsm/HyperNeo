@@ -793,6 +793,19 @@ test('standalone approvals follow one current revision per session and PR withou
     const other = await ask('a', 'other');
     const unrelated = await ask('a', 'neo', url + '1');
     const first = await ask('a');
+    const question = store.getQuestion(first)!;
+    const withdraw = { kind: 'withdraw', question } as const;
+    expect(codingMergeCardPolicy(tracking, withdraw)).toBeNull();
+    expect(codingMergeCardPolicy(tracking, { ...withdraw, messageId: 'reply' })).toEqual({
+      kind: 'withdraw',
+    });
+    expect(
+      codingMergeCardPolicy(tracking, {
+        ...withdraw,
+        messageId: 'reply',
+        question: { ...question, sessionId: undefined, askId: 'matter' },
+      })
+    ).toBeNull();
     const second = await ask('b');
     const third = await ask('c');
     expect(await ask('c', 'neo', url + '/files')).toBe(third);

@@ -1634,14 +1634,16 @@ export function createNeoQuestionOperations(
     .pipe(
       async (
         question: NeoQuestion,
-        caller: OperationCaller
+        caller: OperationCaller,
+        input: z.infer<typeof Retire>
       ): Promise<Gate<NeoQuestion> | { reason: QuestionReceipt }> => {
         if (question.sessionId !== undefined && question.sessionId !== caller.sessionId)
           return fail('other_session: only the Neo session that owns the card can retire it.');
         if (question.state !== 'open') return { reason: { ok: true, question } };
         if (
           (question.cause === NEO_PLAN_SIGNOFF || (await buttonOnlyCard(question))) &&
-          neoCardPolicy(policies(), { kind: 'withdraw', question })?.kind !== 'withdraw'
+          neoCardPolicy(policies(), { kind: 'withdraw', question, messageId: input.messageId })
+            ?.kind !== 'withdraw'
         )
           return fail('human_decision_required: the human must answer this card.');
         if (question.heldAt) return fail(QUESTION_HELD);
@@ -1649,7 +1651,7 @@ export function createNeoQuestionOperations(
         const open = requireNeoOpenAsk(store.getMatter(question.askId));
         return 'reason' in open ? open : { value: question };
       },
-      ['outcome', 'caller'],
+      ['outcome', 'caller', 'input'],
       'result:outcome'
     )
     .pipe(

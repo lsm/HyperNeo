@@ -288,9 +288,17 @@ export function codingMergeCardPolicy(
   const { question } = request;
   const check = mergeCardCheck(question);
   if (!check) return null;
-  if (request.kind === 'withdraw')
-    return question.cause === CODING_MERGE_SIGNOFF ? { kind: 'withdraw' } : null;
   const identity = mergeConfirmation(check);
+  if (request.kind === 'withdraw') {
+    if (question.cause === CODING_MERGE_SIGNOFF) return { kind: 'withdraw' };
+    return identity &&
+      question.cause === NEO_CARD_BUTTON_ONLY &&
+      question.sessionId &&
+      !question.askId &&
+      request.messageId
+      ? { kind: 'withdraw' }
+      : null;
+  }
   if (!identity) return request.kind === 'answer' ? missingIdentity : null;
   if (question.cause !== NEO_PLAN_SIGNOFF && tracking.plansForPr?.(identity.url).length)
     return { ...reject('plan_signoff_is_daemon_owned'), retire: true };

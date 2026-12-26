@@ -218,10 +218,16 @@ exit 1
       receipts.push({ name: 'neo.question.retire', response });
       return JSON.stringify(response);
     };
-    assert.match(await withdraw('The human said “Change the icon first”.'), /retired/);
+    const reason = 'The human said “Change the icon first”.';
+    assert.match(JSON.stringify(await mcp({ name: 'neo.question.retire', input: { questionId, messageId, reason } })), /unknown_message/);
+    assert.match(await withdraw('The human said “Change the title”.'), /quote_missing/);
+    assert.equal((await rpc('neo.question.get', { questionId })).question?.state, 'open');
+    assert.match(await withdraw(reason), /retired/);
     await checkRetired(questionId);
     const current = await ask(updated);
     assert(current.ok && current.question);
+    const wrongCard = await turn({ name: 'neo.question.retire', input: { questionId: current.question.id, messageId, reason } });
+    assert.match(JSON.stringify(wrongCard), /message_mismatch/);
     const gate = () => decideCodingDaemonMerge({
       ok: true, head: pushedHead, state: 'OPEN', draft: false, mergeable: 'MERGEABLE', passingCommitStatus: true,
       requiredCi: { head: pushedHead, green: true, count: 1 }, threads: { head: pushedHead, unresolved: 0 },
