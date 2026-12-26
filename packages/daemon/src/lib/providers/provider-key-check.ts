@@ -109,21 +109,20 @@ function keyProbe({ providerId, apiKey, region }: KeyCandidate, provider?: Provi
 async function requestVerdict(probe: Probe | null): Promise<Verdict> {
   if (!probe) return 'unknown';
   try {
-    const options: RequestInit = {
-      method: probe.method ?? 'GET',
-      redirect: 'error',
-      cache: 'no-store',
-      signal: AbortSignal.timeout(10_000),
-    };
+    const request = (headers: Record<string, string>) =>
+      fetch(probe.url, {
+        headers,
+        method: probe.method ?? 'GET',
+        redirect: 'error',
+        cache: 'no-store',
+        signal: AbortSignal.timeout(10_000),
+      });
     if (probe.challengeHeaders) {
-      const anonymous = await fetch(probe.url, { ...options, headers: probe.challengeHeaders });
+      const anonymous = await request(probe.challengeHeaders);
       await anonymous.body?.cancel();
       if (anonymous.status !== 401 && anonymous.status !== 403) return 'unknown';
     }
-    const response = await fetch(probe.url, {
-      ...options,
-      headers: { ...probe.challengeHeaders, ...probe.headers },
-    });
+    const response = await request({ ...probe.challengeHeaders, ...probe.headers });
     if (response.status === 401 || response.status === 403) return 'refused';
     if (!response.ok) return 'unknown';
     const body: unknown = await response.json();
