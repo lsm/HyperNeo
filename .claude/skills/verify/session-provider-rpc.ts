@@ -2,7 +2,6 @@ import { writeFileSync } from 'node:fs';
 import { readLocalCredential } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 
 const port = process.env.VERIFY_PORT;
-const mock = process.env.VERIFY_MOCK_PORT ?? '8000';
 const [, , out, workspace] = process.argv;
 if (!port || !out || !workspace || !process.env.HYPERNEO_DATA_DIR)
   throw new Error('usage: VERIFY_PORT= HYPERNEO_DATA_DIR= bun session-provider-rpc.ts <out> <dir>');
@@ -22,6 +21,18 @@ ws.onmessage = (event) => {
     message.error ? { error: message.error } : message.data
   );
 };
+
+let listings = 0;
+const modelServer = Bun.serve({
+  hostname: '127.0.0.1',
+  port: 0,
+  fetch(request) {
+    if (new URL(request.url).pathname !== '/v1/models') return new Response(null, { status: 404 });
+    listings += 1;
+    return Response.json({ data: [{ id: 'mock-model', display_name: 'Mock model' }] });
+  },
+});
+const modelsUrl = `http://127.0.0.1:${modelServer.port}`;
 
 const transcript: string[] = [];
 const volatile = /(At|At_ms|timestamp|Ms)$/;
@@ -49,6 +60,7 @@ async function call(method: string, data: unknown = {}): Promise<any> {
     volatile.test(key) ? '<time>' : value
   )
     .replaceAll(workspace, '<workspace>')
+    .replaceAll(modelsUrl, '<models>')
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '<id>');
   transcript.push(stable);
   return reply;
@@ -96,13 +108,26 @@ const endpoint = {
   id: 'local-mock',
   name: 'Local mock',
   type: 'anthropic-messages',
-  baseUrl: `http://127.0.0.1:${mock}`,
+  baseUrl: modelsUrl,
   models: [{ id: 'mock-model' }],
 };
-await call('customEndpoints.testConnection', { baseUrl: endpoint.baseUrl });
+const connection = { baseUrl: endpoint.baseUrl, type: endpoint.type };
+const tested = await call('customEndpoints.testConnection', connection);
+if (tested.success !== true) throw new Error(`connection failed: ${transcript.at(-1)}`);
 await call('customEndpoints.listModels', { baseUrl: 'not a url' });
-await call('customEndpoints.listModels', { baseUrl: endpoint.baseUrl, force: true });
-await call('customEndpoints.listModels', { baseUrl: endpoint.baseUrl });
+async function expectModels(data: object, fromCache: boolean, requests: number) {
+  const before = listings;
+  const reply = await call('customEndpoints.listModels', data);
+  if (
+    reply.fromCache !== fromCache ||
+    reply.models?.map((model: { id: string }) => model.id).join() !== 'mock-model' ||
+    listings - before !== requests
+  )
+    throw new Error(`model listing, ${listings - before} requests: ${transcript.at(-1)}`);
+}
+await expectModels(connection, false, 1);
+await expectModels(connection, true, 0);
+await expectModels({ ...connection, force: true }, false, 1);
 await call('customEndpoints.add', { endpoint });
 await call('customEndpoints.add', { endpoint });
 await call('customEndpoints.update', { endpoint: { ...endpoint, name: 'Renamed mock' } });
@@ -151,3 +176,4 @@ await call('session.delete', { sessionId });
 writeFileSync(out, `${transcript.join('\n')}\n`);
 console.log(`PASS ${transcript.length} calls`);
 ws.close();
+await modelServer.stop(true);
