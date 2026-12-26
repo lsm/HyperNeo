@@ -44,6 +44,7 @@ import {
   customProviderIdFor,
 } from '../../../../src/lib/providers/custom-endpoint-provider';
 import { KimiProvider } from '../../../../src/lib/providers/kimi-provider';
+import { initializeProviders } from '../../../../src/lib/providers/factory';
 import { getProviderRegistry, resetProviderRegistry } from '../../../../src/lib/providers/registry';
 import type { SettingsManager } from '../../../../src/lib/settings-manager';
 import type { SkillsManager } from '../../../../src/lib/skills-manager';
@@ -2695,6 +2696,7 @@ describe('QueryOptionsBuilder', () => {
     });
 
     it.each(['deepseek', 'opencode'])('maps DeepSeek levels via %s', (provider) => {
+      initializeProviders();
       mockSession.config.provider = provider;
       mockSession.config.model = 'deepseek-v4-pro';
       for (const [level, effort] of [

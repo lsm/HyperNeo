@@ -66,7 +66,10 @@ export async function setSessionThinkingLevel(
           error: 'The chat state changed. Try changing the thinking level again.',
         };
       default:
-        return { success: false as const, error: 'Could not change the thinking level.' };
+        return {
+          success: false as const,
+          error: result?.reason || 'Could not change the thinking level.',
+        };
     }
   }
   await sessions.updateSession(id, { config: { ...config, thinkingLevel } });

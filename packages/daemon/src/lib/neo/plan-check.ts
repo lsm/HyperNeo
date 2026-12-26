@@ -18,22 +18,29 @@ import type { NeoLine, NeoPack } from './pack-contract.ts';
 const NEO_PLAN_CHECK_DEADLINE_MS = 30 * 60_000;
 
 function planLine(
-  { id, provider, effortLevels, codexReasoning }: ReturnType<typeof getAvailableModels>[number],
+  {
+    id,
+    provider,
+    effortLevels,
+    codexReasoning,
+    thinkingModes,
+  }: ReturnType<typeof getAvailableModels>[number],
   routes: readonly NeoLine[]
 ) {
-  const levels = effortLevels ?? codexReasoning?.levels;
+  const levels = thinkingModes === 'off' ? [] : (effortLevels ?? codexReasoning?.levels);
   const requested = routes.find(
     (line) => line.provider === provider && line.model === id && !line.harness && !line.daemon
   )?.effort;
+  if (!levels) return { model: id, provider, effort: requested ?? 'medium' };
   const effort =
     requested &&
-    (levels?.some((level) => level === requested) || (requested === 'off' && !codexReasoning))
+    (levels.some((level) => level === requested) || (requested === 'off' && !codexReasoning))
       ? requested
-      : levels?.includes('medium')
+      : levels.includes('medium')
         ? 'medium'
-        : levels?.includes('high')
+        : levels.includes('high')
           ? 'high'
-          : levels?.[0];
+          : levels[0];
   return { model: id, provider, effort: effort === 'none' ? 'off' : (effort ?? 'off') };
 }
 

@@ -212,7 +212,7 @@ export function isOxapModelLocked(
 
 export const DEEPSEEK_EFFORTS = ['low', 'high', 'max'] as const;
 
-export function deepSeekThinking(level: Thinking): Thinking {
+export function deepSeekThinking(level: Thinking) {
   if (level === 'ultra') return 'max';
   if (level === 'medium' || level === 'xhigh') return 'high';
   return level;
@@ -222,8 +222,13 @@ export function isDeepSeekHarness(harness: unknown) {
   return isOxapHarness(harness) && oxapHarness(harness).adapter === 'deepseek';
 }
 
+export function usesDeepSeekThinking(harness: unknown, provider?: string, model?: string) {
+  if (isOxapHarness(harness)) return isDeepSeekHarness(harness);
+  return provider === 'deepseek' || (provider === 'opencode' && !!model?.startsWith('deepseek-'));
+}
+
 export function oxapThinkingOptions(harness: unknown, model: ModelInfo | null | undefined) {
-  if (isDeepSeekHarness(harness) || (model?.provider === 'deepseek' && !isOxapHarness(harness)))
+  if (usesDeepSeekThinking(harness, model?.provider, model?.id))
     return THINKING_OPTIONS.filter(
       ({ value }) => value === 'off' || DEEPSEEK_EFFORTS.some((level) => level === value)
     );
