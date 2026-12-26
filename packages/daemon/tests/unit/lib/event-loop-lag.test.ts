@@ -1,4 +1,4 @@
-import { describe, expect, spyOn, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { runLagPhase } from '../../../src/lib/event-loop-activity';
 import {
   rpcActivityName,
@@ -119,7 +119,6 @@ describe('Event-loop lag diagnostic report', () => {
     const clock = [0, 10, 1510, 1520];
     const heaps = [900_000_000, 910_000_000, 100_000_000, 101_000_000];
     const lines: string[] = [];
-    const samplingClock = spyOn(performance, 'now').mockReturnValue(0);
     const stop = startEventLoopLagLog((line) => lines.push(line), {
       now: () => clock.shift() ?? 1520,
       tickMs: 10,
@@ -127,12 +126,8 @@ describe('Event-loop lag diagnostic report', () => {
       sampleHeap: () => heaps.shift() ?? 101_000_000,
       onDiagnostic: (report) => diagnostics.push(report),
     });
-    try {
-      await settle();
-    } finally {
-      stop();
-      samplingClock.mockRestore();
-    }
+    await settle();
+    stop();
     expect(lines).toEqual(['[Daemon] Event loop blocked for 1490ms']);
     expect(diagnostics).toHaveLength(1);
     expect(diagnostics[0]).toMatchObject({
