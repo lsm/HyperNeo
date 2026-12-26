@@ -1,3 +1,4 @@
+import { deepSeekThinking } from '@hyperneo/shared/types/oxap-harnesses';
 import {
   fitThinking,
   parseThinking,
@@ -350,7 +351,9 @@ export function offEffort(
   providerId: string | undefined,
   effortLevels: readonly ThinkingEffort[]
 ): ThinkingEffort | undefined {
-  return providerId === 'anthropic' || isCustomEndpointProviderId(providerId ?? '')
+  return providerId === 'anthropic' ||
+    providerId === 'deepseek' ||
+    isCustomEndpointProviderId(providerId ?? '')
     ? undefined
     : effortLevels[0];
 }
@@ -855,7 +858,8 @@ export class QueryOptionsBuilder {
             : undefined;
       }
     } catch {}
-    const thinkingLevel = this.getEffectiveThinkingLevel();
+    const selected = this.getEffectiveThinkingLevel();
+    const thinkingLevel = providerId === 'deepseek' ? deepSeekThinking(selected) : selected;
     let effort =
       thinkingModes === 'granular' && effortLevels?.length
         ? thinkingLevel === 'off'

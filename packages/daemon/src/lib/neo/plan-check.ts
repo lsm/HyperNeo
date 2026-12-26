@@ -13,9 +13,29 @@ import { breakdownPolicy } from './plan-breakdown.ts';
 import { currentPlanAttempt, currentPlanCheck, type PlanFacts } from './todo-follow-up.ts';
 import type { NeoTodoRunnerDeps } from './todo-runner.ts';
 import { planNeoWorkerName } from './worker-name.ts';
-import type { NeoPack } from './pack-contract.ts';
+import type { NeoLine, NeoPack } from './pack-contract.ts';
 
 const NEO_PLAN_CHECK_DEADLINE_MS = 30 * 60_000;
+
+function planLine(
+  { id, provider, effortLevels, codexReasoning }: ReturnType<typeof getAvailableModels>[number],
+  routes: readonly NeoLine[]
+) {
+  const levels = effortLevels ?? codexReasoning?.levels;
+  const requested = routes.find(
+    (line) => line.provider === provider && line.model === id && !line.harness && !line.daemon
+  )?.effort;
+  const effort =
+    requested &&
+    (levels?.some((level) => level === requested) || (requested === 'off' && !codexReasoning))
+      ? requested
+      : levels?.includes('medium')
+        ? 'medium'
+        : levels?.includes('high')
+          ? 'high'
+          : levels?.[0];
+  return { model: id, provider, effort: effort === 'none' ? 'off' : (effort ?? 'off') };
+}
 
 export async function rankAvailableLines(
   kind: string,
@@ -24,18 +44,16 @@ export async function rankAvailableLines(
   model: string | null | undefined,
   projectId: string | null | undefined
 ) {
-  return chooseLine(
+  const scope = { projectId: projectId ?? undefined };
+  const routes = packs.find((pack) => pack.routeLines)?.routeLines?.(kind, scope) ?? [];
+  const lines = models.filter((row) => row.available).map((row) => planLine(row, routes));
+  const ranking = await chooseLine(
     packs,
     kind,
-    models
-      .filter(({ available, id }) => available && id !== model)
-      .map(({ id, provider, effortLevels }) => ({
-        model: id,
-        provider,
-        effort: effortLevels?.includes('medium') ? 'medium' : (effortLevels?.[0] ?? 'medium'),
-      })),
-    { projectId: projectId ?? undefined }
+    lines.filter((line) => line.model !== model),
+    scope
   );
+  return { ...ranking, fallback: lines.find((line) => line.model === model) };
 }
 
 export async function planBreakdownLine(
@@ -151,15 +169,7 @@ export function createNeoPlanChecker(
             doer?.model,
             ask.projectId
           );
-          const fallback = models.find(({ id, available }) => available && id === doer?.model);
-          const line = alternate.ranked[0]?.line;
-          const identity =
-            line ??
-            (fallback && {
-              provider: fallback.provider,
-              model: fallback.id,
-              effort: fallback.effortLevels?.[0] ?? 'medium',
-            });
+          const identity = alternate.ranked[0]?.line ?? alternate.fallback;
           const adapter = 'hyperneo';
           const names = workerNames?.();
           const start = async () => {

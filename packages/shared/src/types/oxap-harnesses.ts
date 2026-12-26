@@ -1,6 +1,6 @@
 import type { ModelInfo } from '../models.ts';
-import { THINKING_OPTIONS, type Thinking } from '../types.ts';
 import { parseThinking, supportedThinking, toNative } from '../thinking.ts';
+import { THINKING_OPTIONS, type Thinking } from '../types.ts';
 import type { SessionToolChoiceKey } from './session-tool-choice.ts';
 
 export type OxapSkill = { name: string; description: string; enabled: boolean };
@@ -120,7 +120,7 @@ export const OXAP_HARNESSES = {
     label: 'OXAP DeepSeek',
     adapter: 'deepseek',
     providers: ['deepseek'],
-    thinking: false,
+    thinking: true,
     settings: ['executable'],
     environment: ['HOME', 'PATH', 'DSH_HOME'],
     key: 'DEEPSEEK_API_KEY',
@@ -140,7 +140,7 @@ export const OXAP_HARNESSES = {
     label: 'OXAP DeepSeek',
     adapter: 'deepseek',
     providers: ['opencode'],
-    thinking: false,
+    thinking: true,
     settings: ['executable'],
     environment: ['HOME', 'PATH'],
     key: 'OPENCODE_API_KEY',
@@ -210,7 +210,23 @@ export function isOxapModelLocked(
   return adapter === 'deepseek' || adapter === 'acp';
 }
 
+export const DEEPSEEK_EFFORTS = ['low', 'high', 'max'] as const;
+
+export function deepSeekThinking(level: Thinking): Thinking {
+  if (level === 'ultra') return 'max';
+  if (level === 'medium' || level === 'xhigh') return 'high';
+  return level;
+}
+
+export function isDeepSeekHarness(harness: unknown) {
+  return isOxapHarness(harness) && oxapHarness(harness).adapter === 'deepseek';
+}
+
 export function oxapThinkingOptions(harness: unknown, model: ModelInfo | null | undefined) {
+  if (isDeepSeekHarness(harness) || (model?.provider === 'deepseek' && !isOxapHarness(harness)))
+    return THINKING_OPTIONS.filter(
+      ({ value }) => value === 'off' || DEEPSEEK_EFFORTS.some((level) => level === value)
+    );
   if (!isOxapHarness(harness)) return THINKING_OPTIONS;
   if (harness !== 'oxap-codex') return [];
   return supportedThinking({ harness, publishedEfforts: model?.codexReasoning?.levels }).map(

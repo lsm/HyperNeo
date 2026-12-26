@@ -2697,10 +2697,18 @@ describe('QueryOptionsBuilder', () => {
     it('maps DeepSeek levels onto its effort scale', () => {
       mockSession.config.provider = 'deepseek';
       mockSession.config.model = 'deepseek-v4-pro';
-      mockSession.config.thinkingLevel = 'max';
-      expect(builder.addSessionStateOptions({}).effort).toBe('max');
-      mockSession.config.thinkingLevel = 'medium';
-      expect(builder.addSessionStateOptions({}).effort).toBe('medium');
+      for (const [level, effort] of [
+        ['low', 'low'],
+        ['medium', 'high'],
+        ['high', 'high'],
+        ['xhigh', 'high'],
+        ['max', 'max'],
+        ['ultra', 'max'],
+        ['off', undefined],
+      ] as const) {
+        mockSession.config.thinkingLevel = level;
+        expect(builder.addSessionStateOptions({}).effort).toBe(effort);
+      }
     });
 
     it('allows Kimi K2.7 primary and K2.7 fallback with enabled thinking', () => {

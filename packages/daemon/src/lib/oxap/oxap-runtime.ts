@@ -1,6 +1,10 @@
 import { isAbsolute } from 'node:path';
 import { generateUUID, type ProviderRecord, type Session } from '@hyperneo/shared';
-import { isOxapHarness, type OxapChoiceCatalog } from '@hyperneo/shared/types/oxap-harnesses';
+import {
+  isDeepSeekHarness,
+  isOxapHarness,
+  type OxapChoiceCatalog,
+} from '@hyperneo/shared/types/oxap-harnesses';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { OxapQueryRuntime } from '../agent/query-runner.ts';
 import type { DaemonInternalEventMap, InternalEventBus } from '../internal-event-bus.ts';
@@ -45,7 +49,11 @@ function openPlan(
   if (typeof open === 'string') throw new Error(open);
   const { harness, model, thinkingLevel } = session.config;
   const reasoning =
-    harness === 'oxap-codex' ? savedOxapCodexReasoning(model, thinkingLevel) : undefined;
+    harness === 'oxap-codex'
+      ? savedOxapCodexReasoning(model, thinkingLevel)
+      : isDeepSeekHarness(harness)
+        ? thinkingLevel
+        : undefined;
   return {
     ...input,
     request: {

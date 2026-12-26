@@ -1,3 +1,4 @@
+import { DEEPSEEK_EFFORTS } from '@hyperneo/shared/types/oxap-harnesses';
 import { getProviderConfig } from '../config-file.ts';
 import type { ModelInfo } from '@hyperneo/shared';
 import type {
@@ -77,6 +78,7 @@ export class OpencodeProvider extends ApiKeyProvider implements Provider {
       name: metadata.name ?? metadata.id,
       alias: `opencode-${metadata.id}`,
       family: 'opencode',
+      ...(metadata.id.startsWith('deepseek-') ? { effortLevels: [...DEEPSEEK_EFFORTS] } : {}),
       provider: 'opencode',
       contextWindow: metadata.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
       preferContextWindowMetadata: true,
