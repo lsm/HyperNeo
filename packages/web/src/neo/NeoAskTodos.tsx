@@ -752,6 +752,25 @@ function QuestionDocument({ question }: { question: NeoQuestionEntry }) {
   );
 }
 
+function AttachCommand({ job }: { job: string }) {
+  const command = `claude attach ${job}`;
+  return (
+    <button
+      type="button"
+      class={neoSecondaryClass}
+      title={command}
+      onClick={() => {
+        void copyToClipboard(command).then((copied) => {
+          if (copied) toast.success(t('question.attachCopied', { command }));
+          else toast.error(command);
+        });
+      }}
+    >
+      {t('question.copyAttach')}
+    </button>
+  );
+}
+
 export type CardAnswer = NeoQuestionAnswer | { answer: [string]; confirmedCombined: true };
 
 const desktopProposal = (question: NeoQuestionEntry) =>
@@ -811,6 +830,11 @@ export function QuestionBox({
       <div class="neo-time-line neo-question-time">
         <span>{t((hold ? hold.held : question.heldAt) ? 'queue.onHold' : 'time.waiting')}</span>
         <NeoTime at={question.createdAt} />
+        {question.sourceSession?.attach && !question.sourceSession.link && (
+          <span class="ml-auto flex" data-question-source>
+            <AttachCommand job={question.sourceSession.attach} />
+          </span>
+        )}
         {question.sourceSession &&
           (question.sourceSession.link || question.sourceSession.adapter === 'claude-desktop') &&
           onOpen && (

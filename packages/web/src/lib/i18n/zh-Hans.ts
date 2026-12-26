@@ -232,6 +232,8 @@ export const zhHans: Record<keyof typeof en, string> = {
   'todo.controlFailed': '这个改动没成功。',
   'question.open': '打开',
   'question.recommended': '推荐',
+  'question.copyAttach': '复制 claude attach 命令',
+  'question.attachCopied': '已复制 {command}，在终端里运行即可打开会话。',
   'question.openSession': '打开会话',
   'question.openSessionTitle': '打开会话：{name}',
   'question.document': '查看完整版本',

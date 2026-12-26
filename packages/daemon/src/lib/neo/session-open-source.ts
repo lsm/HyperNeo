@@ -273,6 +273,7 @@ export const readNeoSessionSource = (superpipe({})('neo.session.open-source') as
           source: {
             ...identity,
             ...(remoteControl === undefined ? {} : { remoteControl }),
+            ...(current.attach ? { attach: current.attach } : {}),
             link:
               (remoteControl ? remoteLink : null) ??
               neoSafeSessionLink(current.link, !!ref.daemon) ??

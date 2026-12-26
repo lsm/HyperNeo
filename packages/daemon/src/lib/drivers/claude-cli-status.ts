@@ -97,6 +97,7 @@ function describeCliWork(
       place: { machine: deps.machine, name: 'Claude Code', ...(folder ? { folder } : {}) },
       status: question ? 'needs_you' : live.status,
       ...(remoteLink ? { remoteLink } : {}),
+      ...(!remoteLink && live.session.jobId ? { attach: live.session.jobId } : {}),
       ...(waitingFor ? { waitingFor } : {}),
       ...(question ? { turnQuestion: question } : {}),
       lastActivityAt: transcript?.lastAt ?? 0,

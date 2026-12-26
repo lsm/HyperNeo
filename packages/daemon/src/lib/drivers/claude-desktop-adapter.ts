@@ -162,6 +162,7 @@ export interface ClaudeLiveSession {
   waitingFor?: string;
   prompt?: ClaudeRegisteredPrompt;
   startedAt?: number;
+  jobId?: string;
 }
 
 export interface ClaudeDesktopAdapterDeps {

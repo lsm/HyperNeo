@@ -204,6 +204,7 @@ export function isAgentResolvedQuestion(
 export interface NeoQuestionSource extends WorkerIdentity {
   provider: string;
   link: string | null;
+  attach?: string;
   remoteControl?: RemoteControlState | boolean;
   remoteControlDetail?: string;
   sameMachine?: true;

@@ -26894,6 +26894,9 @@
                                           "adapter": {
                                             "type": "string"
                                           },
+                                          "attach": {
+                                            "type": "string"
+                                          },
                                           "daemon": {
                                             "type": "string"
                                           },
@@ -26986,6 +26989,9 @@
                                   "additionalProperties": false,
                                   "properties": {
                                     "adapter": {
+                                      "type": "string"
+                                    },
+                                    "attach": {
                                       "type": "string"
                                     },
                                     "daemon": {
@@ -28689,6 +28695,9 @@
                                       "adapter": {
                                         "type": "string"
                                       },
+                                      "attach": {
+                                        "type": "string"
+                                      },
                                       "daemon": {
                                         "type": "string"
                                       },
@@ -28781,6 +28790,9 @@
                               "additionalProperties": false,
                               "properties": {
                                 "adapter": {
+                                  "type": "string"
+                                },
+                                "attach": {
                                   "type": "string"
                                 },
                                 "daemon": {
@@ -30323,6 +30335,9 @@
                       "adapter": {
                         "type": "string"
                       },
+                      "attach": {
+                        "type": "string"
+                      },
                       "daemon": {
                         "type": "string"
                       },
@@ -31213,6 +31228,9 @@
                           "additionalProperties": false,
                           "properties": {
                             "adapter": {
+                              "type": "string"
+                            },
+                            "attach": {
                               "type": "string"
                             },
                             "daemon": {
@@ -32519,6 +32537,9 @@
                               "adapter": {
                                 "type": "string"
                               },
+                              "attach": {
+                                "type": "string"
+                              },
                               "daemon": {
                                 "type": "string"
                               },
@@ -33483,6 +33504,9 @@
                     "additionalProperties": false,
                     "properties": {
                       "adapter": {
+                        "type": "string"
+                      },
+                      "attach": {
                         "type": "string"
                       },
                       "daemon": {
@@ -34856,6 +34880,9 @@
                       "adapter": {
                         "type": "string"
                       },
+                      "attach": {
+                        "type": "string"
+                      },
                       "daemon": {
                         "type": "string"
                       },
@@ -35769,6 +35796,9 @@
                         "additionalProperties": false,
                         "properties": {
                           "adapter": {
+                            "type": "string"
+                          },
+                          "attach": {
                             "type": "string"
                           },
                           "daemon": {
@@ -37075,6 +37105,9 @@
                             "adapter": {
                               "type": "string"
                             },
+                            "attach": {
+                              "type": "string"
+                            },
                             "daemon": {
                               "type": "string"
                             },
@@ -38219,6 +38252,9 @@
                       "adapter": {
                         "type": "string"
                       },
+                      "attach": {
+                        "type": "string"
+                      },
                       "daemon": {
                         "type": "string"
                       },
@@ -39092,6 +39128,9 @@
                     "additionalProperties": false,
                     "properties": {
                       "adapter": {
+                        "type": "string"
+                      },
+                      "attach": {
                         "type": "string"
                       },
                       "daemon": {
@@ -42952,6 +42991,9 @@
                         "adapter": {
                           "type": "string"
                         },
+                        "attach": {
+                          "type": "string"
+                        },
                         "daemon": {
                           "type": "string"
                         },
@@ -43180,6 +43222,9 @@
                           "additionalProperties": false,
                           "properties": {
                             "adapter": {
+                              "type": "string"
+                            },
+                            "attach": {
                               "type": "string"
                             },
                             "daemon": {
@@ -44490,6 +44535,9 @@
                             "additionalProperties": false,
                             "properties": {
                               "adapter": {
+                                "type": "string"
+                              },
+                              "attach": {
                                 "type": "string"
                               },
                               "daemon": {
@@ -47413,6 +47461,9 @@
                                 "adapter": {
                                   "type": "string"
                                 },
+                                "attach": {
+                                  "type": "string"
+                                },
                                 "daemon": {
                                   "type": "string"
                                 },
@@ -47505,6 +47556,9 @@
                         "additionalProperties": false,
                         "properties": {
                           "adapter": {
+                            "type": "string"
+                          },
+                          "attach": {
                             "type": "string"
                           },
                           "daemon": {
@@ -48483,6 +48537,9 @@
                                   "adapter": {
                                     "type": "string"
                                   },
+                                  "attach": {
+                                    "type": "string"
+                                  },
                                   "daemon": {
                                     "type": "string"
                                   },
@@ -48575,6 +48632,9 @@
                           "additionalProperties": false,
                           "properties": {
                             "adapter": {
+                              "type": "string"
+                            },
+                            "attach": {
                               "type": "string"
                             },
                             "daemon": {
@@ -49912,6 +49972,9 @@
                           "adapter": {
                             "type": "string"
                           },
+                          "attach": {
+                            "type": "string"
+                          },
                           "daemon": {
                             "type": "string"
                           },
@@ -51170,6 +51233,9 @@
                         "additionalProperties": false,
                         "properties": {
                           "adapter": {
+                            "type": "string"
+                          },
+                          "attach": {
                             "type": "string"
                           },
                           "daemon": {
@@ -53160,6 +53226,9 @@
                       "adapter": {
                         "type": "string"
                       },
+                      "attach": {
+                        "type": "string"
+                      },
                       "daemon": {
                         "type": "string"
                       },
@@ -53448,6 +53517,9 @@
                       "additionalProperties": false,
                       "properties": {
                         "adapter": {
+                          "type": "string"
+                        },
+                        "attach": {
                           "type": "string"
                         },
                         "daemon": {
@@ -53876,6 +53948,9 @@
                     "additionalProperties": false,
                     "properties": {
                       "adapter": {
+                        "type": "string"
+                      },
+                      "attach": {
                         "type": "string"
                       },
                       "daemon": {
@@ -55198,6 +55273,9 @@
                           "adapter": {
                             "type": "string"
                           },
+                          "attach": {
+                            "type": "string"
+                          },
                           "daemon": {
                             "type": "string"
                           },
@@ -56456,6 +56534,9 @@
                         "additionalProperties": false,
                         "properties": {
                           "adapter": {
+                            "type": "string"
+                          },
+                          "attach": {
                             "type": "string"
                           },
                           "daemon": {
@@ -57878,6 +57959,9 @@
                           "adapter": {
                             "type": "string"
                           },
+                          "attach": {
+                            "type": "string"
+                          },
                           "daemon": {
                             "type": "string"
                           },
@@ -59138,6 +59222,9 @@
                           "adapter": {
                             "type": "string"
                           },
+                          "attach": {
+                            "type": "string"
+                          },
                           "daemon": {
                             "type": "string"
                           },
@@ -59765,6 +59852,9 @@
               "adapter": {
                 "type": "string"
               },
+              "attach": {
+                "type": "string"
+              },
               "daemon": {
                 "type": "string"
               },
@@ -59893,6 +59983,9 @@
                 "additionalProperties": false,
                 "properties": {
                   "adapter": {
+                    "type": "string"
+                  },
+                  "attach": {
                     "type": "string"
                   },
                   "daemon": {
@@ -62520,6 +62613,9 @@
                         "adapter": {
                           "type": "string"
                         },
+                        "attach": {
+                          "type": "string"
+                        },
                         "daemon": {
                           "type": "string"
                         },
@@ -62748,6 +62844,9 @@
                           "additionalProperties": false,
                           "properties": {
                             "adapter": {
+                              "type": "string"
+                            },
+                            "attach": {
                               "type": "string"
                             },
                             "daemon": {
@@ -64058,6 +64157,9 @@
                             "additionalProperties": false,
                             "properties": {
                               "adapter": {
+                                "type": "string"
+                              },
+                              "attach": {
                                 "type": "string"
                               },
                               "daemon": {
@@ -85132,6 +85234,10 @@
                         "description": "The work was archived or ended and takes no new messages; a stopped turn alone is not archived.",
                         "type": "boolean"
                       },
+                      "attach": {
+                        "description": "Background job the human opens with claude attach when there is no link.",
+                        "type": "string"
+                      },
                       "busy": {
                         "const": true,
                         "type": "boolean"
@@ -88252,6 +88358,10 @@
                     "description": "The work was archived or ended and takes no new messages; a stopped turn alone is not archived.",
                     "type": "boolean"
                   },
+                  "attach": {
+                    "description": "Background job the human opens with claude attach when there is no link.",
+                    "type": "string"
+                  },
                   "busy": {
                     "const": true,
                     "type": "boolean"
@@ -88872,6 +88982,10 @@
                   "archived": {
                     "description": "The work was archived or ended and takes no new messages; a stopped turn alone is not archived.",
                     "type": "boolean"
+                  },
+                  "attach": {
+                    "description": "Background job the human opens with claude attach when there is no link.",
+                    "type": "string"
                   },
                   "branches": {
                     "items": {

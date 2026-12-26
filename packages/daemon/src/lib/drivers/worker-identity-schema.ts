@@ -10,6 +10,7 @@ export const WorkerIdentitySchema = z.object({
 export const WorkerOpenSourceSchema = WorkerIdentitySchema.extend({
   provider: z.string(),
   link: z.string().nullable(),
+  attach: z.string().optional(),
   remoteControl: WorkRemoteControlStateSchema.optional(),
   remoteControlDetail: z.string().optional(),
   sameMachine: z.literal(true).optional(),

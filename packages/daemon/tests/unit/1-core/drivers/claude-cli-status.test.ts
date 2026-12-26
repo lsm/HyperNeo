@@ -122,6 +122,17 @@ describe('live Claude CLI status evidence', () => {
   });
 
   test.each([
+    ['without a link', undefined, '1a2b3c4d'],
+    ['with a link', 'https://claude.ai/code/session_fixture', undefined],
+  ])('names the background job to attach to %s', async (_name, url, attach) => {
+    deps.liveSessions = async () => [{ ...live, jobId: '1a2b3c4d' }];
+    deps.runningLink = async () => url;
+    const result = await readClaudeCliStatus(ref, undefined, receipt, deps);
+    if (!result.ok) throw new Error('Expected CLI observation');
+    expect(result.value.attach).toBe(attach);
+  });
+
+  test.each([
     { ...receipt, executionId: randomUUID() },
     { ...receipt, inputId: randomUUID() },
   ])('does not attribute history to a foreign or absent receipt %j', async (foreign) => {

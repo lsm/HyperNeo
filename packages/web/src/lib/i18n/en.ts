@@ -232,6 +232,8 @@ export const en = {
   'todo.controlFailed': 'That change did not go through.',
   'question.open': 'Open',
   'question.recommended': 'Recommended',
+  'question.copyAttach': 'Copy attach command',
+  'question.attachCopied': 'Copied {command}. Run it in a terminal to open the session.',
   'question.openSession': 'Open session',
   'question.openSessionTitle': 'Open session: {name}',
   'question.document': 'View full versions',
