@@ -29,6 +29,7 @@ import {
   type SessionCreationOptions,
   SessionRepository,
   sessionWrites,
+  type ListSessionsOptions,
 } from './repositories/session-repository.ts';
 import type {
   SessionMcpPreferenceEdit,
@@ -44,6 +45,9 @@ import {
   messageSearchIndexWrites,
   SDKMessageRepository,
   type SendStatus,
+  type DeletedPendingMessage,
+  type UserMessageId,
+  type UserMessageSummary,
 } from './repositories/sdk-message-repository.ts';
 import type { SdkMessageWriteMethod } from './repositories/sdk-message-writes.ts';
 import { globalSettingsRevision, SettingsRepository } from './repositories/settings-repository.ts';
@@ -218,11 +222,7 @@ export class Database {
     return this.sessionRepo.getSessionIncarnation(id);
   }
 
-  listSessions(options?: {
-    status?: string;
-    includeArchived?: boolean;
-    includeSpaceSessions?: boolean;
-  }): Session[] {
+  listSessions(options?: ListSessionsOptions): Session[] {
     return this.sessionRepo.listSessions(options);
   }
 
@@ -622,10 +622,7 @@ export class Database {
     return this.sdkMessageRepo.getMessageByStatusAndDbId(sessionId, status, dbId);
   }
 
-  getUserMessageIdsByStatus(
-    sessionId: string,
-    status: SendStatus
-  ): Array<{ dbId: string; uuid: string | undefined; timestamp: number }> {
+  getUserMessageIdsByStatus(sessionId: string, status: SendStatus): UserMessageId[] {
     return this.sdkMessageRepo.getUserMessageIdsByStatus(sessionId, status);
   }
 
@@ -641,7 +638,7 @@ export class Database {
     sessionId: string,
     messageId: string,
     expectedStatus?: 'deferred' | 'enqueued'
-  ): Promise<{ dbId: string; uuid: string; status: 'deferred' | 'enqueued' } | null> {
+  ): Promise<DeletedPendingMessage | null> {
     return this.writeSDKMessage('deletePendingUserMessage', sessionId, messageId, expectedStatus);
   }
 
@@ -649,7 +646,7 @@ export class Database {
   commitTransaction?(): void;
   abortTransaction?(): void;
 
-  getUserMessages(sessionId: string): Array<{ uuid: string; timestamp: number; content: string }> {
+  getUserMessages(sessionId: string): UserMessageSummary[] {
     return this.sdkMessageRepo.getUserMessages(sessionId);
   }
 
