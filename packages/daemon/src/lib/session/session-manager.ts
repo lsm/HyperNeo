@@ -34,7 +34,6 @@ import { handleSessionTitleGeneration } from '../job-handlers/session-title.hand
 import { SESSION_TITLE_GENERATION } from '../job-queue-constants.ts';
 import type { SessionOpenOptions } from '../extensions/contract.ts';
 import { Logger } from '../logger.ts';
-import { teardownSessionDeliveries } from '../mailbox/cancellation.ts';
 import { listProcesses, type ProcessSnapshot } from '../process-watchdog.ts';
 import type { SettingsManager } from '../settings-manager.ts';
 import type { SkillsManager } from '../skills-manager.ts';
@@ -259,21 +258,7 @@ export class SessionManager {
       );
 
       if (!options.restartQuery) {
-        const failedDbIds = await teardownSessionDeliveries(sessionId, {
-          db: this.db,
-          internalEventBus: this.internalEventBus,
-          settleSkipped: (sid, messageUuid) =>
-            this.getCachedSession(sid)?.settleSkippedDelivery(messageUuid) ?? Promise.resolve(),
-        });
-        if (failedDbIds.length > 0) {
-          await this.internalEventBus
-            .publish('messages.statusChanged', {
-              sessionId,
-              messageIds: failedDbIds,
-              status: 'failed',
-            })
-            .catch(() => {});
-        }
+        await this.sessionLifecycle.cancelSessionDeliveries(sessionId);
       }
 
       await this.internalEventBus.publish('session.errorClear', { sessionId });
