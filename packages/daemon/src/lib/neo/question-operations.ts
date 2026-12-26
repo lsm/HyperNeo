@@ -45,7 +45,7 @@ import type {
   NeoQuestionDraft,
   NeoCardReplyContext,
 } from '../../storage/repositories/neo-ask-todo-repository.ts';
-import { Logger } from '../logger.ts';
+import type { Job } from '../../storage/repositories/job-queue-repository.ts';
 import { requireLocalUser } from '../operations/caller.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 import { TodoCheck, requireNeoOpenAsk } from './todo-operations.ts';
@@ -1207,9 +1207,14 @@ export function neoQuestionAnsweredNote(question: NeoQuestion, matterId?: string
     : `The human answered "${question.text}": ${said}.${matterId ? ` Matter ${matterId} is open. Add its todos with neo.todo.add using that id as askId.` : ''}`;
 }
 
+export type NeoAnswerJob = (
+  job: Job,
+  told: (owner: string, question: NeoQuestion, note: string) => Promise<void>
+) => Promise<void>;
+
 export function createNeoQuestionOperations(
   store: NeoAskTodoRepository,
-  told: (owner: string, question: NeoQuestion, note: string) => Promise<void>,
+  registerAnswer: (run: NeoAnswerJob) => void,
   receivedHumanInputs: (
     caller: OperationCaller,
     messageIds: readonly string[]
@@ -1752,6 +1757,85 @@ export function createNeoQuestionOperations(
     caller: OperationCaller
   ) => z.infer<typeof DiscardResult>;
 
+  const saveAnswer = (question: NeoQuestion, answer: NeoQuestionAnswer) => {
+    const written = store.answerQuestionWithPlanGuard(
+      question,
+      answer,
+      'button',
+      Date.now(),
+      undefined,
+      false,
+      neoMatterKey(policies())
+    );
+    return typeof written === 'string'
+      ? fail(written)
+      : requireNeoQuestionAnswered({
+          question: written,
+          owner: written && store.questionOwner(written),
+        });
+  };
+
+  const followUp = (superpipe({})('neo.question.followup') as PipelineAPI)
+    .input(['job', 'told'])
+    .pipe(
+      async ({ payload, retryCount, maxRetries }: Job) => {
+        const id = Text.parse(payload.questionId);
+        let question = store.getQuestion(id);
+        if (!question) throw new Error('Missing card for saved answer');
+        if (question.state === 'open' && payload.answer !== undefined) {
+          const pending = Answer.parse(payload);
+          const read = isDeepStrictEqual(payload.check, question.retireWhen)
+            ? neoCardPolicy(policies(), { kind: 'answer', question })
+            : null;
+          const invalid = read?.kind === 'standalone' ? await read.verify() : null;
+          if (invalid && !invalid.retire && retryCount < maxRetries)
+            throw new Error(invalid.reason);
+          question = store.inTransaction(() => {
+            const current = store.getQuestion(id);
+            if (current?.state !== 'open') return null;
+            const policy = neoCardPolicy(policies(), { kind: 'answer', question: current });
+            const refusal = policy?.kind === 'reject' ? policy : invalid;
+            if (
+              refusal ||
+              read?.kind !== 'standalone' ||
+              policy?.kind !== 'standalone' ||
+              !isDeepStrictEqual(current.retireWhen, payload.check)
+            ) {
+              store.retireCheckedQuestion(
+                current,
+                current.retireWhen ?? null,
+                refusal?.reason ?? 'card_policy_changed: retry with the current policy.',
+                Date.now()
+              );
+              return null;
+            }
+            const saved = saveAnswer(current, pending.answer);
+            if ('reason' in saved) throw new Error(saved.reason.reason);
+            return saved.value.question;
+          });
+        }
+        return question;
+      },
+      'job',
+      'question'
+    )
+    .pipe(
+      async (question: NeoQuestion | null, told: Parameters<NeoAnswerJob>[1]) => {
+        if (question?.state !== 'answered' || question.answeredBy !== 'button') return;
+        const id = question.id;
+        const owner = store.questionOwner(question);
+        if (!owner) throw new Error('Missing owner for saved answer');
+        if (question.action) await deliverAnswers(id);
+        const current = question.action ? (store.getQuestion(id) ?? question) : question;
+        const matterId = current.sessionId && store.matterProposals.getMatterProposal(id)?.matterId;
+        await told(owner, current, neoQuestionAnsweredNote(current, matterId));
+        if (!question.action) await deliverAnswers(id);
+      },
+      ['question', 'told']
+    )
+    .endAsync() as NeoAnswerJob;
+  registerAnswer(followUp);
+
   const answer = (superpipe({})('neo.question.answer') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe((caller: OperationCaller) => requireLocalUser(caller), 'caller', 'result:outcome')
@@ -1768,80 +1852,37 @@ export function createNeoQuestionOperations(
       'result:outcome'
     )
     .pipe(
-      async ({ question, answer }: { question: NeoQuestion; answer: NeoQuestionAnswer }) => {
-        const read = question.sessionId
-          ? neoCardPolicy(policies(), { kind: 'answer', question })
-          : null;
-        const invalid = read?.kind === 'standalone' ? await read.verify() : null;
-        return store.inTransaction(() => {
-          const now = Date.now();
+      ({ question, answer }: { question: NeoQuestion; answer: NeoQuestionAnswer }) =>
+        store.inTransaction(() => {
           const decision = neoCardPolicy(policies(), { kind: 'answer', question });
-          if (read?.kind === 'standalone' && !decision)
-            return fail('card_policy_changed: retry the approval with its current policy.');
-          const refusal = decision?.kind === 'reject' ? decision : invalid;
-          if (refusal) {
-            if (refusal.retire)
+          if (decision?.kind === 'reject') {
+            if (decision.retire)
               store.retireCheckedQuestion(
                 question,
                 question.retireWhen ?? null,
-                refusal.reason,
-                now
+                decision.reason,
+                Date.now()
               );
-            return fail(refusal.reason);
+            return fail(decision.reason);
           }
-          const written = store.answerQuestionWithPlanGuard(
-            question,
-            answer,
-            'button',
-            now,
-            undefined,
-            false,
-            neoMatterKey(policies())
+          let receipt = question;
+          const pending = decision?.kind === 'standalone';
+          if (pending) {
+            if (store.getQuestion(question.id)?.state !== 'open') return fail(QUESTION_CLOSED);
+          } else {
+            const saved = saveAnswer(question, answer);
+            if ('reason' in saved) return saved;
+            receipt = saved.value.question;
+          }
+          const job = store.questionAnswers.enqueue(
+            question.id,
+            pending ? { answer, check: question.retireWhen } : undefined
           );
-          return typeof written === 'string'
-            ? fail(written)
-            : requireNeoQuestionAnswered({
-                question: written,
-                owner: written && store.questionOwner(written),
-              });
-        });
-      },
+          if (!job) return fail('answer_pending: this card is already being checked.');
+          return { value: { ok: true, accepted: true, jobId: job.id, question: receipt } };
+        }),
       'outcome',
       'result:outcome'
-    )
-    .pipe(
-      async (answered: { question: NeoQuestion; owner: string }): Promise<QuestionReceipt> => {
-        const { question, owner } = answered;
-        const finish = async (): Promise<QuestionReceipt> => {
-          if (question.action) await deliverAnswers(question.id);
-          const current = question.action ? (store.getQuestion(question.id) ?? question) : question;
-          const matterId =
-            current.sessionId && store.matterProposals.getMatterProposal(current.id)?.matterId;
-          await told(owner, current, neoQuestionAnsweredNote(current, matterId));
-          if (!question.action) await deliverAnswers(question.id);
-          return { ok: true, question: current };
-        };
-        const delivery = finish();
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        const background = new Promise<QuestionReceipt & { accepted: true; jobId: string }>(
-          (resolve) => {
-            timer = setTimeout(() => {
-              delivery.catch((error) =>
-                new Logger('Neo').warn('Card answer delivery failed', error)
-              );
-              resolve({
-                ok: true,
-                accepted: true,
-                jobId: question.id,
-                question,
-              });
-            }, 5000);
-          }
-        );
-        return Promise.race([delivery, background]).finally(() => clearTimeout(timer));
-      },
-      'outcome',
-      'outcome'
     )
     .endAsync('outcome') as (
     input: z.infer<typeof Answer>,

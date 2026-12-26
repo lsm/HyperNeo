@@ -1,3 +1,4 @@
+import { NEO_ANSWER_JOB } from '../../storage/repositories/neo-question-answer-repository.ts';
 import type { NeoAttentionEvent } from '../neo/attention/decide.ts';
 import {
   neoExternalEventAttention,
@@ -517,7 +518,8 @@ export async function setupRPCHandlers(
       codingProjectIdentity,
       readCodingTodoWorker,
       stagedImages,
-      stagedDirectory
+      stagedDirectory,
+      (handler) => deps.jobProcessor.register(NEO_ANSWER_JOB, handler)
     ),
     ...createVoiceTestOperations(deps.settingsManager, providerCredentialManager),
     createVoicePresetOperation(deps.db.gateway, (settings) =>

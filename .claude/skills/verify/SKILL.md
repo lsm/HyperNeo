@@ -781,6 +781,8 @@ For proposals without todos, check [matter title reads](journeys/matter-title-re
 
 For proposal buttons before a matter exists, follow [standalone cards in chat](journeys/standalone-chat.md).
 
+For a slow card answer, check [reply latency and recovery](journeys/question-answer-latency.md).
+
 For proposal answers and their read-only cards, follow [proposal answers in chat](journeys/standalone-proposal-answer-records.md).
 
 For pairing approvals, check [pending requests](journeys/pending-pair-list.md).

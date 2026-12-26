@@ -1,3 +1,4 @@
+import type { JobHandler } from '../../storage/job-queue-processor.ts';
 import { projectNeoCardActions } from './card-policy.ts';
 import { presentNeoQuestionMedia } from './card-media.ts';
 import { matterSchema, toMatter } from './matter-operation.ts';
@@ -684,7 +685,8 @@ export function createNeoOperations(
   identity: NeoProjectIdentityPolicy,
   readWorker: NeoTodoWorkerRead,
   stagedImages?: StagedImages,
-  stagedDirectory?: string
+  stagedDirectory?: string,
+  registerAnswer?: (handler: JobHandler) => void
 ) {
   const database = service.db.getDatabase();
   const mutationGateway = gatewayFor(database);
@@ -1217,16 +1219,19 @@ export function createNeoOperations(
     ),
     ...createNeoQuestionOperations(
       service.todos,
-      async (owner, question, note) => {
-        if (service.todos.getMatter(question.askId)?.doneWhen) return service.advanceGoals();
-        return service.deliverForward(
-          owner,
-          `${NEO_ANSWER_NOTE.button}${question.id}`,
-          note,
-          owner,
-          'event'
-        );
-      },
+      (run) =>
+        registerAnswer?.((job) =>
+          run(job, async (owner, question, note) => {
+            if (service.todos.getMatter(question.askId)?.doneWhen) return service.advanceGoals();
+            return service.deliverForward(
+              owner,
+              `${NEO_ANSWER_NOTE.button}${question.id}`,
+              note,
+              owner,
+              'event'
+            );
+          })
+        ),
       async (caller, ids) => {
         if (!caller.sessionId) return [];
         const received = await service.receivedHumanInputs(caller.sessionId, ids);
