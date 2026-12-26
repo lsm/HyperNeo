@@ -15,7 +15,6 @@ import {
 } from 'node:fs';
 import { uptime } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
-import superpipe, { type PipelineAPI } from 'superpipe';
 import { isSqliteBusyError } from './busy-retry.ts';
 import { Database } from './sqlite-compat.ts';
 
@@ -48,31 +47,16 @@ function readProcessStartedAt(pid: number): number | null {
   }
 }
 
-const legacyLockBlocks = (superpipe({})('database-lock.legacy-admission') as PipelineAPI)
-  .input(['raw', 'modifiedAt', 'bootedAt', 'pidAlive', 'startedAt'])
-  .pipe(
-    (
-      raw: string,
-      modifiedAt: number,
-      bootedAt: number,
-      pidAlive: boolean,
-      startedAt: number | null
-    ) => {
-      if (raw !== '' && (!pidAlive || raw.split('\n')[1] === SQLITE_OWNER)) return false;
-      return (
-        startedAt === null || modifiedAt >= Math.min(bootedAt, startedAt) - BOOT_TIME_MARGIN_MS
-      );
-    },
-    ['raw', 'modifiedAt', 'bootedAt', 'pidAlive', 'startedAt'],
-    'blocked'
-  )
-  .end('blocked') as (
+function legacyLockBlocks(
   raw: string,
   modifiedAt: number,
   bootedAt: number,
   pidAlive: boolean,
   startedAt: number | null
-) => boolean;
+): boolean {
+  if (raw !== '' && (!pidAlive || raw.split('\n')[1] === SQLITE_OWNER)) return false;
+  return startedAt === null || modifiedAt >= Math.min(bootedAt, startedAt) - BOOT_TIME_MARGIN_MS;
+}
 
 export class DatabaseLock {
   private readonly lockPath: string;

@@ -3,7 +3,6 @@ import {
   NEO_PACK_COMPUTER_USE_WORKER_GUIDANCE,
 } from '@hyperneo/prompts';
 import type { FallbackModelEntry } from '@hyperneo/shared';
-import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NeoPack, NeoPackBrief } from '../../pack-contract.ts';
 import { DESKTOP_WORKER_TEMPLATE_KEY } from '../../../desktop/worker-profile.ts';
 
@@ -14,17 +13,10 @@ export const COMPUTER_USE_PACK_BRIEF: NeoPackBrief = {
   alwaysEnabled: true,
 };
 
-const briefing = (superpipe({})('computer-use.briefing') as PipelineAPI)
-  .input('entries')
-  .pipe(
-    (entries: readonly FallbackModelEntry[]) => {
-      const models = entries.map(({ provider, model }) => ({ provider, model }));
-      return `${NEO_PACK_COMPUTER_USE_INSTRUCTIONS}\n\nDesktop Control Models (data):\n${JSON.stringify(models)}`;
-    },
-    'entries',
-    'text'
-  )
-  .end('text') as (entries: readonly FallbackModelEntry[]) => string;
+function briefing(entries: readonly FallbackModelEntry[]): string {
+  const models = entries.map(({ provider, model }) => ({ provider, model }));
+  return `${NEO_PACK_COMPUTER_USE_INSTRUCTIONS}\n\nDesktop Control Models (data):\n${JSON.stringify(models)}`;
+}
 
 export function createComputerUsePack(
   desktopModels: () => readonly FallbackModelEntry[] = () => []
