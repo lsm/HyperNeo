@@ -35,7 +35,7 @@ const named = new RegExp(
 const specifiers = /(?:\bfrom|\bimport|\brequire)\s*\(?\s*['"`]([^'"`]+)['"`]/g;
 
 const declared =
-  /\b(?:type|interface|class|function|enum)[\s*]+[Ss]paces?(?![a-z])|\b(?:const|let)\s+[Ss]paces?(?![a-z])\w*\s*=\s*(?:async\b\s*)?(?:\(|function\b)/;
+  /\b(?:type|interface|class|function|enum)[\s*]+[Ss]paces?(?![a-z])|\b(?:const|let)\s+[Ss]paces?(?![a-z])\w*\s*(?::(?:=>|\{[^{}]*\}|[^=;{])+)?=\s*(?:async\b\s*)?(?:\(|<|function\b|[A-Za-z_$][\w$]*\s*=>)/;
 
 type Lists = { imports: string[]; tables: string[]; names: string[] };
 const kinds = ['imports', 'tables', 'names'] as const;

@@ -229,7 +229,7 @@ path when it drifted.
 ## Sessions in a space: one session, one repo
 
 A session created inside a space must sit in a workspace registered to that space —
-`isWorkspaceRegisteredToSpace` (a union query over `space_workspaces` and
+`isWorkspaceOwnedByScope` (a union query over `space_workspaces` and
 `spaces.workspace_path`) guards session creation and `setWorkspace` transactionally
 (`Workspace <path> is not registered to space <spaceId>; session creation blocked`). The
 guard validates the **base repo root**, not the worktree path, so a session created in

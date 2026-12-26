@@ -66,6 +66,11 @@ test.each([
   'export type Space = { id: string };',
   'export async function spaceStep() {}',
   'const spaceStep = (key: string) => key;',
+  'const spaceStep = key => key;',
+  'const spaceStep = async key => key;',
+  'const spaceStep = <T>(key: T) => key;',
+  'const spaceStep: (key: string) => string = key => key;',
+  'const spaceStep: { (key: string): string; } = (key) => key;',
 ])('a new file declaring %s fails', (text) => {
   const f = fixture();
   f.put(fresh, text);
@@ -77,7 +82,10 @@ test.each([
 test('the loader may declare Space names, and neutral words pass', () => {
   const f = fixture();
   f.put(loader, 'export function spaceModules() {}');
-  f.put(fresh, 'interface SpacerProps {} function isSpaceEnabled() {} const spaceId = input.id;');
+  f.put(
+    fresh,
+    'interface SpacerProps {} function isSpaceEnabled() {} const spaceId = input.id; const spaceName: string = input.name;'
+  );
   expect(f.run().code).toBe(0);
 });
 
