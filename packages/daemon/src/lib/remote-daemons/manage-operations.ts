@@ -1,3 +1,4 @@
+import { AttachDaemonInputSchema } from './attach-operation.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import { renderRemoteAddressExample } from '../mailbox/address.ts';
@@ -29,16 +30,7 @@ export const ListDaemonsResultSchema = z.discriminatedUnion('kind', [
 
 export const DetachDaemonInputSchema = z.object({ daemonId: z.string().min(1) });
 
-export const ProbeDaemonInputSchema = z.object({
-  url: z
-    .string()
-    .min(1)
-    .refine(
-      (url) => url.startsWith('ws://') || url.startsWith('wss://'),
-      'URL must be a ws:// or wss:// MessageHub endpoint'
-    )
-    .meta({ examples: ['wss://example.com/ws'] }),
-});
+export const ProbeDaemonInputSchema = AttachDaemonInputSchema.pick({ url: true });
 
 export const ProbeDaemonResultSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('reachable'), url: z.string() }),

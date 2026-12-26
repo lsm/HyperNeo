@@ -121,6 +121,15 @@ describe('pairing v2 one-time request route', () => {
     return { res, body: (await res.json()) as { credential?: string; error?: string } };
   };
 
+  test('malformed requests return only a non-cacheable JSON error', async () => {
+    const reply = await post('/pair2/bind', {});
+    expect(reply.status).toBe(400);
+    expect(reply.headers.get('cache-control')).toBe('no-store');
+    expect(reply.headers.get('content-type')).toBe('application/json');
+    expect(reply.headers.has('set-cookie')).toBe(false);
+    expect(await reply.json()).toEqual({ error: 'invalid_request' });
+  });
+
   test('the handler forwards the remote address to authentication', async () => {
     const res = await route(
       new Request('http://localhost/pair2/request', {

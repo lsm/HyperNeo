@@ -288,7 +288,11 @@ export type NeoPackCardSubject = { params: Record<string, string> };
 
 export type NeoBilingualText = { en: string; zh: string };
 
-export type NeoSettingCardSubject = { text: NeoBilingualText; options: NeoBilingualText[] };
+export type NeoSettingCardSubject = {
+  text: NeoBilingualText;
+  options: NeoBilingualText[];
+  attempt?: string;
+};
 
 export type NeoDesktopSiteSubject = { app: string; site: string };
 

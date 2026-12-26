@@ -10,7 +10,7 @@ import {
   pairingRequestWrites,
 } from '../../storage/repositories/pairing-request-repository.ts';
 import { checkWindowsCredential } from './local-credential-permissions.ts';
-import { answerPaired, readBoundedText } from './pair-route.ts';
+import { answerPaired, answer, parseJson, readBoundedText } from './pair-route.ts';
 import type { LaterLinks } from './later-device-link.ts';
 import type { PairingLimiter } from './pairing-limiter.ts';
 
@@ -55,12 +55,6 @@ const SetupRequest = z.object({
 });
 
 const digest = (value: string) => createHash('sha256').update(value).digest();
-
-const answer = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), {
-    status,
-    headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
-  });
 
 export interface SetupRouteDeps {
   readonly db: DbGateway;
@@ -116,11 +110,7 @@ export function createSetupRoute({ db, limiter, now, link, later }: SetupRouteDe
     if (!admitted.ok)
       return answer(429, { error: admitted.error, retryAfterMs: admitted.retryAfterMs });
     const text = await readBoundedText(req);
-    let body: unknown = null;
-    try {
-      body = text === null ? null : JSON.parse(text);
-    } catch {}
-    const parsed = SetupRequest.safeParse(body);
+    const parsed = SetupRequest.safeParse(text === null ? null : parseJson(text));
     if (!parsed.success) {
       limiter.fail(now());
       return answer(401, { error: 'invalid_token' });

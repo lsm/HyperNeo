@@ -14,6 +14,7 @@ export function providerFixture(overrides: Partial<EnrichedProvider> = {}): Enri
     createdAt: 0,
     updatedAt: 0,
     available: true,
+    state: 'ready',
     ...overrides,
   };
 }

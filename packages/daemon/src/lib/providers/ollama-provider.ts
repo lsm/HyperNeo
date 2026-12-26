@@ -235,6 +235,7 @@ export class OllamaProvider implements Provider {
     return {
       isAuthenticated: !missingKey && this.lastAuthError === undefined,
       method: 'api_key',
+      errorKind: !missingKey && this.lastAuthError ? 'credential' : undefined,
       error: missingKey ? 'Set OLLAMA_CLOUD_API_KEY to enable Ollama Cloud.' : this.lastAuthError,
     };
   }

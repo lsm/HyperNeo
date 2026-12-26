@@ -149,6 +149,8 @@ For opening a workflow worker's session, check [Space on and off](journeys/workf
 
 For the task message table and its triggers, check [task rows](journeys/task-rows-space-owned.md).
 
+For a typed provider key, check [a replacement against a warm cache](journeys/provider-key-check.md).
+
 ## Rules
 
 - Owned HTTP preview servers must await `app.guardRequest(request)` before
@@ -486,7 +488,7 @@ env -i HOME="$RUN/home" PATH="$PATH" TMPDIR="$RUN/tmp" NODE_ENV=test HYPERNEO_US
 
 For remote model selection, check [provider lookup](journeys/remote-model-provider.md).
 
-For provider settings, check [provider listing](journeys/provider-list-read.md).
+For provider settings, check [provider listing](journeys/provider-list-read.md) and [provider states](journeys/provider-states.md).
 
 For session tool settings, check [MCP override precedence](journeys/session-mcp-list.md).
 
@@ -786,6 +788,8 @@ For proposal buttons before a matter exists, follow [standalone cards in chat](j
 For a slow card answer, check [daemon recovery](journeys/question-answer-recovery.md) and [web refresh](journeys/question-answer-latency.md).
 
 For proposal answers and their read-only cards, follow [proposal answers in chat](journeys/standalone-proposal-answer-records.md).
+
+For shared pairing replies, check [setup and replay](journeys/pairing-setup-replies.md).
 
 For pairing approvals, check [pending requests](journeys/pending-pair-list.md).
 

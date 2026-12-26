@@ -660,21 +660,23 @@ export const runClaudeDesktopWake = (superpipe({})('claude-desktop-native-wake')
   context?: WorkCallContext
 ) => Promise<Result<WorkDelivery>>;
 
-export function sendRcToggleRequest(
-  rcToggle: {
-    record: RcToggle['record'];
-    liveSessions: readonly ClaudeLiveSession[];
-  },
-  target: RemoteControlTarget,
-  deps: ClaudeDesktopAdapterDeps,
-  context?: WorkCallContext
-): Promise<Result<WorkDelivery>> {
-  const message = fillPrompt(CLAUDE_RC_TOGGLE_REQUEST, {
-    sessionId: target.sessionId,
-    title: target.title,
-  });
-  return sendClaudeMessage(rcToggle.record, rcToggle.liveSessions, message, deps, context);
+function helperRequest<Context extends [context?: WorkCallContext] = []>(template: string) {
+  return (
+    helper: ReadyHelper,
+    target: RemoteControlTarget,
+    deps: ClaudeDesktopAdapterDeps,
+    ...context: Context
+  ): Promise<Result<WorkDelivery>> => {
+    const message = fillPrompt(template, {
+      sessionId: target.sessionId,
+      title: target.title,
+    });
+    return sendClaudeMessage(helper.record, helper.liveSessions, message, deps, ...context);
+  };
 }
+
+export const sendRcToggleRequest =
+  helperRequest<[context?: WorkCallContext]>(CLAUDE_RC_TOGGLE_REQUEST);
 
 export function requireNoOutsideTurn(
   target: RemoteControlTarget,
@@ -1275,17 +1277,7 @@ function admitArchiveRequest(
     : { value: target };
 }
 
-function sendHelperArchiveRequest(
-  helper: ReadyHelper,
-  target: RemoteControlTarget,
-  deps: ClaudeDesktopAdapterDeps
-): Promise<Result<WorkDelivery>> {
-  const message = fillPrompt(CLAUDE_DESKTOP_HELPER_ARCHIVE_REQUEST, {
-    sessionId: target.sessionId,
-    title: target.title,
-  });
-  return sendClaudeMessage(helper.record, helper.liveSessions, message, deps);
-}
+const sendHelperArchiveRequest = helperRequest(CLAUDE_DESKTOP_HELPER_ARCHIVE_REQUEST);
 
 async function awaitAppArchive(
   sent: Result<WorkDelivery>,
@@ -1340,20 +1332,7 @@ export async function runClaudeHelperArchive(
   }
 }
 
-export function sendHelperUnarchiveRequest(
-  helper: {
-    record: RcToggle['record'];
-    liveSessions: readonly ClaudeLiveSession[];
-  },
-  target: RemoteControlTarget,
-  deps: ClaudeDesktopAdapterDeps
-): Promise<Result<WorkDelivery>> {
-  const message = fillPrompt(CLAUDE_DESKTOP_HELPER_UNARCHIVE_REQUEST, {
-    sessionId: target.sessionId,
-    title: target.title,
-  });
-  return sendClaudeMessage(helper.record, helper.liveSessions, message, deps);
-}
+export const sendHelperUnarchiveRequest = helperRequest(CLAUDE_DESKTOP_HELPER_UNARCHIVE_REQUEST);
 
 export async function awaitAppUnarchive(
   sent: Result<WorkDelivery>,

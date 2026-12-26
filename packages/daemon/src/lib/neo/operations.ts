@@ -21,6 +21,7 @@ import { globalSettingsWrites } from '../../storage/repositories/global-settings
 import { readNeoMessageStatuses, type NeoMessageStatusPresenter } from './message-status.ts';
 import { WorkerIdentitySchema, WorkerOpenSourceSchema } from '../drivers/worker-identity-schema.ts';
 import { createNeoRuleQuestions } from './rule-questions.ts';
+import { NEO_SETTING_PROPOSAL } from './preference-proposal.ts';
 import { createPackPreferenceQuestions } from './preference-questions.ts';
 import { NeoConversationWakeSchema } from '../../storage/repositories/neo-conversation-wake-repository.ts';
 import {
@@ -1224,6 +1225,23 @@ export function createNeoOperations(
       (run) =>
         registerAnswer?.((job) =>
           run(job, async (owner, question, note) => {
+            if (
+              question.cause === NEO_SETTING_PROPOSAL &&
+              question.todoId &&
+              question.subject &&
+              'options' in question.subject &&
+              question.subject.attempt &&
+              [question.answer].flat()[0] !== question.options?.at(-1)
+            ) {
+              await service.todoRunner.recheckPlan(
+                question.todoId,
+                Date.now(),
+                undefined,
+                owner,
+                question.subject.attempt
+              );
+              return;
+            }
             if (service.todos.getMatter(question.askId)?.doneWhen) return service.advanceGoals();
             return service.deliverForward(
               owner,

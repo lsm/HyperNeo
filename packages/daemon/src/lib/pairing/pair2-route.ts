@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { DbGateway } from '../../storage/db-gateway/db-gateway.ts';
-import { readBoundedText } from './pair-route.ts';
+import { answer, readBoundedText } from './pair-route.ts';
 import {
   pairingRequestReads,
   pairingRequestWrites,
@@ -46,12 +46,6 @@ const CompleteBody = RequestBody.extend({
 const JoinCancelBody = RequestBody.extend({
   signature: z.string().trim().min(16).max(200),
 }).strict();
-
-const answer = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), {
-    status,
-    headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
-  });
 
 async function readJson(req: Request): Promise<unknown | null> {
   const text = await readBoundedText(req);

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { DbGateway } from '../../storage/db-gateway/db-gateway.ts';
 import { pairingRequestReads } from '../../storage/repositories/pairing-request-repository.ts';
 import { browserJoinWrites } from '../../storage/repositories/browser-join-write.ts';
-import { answerPaired, readBoundedText } from './pair-route.ts';
+import { answerPaired, answer, readBoundedText } from './pair-route.ts';
 import type { Pair2Identity } from './pair2-route.ts';
 import { isDirectLoopbackBrowser, LOOPBACK_PEERS } from './origin-host.ts';
 import { minuteBudget } from './pairing-limiter.ts';
@@ -30,12 +30,6 @@ const CreateBody = z.object({
 const StatusBody = z.object({ requestId: RequestId, signature: Signature });
 const ApproveBody = z.object({ requestId: RequestId, code: z.string().max(16) });
 const CompleteBody = StatusBody.extend({ secret: z.string().min(32).max(128) });
-
-const answer = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), {
-    status,
-    headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
-  });
 
 export function judgeJoinTransport(
   req: Request,

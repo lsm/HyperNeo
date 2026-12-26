@@ -68,45 +68,40 @@ function sdkDependencies(db: Database, changes: ChangeRecorder): Dependencies {
       ) as string,
   };
 }
-export const sdkPromptEnsure = defineDbOp({
-  name: 'sdk_messages.ensurePrompt',
-  mode: 'write',
-  run: (db: Database, args: Input<PersistPromptArgs> & DeliveryLimit, changes: ChangeRecorder) => {
-    applySdkBodyWriteMode(db, args);
-    const deps = sdkDependencies(db, changes);
-    return ensurePromptInTransaction({ ...sdkTransactionArgs(args), ...deps });
-  },
-});
-export const sdkPromptActivate = defineDbOp({
-  name: 'sdk_messages.activatePrompts',
-  mode: 'write',
-  run: (
-    db: Database,
-    args: Input<ActivatePromptsArgs> & DeliveryLimit,
-    changes: ChangeRecorder
-  ) => {
-    applySdkBodyWriteMode(db, args);
-    const deps = sdkDependencies(db, changes);
+function defineSdkWrite<A, R>(name: string, run: (deps: Dependencies, args: A) => R) {
+  return defineDbOp({
+    name,
+    mode: 'write',
+    run: (db: Database, args: A, changes: ChangeRecorder) => {
+      applySdkBodyWriteMode(db, args);
+      return run(sdkDependencies(db, changes), args);
+    },
+  });
+}
+
+export const sdkPromptEnsure = defineSdkWrite(
+  'sdk_messages.ensurePrompt',
+  (deps, args: Input<PersistPromptArgs> & DeliveryLimit) =>
+    ensurePromptInTransaction({ ...sdkTransactionArgs(args), ...deps })
+);
+export const sdkPromptActivate = defineSdkWrite(
+  'sdk_messages.activatePrompts',
+  (deps, args: Input<ActivatePromptsArgs> & DeliveryLimit) => {
     const result = activatePromptsInTransaction({ ...sdkTransactionArgs(args), ...deps });
     if (result.activated.length)
       deps.changes.notifyChange('sdk_messages', { sessionId: args.sessionId });
     return result;
-  },
-});
-export const sdkPromptRetry = defineDbOp({
-  name: 'sdk_messages.retryPrompt',
-  mode: 'write',
-  run: (db: Database, args: Input<RetryPromptArgs> & DeliveryLimit, changes: ChangeRecorder) => {
-    applySdkBodyWriteMode(db, args);
-    const deps = sdkDependencies(db, changes);
-    return retryPromptInTransaction({ ...sdkTransactionArgs(args), ...deps });
-  },
-});
-export const sdkNeoIntake = defineDbOp({
-  name: 'sdk_messages.neoIntake',
-  mode: 'write',
-  run: (
-    db: Database,
+  }
+);
+export const sdkPromptRetry = defineSdkWrite(
+  'sdk_messages.retryPrompt',
+  (deps, args: Input<RetryPromptArgs> & DeliveryLimit) =>
+    retryPromptInTransaction({ ...sdkTransactionArgs(args), ...deps })
+);
+export const sdkNeoIntake = defineSdkWrite(
+  'sdk_messages.neoIntake',
+  (
+    deps,
     args: {
       maxRetries: number;
       ask: NeoConversationAskInput;
@@ -114,11 +109,8 @@ export const sdkNeoIntake = defineDbOp({
       hold: PromptHold;
       videos?: PreparedVideo[];
       liveVoice?: boolean;
-    },
-    changes: ChangeRecorder
+    }
   ) => {
-    applySdkBodyWriteMode(db, args);
-    const deps = sdkDependencies(db, changes);
     const receipt = persistNeoIntakeTransaction(
       args.ask,
       args.message,
@@ -132,9 +124,9 @@ export const sdkNeoIntake = defineDbOp({
       args.liveVoice
     );
     if (receipt.accepted && receipt.created && args.videos?.length) {
-      const daemonId = ensureArtifactFileIdentity(db);
+      const daemonId = ensureArtifactFileIdentity(deps.db);
       for (const { artifact, sha256, path } of args.videos)
-        publishArtifactFileRow(db, [
+        publishArtifactFileRow(deps.db, [
           { kind: 'message', id: args.ask.requestId },
           artifact.artifactId,
           artifact.artifactId,
@@ -145,27 +137,23 @@ export const sdkNeoIntake = defineDbOp({
         ]);
     }
     return receipt;
-  },
-});
+  }
+);
 export const sdkNeoWakeQueue = defineDbOp({
   name: 'sdk_messages.neoWakeQueue',
   mode: 'write',
   run: (db: Database, args: { prepare: [MailboxEntry, boolean] }) =>
     new NeoWakeQueueRepository(db).prepare(...args.prepare),
 });
-export const sdkDeliveryTeardown = defineDbOp({
-  name: 'sdk_messages.teardown',
-  mode: 'write',
-  run: (
-    db: Database,
+export const sdkDeliveryTeardown = defineSdkWrite(
+  'sdk_messages.teardown',
+  (
+    deps,
     args: {
       sessionId: string;
       options?: Pick<MailboxCancelMaterializerDeps, 'preserveDeferred' | 'deliveries'>;
-    },
-    changes: ChangeRecorder
+    }
   ) => {
-    applySdkBodyWriteMode(db, args);
-    const deps = sdkDependencies(db, changes);
     const result = cancelMailboxJobsStage(
       {
         sessionId: args.sessionId,
@@ -187,14 +175,11 @@ export const sdkDeliveryTeardown = defineDbOp({
       true
     );
     return { deleted: result.deleted, failedDbIds: result.failedDbIds };
-  },
-});
-export const sdkMailboxFailure = defineDbOp({
-  name: 'sdk_messages.mailboxFailure',
-  mode: 'write',
-  run: (db: Database, args: { job: Job }, changes: ChangeRecorder) => {
-    applySdkBodyWriteMode(db, args);
-    const deps = sdkDependencies(db, changes);
+  }
+);
+export const sdkMailboxFailure = defineSdkWrite(
+  'sdk_messages.mailboxFailure',
+  (deps, args: { job: Job }) => {
     const checkpoint = deps.changes.changes.length;
     try {
       const { failedId, uuidOwned } = deps.db.transaction(() =>
@@ -208,64 +193,42 @@ export const sdkMailboxFailure = defineDbOp({
         failure: error instanceof Error ? error.message : String(error),
       };
     }
-  },
-});
-export const sdkColumnBackfillChunk = defineDbOp({
-  name: 'sdk_messages.backfillColumns',
-  mode: 'write',
-  run: (
-    db: Database,
-    args: Parameters<typeof backfillSdkMessageColumnsChunk>[1],
-    changes: ChangeRecorder
-  ) => {
-    applySdkBodyWriteMode(db, args);
-    const deps = sdkDependencies(db, changes);
-    return backfillSdkMessageColumnsChunk(deps.db, args);
-  },
-});
-export const sdkColumnBackfillComplete = defineDbOp({
-  name: 'sdk_messages.finishBackfill',
-  mode: 'write',
-  run: (db: Database, _args: undefined, changes: ChangeRecorder) => {
-    applySdkBodyWriteMode(db, _args);
-    sdkDependencies(db, changes);
+  }
+);
+export const sdkColumnBackfillChunk = defineSdkWrite(
+  'sdk_messages.backfillColumns',
+  (deps, args: Parameters<typeof backfillSdkMessageColumnsChunk>[1]) =>
+    backfillSdkMessageColumnsChunk(deps.db, args)
+);
+export const sdkColumnBackfillComplete = defineSdkWrite(
+  'sdk_messages.finishBackfill',
+  ({ db }, _args: undefined) => {
     db.prepare('INSERT OR IGNORE INTO migration_markers(key,applied_at) VALUES (?,?)').run(
       'sdk_message_columns_backfilled_v2',
       Date.now()
     );
     db.exec("DELETE FROM migration_markers WHERE key GLOB 'sdk_message_columns_backfill_v2:*'");
-  },
-});
-export const sdkDeliveryFencedStatus = defineDbOp({
-  name: 'sdk_messages.deliveryFencedStatus',
-  mode: 'write',
-  run: (
-    db: Database,
-    args: Parameters<JobQueueRepository['transitionDeliverySendStatusFenced']>[0],
-    changes: ChangeRecorder
-  ) => {
-    applySdkBodyWriteMode(db, args);
-    const deps = sdkDependencies(db, changes);
+  }
+);
+export const sdkDeliveryFencedStatus = defineSdkWrite(
+  'sdk_messages.deliveryFencedStatus',
+  (deps, args: Parameters<JobQueueRepository['transitionDeliverySendStatusFenced']>[0]) => {
     const result = deps.jobQueue.transitionDeliverySendStatusFencedSync(args);
     if (result.length) deps.changes.notifyChange('sdk_messages', { sessionId: args.sessionId });
     return result;
-  },
-});
-export const sdkPendingRemoval = defineDbOp({
-  name: 'sdk_messages.pendingRemoval',
-  mode: 'write',
-  run: (
-    db: Database,
+  }
+);
+export const sdkPendingRemoval = defineSdkWrite(
+  'sdk_messages.pendingRemoval',
+  (
+    deps,
     args: {
       sessionId: string;
       messageDbId: string;
       expectedStatus?: 'deferred';
       withdrawalJobId?: string;
-    },
-    changes: ChangeRecorder
+    }
   ) => {
-    applySdkBodyWriteMode(db, args);
-    const deps = sdkDependencies(db, changes);
     const { sessionId, messageDbId } = args;
     const removed = deps.sdkMessageRepo.deletePendingUserMessage(
       sessionId,
@@ -286,5 +249,5 @@ export const sdkPendingRemoval = defineDbOp({
       deps.changes.notifyChange('job_queue', { sessionId });
     }
     return removed;
-  },
-});
+  }
+);

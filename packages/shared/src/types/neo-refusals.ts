@@ -97,6 +97,8 @@ export const NEO_REFUSALS: Readonly<Record<string, string>> = {
     'Only the Neo that owns an active implementation plan with current steps and a ready design can retry its check.',
   plan_check_not_retryable:
     'Retry only after the current attempt ends. Let an open attempt finish or time out.',
+  plan_question_changed:
+    'Read the current plan question. Replace only the open question about this check and leave held or protected cards for the human.',
   plan_check_changed:
     'The plan or its attempt changed before the retry was saved. Read the current matter before retrying.',
   plan_check_model_unavailable:

@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { neoToolDescription } from '@hyperneo/prompts';
 import { coreTodoPolicy } from './core-todo-checks.ts';
 import { planNeoTodoDraft, type NeoTodoPolicy } from './todo-operations.ts';
+import { NEO_SETTING_PROPOSAL } from './preference-proposal.ts';
 import { openHumanCard, replaceHumanCard, requireHumanCard } from './human-card.ts';
 import { neoDerivedId } from './derived-id.ts';
 import { neoMatterKey } from './proposal.ts';
@@ -1562,6 +1563,19 @@ export function createNeoQuestionOperations(
               (decision.askId !== plan.ask?.id || decision.todoId !== plan.draft.todoId))
           )
             return 'card_scope_changed: retry with current tracking.';
+          if (
+            plan.ask &&
+            plan.draft.todoId &&
+            store
+              .listQuestions(plan.ask.id)
+              .some(
+                (q) =>
+                  q.state === 'open' &&
+                  q.cause === NEO_SETTING_PROPOSAL &&
+                  q.todoId === plan.draft.todoId
+              )
+          )
+            return 'plan_settings_pending: wait for the settings answer.';
           if (plan.draft.subject) {
             const todo = store.getCheckable(plan.draft.todoId ?? '');
             const facts = todo && store.planFacts(todo);

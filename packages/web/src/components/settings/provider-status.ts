@@ -27,19 +27,29 @@ function connectedText(provider: EnrichedProvider): string {
 
 export function providerStatus(provider: EnrichedProvider): ProviderStatus {
   const auth = provider.authStatus;
-  if (!provider.isEnabled) return { tone: 'neutral', text: 'Off' };
+  if (provider.state === 'off') return { tone: 'neutral', text: 'Off' };
   if (auth?.error && auth.errorKind) return { tone: 'danger', text: auth.error };
   if (auth?.needsRefresh) return { tone: 'warning', text: 'Sign-in needs a refresh' };
-  if (provider.authType !== 'none' && !provider.available && !auth?.isAuthenticated) {
+  if (
+    provider.state === 'needs_sign_in' ||
+    (provider.state === 'unreachable' &&
+      provider.healthStatus === 'unhealthy' &&
+      provider.authType !== 'none' &&
+      !provider.available &&
+      !auth?.isAuthenticated)
+  ) {
     return {
       tone: 'warning',
       text: provider.authType === 'oauth' ? 'Not signed in' : 'Needs an API key',
     };
   }
-  if (provider.authType === 'none' && !provider.available) {
-    return { tone: 'danger', text: 'Not reachable' };
+  if (provider.state === 'refused') {
+    return { tone: 'danger', text: auth?.error ?? 'Needs an API key' };
   }
-  if (provider.healthStatus === 'unhealthy') {
+  if (provider.state === 'unreachable') {
+    if (provider.authType === 'none' && !provider.available) {
+      return { tone: 'danger', text: 'Not reachable' };
+    }
     return { tone: 'danger', text: 'Last connection check failed' };
   }
   return {

@@ -84,6 +84,15 @@ describe('first-run setup link', () => {
     resetHumanDevices(writer, now);
   };
 
+  test('malformed requests return only a non-cacheable JSON error', async () => {
+    const reply = await route(new Request('http://localhost/setup', { method: 'POST', body: '{' }));
+    expect(reply.status).toBe(401);
+    expect(reply.headers.get('cache-control')).toBe('no-store');
+    expect(reply.headers.get('content-type')).toBe('application/json');
+    expect(reply.headers.has('set-cookie')).toBe(false);
+    expect(await reply.json()).toEqual({ error: 'invalid_token' });
+  });
+
   test('a new daemon writes an owner-only token that grants the first device once', async () => {
     const minted = await mint();
     expect(minted).toMatch(/^[A-Za-z0-9_-]{43}$/);

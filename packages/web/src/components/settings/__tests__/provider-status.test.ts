@@ -15,6 +15,7 @@ function provider(overrides: Partial<EnrichedProvider> = {}): EnrichedProvider {
     createdAt: 0,
     updatedAt: 0,
     available: true,
+    state: 'ready',
     ...overrides,
   };
 }
@@ -30,9 +31,19 @@ describe('providerStatus', () => {
   it.each<[string, Partial<EnrichedProvider>, string, string]>([
     ['a working key', {}, 'success', 'Connected with an API key'],
     ['a key not checked yet', { healthStatus: 'unknown' }, 'neutral', 'Connected with an API key'],
-    ['a failed check', { healthStatus: 'unhealthy' }, 'danger', 'Last connection check failed'],
-    ['a missing key', { available: false }, 'warning', 'Needs an API key'],
-    ['a missing sign-in', { available: false, authType: 'oauth' }, 'warning', 'Not signed in'],
+    [
+      'a failed check',
+      { state: 'unreachable', healthStatus: 'unhealthy' },
+      'danger',
+      'Last connection check failed',
+    ],
+    ['a missing key', { state: 'needs_sign_in', available: false }, 'warning', 'Needs an API key'],
+    [
+      'a missing sign-in',
+      { state: 'needs_sign_in', available: false, authType: 'oauth' },
+      'warning',
+      'Not signed in',
+    ],
     ['a provider without sign-in', { authType: 'none' }, 'success', 'No sign-in needed'],
     [
       'a local server that reports itself as using a key',
@@ -42,7 +53,12 @@ describe('providerStatus', () => {
     ],
     [
       'a local server that is stopped',
-      { authType: 'none', available: false, authStatus: auth({ method: 'api_key' }) },
+      {
+        state: 'unreachable',
+        authType: 'none',
+        available: false,
+        authStatus: auth({ method: 'api_key' }),
+      },
       'danger',
       'Not reachable',
     ],
@@ -79,6 +95,7 @@ describe('providerStatus', () => {
     [
       'a refused key',
       {
+        state: 'refused',
         available: false,
         authStatus: auth({
           isAuthenticated: false,
@@ -91,11 +108,65 @@ describe('providerStatus', () => {
     ],
     [
       'a setup hint for a missing key',
-      { available: false, authStatus: auth({ isAuthenticated: false, error: 'Set KIMI_API_KEY' }) },
+      {
+        state: 'needs_sign_in',
+        available: false,
+        authStatus: auth({ isAuthenticated: false, error: 'Set KIMI_API_KEY' }),
+      },
       'warning',
       'Needs an API key',
     ],
-    ['a provider switched off', { isEnabled: false, available: false }, 'neutral', 'Off'],
+    [
+      'a provider switched off',
+      { state: 'off', isEnabled: false, available: false },
+      'neutral',
+      'Off',
+    ],
+    [
+      'a refused key without a failure kind',
+      {
+        state: 'refused',
+        available: false,
+        authStatus: auth({ isAuthenticated: false, error: 'Key refused' }),
+      },
+      'danger',
+      'Key refused',
+    ],
+    [
+      'a refused sign-in',
+      {
+        state: 'needs_sign_in',
+        available: false,
+        authType: 'oauth',
+        authStatus: auth({
+          isAuthenticated: false,
+          method: 'oauth',
+          error: 'Claude sign-in rejected',
+          errorKind: 'credential',
+        }),
+      },
+      'danger',
+      'Claude sign-in rejected',
+    ],
+    [
+      'a transient failure',
+      {
+        state: 'unreachable',
+        authStatus: auth({ error: 'Provider did not answer', errorKind: 'transient' }),
+      },
+      'danger',
+      'Provider did not answer',
+    ],
+    [
+      'a provider the daemon marks ready',
+      {
+        state: 'ready',
+        available: false,
+        authStatus: auth({ isAuthenticated: false }),
+      },
+      'success',
+      'Connected with an API key',
+    ],
   ])('describes %s', (_case, overrides, tone, text) => {
     expect(providerStatus(provider(overrides))).toEqual({ tone, text });
   });

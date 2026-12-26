@@ -346,9 +346,9 @@ describe('OpenRouterProvider', () => {
   });
 
   it('surfaces rejected API keys through auth status and hides models', async () => {
-    process.env.OPENROUTER_API_KEY = 'sk-or-test';
     const fetchMock = mock(async () => new Response('Unauthorized', { status: 401 }));
-    const provider = new OpenRouterProvider(process.env, fetchMock as unknown as typeof fetch);
+    const provider = new OpenRouterProvider({}, fetchMock as unknown as typeof fetch);
+    provider.setCredentials({ type: 'api_key', apiKey: 'sk-or-test' });
 
     const models = await provider.getModels();
     const authStatus = await provider.getAuthStatus();
@@ -356,6 +356,9 @@ describe('OpenRouterProvider', () => {
     expect(models).toEqual([]);
     expect(authStatus.isAuthenticated).toBe(false);
     expect(authStatus.error).toContain('rejected by OpenRouter');
+    expect(authStatus.errorKind).toBe('credential');
+    provider.setCredentials({ type: 'api_key', apiKey: 'sk-or-replacement' });
+    expect((await provider.getAuthStatus()).errorKind).toBeUndefined();
   });
 
   it('FALLBACK_MODELS have correct context windows per model family', () => {
@@ -400,7 +403,7 @@ describe('OpenRouterProvider', () => {
     expect((provider as unknown as Record<string, unknown>)['modelCache']).toBeNull();
   });
 
-  it.each([200, 502])(
+  it.each([200, 403, 502])(
     'fails a model load that crosses a credential change (HTTP %i)',
     async (status) => {
       process.env.OPENROUTER_API_KEY = 'sk-or-test';
@@ -419,8 +422,9 @@ describe('OpenRouterProvider', () => {
       release();
 
       await expect(load).rejects.toThrow(
-        status === 200 ? 'credentials changed during model discovery' : 'returned HTTP 502'
+        status === 502 ? 'returned HTTP 502' : 'credentials changed during model discovery'
       );
+      expect((await provider.getAuthStatus()).errorKind).toBeUndefined();
       expect((provider as unknown as Record<string, unknown>)['modelCache']).toBeNull();
     }
   );
