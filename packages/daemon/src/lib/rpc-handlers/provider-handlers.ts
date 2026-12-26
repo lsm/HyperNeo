@@ -411,8 +411,7 @@ export function setupProviderHandlers(deps: ProviderHandlerDeps): void {
         const existing = requireMutableProvider(data.id);
         if (
           before &&
-          (existing.updatedAt !== before.updatedAt ||
-            existing.providerId !== before.providerId ||
+          (existing.providerId !== before.providerId ||
             existing.kind !== before.kind ||
             existing.configJson !== before.configJson)
         )
