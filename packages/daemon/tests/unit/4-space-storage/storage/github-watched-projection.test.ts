@@ -5,10 +5,7 @@ import { mappedWatchedRow } from '../../helpers/github-watched-read-fixture';
 
 type Project = (repo: GitHubWatchedRepo) => Record<string, unknown>;
 async function projection(): Promise<Project> {
-  const file = new URL(
-    '../../../../src/lib/external-events/github/github-watched-projection.ts',
-    import.meta.url
-  );
+  const file = new URL('../../../../../space/src/github/watched-projection.ts', import.meta.url);
   if (!existsSync(file)) throw new Error('Saved GitHub watched projection is unavailable');
   return (await import(file.href)).projectGitHubWatchedRepo;
 }

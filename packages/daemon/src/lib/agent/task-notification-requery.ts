@@ -51,14 +51,30 @@ function openTaskNotificationRequeryEpisode(
   return startTaskNotificationRequeryEpisode(prior);
 }
 
+type TaskNotificationRequeryAdvance = {
+  episode: TaskNotificationRequeryEpisode | null;
+  decision: TaskNotificationRequeryDecision;
+};
+
+function escalate(episode: TaskNotificationRequeryEpisode): TaskNotificationRequeryAdvance {
+  return { episode: { ...episode, escalation: 'pending' }, decision: { action: 'escalate' } };
+}
+
+function requeryOrEscalate(
+  episode: TaskNotificationRequeryEpisode
+): TaskNotificationRequeryAdvance {
+  if (episode.attempts >= TASK_NOTIFICATION_REQUERY_MAX_ATTEMPTS) return escalate(episode);
+  return {
+    episode,
+    decision: { action: 'requery', delayMs: taskNotificationRequeryDelayMs(episode.attempts) },
+  };
+}
+
 export function advanceTaskNotificationRequeryEpisode(
   prior: TaskNotificationRequeryEpisode | null | undefined,
   signal: TaskNotificationRequerySignal,
   opts: { followUpQueued?: boolean } = {}
-): {
-  episode: TaskNotificationRequeryEpisode | null;
-  decision: TaskNotificationRequeryDecision;
-} {
+): TaskNotificationRequeryAdvance {
   const episode = openTaskNotificationRequeryEpisode(prior);
   if (signal.kind === 'close') {
     return {
@@ -76,40 +92,17 @@ export function advanceTaskNotificationRequeryEpisode(
   }
   if (signal.kind === 'delivery-failed') {
     if (episode.escalation !== 'none') return { episode, decision: { action: 'hold' } };
-    if (episode.attempts >= TASK_NOTIFICATION_REQUERY_MAX_ATTEMPTS) {
-      return {
-        episode: { ...episode, escalation: 'pending' },
-        decision: { action: 'escalate' },
-      };
-    }
-    return {
-      episode,
-      decision: { action: 'requery', delayMs: taskNotificationRequeryDelayMs(episode.attempts) },
-    };
+    return requeryOrEscalate(episode);
   }
   if (signal.kind === 'attempt-failed') {
     const attempts = episode.attempts + 1;
     const next = { ...episode, attempts };
     if (episode.escalation !== 'none') return { episode: next, decision: { action: 'hold' } };
-    if (attempts >= TASK_NOTIFICATION_REQUERY_MAX_ATTEMPTS) {
-      return {
-        episode: { ...next, escalation: 'pending' },
-        decision: { action: 'escalate' },
-      };
-    }
-    return {
-      episode: next,
-      decision: { action: 'requery', delayMs: taskNotificationRequeryDelayMs(attempts) },
-    };
+    return requeryOrEscalate(next);
   }
   if (signal.kind === 'attempt-issued') {
     if (episode.escalation !== 'none') return { episode, decision: { action: 'hold' } };
-    if (episode.attempts >= TASK_NOTIFICATION_REQUERY_MAX_ATTEMPTS) {
-      return {
-        episode: { ...episode, escalation: 'pending' },
-        decision: { action: 'escalate' },
-      };
-    }
+    if (episode.attempts >= TASK_NOTIFICATION_REQUERY_MAX_ATTEMPTS) return escalate(episode);
     const attempts = episode.attempts + 1;
     return { episode: { ...episode, attempts }, decision: { action: 'issue' } };
   }
@@ -133,16 +126,7 @@ export function advanceTaskNotificationRequeryEpisode(
   if (opts.followUpQueued || episode.escalation !== 'none') {
     return { episode, decision: { action: 'hold' } };
   }
-  if (episode.attempts >= TASK_NOTIFICATION_REQUERY_MAX_ATTEMPTS) {
-    return {
-      episode: { ...episode, escalation: 'pending' },
-      decision: { action: 'escalate' },
-    };
-  }
-  return {
-    episode,
-    decision: { action: 'requery', delayMs: taskNotificationRequeryDelayMs(episode.attempts) },
-  };
+  return requeryOrEscalate(episode);
 }
 
 export function isTopLevelHollowTaskNotificationResult(message: SDKMessage): boolean {

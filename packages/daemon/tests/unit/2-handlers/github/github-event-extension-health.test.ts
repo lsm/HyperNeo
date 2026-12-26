@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { InProcessTransport, MessageHub } from '@hyperneo/shared';
 import { describe, expect, test } from 'bun:test';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
-import type { GitHubHealthSnapshot } from '../../../../src/lib/external-events/github/github-event-extension';
+import type { GitHubHealthSnapshot } from '../../../../../space/src/github/health-report';
 import { GitHubEventExtension } from '../../helpers/github-webhooks-extension';
 import type { ExternalEvent } from '../../../../src/lib/external-events';
 import { ExternalEventStore } from '../../../../../space/src/external-events/external-event-store';

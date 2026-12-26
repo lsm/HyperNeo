@@ -200,41 +200,24 @@ function buildPreToolUseCallback(
   };
 }
 
-function buildPostToolUseCallback(
+function buildBashOutcomeCallback(
   state: LoopDetectorState,
-  finalConfig: Required<LoopDetectorConfig>
+  finalConfig: Required<LoopDetectorConfig>,
+  eventName: 'PostToolUse' | 'PostToolUseFailure'
 ): HookCallback {
   return async (input, _toolUseID, { signal: _signal }) => {
     if (!finalConfig.enabled) return {};
     if (!finalConfig.bash.enabled) return {};
-    if (input.hook_event_name !== 'PostToolUse') return {};
+    if (input.hook_event_name !== eventName) return {};
 
-    const postInput = input as PostToolUseHookInput;
+    const postInput = input as PostToolUseHookInput | PostToolUseFailureHookInput;
     if (postInput.tool_name !== 'Bash') return {};
+    const failed = eventName === 'PostToolUseFailure';
+    if (failed && (postInput as PostToolUseFailureHookInput).is_interrupt === true) return {};
 
     const args = (postInput.tool_input ?? {}) as Record<string, unknown>;
     const fingerprint = buildArgKey('Bash', args, postInput.cwd);
-    recordBashOutcome(state, scopeKey(postInput), fingerprint, false, finalConfig, Date.now());
-    return {};
-  };
-}
-
-function buildPostToolUseFailureCallback(
-  state: LoopDetectorState,
-  finalConfig: Required<LoopDetectorConfig>
-): HookCallback {
-  return async (input, _toolUseID, { signal: _signal }) => {
-    if (!finalConfig.enabled) return {};
-    if (!finalConfig.bash.enabled) return {};
-    if (input.hook_event_name !== 'PostToolUseFailure') return {};
-
-    const postInput = input as PostToolUseFailureHookInput;
-    if (postInput.tool_name !== 'Bash') return {};
-    if (postInput.is_interrupt === true) return {};
-
-    const args = (postInput.tool_input ?? {}) as Record<string, unknown>;
-    const fingerprint = buildArgKey('Bash', args, postInput.cwd);
-    recordBashOutcome(state, scopeKey(postInput), fingerprint, true, finalConfig, Date.now());
+    recordBashOutcome(state, scopeKey(postInput), fingerprint, failed, finalConfig, Date.now());
     return {};
   };
 }
@@ -249,7 +232,7 @@ export function createLoopDetectorHooks(config: Partial<LoopDetectorConfig> = {}
   const state = createState();
   return {
     preToolUse: buildPreToolUseCallback(state, finalConfig, logger),
-    postToolUse: buildPostToolUseCallback(state, finalConfig),
-    postToolUseFailure: buildPostToolUseFailureCallback(state, finalConfig),
+    postToolUse: buildBashOutcomeCallback(state, finalConfig, 'PostToolUse'),
+    postToolUseFailure: buildBashOutcomeCallback(state, finalConfig, 'PostToolUseFailure'),
   };
 }

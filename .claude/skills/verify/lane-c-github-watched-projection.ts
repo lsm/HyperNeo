@@ -22,7 +22,7 @@ assert.equal(snapshots.length,2);
 for(const snapshot of snapshots)assert.deepEqual(snapshot.savedWatched,snapshot.publicWatched.map(row=>{const result={...row};delete result.spaceId;delete result.pollCursor;return result;}));
 const evidence:Record<string,unknown>={publicRpcCharacterization:characterized.publicRpcCharacterization,publicCompleteProjectionPreserved:true,publicSnapshots:snapshots,mainThreadMovementClaim:false};
 try {
-  const file=new URL('../../../packages/daemon/src/lib/external-events/github/github-watched-projection.ts',import.meta.url);
+  const file=new URL('../../../packages/space/src/github/watched-projection.ts',import.meta.url);
   assert(existsSync(file),'Saved GitHub watched projection is unavailable');
   const { projectGitHubWatchedRepo }=await import(file.href);
   const expected:Record<string,unknown>={...mappedWatchedRow,webhookSecret:'configured'};

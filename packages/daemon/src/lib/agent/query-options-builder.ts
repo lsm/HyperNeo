@@ -21,6 +21,7 @@ import type {
 import { fillPrompt, MINIMAL_WORKTREE_PROMPT, WORKTREE_ISOLATION_PROMPT } from '@hyperneo/prompts';
 import type {
   AppMcpServer,
+  AppSkill,
   DeclarativeToolGuard,
   Session,
   SkillEnablementOverride,
@@ -410,12 +411,7 @@ export class QueryOptionsBuilder {
   private async canonicalMcpServers(inputs: CanonicalToolInputs) {
     const servers: Record<string, SdkMcpServerConfig> = {};
     for (const { alias, server } of inputs.catalogServers) {
-      const validation = this.validateAppMcpServer(server);
-      if (!validation.valid) {
-        this.logger.warn(`Skipping selected MCP server "${alias}": ${validation.error}`);
-        continue;
-      }
-      const config = await this.appMcpServerToSdkConfig(server, alias);
+      const config = await this.usableMcpConfig(server, alias, `selected MCP server "${alias}"`);
       if (config) servers[alias] = config;
     }
     return servers;
@@ -1413,26 +1409,28 @@ export class QueryOptionsBuilder {
   private buildPluginsFromSkills(
     inputs = this.canonicalToolInputs()
   ): Array<{ type: 'local'; path: string }> {
-    if (!this.ctx.skillsManager) return [];
-
-    const skills = inputs?.instructionSkills ?? this.ctx.skillsManager.getEnabledSkills();
-    const overrideDisabled = this.getOverrideDisabledSkillIds();
-    const sessionDisabled = this.getSessionDisabledSkillIds();
-    const plugins: Array<{ type: 'local'; path: string }> = [];
-
-    for (const skill of skills) {
-      if (!inputs && this.isSkillScopeDisabled(skill.id, overrideDisabled, sessionDisabled))
-        continue;
-      if (skill.sourceType === 'plugin' && skill.config.type === 'plugin') {
-        plugins.push({ type: 'local', path: skill.config.pluginPath });
-      }
-    }
-
-    return plugins;
+    return this.pluginsFromSkills(inputs, (skill) =>
+      skill.sourceType === 'plugin' && skill.config.type === 'plugin'
+        ? skill.config.pluginPath
+        : undefined
+    );
   }
 
   private buildPluginsFromBuiltinSkills(
     inputs = this.canonicalToolInputs()
+  ): Array<{ type: 'local'; path: string }> {
+    const wrappersRoot = defaultBuiltinSkillPluginRoot();
+    return this.pluginsFromSkills(inputs, (skill) => {
+      if (skill.sourceType !== 'builtin' || skill.config.type !== 'builtin') return undefined;
+      if (!inputs && skill.config.spaceOnly === true && !this.ctx.session.context?.spaceId)
+        return undefined;
+      return builtinSkillPluginPath(wrappersRoot, skill.config.commandName);
+    });
+  }
+
+  private pluginsFromSkills(
+    inputs: CanonicalToolInputs | null,
+    pathFor: (skill: AppSkill) => string | undefined
   ): Array<{ type: 'local'; path: string }> {
     if (!this.ctx.skillsManager) return [];
 
@@ -1440,17 +1438,12 @@ export class QueryOptionsBuilder {
     const overrideDisabled = this.getOverrideDisabledSkillIds();
     const sessionDisabled = this.getSessionDisabledSkillIds();
     const plugins: Array<{ type: 'local'; path: string }> = [];
-    const wrappersRoot = defaultBuiltinSkillPluginRoot();
 
     for (const skill of skills) {
       if (!inputs && this.isSkillScopeDisabled(skill.id, overrideDisabled, sessionDisabled))
         continue;
-      if (skill.sourceType === 'builtin' && skill.config.type === 'builtin') {
-        if (!inputs && skill.config.spaceOnly === true && !this.ctx.session.context?.spaceId)
-          continue;
-        const wrapperDir = builtinSkillPluginPath(wrappersRoot, skill.config.commandName);
-        plugins.push({ type: 'local', path: wrapperDir });
-      }
+      const path = pathFor(skill);
+      if (path !== undefined) plugins.push({ type: 'local', path });
     }
 
     return plugins;
@@ -1478,13 +1471,8 @@ export class QueryOptionsBuilder {
         continue;
       }
 
-      const validation = this.validateAppMcpServer(appServer);
-      if (!validation.valid) {
-        this.logger.warn(`Skipping MCP server skill "${skill.name}": ${validation.error}`);
-        continue;
-      }
-
-      const config = await this.appMcpServerToSdkConfig(appServer, skill.name);
+      const label = `MCP server skill "${skill.name}"`;
+      const config = await this.usableMcpConfig(appServer, skill.name, label);
       if (config) servers[skill.name] = config;
     }
 
@@ -1512,12 +1500,8 @@ export class QueryOptionsBuilder {
     const servers: Record<string, SdkMcpServerConfig> = {};
     for (const entry of effective) {
       if (skilledServerIds.has(entry.id)) continue;
-      const validation = this.validateAppMcpServer(entry);
-      if (!validation.valid) {
-        this.logger.warn(`Skipping configured MCP server "${entry.name}": ${validation.error}`);
-        continue;
-      }
-      const config = await this.appMcpServerToSdkConfig(entry, entry.name);
+      const label = `configured MCP server "${entry.name}"`;
+      const config = await this.usableMcpConfig(entry, entry.name, label);
       if (config) servers[entry.name] = config;
     }
     return servers;
@@ -1532,6 +1516,19 @@ export class QueryOptionsBuilder {
       ids.add(skill.config.appMcpServerId);
     }
     return ids;
+  }
+
+  private async usableMcpConfig(
+    server: AppMcpServer,
+    alias: string,
+    label: string
+  ): Promise<SdkMcpServerConfig | undefined> {
+    const validation = this.validateAppMcpServer(server);
+    if (!validation.valid) {
+      this.logger.warn(`Skipping ${label}: ${validation.error}`);
+      return undefined;
+    }
+    return this.appMcpServerToSdkConfig(server, alias);
   }
 
   private validateAppMcpServer(entry: AppMcpServer): ValidationResult {

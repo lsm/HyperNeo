@@ -9,9 +9,9 @@ assert.equal(process.env.NODE_ENV,'test');assert.equal(process.env.HOME,join(run
 for(const name of ['workspace','bin','evidence'])mkdirSync(join(run,name),{recursive:true});
 writeFileSync(join(run,'bin/gh'),'#!/bin/sh\nexit 1\n',{mode:0o700});
 const sdk=await import('../../../packages/daemon/node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs');
-const failures:Record<string,string>={'consumed-validation':'400 {"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long"}}','consumed-provider':'503 service unavailable','consumed-handoff':'API Error: 429 rate_limit_error: too many requests',startup:'SDK startup timeout - query aborted',auth:'401 Claude authentication failed',transient:'ECONNRESET connection closed',provider:'503 service unavailable',resume:'No message found with message.uuid of: synthetic',deadline:'Query preparation timed out'};
+const failures:Record<string,string>={'consumed-validation':'400 {"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long"}}','consumed-provider':'503 service unavailable','consumed-order':'503 service unavailable','consumed-handoff':'API Error: 429 rate_limit_error: too many requests',startup:'SDK startup timeout - query aborted',auth:'401 Claude authentication failed',transient:'ECONNRESET connection closed',provider:'503 service unavailable',resume:'No message found with message.uuid of: synthetic',deadline:'Query preparation timed out'};
 const attempts:number[]=[],failure=failures[phase]??'Synthetic unknown query start failure 9093';const hollowResults:number[]=[];let healthy=phase==='hollow'||phase==='large'||phase==='scoped',finish=()=>{};
-let scopedCount=0,releaseParent=()=>{},armCompaction=()=>{};const recipientStarts:number[]=[];
+const fed:string[]=[];let scopedCount=0,releaseParent=()=>{},armCompaction=()=>{};const recipientStarts:number[]=[];
 mock.module('@anthropic-ai/claude-agent-sdk',()=>({...sdk,query:({prompt,options}:{prompt:AsyncIterable<unknown>|string;options?:{cwd?:string}})=>{
  const recipient=consumerMode&&options?.cwd===join(run,'neo-workspace');
  if(typeof prompt!=='string'){
@@ -21,8 +21,9 @@ mock.module('@anthropic-ai/claude-agent-sdk',()=>({...sdk,query:({prompt,options
  let endQuery=()=>{};const ended=new Promise<void>(resolve=>{endQuery=resolve;finish=resolve;});
  return {async *[Symbol.asyncIterator](){
   if(typeof prompt==='string'){yield {type:'assistant',message:{role:'assistant',content:[{type:'text',text:'Synthetic title'}]}};return;}
-  const feed=prompt[Symbol.asyncIterator]();await feed.next();let nextInput=feed.next();void nextInput.catch(()=>{});
-  if(!recipient&&phase.startsWith('consumed')&&phase!=='consumed-init'&&!healthy)throw new Error(failure);
+  const feed=prompt[Symbol.asyncIterator]();const first=await feed.next();let nextInput=feed.next();void nextInput.catch(()=>{});
+  if(!recipient&&phase.startsWith('consumed')&&phase!=='consumed-init'&&!healthy&&(phase!=='consumed-order'||attempts.length===1))throw new Error(failure);
+  if(phase==='consumed-order'){for(const read of [first,await nextInput])fed.push(JSON.stringify((read.value as {message:{content:unknown}}).message.content));void feed.next().catch(()=>{});}
   yield {type:'system',subtype:'init',uuid:crypto.randomUUID(),session_id:crypto.randomUUID(),cwd:join(run,'workspace'),model:'claude-haiku-4-5-20251001',permissionMode:'default',apiKeySource:'user',claude_code_version:'synthetic',tools:[],skills:[],plugins:[],mcp_servers:[],slash_commands:[],output_style:'default'};
   if(phase==='consumed-init'&&!healthy)throw new Error(failure);
   if(phase==='scoped'){
@@ -101,6 +102,11 @@ try{
   const state=()=>app.sessionManager.getSession(sessionId)!.stateManager.getState().status;
   await until(()=>attempts.length===4&&state()==='rate_limit_cooldown','retried prompt never reached the retry queries');
   assert.equal((await read()).metadata.queryFailureEpisode?.failures,0);evidence.attempts=[...attempts];evidence.retriesReceivedPrompt=true;
+ }else if(phase==='consumed-order'){process.env.HYPERNEO_PROVIDER_RETRY_BASE_DELAY_MS='2000';
+  await until(()=>attempts.length===1,'the first query never started');await new Promise(done=>setTimeout(done,500));
+  await hub.request('message.send',{sessionId,content:'Synthetic follow-up sent during backoff'});assert.equal(attempts.length,1);
+  await until(()=>fed.length===2,'the retry never read both prompts');evidence.fed=[...fed];
+  assert(fed[0].includes('Synthetic fake-start regression')&&fed[1].includes('Synthetic follow-up sent during backoff'),`wrong order: ${fed.join(' ')}`);
  }else if(phase==='consumed-handoff'){
   await until(()=>handoffs===1,'the limit never reached the recovery handoff');await new Promise(done=>setTimeout(done,2300));
   assert.equal(handoffs,1);assert.equal(attempts.length,1);const episode=(await read()).metadata.queryFailureEpisode;assert.equal(episode?.failures,0);assert.equal(episode?.failed,false);evidence.acceptedHandoffPreserved=true;

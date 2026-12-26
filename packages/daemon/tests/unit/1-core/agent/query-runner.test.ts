@@ -4335,6 +4335,47 @@ describe('QueryRunner', () => {
       expect((await abandoned).done).toBe(true);
       realQueue.stop();
     });
+
+    it('feeds the retried prompt before one sent during the backoff wait', async () => {
+      process.env.HYPERNEO_PROVIDER_RETRY_BASE_DELAY_MS = '100';
+      const realQueue = new MessageQueue();
+      realQueue.start();
+      runner = createRunner({ messageQueue: realQueue });
+      const delivered: unknown[] = [];
+      buildSpy.mockImplementationOnce(async () => {
+        setTimeout(() => {
+          realQueue.enqueueWithId('later-uuid', 'D').catch(() => {});
+        }, 20);
+        throw new Error('503 Service Unavailable');
+      });
+      buildSpy.mockImplementationOnce(async () => {
+        const feed = realQueue.messageGenerator('test-session');
+        for (let read = 0; read < 2; read++) {
+          const next = (await feed.next()).value;
+          delivered.push(next?.message.uuid);
+          next?.onSent();
+        }
+        throw new Error('end of retry');
+      });
+      const runnerPrivate = runner as unknown as {
+        _lastConsumedUserMessage: { uuid: string; content: unknown[] };
+        runQuery: (
+          queryGeneration: number,
+          retryAttempt: number,
+          recoveryState: { rateLimitCooldownScheduled: boolean }
+        ) => Promise<void>;
+      };
+      runnerPrivate._lastConsumedUserMessage = {
+        uuid: 'consumed-uuid',
+        content: [{ type: 'text', text: 'C' }],
+      };
+      queryGeneration = 1;
+
+      await runnerPrivate.runQuery(1, 0, { rateLimitCooldownScheduled: false });
+
+      expect(delivered).toEqual(['consumed-uuid', 'later-uuid']);
+      realQueue.stop();
+    });
   });
 
   describe('rate-limit handoff suppression contract', () => {
