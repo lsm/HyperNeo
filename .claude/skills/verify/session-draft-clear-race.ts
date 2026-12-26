@@ -152,22 +152,31 @@ try {
         const { pathname } = new URL(request.url);
         if (pathname === '/pair' && request.method === 'POST') return app.handlePair(request);
         if (pathname === '/ws') {
-          if (server.upgrade(request, {
-            data: {
-              connectionSessionId: 'global',
-              device: await app.authenticateUpgrade(request, '127.0.0.1'),
-            },
-          })) return;
+          if (
+            server.upgrade(request, {
+              data: {
+                connectionSessionId: 'global',
+                device: await app.authenticateUpgrade(request, '127.0.0.1'),
+              },
+            })
+          ) return;
           return new Response('WebSocket upgrade failed', { status: 400 });
         }
-        const file = Bun.file(join(webDist, pathname.startsWith('/session/') ? 'index.html' : pathname));
-        return await file.exists() ? new Response(file) : new Response('Not found', { status: 404 });
+        const file = Bun.file(
+          join(webDist, pathname.startsWith('/session/') ? 'index.html' : pathname)
+        );
+        return (await file.exists()) ? new Response(file) : new Response('Not found', { status: 404 });
       },
       websocket: createWebSocketHandlers(app.transport, app.sessionManager),
     });
-    const { chromium } = createRequire(import.meta.url)('playwright');
-    const browser = await chromium.launch({ headless: true, executablePath: process.env.VERIFY_BROWSER || undefined });
+    let closeBrowser: (() => Promise<void>) | undefined;
     try {
+      const { chromium } = createRequire(import.meta.url)('playwright');
+      const browser = await chromium.launch({
+        headless: true,
+        executablePath: process.env.VERIFY_BROWSER || undefined,
+      });
+      closeBrowser = () => browser.close();
       const base = `http://127.0.0.1:${front.port}`;
       const pairing = await clearer.request<{ ok: boolean; code: string }>('operation.invoke', {
         name: 'device.pair.create',
@@ -186,18 +195,23 @@ try {
       const socket = page.waitForEvent('websocket');
       await page.goto(`${base}/session/${sessionId}`);
       const composer = page.locator('textarea').last();
-      await page.waitForFunction(() => [...document.querySelectorAll('textarea')].some(({ value }) => value === 'Draft in composer'));
+      await page.waitForFunction(() =>
+        [...document.querySelectorAll('textarea')].some(({ value }) => value === 'Draft in composer')
+      );
       const clearReply = (await socket).waitForEvent('framereceived', {
-        predicate: ({ payload }: { payload: string | Buffer }) => String(payload).includes('"cleared":false'),
+        predicate: ({ payload }: { payload: string | Buffer }) =>
+          String(payload).includes('"cleared":false'),
       });
       composerRace = await race(async () => {
         await composer.fill('');
         await clearReply;
-        await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+        await page.evaluate(
+          () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))
+        );
       }, () => type('Draft from another client'));
     } finally {
-      await browser.close();
       front.stop(true);
+      await closeBrowser?.();
     }
   }
 
@@ -218,10 +232,6 @@ try {
     composerRace,
   };
   writeFileSync(join(run, 'evidence/draft-clears.json'), JSON.stringify(receipts, null, 2));
-  if (webDist) {
-    assert.deepEqual(composerRace, { visible: 'Draft from another client', pending: null });
-    console.log('PASS: regular composer preserved the newer draft after a rejected clear');
-  }
   assert.deepEqual(receipts, {
     typedRace: { cleared: false, visible: 'New draft', pending: null },
     voiceRace: {
@@ -239,8 +249,9 @@ try {
     sentVoice: { visible: 'Keep this', pending: null },
     legacyClear: { cleared: true, visible: null, pending: null },
     archivedClear: { cleared: true, visible: null, pending: null },
-    composerRace,
+    composerRace: webDist ? { visible: 'Draft from another client', pending: null } : undefined,
   });
+  if (webDist) console.log('PASS: regular composer preserved the newer draft after a rejected clear');
   console.log('PASS: 3 newer drafts preserved and 5 matching clears applied');
 } finally {
   await Promise.all(transports.map((transport) => transport.close()));

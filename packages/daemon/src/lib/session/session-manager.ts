@@ -642,7 +642,10 @@ export class SessionManager {
     voicePendingSent?: string
   ): Promise<boolean | null> {
     const snapshot = this.captureInputDraft(sessionId, true);
-    if (!snapshot) return this.getSessionFromDB(sessionId) ? false : null;
+    if (!snapshot) {
+      if (!this.getSessionFromDB(sessionId)) return null;
+      throw new Error('Saved draft could not be read');
+    }
 
     const pending = snapshot.voicePending ?? '';
     const match = matchesDraftOrComposition(snapshot.draft ?? '', pending, expected);

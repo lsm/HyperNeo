@@ -407,8 +407,14 @@ describe('useInputDraft', () => {
       });
     });
 
-    it('should clear draft immediately when content is empty', async () => {
-      mockHub.request.mockResolvedValue({});
+    it('conditionally clears the saved draft after editing within the debounce', async () => {
+      mockHub.request.mockImplementation(async (method: string, payload: { expected?: string }) => {
+        if (method === 'session.get')
+          return { session: { metadata: { inputDraft: 'Saved draft' } } };
+        if (method === 'session.clearInputDraftIf')
+          return { cleared: payload.expected === 'Saved draft' };
+        return {};
+      });
       vi.mocked(connectionManager.getHubIfConnected).mockReturnValue(mockHub as never);
 
       const { result } = renderHook(() => useInputDraft('session-1'));
@@ -432,7 +438,11 @@ describe('useInputDraft', () => {
         sessionId: 'session-1',
         expected: 'Some content',
       });
-      expect(mockHub.request).toHaveBeenCalledWith('session.update', {
+      expect(mockHub.request).toHaveBeenCalledWith('session.clearInputDraftIf', {
+        sessionId: 'session-1',
+        expected: 'Saved draft',
+      });
+      expect(mockHub.request).not.toHaveBeenCalledWith('session.update', {
         sessionId: 'session-1',
         metadata: { inputDraft: null },
       });
@@ -565,8 +575,7 @@ describe('useInputDraft', () => {
       });
     });
 
-    it('should clear draft when content is only whitespace', async () => {
-      mockHub.request.mockResolvedValue({});
+    it('does not clear a draft when only unsaved whitespace was entered', async () => {
       mockHub.request.mockResolvedValue({});
       vi.mocked(connectionManager.getHubIfConnected).mockReturnValue(mockHub as never);
 
@@ -580,10 +589,7 @@ describe('useInputDraft', () => {
         result.current.setContent('   ');
       });
 
-      expect(mockHub.request).toHaveBeenCalledWith('session.update', {
-        sessionId: 'session-1',
-        metadata: { inputDraft: null },
-      });
+      expect(mockHub.request.mock.calls.map(([method]) => method)).toEqual(['session.get']);
     });
 
     it('does not send the mount-time empty clear before the initial load settles', async () => {
@@ -653,15 +659,14 @@ describe('useInputDraft', () => {
 
     it('retries an explicit draft deletion via the switch flush when the clear failed', async () => {
       let deletionRejected = false;
-      mockHub.request.mockImplementation(async (method: string, payload: unknown) => {
+      mockHub.request.mockImplementation(async (method: string) => {
         if (method === 'session.get')
           return { session: { metadata: { inputDraft: 'loaded draft' } } };
-        const meta = (payload as { metadata?: { inputDraft?: string | null } })?.metadata;
-        if (method === 'session.update' && meta && meta.inputDraft === null && !deletionRejected) {
+        if (method === 'session.clearInputDraftIf' && !deletionRejected) {
           deletionRejected = true;
           throw new Error('offline');
         }
-        return {};
+        return { cleared: true };
       });
       vi.mocked(connectionManager.getHubIfConnected).mockReturnValue(mockHub as never);
 
@@ -686,16 +691,18 @@ describe('useInputDraft', () => {
         await vi.runAllTimersAsync();
       });
 
-      expect(mockHub.request).toHaveBeenCalledWith('session.update', {
+      expect(mockHub.request).toHaveBeenCalledWith('session.clearInputDraftIf', {
         sessionId: 'session-A',
-        metadata: { inputDraft: null },
+        expected: 'loaded draft',
       });
     });
 
     it('does not retry a deletion that was already confirmed', async () => {
-      mockHub.request.mockResolvedValue({
-        session: { metadata: { inputDraft: 'loaded draft' } },
-      });
+      mockHub.request.mockImplementation(async (method: string) =>
+        method === 'session.get'
+          ? { session: { metadata: { inputDraft: 'loaded draft' } } }
+          : { cleared: true }
+      );
       vi.mocked(connectionManager.getHubIfConnected).mockReturnValue(mockHub as never);
 
       const { result, rerender } = renderHook(({ sessionId }) => useInputDraft(sessionId), {
@@ -718,10 +725,9 @@ describe('useInputDraft', () => {
         await vi.runAllTimersAsync();
       });
 
-      const nullClears = mockHub.request.mock.calls.filter(
-        (call) => call[0] === 'session.update' && call[1]?.metadata?.inputDraft === null
+      expect(mockHub.request.mock.calls.map(([method]) => method)).not.toContain(
+        'session.clearInputDraftIf'
       );
-      expect(nullClears).toEqual([]);
     });
 
     it('should handle clear error gracefully', async () => {
@@ -1560,7 +1566,7 @@ describe('useInputDraft', () => {
       expect(updates).toContain('fresh keystrokes');
     });
 
-    it('routes an in-debounce typing clear through clearInputDraftIf and never writes the staging field', async () => {
+    it('does not write an unconditional clear after the saved draft changed', async () => {
       mockHub.request.mockImplementation(async (method: string) => {
         if (method === 'session.get') {
           return { session: { metadata: { inputDraft: '' } } };
@@ -1588,14 +1594,7 @@ describe('useInputDraft', () => {
         sessionId: 'session-1',
         expected: 'hello',
       });
-      expect(mockHub.request).toHaveBeenCalledWith('session.update', {
-        sessionId: 'session-1',
-        metadata: { inputDraft: null },
-      });
-      const stagingWrites = mockHub.request.mock.calls.filter(
-        ([m, d]) => m === 'session.update' && 'inputDraftVoicePending' in (d?.metadata ?? {})
-      );
-      expect(stagingWrites).toHaveLength(0);
+      expect(mockHub.request.mock.calls.map(([method]) => method)).not.toContain('session.update');
     });
 
     it('discards a displayed voice composition atomically and skips the bare typing clear', async () => {
