@@ -114,15 +114,17 @@ describe('ConnectionManager with separate applications', () => {
   });
 
   it.each([
-    ['wss://daemon.test', true],
-    ['relay://paired', true],
-    ['ws://localhost:8283', true],
-    ['ws://127.2.3.4', true],
-    ['ws://[::1]', true],
-    ['ws://192.168.1.2', false],
-    ['ws://127.0.0.1.example.org', false],
-    ['ws://localhost.example.org', false],
-  ] as const)('binds key admission to the current daemon socket at %s', async (url, allowed) => {
+    ['wss://daemon.test', true, false],
+    ['relay://paired', true, false],
+    ['relay://localhost', true, false],
+    ['wss://localhost', true, true],
+    ['ws://localhost:8283', true, true],
+    ['ws://127.2.3.4', true, true],
+    ['ws://[::1]', true, true],
+    ['ws://192.168.1.2', false, undefined],
+    ['ws://127.0.0.1.example.org', false, undefined],
+    ['ws://localhost.example.org', false, undefined],
+  ] as const)('classifies the daemon socket at %s', async (url, allowed, local) => {
     const manager = new ConnectionManager(url, makeApplication('keys').application);
     managers.push(manager);
     expect(manager.getKeyConnection()).toBeNull();
@@ -130,6 +132,7 @@ describe('ConnectionManager with separate applications', () => {
     fixtures.hubs[0].emit('connected');
     const link = manager.getKeyConnection();
     expect(Boolean(link)).toBe(allowed);
+    expect(link?.local).toBe(local);
     fixtures.hubs[0].emit('disconnected');
     expect(manager.getKeyConnection()).toBeNull();
     fixtures.hubs[0].emit('connected');

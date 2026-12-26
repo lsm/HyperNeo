@@ -92,7 +92,7 @@ export class ConnectionManager {
     const local =
       hostname === 'localhost' || hostname === '[::1]' || /^127(?:\.\d+){3}$/.test(hostname);
     return protocol === 'wss:' || protocol === 'relay:' || (protocol === 'ws:' && local)
-      ? { hub, signal: this.keyConnection.signal }
+      ? { hub, signal: this.keyConnection.signal, local: local && protocol !== 'relay:' }
       : null;
   }
 
