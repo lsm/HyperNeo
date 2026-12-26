@@ -1,3 +1,4 @@
+import { workAdapterTraits } from '../../storage/schema/extensions.ts';
 import type { NeoWorkerNameSource } from '../neo/worker-name.ts';
 import type { Place, WorkAdapter } from './types.ts';
 import { placeKey } from './places.ts';
@@ -13,11 +14,12 @@ export function createWorkerNameSource(
     const groups =
       (await adapter?.find({
         folder: place.folder,
-        spaceId: place.spaceId,
+        location: place.location,
         includeClosed: false,
         all: true,
         limit: Number.MAX_SAFE_INTEGER,
       })) ?? [];
+    const { workerName = (title: string) => title } = workAdapterTraits(id);
     return {
       place,
       taken: groups
@@ -28,7 +30,7 @@ export function createWorkerNameSource(
             work.status !== 'stopped' &&
             placeKey(work.place) === placeKey(place)
         )
-        .map((work) => (id === 'space' ? work.title.replace(/^#\d+ /, '') : work.title)),
+        .map((work) => workerName(work.title)),
     };
   };
   return Object.assign(read, {

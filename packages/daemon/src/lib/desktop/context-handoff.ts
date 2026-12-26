@@ -121,7 +121,7 @@ export function createContextHandoffOperation(
     description: 'Save a handoff note with the task, progress and next step, then end your turn.',
     inputSchema: Input,
     resultSchema: Output,
-    policy: { safetyClass: 'mutate', roles: ['direct_task_worker', 'long_term_agent'] },
+    policy: { safetyClass: 'mutate', roles: ['handoff'] },
     execute,
   });
 }

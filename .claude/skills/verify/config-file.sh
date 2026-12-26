@@ -14,7 +14,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$RUN/data" "$RUN/evidence"
 LOG="$RUN/evidence/from-config-file.jsonl"
 cat > "$RUN/data/config.json" <<JSON
-{ "deliveryPolicy": { "messageDeliveryMaxRetries": 13 }, "deliveryTiming": { "operationLockAcquireTimeoutMs": 4500 }, "server": { "port": 1 }, "logging": { "logFile": "$LOG", "logLevel": "info" }, "flags": { "space": true }, "spaceEvents": { "externalEventDigestCountCap": 2 }, "server2": {} }
+{ "deliveryPolicy": { "messageDeliveryMaxRetries": 13 }, "deliveryTiming": { "operationLockAcquireTimeoutMs": 4500 }, "server": { "port": 1 }, "logging": { "logFile": "$LOG", "logLevel": "info" }, "flags": { "space": true, "workflowConnectors": false }, "spaceEvents": { "externalEventDigestCountCap": 2 }, "server2": {} }
 JSON
 space_override=${2:-1}
 VERIFY_SPACE_FROM_CONFIG="$space_override" "$HERE/launch.sh" "$PORT" "$RUN"
@@ -27,7 +27,12 @@ if [ "$space_override" = empty ]; then
 else
   check "file enables Space" "sqlite3 -readonly '$RUN/data/daemon.db' 'SELECT count(*) FROM space_goals' | grep -qx 0"
 fi
-check "flags and event settings accepted" "! grep -E '(unsupported|invalid).* (flags|spaceEvents)' '$RUN/daemon.log'"
+if [ "$space_override" = empty ]; then
+  check "event settings belong to Space" "[ \$(grep -c 'unsupported section spaceEvents' '$RUN/daemon.log' || true) = 1 ]"
+  check "the connector flag belongs to Space" "[ \$(grep -cE '(unsupported|invalid).* flags' '$RUN/daemon.log' || true) = 1 ] && grep -q 'unsupported key flags.workflowConnectors' '$RUN/daemon.log'"
+else
+  check "flags and event settings accepted" "! grep -E '(unsupported|invalid).* (flags|spaceEvents)' '$RUN/daemon.log'"
+fi
 check "unknown section warns once" "[ \$(grep -c 'unsupported section server2' '$RUN/daemon.log' || true) = 1 ]"
 check "delivery settings accepted" "! grep -q 'unsupported .*delivery' '$RUN/daemon.log'"
 sed 's/"messageDeliveryMaxRetries": 13/"messageDeliveryMaxRetries": 17/' "$RUN/data/config.json" > "$RUN/data/updated.json"

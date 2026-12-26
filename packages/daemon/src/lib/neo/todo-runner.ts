@@ -1,3 +1,4 @@
+import { workAdapterTraits } from '../../storage/schema/extensions.ts';
 import { WORKER_RESPONSE_EVIDENCE } from './core-todo-checks.ts';
 import { createNeoPlanSignoffCard } from './plan-signoff-card.ts';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -907,7 +908,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     const busy: string[] = [];
     for (const [worker, { id, ref }] of targets) {
       const ask = store.getMatter(store.getTodo(id)?.askId ?? '');
-      if (!ask || !ref || ref.adapter === 'space') continue;
+      if (!ask || !ref || workAdapterTraits(ref.adapter).directInput) continue;
       const synced = await sessions.read('syncedLive', ref);
       if (
         isBusyWork(synced?.status) ||
@@ -2249,7 +2250,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
           : undefined;
     if (
       queueFollowUp &&
-      targetAdapter !== 'space' &&
+      !(targetAdapter && workAdapterTraits(targetAdapter).directInput) &&
       (pending.todo?.state === 'todo' ||
         (pending.todo?.state === 'doing' &&
           pending.todo.startedAt !== null &&
@@ -2278,7 +2279,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       return fail(
         'needs_you: its session is waiting on the human; ask them to answer it there, then continue.'
       ).reason;
-    if (queueFollowUp && ref.adapter !== 'space') {
+    if (queueFollowUp && !workAdapterTraits(ref.adapter).directInput) {
       const inputId = await queueFollowUp(todoId, text, ask.sessionId, ref, continuation);
       return {
         ok: true as const,

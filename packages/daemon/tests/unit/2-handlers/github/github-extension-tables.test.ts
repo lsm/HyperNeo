@@ -68,8 +68,8 @@ describe('GitHubEventExtensionRepository tables', () => {
     registerTables();
     repo.setRepoEnabled('team', false);
     repo.setPollingIntent('team', true);
-    expect(repo.isSpaceEnabled('team')).toBe(false);
-    expect(repo.isSpaceEnabled('sessions')).toBe(true);
+    expect(repo.isScopeEnabled('team')).toBe(false);
+    expect(repo.isScopeEnabled('sessions')).toBe(true);
     expect(
       db.prepare('SELECT space_id, enabled, polling_intent FROM plugin_settings').all()
     ).toEqual([{ space_id: 'team', enabled: 0, polling_intent: 1 }]);

@@ -761,7 +761,7 @@ export function createNeoMatterRecordOperations(
       resultSchema: matterSchema(OpenResult),
       policy: {
         safetyClass: 'mutate',
-        roles: ['neo', 'workflow_worker', 'direct_task_worker', 'long_term_agent'],
+        roles: ['neo', 'agent'],
       },
       execute: async (input, caller) => {
         const result = await open(input, caller);

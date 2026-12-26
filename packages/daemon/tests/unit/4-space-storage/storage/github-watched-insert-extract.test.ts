@@ -238,7 +238,7 @@ describe('GitHub watched repository INSERT extraction', () => {
         const id = String(legacy.args[0]);
         seed();
         captures.length = 0;
-        const resolved = params.enabled ?? repo.isSpaceEnabled(params.spaceId);
+        const resolved = params.enabled ?? repo.isScopeEnabled(params.spaceId);
         expect(persist(db, params, id, resolved, 41)).toBeUndefined();
         expect(captures).toEqual([legacy]);
       }

@@ -62,7 +62,7 @@ describe('GitHub Space enabled SQL extraction', () => {
   test('legacy empty Space still stores its setting and returns zero changed watched rows', () => {
     vi.spyOn(Date, 'now').mockReturnValue(41);
     expect(repo.setRepoEnabled('synthetic-empty', false)).toBe(0);
-    expect(repo.isSpaceEnabled('synthetic-empty')).toBe(false);
+    expect(repo.isScopeEnabled('synthetic-empty')).toBe(false);
     expect(watched()).toHaveLength(3);
   });
   test('helper keeps both statements, bindings, rows and numeric result without a clock', async () => {

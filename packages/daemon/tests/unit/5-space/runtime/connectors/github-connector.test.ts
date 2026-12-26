@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createGithubConnector } from '../../../../../../space/src/github/connectors/github-connector';
 import type { SpawnFn, SpawnProcess } from '../../../../../src/lib/runtime-spawn';
-import type { ConnectorContext } from '../../../../../src/lib/github/connectors/connector';
+import type { ConnectorContext } from '../../../../../../space/src/github/connectors/connector.ts';
 import { RATE_LIMIT_MIN_BACKOFF_MS } from '../../../../../src/lib/session/rate-limit-detector';
 
 const PR_URL = 'https://github.com/acme/corp/pull/42';

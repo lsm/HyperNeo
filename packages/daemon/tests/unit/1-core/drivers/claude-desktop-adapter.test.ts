@@ -1043,13 +1043,13 @@ describe('claude-desktop adapter against the app session records', () => {
   });
 
   test('matches sessions by title and projects by name, and has no Spaces', async () => {
-    const find = (query: { text?: string; spaceId?: string }) =>
+    const find = (query: { text?: string; location?: string }) =>
       adapter().find({ includeClosed: false, limit: 20, ...query });
     expect((await find({ text: 'loader' })).map((g) => g.work.map((w) => w.ref.id))).toEqual([
       ['local_a1'],
     ]);
     expect((await find({ text: 'fiso' })).map((g) => g.place.name)).toEqual(['fiso']);
-    expect(await find({ spaceId: 'sp1' })).toEqual([]);
+    expect(await find({ location: 'space:sp1' })).toEqual([]);
   });
 
   test('reparses only session files that changed since the last search', async () => {
@@ -1629,7 +1629,7 @@ describe('claude-desktop adapter against the app session records', () => {
       newId: () => 'unused',
       sleep: async () => {},
       now: () => 0,
-    }).find({ includeClosed: false, limit: 20, spaceId: 'sp1' });
+    }).find({ includeClosed: false, limit: 20, location: 'space:sp1' });
     expect(groups).toEqual([]);
     expect(asked).toBe(false);
   });

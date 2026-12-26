@@ -1,4 +1,4 @@
-import { spaceTaskLaneFor } from '../../../daemon/src/storage/db-gateway/db-gateway.ts';
+import { spaceTaskLaneFor } from './space-task-lane.ts';
 import { defineRepositoryOp } from '../../../daemon/src/storage/db-gateway/db-op.ts';
 import { decodeTaskCoreRow } from './task-row.ts';
 import type { Database as BunDatabase } from '../../../daemon/src/storage/sqlite-compat.ts';

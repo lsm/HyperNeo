@@ -18,7 +18,7 @@ import '../github/connectors/production.ts';
 import '../workflows/built-in-validators/index.ts';
 import { getBuiltInValidator } from './built-in-validator-registry.ts';
 import { buildHookRestrictedEnv } from './hook-script-env.ts';
-import type { ConnectorContext } from '../../../daemon/src/lib/github/connectors/connector.ts';
+import type { ConnectorContext } from '../github/connectors/connector.ts';
 
 export interface HookExecutorContext {
   workspacePath: string;

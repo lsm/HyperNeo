@@ -62,7 +62,7 @@ export function createTaskCatalogOperations(
         taskId
       ),
     createTask: (input, creatorSessionId) =>
-      db.runSpaceTaskOp(createStandaloneTask, { input, creatorSessionId }),
+      db.gateway.run(createStandaloneTask, { input, creatorSessionId }),
     listTasks: (input, caller) =>
       listScopedTasks(
         caller,
@@ -71,8 +71,11 @@ export function createTaskCatalogOperations(
         input
       ),
     editTask: (input, caller) =>
-      createStandaloneTaskMetadataEditor(db.getDatabase(), db.runSpaceTaskOp)(input, caller),
-    transitionTask: (input) => db.runSpaceTaskOp(transitionStandaloneTask, input),
+      createStandaloneTaskMetadataEditor(db.getDatabase(), (op, args) => db.gateway.run(op, args))(
+        input,
+        caller
+      ),
+    transitionTask: (input) => db.gateway.run(transitionStandaloneTask, input),
     ...overrides,
   };
   return [

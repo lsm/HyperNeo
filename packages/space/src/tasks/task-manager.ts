@@ -76,7 +76,7 @@ import { isRateOrUsageLimited } from '@hyperneo/shared';
 import type { ReactiveDatabase } from '../../../daemon/src/storage/reactive-database.ts';
 import { SpaceRepository } from '../storage/space-repository.ts';
 import { SpaceTaskRepository, spaceTaskWrites } from '../storage/space-task-repository.ts';
-import { spaceTaskLaneFor } from '../../../daemon/src/storage/db-gateway/db-gateway.ts';
+import { spaceTaskLaneFor } from '../storage/space-task-lane.ts';
 import { SpaceWorktreeRepository } from '../storage/space-worktree-repository.ts';
 import { ChannelCycleRepository } from '../storage/channel-cycle-repository.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';

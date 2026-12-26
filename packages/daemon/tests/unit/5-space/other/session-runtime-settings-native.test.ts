@@ -109,7 +109,7 @@ describe('session.runtimeSettings.update native boundary', () => {
     const operations = createSessionRuntimeSettingsOperations({
       getSession: repo.getSession.bind(repo),
       getLiveSession: () => owner,
-      sessionSpaceId: () => undefined,
+      extensionOwnership: () => undefined,
       allowsAgentCaller: () => false,
       capture,
       commit: cas,

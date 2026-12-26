@@ -46,15 +46,23 @@ const CONFIG_FILE_KEYS = new Set([
   'startup.sqlQueryMaxQueryGroups',
   'startup.sqlQuerySummaryLimit',
 ]);
-export const CONFIG_FILE_CATALOG = DAEMON_CONFIG_KEY_CATALOG.filter(
+const CONFIG_FILE_CATALOG = DAEMON_CONFIG_KEY_CATALOG.filter(
   (entry) =>
     entry.family === 'providers' ||
     entry.family === 'sdkAcp' ||
     isDeliverySetting(entry) ||
     entry.family === 'flags' ||
-    entry.family === 'spaceEvents' ||
     CONFIG_FILE_KEYS.has(`${entry.family}.${entry.key}`)
 );
+let extensionSettings: readonly DaemonConfigKeyEntry[] = [];
+
+export function registerExtensionSettings(settings: readonly DaemonConfigKeyEntry[]): void {
+  extensionSettings = settings;
+}
+
+export function configFileCatalog(): readonly DaemonConfigKeyEntry[] {
+  return [...CONFIG_FILE_CATALOG, ...extensionSettings];
+}
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -90,7 +98,7 @@ export function parseConfigText(
     };
   }
   const known = new Set(catalog.map(entryPath));
-  const families = new Set(catalog.map((entry) => entry.family as string));
+  const families = new Set(catalog.map((entry) => entry.family));
   const config: RawConfig = {};
   const problems: string[] = [];
   for (const [family, values] of Object.entries(parsed)) {
@@ -121,7 +129,7 @@ export function envOverlay(
   for (const entry of catalog) {
     const raw = env[entry.legacyEnvName];
     if (raw === undefined || (entry.family !== 'flags' && !raw.trim())) continue;
-    const numeric = entry.family === 'spaceEvents' ? Number(raw) : undefined;
+    const numeric = entry.envNumber ? Number(raw) : undefined;
     (overlay[entry.family] ??= {})[entry.key] = Number.isInteger(numeric) ? numeric : raw;
   }
   return overlay;
@@ -189,7 +197,7 @@ export function urlMayCarryCredentials(value: unknown): boolean {
 export function planMigration(
   env: Record<string, string | undefined>,
   file: Record<string, unknown>,
-  catalog: readonly DaemonConfigKeyEntry[] = CONFIG_FILE_CATALOG
+  catalog: readonly DaemonConfigKeyEntry[] = configFileCatalog()
 ): { patch: RawConfig; withheld: string[]; rejected: string[] } {
   const overlay = envOverlay(env, catalog);
   const patch: RawConfig = {};
@@ -310,7 +318,9 @@ export function readConfigText(path: string): ConfigFileRead {
   }
 }
 
-type CachedFile = ConfigFileRead & { config?: RawConfig };
+type CachedFile = ConfigFileRead & {
+  sections?: Map<readonly DaemonConfigKeyEntry[], RawConfig>;
+};
 const configFileReads = new Map<string, CachedFile>();
 
 export function readConfigFileOnce(path: string): CachedFile {
@@ -351,19 +361,31 @@ export function getDeliveryConfig(env: NodeJS.ProcessEnv = process.env): Deliver
 
 const familyCatalog = {
   flags: DAEMON_CONFIG_KEY_CATALOG.filter((entry) => entry.family === 'flags'),
-  spaceEvents: DAEMON_CONFIG_KEY_CATALOG.filter((entry) => entry.family === 'spaceEvents'),
   sdkAcp: DAEMON_CONFIG_KEY_CATALOG.filter((entry) => entry.family === 'sdkAcp'),
 };
 
+export function readConfigSection<T>(
+  family: string,
+  catalog: readonly DaemonConfigKeyEntry[],
+  env: Record<string, string | undefined> = process.env
+): T {
+  const read = readConfigFileOnce(configFilePath(getDataDir()));
+  const sections = (read.sections ??= new Map());
+  const file = sections.get(catalog) ?? parseConfigText(read.text, catalog).config;
+  sections.set(catalog, file);
+  const { config } = resolveConfig({ file, env: envOverlay(env, catalog) }, catalog);
+  return (config as Record<string, unknown>)[family] as T;
+}
+
 export function readConfigFamily<F extends keyof typeof familyCatalog>(
   family: F,
-  env: Record<string, string | undefined> = process.env
+  env?: Record<string, string | undefined>
 ) {
-  const read = readConfigFileOnce(configFilePath(getDataDir()));
-  const file = (read.config ??= parseConfigText(read.text).config);
-  const catalog = familyCatalog[family];
-  const { config } = resolveConfig({ file, env: envOverlay(env, catalog) }, catalog);
-  return config[family] as Required<NonNullable<DaemonBehaviorConfig[F]>>;
+  return readConfigSection<Required<NonNullable<DaemonBehaviorConfig[F]>>>(
+    family,
+    familyCatalog[family],
+    env
+  );
 }
 
 const providerCatalog = DAEMON_CONFIG_KEY_CATALOG.filter((entry) => entry.family === 'providers');

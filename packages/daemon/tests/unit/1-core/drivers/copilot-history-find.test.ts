@@ -472,7 +472,7 @@ describe('Copilot owned history and discovery', () => {
       ok: true,
       value: { execution: { directory: f.run }, lastReply: 'HISTORY_REPLY' },
     });
-    expect(await f.adapter.find({ ...query, spaceId: 'external-space' })).toEqual([]);
+    expect(await f.adapter.find({ ...query, location: 'space:external-space' })).toEqual([]);
   });
   test('external title search happens before the 20-newest place window', async () => {
     const f = setup();

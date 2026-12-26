@@ -100,7 +100,7 @@ export function createNeoProjectTreeOperations(repo: NeoRepository, read: NeoRef
       resultSchema: z.union([Failure, z.object({ ok: z.literal(true) })]),
       policy: {
         safetyClass: 'mutate',
-        roles: ['neo', 'workflow_worker', 'direct_task_worker', 'long_term_agent'],
+        roles: ['neo', 'agent'],
       },
       execute: move as (
         input: z.infer<typeof Move>,
@@ -114,7 +114,7 @@ export function createNeoProjectTreeOperations(repo: NeoRepository, read: NeoRef
       resultSchema: z.union([Failure, z.object({ ok: z.literal(true), projectId: z.string() })]),
       policy: {
         safetyClass: 'mutate',
-        roles: ['neo', 'workflow_worker', 'direct_task_worker', 'long_term_agent'],
+        roles: ['neo', 'agent'],
       },
       execute: section as (
         input: z.infer<typeof Section>,

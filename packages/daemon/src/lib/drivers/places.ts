@@ -2,7 +2,7 @@ import type { WorkChatMatch } from '../../storage/work-chat-search.ts';
 import type { Place, PlaceGroup, WorkSummary } from './types.ts';
 
 export function placeKey(place: Place): string {
-  const where = place.folder ?? (place.spaceId ? `space:${place.spaceId}` : `chats`);
+  const where = place.folder ?? place.location ?? 'chats';
   return `${place.daemon ?? place.machine}\u0000${where}`;
 }
 

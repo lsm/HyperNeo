@@ -1,12 +1,12 @@
 import { afterEach, beforeAll, describe, expect, test } from 'bun:test';
-import type { Connector } from '../../../../../src/lib/github/connectors/connector';
+import type { Connector } from '../../../../../../space/src/github/connectors/connector.ts';
 import {
   clearConnectorRegistry,
   getConnector,
   getRegisteredConnectorIds,
   isRegisteredConnector,
   registerConnector,
-} from '../../../../../src/lib/github/connectors/connector';
+} from '../../../../../../space/src/github/connectors/connector.ts';
 import { GITHUB_CONNECTOR_ID } from '../../../../../../space/src/github/connectors/github-connector';
 import {
   clearBuiltInConnectorDeps,

@@ -84,7 +84,7 @@ describe('buildSpaceGroups', () => {
     ]);
     expect(groups[0].work[0]).toMatchObject({
       ref: { adapter: 'space', id: 't1' },
-      place: { spaceId: 'sp1' },
+      place: { location: 'space:sp1' },
       status: 'running',
       link: '/space/sp1/task/t1',
     });
@@ -107,7 +107,13 @@ describe('buildSpaceGroups', () => {
 
   test('narrows to one Space or to the Space working in a folder', () => {
     expect(
-      buildSpaceGroups(spaces, tasks, { ...query, spaceId: 'sp2' }, { machine: 'imac' }, new Map())
+      buildSpaceGroups(
+        spaces,
+        tasks,
+        { ...query, location: 'space:sp2' },
+        { machine: 'imac' },
+        new Map()
+      )
     ).toHaveLength(1);
     expect(
       buildSpaceGroups(
@@ -116,8 +122,8 @@ describe('buildSpaceGroups', () => {
         { ...query, folder: '/focus/dev-neokai' },
         { machine: 'imac' },
         new Map()
-      ).map((g) => g.place.spaceId)
-    ).toEqual(['sp1']);
+      ).map((g) => g.place.location)
+    ).toEqual(['space:sp1']);
   });
 });
 
@@ -201,7 +207,7 @@ describe('space adapter against the space tables', () => {
     const find = (text?: string) => adapter.find({ includeClosed: true, limit: 20, text });
     expect((await find('finished')).flatMap((g) => g.work.map((w) => w.ref.id))).toEqual(['t2']);
     expect((await find('parser')).flatMap((g) => g.work.map((w) => w.ref.id))).toEqual(['t2']);
-    const busy = (await find()).find((g) => g.place.spaceId === 'sp3');
+    const busy = (await find()).find((g) => g.place.location === 'space:sp3');
     expect(busy?.work).toHaveLength(20);
   });
 
@@ -364,7 +370,7 @@ describe('space adapter against the space tables', () => {
       value: {
         ref: { adapter: 'space', id: 'agent:a3' },
         title: '@old Retired',
-        place: { machine: 'imac', spaceId: 'sp1', name: 'dev-neokai' },
+        place: { machine: 'imac', location: 'space:sp1', name: 'dev-neokai' },
         status: 'stopped',
         lastActivityAt: 50,
         link: '/space/sp1/agent/old',

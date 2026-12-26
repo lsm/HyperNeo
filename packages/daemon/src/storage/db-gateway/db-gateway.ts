@@ -3,7 +3,6 @@ import { runtimeWorkerUrl } from '../../lib/runtime-worker-url.ts';
 import { forwardSQLiteWorkerLog } from '../sqlite-worker-observability.ts';
 import type { StructuredLogEvent } from '@hyperneo/shared';
 import { Logger } from '../../lib/logger.ts';
-import type { ReactiveDatabase } from '../reactive-database.ts';
 import { extensionWorkerEnv } from '../../lib/space-module-loader.ts';
 import type { Database } from '../sqlite-compat.ts';
 import type { SQLiteQueryObservabilityOptions } from '../sqlite-query-observability.ts';
@@ -232,14 +231,19 @@ export class DbGateway {
 }
 
 const gateways = new WeakMap<Database, DbGateway>();
+const unboundGateways = new WeakMap<Database, DbGateway>();
 
 export function bindGateway(db: Database, gateway: DbGateway): void {
   gateways.set(db, gateway);
   gateway.sdkBodyWriteMode = () => sdkSideOnlyWrites(db);
 }
 
+export function boundGateway(db: Database): DbGateway | undefined {
+  return gateways.get(db);
+}
+
 export function gatewayFor(db: Database): DbGateway {
-  let gateway = gateways.get(db);
+  const gateway = gateways.get(db) ?? unboundGateways.get(db);
   if (gateway) return gateway;
   const unbound = new DbGateway(':memory:', db);
   let warned = false;
@@ -250,25 +254,6 @@ export function gatewayFor(db: Database): DbGateway {
       `changes to ${[...new Set(changes.map((change) => change.table))].join(', ')} ran on a connection with no bound gateway, so nothing announced them`
     );
   };
-  gateways.set(db, unbound);
+  unboundGateways.set(db, unbound);
   return unbound;
-}
-
-const spaceTaskLanes = new WeakMap<Database, DbGateway>();
-
-export function bindSpaceTaskLane(db: Database, lane: DbGateway): void {
-  spaceTaskLanes.set(db, lane);
-}
-
-export function spaceTaskLaneFor(
-  db: Database,
-  changes?: Pick<ReactiveDatabase, 'notifyChange'>
-): DbGateway {
-  const bound = spaceTaskLanes.get(db);
-  if (bound) return bound;
-  const lane = new DbGateway(':memory:', db);
-  lane.onChanges = (recorded) => {
-    for (const { table, scope } of recorded) changes?.notifyChange(table, scope);
-  };
-  return lane;
 }
