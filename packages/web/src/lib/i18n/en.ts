@@ -60,6 +60,7 @@ export const en = {
   'providers.unavailable': 'Unavailable',
   'providers.key': 'API key',
   'providers.signIn': 'Sign in',
+  'providers.signInFailed': '{name} sign-in did not finish. {retry}.',
   'providers.signInOrKey': 'Sign in or API key',
   'providers.localChatGPT': 'Sign in to ChatGPT in a browser on the computer running HyperNeo.',
   'providers.loading': 'Loading…',

@@ -4,6 +4,7 @@ import {
   loginProvider,
   submitProviderCallback,
 } from '../../lib/api-helpers.ts';
+import { t } from '../../lib/i18n/index.ts';
 import { Modal } from '../ui/Modal.tsx';
 import { OAuthSignIn, type OAuthFlowState } from './OAuthSignIn.tsx';
 
@@ -14,7 +15,15 @@ export function useProviderSignIn(options?: {
 }) {
   const [flow, setFlow] = useState<OAuthFlowState | null>(null);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | { providerName: string } | null>(null);
+  const error =
+    failure && typeof failure !== 'string'
+      ? t('providers.signInFailed', {
+          name: failure.providerName,
+          failed: t('session.toolStatus.failed'),
+          retry: t('live.tryAgain'),
+        })
+      : failure;
   const onComplete = options?.onComplete;
   const complete = () => {
     setFlow(null);
@@ -32,7 +41,7 @@ export function useProviderSignIn(options?: {
       const state = provider?.signIn ?? (provider?.isAuthenticated ? 'done' : 'waiting');
       if (state === 'failed') {
         setFlow(null);
-        setError(`${flow.providerName} sign-in did not finish. Try again.`);
+        setFailure({ providerName: flow.providerName });
         return;
       }
       if (state === 'done') {
@@ -54,15 +63,15 @@ export function useProviderSignIn(options?: {
   ) => {
     if (pending) return;
     setPending(true);
-    setError(null);
+    setFailure(null);
     try {
       if (options?.prepare) await options.prepare();
       const response = await loginProvider(providerId);
-      if (!response.success) throw new Error(response.error || 'Failed to start login');
+      if (!response.success) return setFailure(response.error || { providerName });
       if (options?.onStarted) await options.onStarted();
       setFlow({ ...response, providerId, providerName });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Login failed');
+      setFailure(err instanceof Error && err.message ? err.message : { providerName });
     } finally {
       setPending(false);
     }

@@ -61,6 +61,7 @@ export const zhHans: Record<keyof typeof en, string> = {
   'providers.unavailable': en['providers.unavailable'],
   'providers.key': en['providers.key'],
   'providers.signIn': en['providers.signIn'],
+  'providers.signInFailed': '{name} · {failed} · {retry}',
   'providers.signInOrKey': en['providers.signInOrKey'],
   'providers.localChatGPT': en['providers.localChatGPT'],
   'providers.loading': en['providers.loading'],
