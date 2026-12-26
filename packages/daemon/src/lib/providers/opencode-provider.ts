@@ -67,11 +67,7 @@ export class OpencodeProvider extends ApiKeyProvider implements Provider {
       name: entry.name,
       contextWindow: entry.context,
       releaseDate: entry.released,
-      wire: FALLBACK_RESPONSES_WIRE_IDS.has(entry.id)
-        ? 'openai-responses'
-        : FALLBACK_ANTHROPIC_WIRE_IDS.has(entry.id)
-          ? 'anthropic-messages'
-          : 'openai-chat',
+      wire: fallbackWireFor(entry.id),
     })
   );
 
@@ -148,15 +144,9 @@ export class OpencodeProvider extends ApiKeyProvider implements Provider {
 
   private ensureCatalogLoading(): void {
     if (this.catalogFresh() || this.catalogLoad) return;
-    this.catalogLoad = this.fetchCatalog().then(
-      (models) => {
-        this.catalog = { at: Date.now(), models };
-        this.catalogLoad = null;
-      },
-      () => {
-        this.catalogLoad = null;
-      }
-    );
+    this.catalogLoad = this.loadCatalog().then(() => {
+      this.catalogLoad = null;
+    });
   }
 
   private async loadCatalog(): Promise<Map<string, OpencodeModelMetadata>> {
@@ -215,15 +205,12 @@ export class OpencodeProvider extends ApiKeyProvider implements Provider {
 
   private catalogueModels(): ModelInfo[] {
     const catalogued = this.catalogView();
-    if (catalogued.size === 0) return OpencodeProvider.MODELS;
     const ids = new Set([...MODEL_CATALOGUE.map((entry) => entry.id), ...catalogued.keys()]);
-    const models: ModelInfo[] = [];
-    for (const id of ids) {
+    return [...ids].flatMap((id) => {
       const metadata = catalogued.get(id);
-      if (!metadata || metadata.wire === 'openai-responses') continue;
-      models.push(OpencodeProvider.modelInfoFor(metadata));
-    }
-    return models;
+      if (!metadata || metadata.wire === 'openai-responses') return [];
+      return [OpencodeProvider.modelInfoFor(metadata)];
+    });
   }
 
   async getModels(): Promise<ModelInfo[]> {
@@ -318,23 +305,15 @@ export class OpencodeProvider extends ApiKeyProvider implements Provider {
     }`;
   }
 
-  private bridgeKey(modelId: string, apiKey: string | undefined, baseUrl: string): string {
-    return `${modelId}::${apiKey ?? ''}::${baseUrl}`;
-  }
-
-  private bridgeApiKeyFor(sessionConfig?: ProviderSessionConfig): string | undefined {
-    return sessionConfig?.apiKey || this.getApiKey();
-  }
-
-  private bridgeBaseUrlFor(sessionConfig?: ProviderSessionConfig): string {
-    return sessionConfig?.baseUrl || OpencodeProvider.CHAT_BASE_URL;
+  private bridgeTarget(modelId: string, sessionConfig?: ProviderSessionConfig) {
+    const apiKey = sessionConfig?.apiKey || this.getApiKey();
+    const baseUrl = sessionConfig?.baseUrl || OpencodeProvider.CHAT_BASE_URL;
+    return { apiKey, baseUrl, key: `${modelId}::${apiKey ?? ''}::${baseUrl}` };
   }
 
   async ensureBridgeStarted(modelId: string, sessionConfig?: ProviderSessionConfig): Promise<void> {
     if (this.usesAnthropicMessages(modelId)) return;
-    const apiKey = this.bridgeApiKeyFor(sessionConfig);
-    const baseUrl = this.bridgeBaseUrlFor(sessionConfig);
-    const key = this.bridgeKey(modelId, apiKey, baseUrl);
+    const { apiKey, baseUrl, key } = this.bridgeTarget(modelId, sessionConfig);
     if (this.bridges.has(key)) return;
     const inFlight = this.bridgePromises.get(key);
     if (inFlight) {
@@ -345,7 +324,7 @@ export class OpencodeProvider extends ApiKeyProvider implements Provider {
     const factory = this.options.bridgeFactory ?? createOpenAIChatBridgeServer;
     const ready = Promise.resolve(
       factory({
-        baseUrl: this.bridgeBaseUrlFor(sessionConfig),
+        baseUrl,
         ...(apiKey ? { apiKey } : {}),
         sessionTokenPrefix: OpencodeProvider.SESSION_TOKEN_PREFIX,
         sessionHeaders: (sessionId) => OpencodeProvider.clientHeaders(sessionId),
@@ -374,10 +353,7 @@ export class OpencodeProvider extends ApiKeyProvider implements Provider {
   }
 
   buildSdkConfig(modelId: string, sessionConfig?: ProviderSessionConfig): ProviderSdkConfig {
-    const apiKey = sessionConfig?.apiKey || this.getApiKey();
-    if (!apiKey) {
-      throw new Error('OpenCode Go API key not configured');
-    }
+    const apiKey = this.requireApiKey(undefined, sessionConfig?.apiKey);
     const contextWindow = this.contextWindowFor(modelId);
     const routingEnvVars = singleModelEnv(modelId, contextWindow);
 
@@ -391,13 +367,7 @@ export class OpencodeProvider extends ApiKeyProvider implements Provider {
       });
     }
 
-    const bridge = this.bridges.get(
-      this.bridgeKey(
-        modelId,
-        this.bridgeApiKeyFor(sessionConfig),
-        this.bridgeBaseUrlFor(sessionConfig)
-      )
-    );
+    const bridge = this.bridges.get(this.bridgeTarget(modelId, sessionConfig).key);
     if (!bridge) {
       throw new Error(
         `opencode: bridge not started for model '${modelId}'. ` +

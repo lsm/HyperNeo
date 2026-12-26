@@ -130,10 +130,7 @@ export class MinimaxProvider extends ApiKeyProvider implements Provider {
   }
 
   buildSdkConfig(modelId: string, sessionConfig?: ProviderSessionConfig): ProviderSdkConfig {
-    const apiKey = sessionConfig?.apiKey || this.getApiKey();
-    if (!apiKey) {
-      throw new Error('MiniMax API key not configured');
-    }
+    const apiKey = this.requireApiKey(undefined, sessionConfig?.apiKey);
 
     const baseUrl = sessionConfig?.baseUrl || MinimaxProvider.BASE_URL;
     const routingModelId = this.ownsModel(modelId) ? modelId : 'MiniMax-M2.7';
