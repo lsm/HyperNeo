@@ -115,6 +115,8 @@ interface StoredCredentials {
 
 type CredentialOwner = 'hyperneo' | 'codex';
 
+const NOT_LOGGED_IN = 'Not logged in. Click Login to authenticate with OpenAI.';
+
 function credentialOwner(credentials: StoredCredentials): CredentialOwner {
   return credentials.owner ?? (credentials.expires === undefined ? 'codex' : 'hyperneo');
 }
@@ -150,20 +152,17 @@ export async function refreshCodexToken(
     if (!response.ok) {
       const body = await response.text();
       logger.warn(`AnthropicToCodexBridgeProvider: token refresh HTTP ${response.status}: ${body}`);
-      const definitive =
-        response.status >= 400 &&
-        response.status < 500 &&
-        response.status !== 408 &&
-        response.status !== 429;
+      const { status } = response;
+      const definitive = status >= 400 && status < 500 && status !== 408 && status !== 429;
       return { ok: false, definitive };
     }
     const parsed = (await response.json()) as OpenAIOAuthToken;
-    if (!parsed.access_token || typeof parsed.access_token !== 'string') {
-      logger.warn('AnthropicToCodexBridgeProvider: token refresh response missing access_token');
-      return { ok: false, definitive: true };
-    }
-    if (typeof parsed.expires_in !== 'number') {
-      logger.warn('AnthropicToCodexBridgeProvider: token refresh response missing expires_in');
+    const missing =
+      !parsed.access_token || typeof parsed.access_token !== 'string'
+        ? 'access_token'
+        : typeof parsed.expires_in !== 'number' && 'expires_in';
+    if (missing) {
+      logger.warn(`AnthropicToCodexBridgeProvider: token refresh response missing ${missing}`);
       return { ok: false, definitive: true };
     }
     return { ok: true, token: parsed };
@@ -200,7 +199,6 @@ export class AnthropicToCodexBridgeProvider implements Provider {
   }
 
   private readonly bridgeServers = new Map<string, OpenAIResponsesBridgeServer>();
-  private readonly bridgeServerAuthKeys = new Map<string, string>();
   private readonly bridgePromises = new Map<string, Promise<void>>();
   private shutdownStarted = false;
 
@@ -215,8 +213,6 @@ export class AnthropicToCodexBridgeProvider implements Provider {
 
   private cachedBridgeAuth: OpenAIResponsesBridgeAuth | null | undefined = undefined;
   private cachedBridgeAuthMissExpiresAt = 0;
-
-  private cachedApiKey: string | undefined = undefined;
 
   private activeOAuthFlow: {
     state: string;
@@ -273,7 +269,6 @@ export class AnthropicToCodexBridgeProvider implements Provider {
     if (credentials.type === 'api_key') {
       this.cachedCredentials = { type: 'api_key', access: credentials.apiKey };
       this.cachedBridgeAuth = { source: 'api_key', apiKey: credentials.apiKey };
-      this.cachedApiKey = credentials.apiKey;
       return this.persistSuppliedCredentials(this.cachedCredentials);
     }
 
@@ -289,9 +284,7 @@ export class AnthropicToCodexBridgeProvider implements Provider {
         typeof raw.isFedrampAccount === 'boolean' ? raw.isFedrampAccount : undefined,
       owner: raw.owner === 'codex' ? 'codex' : 'hyperneo',
     };
-    this.cachedCredentials = stored;
-    this.cachedBridgeAuth = this.toBridgeAuth(stored) ?? null;
-    this.cachedApiKey = stored.access ?? '';
+    this.adoptCredentials(stored);
     return this.persistSuppliedCredentials(stored);
   }
 
@@ -300,7 +293,6 @@ export class AnthropicToCodexBridgeProvider implements Provider {
       if (this.cachedCredentials === credentials) {
         this.cachedCredentials = null;
         this.cachedBridgeAuth = undefined;
-        this.cachedApiKey = undefined;
       }
       throw error;
     });
@@ -390,6 +382,17 @@ export class AnthropicToCodexBridgeProvider implements Provider {
     };
   }
 
+  private adoptCredentials(credentials: StoredCredentials): void {
+    this.cachedCredentials = credentials;
+    this.cachedBridgeAuth = this.toBridgeAuth(credentials) ?? null;
+  }
+
+  private forgetCredentials(): void {
+    this.cachedCredentials = null;
+    this.cachedBridgeAuth = undefined;
+    this.cachedBridgeAuthMissExpiresAt = 0;
+  }
+
   private async getBridgeAuth(): Promise<OpenAIResponsesBridgeAuth | undefined> {
     if (this.env.OPENAI_API_KEY) {
       return { source: 'api_key', apiKey: this.env.OPENAI_API_KEY };
@@ -402,27 +405,20 @@ export class AnthropicToCodexBridgeProvider implements Provider {
       this.cachedBridgeAuth = undefined;
     }
 
-    const hyperneoCreds = await this.loadCredentials();
-    if (hyperneoCreds?.access) {
-      const auth = this.toBridgeAuth(hyperneoCreds);
-      this.cachedBridgeAuth = auth ?? null;
-      this.cachedApiKey = hyperneoCreds.access;
-      return auth;
+    let stored = await this.loadCredentials();
+    if (!stored?.access) {
+      await this.importFromCodexAuth();
+      stored = await this.loadCredentials();
     }
-
-    await this.importFromCodexAuth();
-    const importedCreds = await this.loadCredentials();
-    if (importedCreds?.access) {
-      const auth = this.toBridgeAuth(importedCreds);
+    if (stored?.access) {
+      const auth = this.toBridgeAuth(stored);
       this.cachedBridgeAuth = auth ?? null;
-      this.cachedApiKey = importedCreds.access;
       return auth;
     }
 
     this.cachedBridgeAuth = null;
     this.cachedBridgeAuthMissExpiresAt =
       Date.now() + AnthropicToCodexBridgeProvider.NEGATIVE_AUTH_CACHE_TTL_MS;
-    this.cachedApiKey = '';
     return undefined;
   }
 
@@ -444,12 +440,12 @@ export class AnthropicToCodexBridgeProvider implements Provider {
     this.discoveredModels = mergeCodexDiscoveredWithStatic(models);
     this.discoveryAttemptAt = Date.now();
     if (!auth) return;
-    const bridgeKey = `responses:${this.bridgeAuthCacheKey(auth)}`;
-    let bridgeServer = this.bridgeServers.get(bridgeKey);
-    bridgeServer?.updateModels?.(
-      this.responsesBridgeModels(auth.source === 'chatgpt_oauth'),
-      this.modelAliases()
-    );
+    this.bridgeServers
+      .get(this.bridgeKeyFor(auth))
+      ?.updateModels?.(
+        this.responsesBridgeModels(auth.source === 'chatgpt_oauth'),
+        this.modelAliases()
+      );
   }
 
   private async fetchAndPersistDiscoveredModels(
@@ -599,6 +595,10 @@ export class AnthropicToCodexBridgeProvider implements Provider {
     return ['chatgpt', auth.accountId, auth.isFedrampAccount ? 'fedramp' : 'standard'].join(':');
   }
 
+  private bridgeKeyFor(auth: OpenAIResponsesBridgeAuth | undefined): string {
+    return `responses:${this.bridgeAuthCacheKey(auth)}`;
+  }
+
   private resolveBridgeAuth(): OpenAIResponsesBridgeAuth | undefined {
     const envAuth = this.env.OPENAI_API_KEY
       ? ({ source: 'api_key', apiKey: this.env.OPENAI_API_KEY } as const)
@@ -608,17 +608,16 @@ export class AnthropicToCodexBridgeProvider implements Provider {
   }
 
   private modelAliases(): Record<string, string> {
-    const userAliases = Object.fromEntries(
+    return Object.fromEntries(
       this.getCachedModels().flatMap((model) => [
         ...(model.alias ? [[model.alias, model.id] as const] : []),
         ...(model.providerAliases?.map((alias) => [alias, model.id] as const) ?? []),
       ])
     );
-    return userAliases;
   }
 
   private responsesBridgeModels(isChatgptOAuth: boolean) {
-    const codexModels = this.getCachedModels().map((model) => ({
+    return this.getCachedModels().map((model) => ({
       id: model.id,
       display_name: model.name,
       created_at: `${model.releaseDate || '2026-01-01'}T00:00:00Z`,
@@ -627,7 +626,6 @@ export class AnthropicToCodexBridgeProvider implements Provider {
         : model.contextWindow,
       max_tokens: model.id.startsWith('gpt-5.6-') ? 128000 : 16384,
     }));
-    return codexModels;
   }
 
   private refreshStoredOauthCredentials(
@@ -695,9 +693,7 @@ export class AnthropicToCodexBridgeProvider implements Provider {
     };
 
     await this.saveCredentials(newCreds);
-    this.cachedCredentials = newCreds;
-    this.cachedBridgeAuth = this.toBridgeAuth(newCreds) ?? null;
-    this.cachedApiKey = newCreds.access ?? '';
+    this.adoptCredentials(newCreds);
     return newCreds;
   }
 
@@ -713,30 +709,22 @@ export class AnthropicToCodexBridgeProvider implements Provider {
           isAuthenticated: false,
           error: hyperneoCreds
             ? 'API key credentials are not supported via the UI. Click Login to authenticate with OpenAI OAuth.'
-            : 'Not logged in. Click Login to authenticate with OpenAI.',
+            : NOT_LOGGED_IN,
         };
       }
 
-      if (hyperneoCreds.expires) {
-        const bufferMs = 5 * 60 * 1000;
-        if (Date.now() >= hyperneoCreds.expires - bufferMs) {
-          return {
-            isAuthenticated: true,
-            method: 'oauth',
-            expiresAt: hyperneoCreds.expires,
-            needsRefresh: true,
-          };
-        }
-        return { isAuthenticated: true, method: 'oauth', expiresAt: hyperneoCreds.expires };
-      }
-
-      return { isAuthenticated: true, method: 'oauth' };
+      const { expires } = hyperneoCreds;
+      if (!expires) return { isAuthenticated: true, method: 'oauth' };
+      const due = Date.now() >= expires - 5 * 60 * 1000;
+      return {
+        isAuthenticated: true,
+        method: 'oauth',
+        expiresAt: expires,
+        ...(due && { needsRefresh: true }),
+      };
     } catch (error) {
       if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') {
-        return {
-          isAuthenticated: false,
-          error: 'Not logged in. Click Login to authenticate with OpenAI.',
-        };
+        return { isAuthenticated: false, error: NOT_LOGGED_IN };
       }
       return {
         isAuthenticated: false,
@@ -864,17 +852,14 @@ export class AnthropicToCodexBridgeProvider implements Provider {
     const staticId = map[tier];
     const discovered = this.discoveredModels?.filter((model) => model.available) ?? [];
     if (discovered.length > 0) {
-      if (tier === 'default') {
-        const pinnedDefault = CODEX_MODEL_POLICY.pinnedDefault;
-        if (pinnedDefault && discovered.some((model) => model.id === pinnedDefault)) {
-          return pinnedDefault;
-        }
+      const { pinnedDefault } = CODEX_MODEL_POLICY;
+      if (tier === 'default' && pinnedDefault && discovered.some((m) => m.id === pinnedDefault)) {
+        return pinnedDefault;
       }
       if (discovered.some((model) => model.id === staticId)) return staticId;
       if (tier === 'haiku') {
         const cheap = discovered.find((model) => /mini|luna|haiku|fast|lite/i.test(model.id));
-        if (cheap) return cheap.id;
-        return discovered[discovered.length - 1].id;
+        return (cheap ?? discovered[discovered.length - 1]).id;
       }
       return discovered[0].id;
     }
@@ -884,14 +869,12 @@ export class AnthropicToCodexBridgeProvider implements Provider {
   buildSdkConfig(modelId: string, sessionConfig?: ProviderSessionConfig): ProviderSdkConfig {
     const sessionId = sessionConfig?.sessionId ?? 'default';
     const auth = this.resolveBridgeAuth();
-    const authKey = this.bridgeAuthCacheKey(auth);
-    const bridgeKey = `responses:${authKey}`;
+    const bridgeKey = this.bridgeKeyFor(auth);
     const bridgeServer = this.bridgeServers.get(bridgeKey);
     for (const [key, server] of this.bridgeServers) {
       if (key === bridgeKey) continue;
       server.stop();
       this.bridgeServers.delete(key);
-      this.bridgeServerAuthKeys.delete(key);
     }
     const entry = this.getCachedModels().find(
       (m) => m.alias === modelId || m.id === modelId || m.providerAliases?.includes(modelId)
@@ -940,65 +923,48 @@ export class AnthropicToCodexBridgeProvider implements Provider {
     _sessionConfig?: ProviderSessionConfig
   ): Promise<void> {
     const auth = this.resolveBridgeAuth();
-    const authKey = this.bridgeAuthCacheKey(auth);
-    const bridgeKey = `responses:${authKey}`;
+    const bridgeKey = this.bridgeKeyFor(auth);
     if (this.bridgeServers.has(bridgeKey)) return;
     const pending = this.bridgePromises.get(bridgeKey);
     if (pending) return pending;
-    const ready = this.startResponsesBridge(bridgeKey, authKey, auth);
+    const ready = this.startResponsesBridge(bridgeKey, auth);
     this.bridgePromises.set(bridgeKey, ready);
     return ready;
   }
 
   private async startResponsesBridge(
     bridgeKey: string,
-    authKey: string,
     auth: OpenAIResponsesBridgeAuth | undefined
   ): Promise<void> {
     await this.refreshDiscoveredCodexModels(auth).catch(() => {});
-    if (this.bridgeServers.has(bridgeKey) || this.shutdownStarted) {
-      this.bridgePromises.delete(bridgeKey);
-      return;
-    }
-    const isChatgptOAuth = auth?.source === 'chatgpt_oauth';
-    if (!auth) {
-      logger.warn(
-        'AnthropicToCodexBridgeProvider: starting Responses bridge without resolved auth; requests will fail until credentials are available'
-      );
-    }
-    await createOpenAIResponsesBridgeServer({
-      auth: auth ?? { source: 'api_key', apiKey: '' },
-      models: this.responsesBridgeModels(isChatgptOAuth),
-      modelAliases: this.modelAliases(),
-    }).then(
-      (bridgeServer) => {
-        if (this.shutdownStarted) {
-          bridgeServer.stop();
-          this.bridgePromises.delete(bridgeKey);
-          return;
-        }
-        this.bridgeServers.set(bridgeKey, bridgeServer);
-        this.bridgeServerAuthKeys.set(bridgeKey, authKey);
-        this.bridgePromises.delete(bridgeKey);
-        logger.info(
-          `AnthropicToCodexBridgeProvider: Responses bridge server started on port ${bridgeServer.port} for key=${bridgeKey}`
+    try {
+      if (this.bridgeServers.has(bridgeKey) || this.shutdownStarted) return;
+      if (!auth) {
+        logger.warn(
+          'AnthropicToCodexBridgeProvider: starting Responses bridge without resolved auth; requests will fail until credentials are available'
         );
-      },
-      (error) => {
-        this.bridgePromises.delete(bridgeKey);
-        throw error;
       }
-    );
+      const bridgeServer = await createOpenAIResponsesBridgeServer({
+        auth: auth ?? { source: 'api_key', apiKey: '' },
+        models: this.responsesBridgeModels(auth?.source === 'chatgpt_oauth'),
+        modelAliases: this.modelAliases(),
+      });
+      if (this.shutdownStarted) {
+        bridgeServer.stop();
+        return;
+      }
+      this.bridgeServers.set(bridgeKey, bridgeServer);
+      logger.info(
+        `AnthropicToCodexBridgeProvider: Responses bridge server started on port ${bridgeServer.port} for key=${bridgeKey}`
+      );
+    } finally {
+      this.bridgePromises.delete(bridgeKey);
+    }
   }
 
   setSessionThinkingConfig(sessionId: string, thinkingLevel: string | undefined): void {
-    const auth = this.resolveBridgeAuth();
-    const authKey = this.bridgeAuthCacheKey(auth);
-    const bridgeKey = `responses:${authKey}`;
-    const bridgeServer = this.bridgeServers.get(bridgeKey);
-    if (!bridgeServer?.setSessionThinkingConfig) return;
-
-    bridgeServer.setSessionThinkingConfig(sessionId, sessionThinkingForLevel(thinkingLevel));
+    const bridgeServer = this.bridgeServers.get(this.bridgeKeyFor(this.resolveBridgeAuth()));
+    bridgeServer?.setSessionThinkingConfig?.(sessionId, sessionThinkingForLevel(thinkingLevel));
   }
 
   stopAllBridgeServers(): void {
@@ -1008,11 +974,7 @@ export class AnthropicToCodexBridgeProvider implements Provider {
       server.stop();
     }
     this.bridgeServers.clear();
-    this.bridgeServerAuthKeys.clear();
-    this.cachedCredentials = null;
-    this.cachedBridgeAuth = undefined;
-    this.cachedBridgeAuthMissExpiresAt = 0;
-    this.cachedApiKey = undefined;
+    this.forgetCredentials();
   }
 
   getSignInState(): ProviderSignInState | undefined {
@@ -1045,10 +1007,7 @@ export class AnthropicToCodexBridgeProvider implements Provider {
 
     this.startBackgroundOAuthFlow(state, verifier).catch((error) => {
       logger.error('Background OAuth flow failed:', error);
-      if (this.activeOAuthFlow) {
-        this.activeOAuthFlow.completed = true;
-        this.activeOAuthFlow.success = false;
-      }
+      this.settleOAuthFlow(false);
     });
 
     return {
@@ -1056,6 +1015,12 @@ export class AnthropicToCodexBridgeProvider implements Provider {
       authUrl: authUrl.toString(),
       message: 'Opening browser for OpenAI authentication...',
     };
+  }
+
+  private settleOAuthFlow(success: boolean): void {
+    if (!this.activeOAuthFlow) return;
+    this.activeOAuthFlow.completed = true;
+    this.activeOAuthFlow.success = success;
   }
 
   private buildAuthUrl(state: string, challenge: string): URL {
@@ -1087,19 +1052,13 @@ export class AnthropicToCodexBridgeProvider implements Provider {
         const code = url.searchParams.get('code');
         const state = url.searchParams.get('state');
 
-        if (state !== expectedState) {
+        if (state !== expectedState || !code) {
+          const message =
+            state !== expectedState ? 'Invalid state parameter' : 'No authorization code received';
           res.writeHead(400, { 'Content-Type': 'text/plain' });
-          res.end('Invalid state parameter');
+          res.end(message);
           server.close();
-          reject(new Error('Invalid state parameter'));
-          return;
-        }
-
-        if (!code) {
-          res.writeHead(400, { 'Content-Type': 'text/plain' });
-          res.end('No authorization code received');
-          server.close();
-          reject(new Error('No authorization code received'));
+          reject(new Error(message));
           return;
         }
 
@@ -1124,24 +1083,16 @@ export class AnthropicToCodexBridgeProvider implements Provider {
               owner: 'hyperneo',
             };
             return this.saveCredentials(credentials).then(() => {
-              this.cachedCredentials = credentials;
-              this.cachedBridgeAuth = this.toBridgeAuth(credentials) ?? null;
-              this.cachedApiKey = credentials.access ?? '';
+              this.adoptCredentials(credentials);
               this.resetDiscoveryState();
               this.notifyCredentialsChanged(this.toProviderCredentials(credentials));
-              if (this.activeOAuthFlow) {
-                this.activeOAuthFlow.completed = true;
-                this.activeOAuthFlow.success = true;
-              }
+              this.settleOAuthFlow(true);
               resolve();
             });
           })
           .catch((error) => {
             logger.error('Token exchange failed:', error);
-            if (this.activeOAuthFlow) {
-              this.activeOAuthFlow.completed = true;
-              this.activeOAuthFlow.success = false;
-            }
+            this.settleOAuthFlow(false);
             reject(error as Error);
           });
       });
@@ -1155,10 +1106,7 @@ export class AnthropicToCodexBridgeProvider implements Provider {
       setTimeout(
         () => {
           server.close();
-          if (this.activeOAuthFlow && !this.activeOAuthFlow.completed) {
-            this.activeOAuthFlow.completed = true;
-            this.activeOAuthFlow.success = false;
-          }
+          if (!this.activeOAuthFlow?.completed) this.settleOAuthFlow(false);
           reject(new Error('OAuth flow timed out'));
         },
         5 * 60 * 1000
@@ -1191,10 +1139,7 @@ export class AnthropicToCodexBridgeProvider implements Provider {
   }
 
   async logout(): Promise<void> {
-    this.cachedCredentials = null;
-    this.cachedBridgeAuth = undefined;
-    this.cachedBridgeAuthMissExpiresAt = 0;
-    this.cachedApiKey = undefined;
+    this.forgetCredentials();
     this.resetDiscoveryState();
     await this.queueAuthFileWrite(() => this.removeCredentialsFile());
   }
@@ -1263,7 +1208,6 @@ export class AnthropicToCodexBridgeProvider implements Provider {
 
     data['openai'] = credentials;
     const json = JSON.stringify(data, null, 2);
-
     const tmpPath = `${this.authPath}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`;
     try {
       await fs.writeFile(tmpPath, json, { mode: 0o600 });
@@ -1286,40 +1230,32 @@ export class AnthropicToCodexBridgeProvider implements Provider {
     const codexData = await this.readCodexAuth();
     if (!codexData) return;
 
-    if (codexData.OPENAI_API_KEY && typeof codexData.OPENAI_API_KEY === 'string') {
-      const creds: StoredCredentials = {
-        type: 'api_key',
-        access: codexData.OPENAI_API_KEY,
+    const apiKey =
+      typeof codexData.OPENAI_API_KEY === 'string' ? codexData.OPENAI_API_KEY : undefined;
+    const accessToken = codexData.tokens?.access_token;
+    let creds: StoredCredentials;
+    if (apiKey) {
+      creds = { type: 'api_key', access: apiKey };
+    } else if (accessToken) {
+      creds = {
+        type: 'oauth',
+        access: accessToken,
+        accountId: this.extractAccountId(accessToken) ?? codexData.tokens?.account_id,
+        planType: this.extractPlanType(accessToken),
+        isFedrampAccount:
+          this.extractIsFedrampAccount(codexData.tokens?.id_token) ??
+          this.extractIsFedrampAccount(accessToken),
+        owner: 'codex',
       };
-      await this.saveCredentials(creds);
-      this.cachedCredentials = creds;
-      this.cachedBridgeAuth = this.toBridgeAuth(creds) ?? null;
-      this.cachedApiKey = creds.access ?? '';
-      this.resetDiscoveryState();
-      logger.info('AnthropicToCodexBridgeProvider: imported API key from ~/.codex/auth.json');
+    } else {
       return;
     }
-
-    if (!codexData.tokens?.access_token) return;
-
-    const accessToken = codexData.tokens.access_token;
-
-    const creds: StoredCredentials = {
-      type: 'oauth',
-      access: accessToken,
-      accountId: this.extractAccountId(accessToken) ?? codexData.tokens.account_id,
-      planType: this.extractPlanType(accessToken),
-      isFedrampAccount:
-        this.extractIsFedrampAccount(codexData.tokens.id_token) ??
-        this.extractIsFedrampAccount(accessToken),
-      owner: 'codex',
-    };
     await this.saveCredentials(creds);
-    this.cachedCredentials = creds;
-    this.cachedBridgeAuth = this.toBridgeAuth(creds) ?? null;
-    this.cachedApiKey = creds.access ?? '';
+    this.adoptCredentials(creds);
     this.resetDiscoveryState();
-    logger.info('AnthropicToCodexBridgeProvider: imported OAuth token from ~/.codex/auth.json');
+    logger.info(
+      `AnthropicToCodexBridgeProvider: imported ${apiKey ? 'API key' : 'OAuth token'} from ~/.codex/auth.json`
+    );
   }
 
   private tryRefreshCodexToken(refreshToken: string): Promise<CodexRefreshResult> {
@@ -1353,18 +1289,18 @@ export class AnthropicToCodexBridgeProvider implements Provider {
     }
   }
 
+  private authClaim(payload: Record<string, unknown> | undefined) {
+    return payload?.['https://api.openai.com/auth'] as Record<string, string> | undefined;
+  }
+
   private extractAccountId(accessToken: string): string | undefined {
     const payload = this.parseTokenPayload(accessToken);
     if (!payload) return undefined;
-    const auth = payload['https://api.openai.com/auth'] as Record<string, string> | undefined;
-    return auth?.chatgpt_account_id ?? (payload.sub as string | undefined);
+    return this.authClaim(payload)?.chatgpt_account_id ?? (payload.sub as string | undefined);
   }
 
   private extractPlanType(accessToken: string): string | undefined {
-    const payload = this.parseTokenPayload(accessToken);
-    if (!payload) return undefined;
-    const auth = payload['https://api.openai.com/auth'] as Record<string, string> | undefined;
-    return auth?.chatgpt_plan_type;
+    return this.authClaim(this.parseTokenPayload(accessToken))?.chatgpt_plan_type;
   }
 
   private booleanClaim(value: unknown): boolean | undefined {

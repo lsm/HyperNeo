@@ -32,7 +32,6 @@ const execFileAsync = promisify(execFile);
 const logger = new Logger('anthropic-copilot-provider');
 
 function pickModelForTier(models: ModelInfo[], tier: ModelTier): string | undefined {
-  if (models.length === 0) return undefined;
   const available = models.filter((m) => m.available !== false);
   if (available.length === 0) return undefined;
 
@@ -42,8 +41,7 @@ function pickModelForTier(models: ModelInfo[], tier: ModelTier): string | undefi
     haiku: ['mini', 'haiku', 'flash', 'fast', 'lite'],
     default: ['sonnet', '4o', 'turbo'],
   };
-  const keywords = keywordsByTier[tier] ?? [];
-  for (const kw of keywords) {
+  for (const kw of keywordsByTier[tier] ?? []) {
     const match = available.find((m) => m.id.toLowerCase().includes(kw));
     if (match) return match.id;
   }
@@ -82,6 +80,10 @@ const EXTERNAL_SOURCE_LABELS: Partial<Record<TokenSource, string>> = {
   'gh-cli': 'the gh CLI (gh auth logout)',
   hosts: 'the gh CLI hosts.yml oauth_token',
 };
+
+function externalSourceLabel(token: string, source: TokenSource): string | undefined {
+  return token.startsWith('ghp_') ? undefined : EXTERNAL_SOURCE_LABELS[source];
+}
 
 interface TokenCacheEntry {
   token: string | undefined;
@@ -214,8 +216,7 @@ export class AnthropicToCopilotBridgeProvider implements Provider {
 
   async isAvailable(): Promise<boolean> {
     const token = await this.resolveGitHubToken();
-    if (!token || token.startsWith('ghp_')) return false;
-    return true;
+    return !!token && !token.startsWith('ghp_');
   }
 
   async getModels(): Promise<ModelInfo[]> {
@@ -340,13 +341,8 @@ export class AnthropicToCopilotBridgeProvider implements Provider {
   }
 
   ownsModel(modelId: string): boolean {
-    if (COPILOT_ANTHROPIC_MODELS.some((m) => m.alias === modelId || m.id === modelId)) {
-      return true;
-    }
-    if (this.dynamicModelsCache) {
-      return this.dynamicModelsCache.some((m) => m.alias === modelId || m.id === modelId);
-    }
-    return false;
+    const matches = (m: ModelInfo) => m.alias === modelId || m.id === modelId;
+    return COPILOT_ANTHROPIC_MODELS.some(matches) || !!this.dynamicModelsCache?.some(matches);
   }
 
   getModelForTier(tier: ModelTier): string | undefined {
@@ -384,10 +380,9 @@ export class AnthropicToCopilotBridgeProvider implements Provider {
       );
     }
 
-    const allKnownModels =
-      this.dynamicModelsCache && this.dynamicModelsCache.length > 0
-        ? this.dynamicModelsCache
-        : COPILOT_ANTHROPIC_MODELS;
+    const allKnownModels = this.dynamicModelsCache?.length
+      ? this.dynamicModelsCache
+      : COPILOT_ANTHROPIC_MODELS;
     const entry = allKnownModels.find((m) => m.alias === modelId || m.id === modelId);
     const resolvedId = entry?.id ?? modelId;
     const workspacePath = (sessionConfig?.workspacePath as string | undefined) ?? this.cwd;
@@ -470,10 +465,7 @@ export class AnthropicToCopilotBridgeProvider implements Provider {
 
       this.startBackgroundPolling(deviceResponse, enterpriseDomain).catch((error) => {
         logger.error('Background polling failed:', error);
-        if (this.activeOAuthFlow) {
-          this.activeOAuthFlow.completed = true;
-          this.activeOAuthFlow.success = false;
-        }
+        this.settleOAuthFlow(false);
       });
 
       return {
@@ -543,28 +535,12 @@ export class AnthropicToCopilotBridgeProvider implements Provider {
   private freshCachedExternalSource(): string | undefined {
     if (!this.tokenCache || Date.now() >= this.tokenCache.expiresAt) return undefined;
     const { token, source } = this.tokenCache;
-    if (!token || token.startsWith('ghp_') || !source) return undefined;
-    return EXTERNAL_SOURCE_LABELS[source];
+    return token && source ? externalSourceLabel(token, source) : undefined;
   }
 
   private async findExternalCredentialSource(): Promise<string | undefined> {
-    const envToken =
-      this.credentialEnvBaseline.COPILOT_GITHUB_TOKEN || this.credentialEnvBaseline.GH_TOKEN;
-    if (envToken) {
-      if (envToken.startsWith('ghp_')) return undefined;
-      return this.credentialEnvBaseline.COPILOT_GITHUB_TOKEN
-        ? EXTERNAL_SOURCE_LABELS['copilot-env']
-        : EXTERNAL_SOURCE_LABELS['gh-env'];
-    }
-    const ghCliToken = await this.tryGhCliToken();
-    if (ghCliToken) {
-      return ghCliToken.startsWith('ghp_') ? undefined : EXTERNAL_SOURCE_LABELS['gh-cli'];
-    }
-    const hostsToken = await this.tryGhHostsToken();
-    if (hostsToken) {
-      return hostsToken.startsWith('ghp_') ? undefined : EXTERNAL_SOURCE_LABELS['hosts'];
-    }
-    return undefined;
+    const external = await this.discoverExternalGitHubToken();
+    return external && externalSourceLabel(external.token, external.source);
   }
 
   async shutdown(): Promise<void> {
@@ -638,14 +614,15 @@ export class AnthropicToCopilotBridgeProvider implements Provider {
 
   private async restartServerForCurrentCredentials(): Promise<EmbeddedServer> {
     const generation = ++this.restartGeneration;
-    while (!this.shuttingDown && !this.loggedOut) {
-      if (generation !== this.restartGeneration) break;
+    const superseded = () =>
+      this.shuttingDown || this.loggedOut || generation !== this.restartGeneration;
+    while (!superseded()) {
       await this.stopServerAndClient();
-      if (this.shuttingDown || this.loggedOut || generation !== this.restartGeneration) break;
+      if (superseded()) break;
       const credentialsVersion = this.credentialsVersion;
       try {
         const server = await this.createServer(credentialsVersion);
-        if (this.shuttingDown || this.loggedOut || generation !== this.restartGeneration) {
+        if (superseded()) {
           await server.stop().catch(() => {});
           break;
         }
@@ -711,28 +688,28 @@ export class AnthropicToCopilotBridgeProvider implements Provider {
     }
     if (stored) return { token: stored, source: 'auth-file' };
 
-    if (this.credentialEnvBaseline.COPILOT_GITHUB_TOKEN) {
-      return {
-        token: this.credentialEnvBaseline.COPILOT_GITHUB_TOKEN,
-        source: 'copilot-env',
-      };
-    }
-
-    if (this.credentialEnvBaseline.GH_TOKEN) {
-      return { token: this.credentialEnvBaseline.GH_TOKEN, source: 'gh-env' };
-    }
-
-    const ghCliToken = await this.tryGhCliToken();
-    if (ghCliToken) return { token: ghCliToken, source: 'gh-cli' };
-
-    const hostsToken = await this.tryGhHostsToken();
-    if (hostsToken) return { token: hostsToken, source: 'hosts' };
+    const external = await this.discoverExternalGitHubToken();
+    if (external) return external;
 
     if (propagateStoredCredentialError && storedCredentialLookupFailed) {
       throw storedCredentialError;
     }
 
     return { token: undefined, source: 'hosts' };
+  }
+
+  private async discoverExternalGitHubToken(): Promise<
+    { token: string; source: TokenSource } | undefined
+  > {
+    const { COPILOT_GITHUB_TOKEN, GH_TOKEN } = this.credentialEnvBaseline;
+    if (COPILOT_GITHUB_TOKEN) return { token: COPILOT_GITHUB_TOKEN, source: 'copilot-env' };
+    if (GH_TOKEN) return { token: GH_TOKEN, source: 'gh-env' };
+
+    const ghCliToken = await this.tryGhCliToken();
+    if (ghCliToken) return { token: ghCliToken, source: 'gh-cli' };
+
+    const hostsToken = await this.tryGhHostsToken();
+    return hostsToken ? { token: hostsToken, source: 'hosts' } : undefined;
   }
 
   private async loadStoredGitHubToken(): Promise<string | undefined> {
@@ -748,10 +725,7 @@ export class AnthropicToCopilotBridgeProvider implements Provider {
 
     const data = JSON.parse(content) as Record<string, unknown>;
     const creds = data['github-copilot'] as StoredCopilotCredentials | undefined;
-    if (creds?.refresh && typeof creds.refresh === 'string') {
-      return creds.refresh;
-    }
-    return undefined;
+    return creds?.refresh && typeof creds.refresh === 'string' ? creds.refresh : undefined;
   }
 
   private async tryGhCliToken(): Promise<string | undefined> {
@@ -780,8 +754,7 @@ export class AnthropicToCopilotBridgeProvider implements Provider {
     if (!apiUrl) return undefined;
     try {
       const url = new URL(apiUrl);
-      if (url.hostname === 'api.github.com') return undefined;
-      return url.hostname;
+      return url.hostname === 'api.github.com' ? undefined : url.hostname;
     } catch {
       return undefined;
     }
@@ -864,10 +837,7 @@ export class AnthropicToCopilotBridgeProvider implements Provider {
 
         if (data.error) {
           logger.error('OAuth polling error:', data.error);
-          if (this.activeOAuthFlow) {
-            this.activeOAuthFlow.completed = true;
-            this.activeOAuthFlow.success = false;
-          }
+          this.settleOAuthFlow(false);
           return;
         }
 
@@ -889,10 +859,7 @@ export class AnthropicToCopilotBridgeProvider implements Provider {
 
         logger.debug('GitHub Copilot OAuth login successful');
 
-        if (this.activeOAuthFlow) {
-          this.activeOAuthFlow.completed = true;
-          this.activeOAuthFlow.success = true;
-        }
+        this.settleOAuthFlow(true);
         return;
       } catch (error) {
         logger.debug('OAuth polling attempt failed:', error);
@@ -901,10 +868,13 @@ export class AnthropicToCopilotBridgeProvider implements Provider {
     }
 
     logger.error('OAuth device flow timed out');
-    if (this.activeOAuthFlow) {
-      this.activeOAuthFlow.completed = true;
-      this.activeOAuthFlow.success = false;
-    }
+    this.settleOAuthFlow(false);
+  }
+
+  private settleOAuthFlow(success: boolean): void {
+    if (!this.activeOAuthFlow) return;
+    this.activeOAuthFlow.completed = true;
+    this.activeOAuthFlow.success = success;
   }
 
   private async saveCredentials(credentials: StoredCopilotCredentials): Promise<void> {
