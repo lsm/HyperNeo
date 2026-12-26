@@ -229,6 +229,7 @@ function setup(
     attend,
 
     changed: () => {},
+    fitStart: (target) => (target.provider === 'opencode' ? { ...target, effort: 'off' } : target),
   };
   const runner = createNeoTodoRunner(runnerDeps);
   const add = (
@@ -3569,6 +3570,61 @@ describe('a todo session waiting on the human', () => {
 });
 
 describe('neo todo runner uncertainty', () => {
+  test('an uncertain start runs again once Neo confirms no session is open', async () => {
+    const h = setup();
+    try {
+      const todo = h.add();
+      h.store.updateTodo(
+        todo,
+        {
+          state: 'blocked',
+          startedAt: 2,
+          blockedBy: 'failure',
+          blockedReason: 'Could not start: OXAP DeepSeek does not take a thinking level.',
+        },
+        2
+      );
+      h.sessions.recordStartInterrupted(todo.id);
+      expect(await h.runner.retry(todo.id)).toMatchObject({
+        ok: false,
+        reason: expect.stringContaining('noSession'),
+      });
+      expect(h.calls).toEqual([]);
+      expect(await h.runner.retry(todo.id, undefined, true)).toMatchObject({
+        ok: true,
+        todo: { state: 'doing' },
+      });
+      expect(h.calls.filter((call) => call.name === 'work.start')).toHaveLength(1);
+      expect(h.sessions.readStartInterrupted(todo.id)).toBe(false);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('a start sends the effort its provider takes, also on the retry', async () => {
+    const h = setup();
+    try {
+      const todo = h.add();
+      h.sessions.create(todo.id, {
+        verb: 'start',
+        adapter: 'hyperneo',
+        provider: 'opencode',
+        model: 'deepseek-v4-pro',
+        effort: 'medium',
+        place: { machine: 'laptop', name: 'repo', folder: '/repo' },
+      });
+      h.setStart(() => ({ ok: false, reason: 'unsupported_model', detail: 'Hub is off.' }));
+      await h.runner.start(todo.id);
+      h.setStart(() => undefined);
+      expect(await h.runner.retry(todo.id)).toMatchObject({ ok: true, todo: { state: 'doing' } });
+      const starts = h.calls.filter((call) => call.name === 'work.start');
+      expect(starts.length).toBeGreaterThan(1);
+      expect(new Set(starts.map((call) => call.input.effort))).toEqual(new Set(['off']));
+    } finally {
+      h.db.close();
+    }
+  });
+
   test('a start that may have opened a session is not retried, and a running session is stopped', async () => {
     const { db, store, add, calls } = setup();
     const todo = add();
@@ -3592,7 +3648,7 @@ describe('neo todo runner uncertainty', () => {
     expect(await flaky.retry(todo.id)).toEqual({
       ok: false,
       reason:
-        'start_uncertain: the start failed after the driver may have opened a session; find it with work.find before starting again.',
+        'start_uncertain: the start failed after the driver may have opened a session; find it with work.find first. If no session is open for it, continue this todo with noSession: true.',
     });
     const running = add();
     sessions.recordRef(running.id, ref);
