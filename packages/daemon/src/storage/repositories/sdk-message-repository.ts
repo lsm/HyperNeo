@@ -39,7 +39,7 @@ import {
   messageSearchPolicy,
 } from '../message-search.ts';
 import type { ReactiveDatabase } from '../reactive-database.ts';
-import { extensionMessageTaskTable } from '../schema/extensions.ts';
+import { extensionMessageTasks, type ExtensionMessageTasks } from '../schema/extensions.ts';
 import { createSQLiteAsciiPrefixRange } from '../sqlite-prefix-range.ts';
 import type { Database as BunDatabase } from '../sqlite-compat.ts';
 import type { SQLiteValue } from '../types.ts';
@@ -205,7 +205,7 @@ export const SEARCHABLE_USER_STATUS_PROBE_SQL = `SELECT COALESCE(send_status, 'c
 
 export interface MessageSearchAdmissionSchemaFeatures {
   hasSessions: boolean;
-  tasks?: string;
+  tasks?: ExtensionMessageTasks;
   hasSessionTitle: boolean;
   hasSessionStatus: boolean;
   hasSessionType: boolean;
@@ -234,7 +234,7 @@ export function detectMessageSearchAdmissionFeatures(
   const hasSessions = tableExists('sessions');
   return {
     hasSessions,
-    tasks: extensionMessageTaskTable(db),
+    tasks: extensionMessageTasks(db),
     hasSessionTitle: hasSessions && tableHasColumn('sessions', 'title'),
     hasSessionStatus: hasSessions && tableHasColumn('sessions', 'status'),
     hasSessionType: hasSessions && tableHasColumn('sessions', 'type'),
@@ -254,7 +254,7 @@ export function buildMessageSearchAdmissionLookupSql(
 				   ${features.hasSessionLastActiveAt ? 's.last_active_at' : 'NULL'} AS session_last_active_at,
 				   ${features.hasSessionRoomId ? 's.room_id' : 'NULL'} AS session_room_id`;
   const taskSelect = features.tasks
-    ? `st.space_id, st.task_number,
+    ? `st.${features.tasks.scopeColumn} AS space_id, st.${features.tasks.numberColumn} AS task_number,
 				   st.status AS task_status,
 				   st.completed_at AS task_completed_at,
 				   st.updated_at AS task_updated_at`
@@ -263,7 +263,9 @@ export function buildMessageSearchAdmissionLookupSql(
 				   NULL AS task_completed_at,
 				   NULL AS task_updated_at`;
   const sessionJoin = features.hasSessions ? 'LEFT JOIN sessions s ON s.id = sm.session_id' : '';
-  const taskJoin = features.tasks ? `LEFT JOIN ${features.tasks} st ON st.id = sm.task_id` : '';
+  const taskJoin = features.tasks
+    ? `LEFT JOIN ${features.tasks.table} st ON st.id = sm.task_id`
+    : '';
   return hydrateSdkMessageBodies(`SELECT sm.id, sm.session_id, sm.task_id, sm.message_type, sm.rowid AS body_seq, sm.timestamp,
 					${sessionTitleSelect}, ${sessionPolicySelect}, ${taskSelect}
 			 FROM sdk_messages sm
@@ -2629,7 +2631,7 @@ export class SDKMessageRepository {
     const broadQuery = isBroadMessageSearchQuery(params.query);
     const policy = messageSearchPolicy({
       sessions: this.tableExists('sessions'),
-      tasks: extensionMessageTaskTable(this.db),
+      tasks: extensionMessageTasks(this.db)?.table,
     });
     let candidateSql = `
 			SELECT
@@ -2757,7 +2759,7 @@ export class SDKMessageRepository {
     if (!this.hasMessageSearchIndex()) return [];
     const tables = {
       sessions: this.tableExists('sessions'),
-      tasks: extensionMessageTaskTable(this.db),
+      tasks: extensionMessageTasks(this.db)?.table,
     };
     const vectors = semantic && this.tableExists('message_search_vectors') ? semantic : undefined;
     return queryWorkChats(this.db, tables, query, limit, vectors, kinds, this.heldTurnVectors);

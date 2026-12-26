@@ -1521,7 +1521,7 @@ export async function createSpaceRpc(deps: SpaceRpcDependencies, core: Extension
       services.spaceRuntimeService.provisionWorkflowSession(session, options)
     ),
     ensureSession: (target) => ensureSession(target, agents.sessionResolutionDeps()),
-    primaryAgentFor: (sessionId) => {
+    permanentSessionOwner: (sessionId) => {
       const agent = services.spaceAgentRepo.getBySessionId(sessionId);
       return agent ? { id: agent.id, displayName: agent.displayName } : null;
     },

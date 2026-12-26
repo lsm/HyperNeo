@@ -116,8 +116,8 @@ describe('DaemonExtensions.sessions', () => {
     const deps = { name: 'deps' } as never;
     const core = { name: 'core' } as never;
     const seen: unknown[] = [];
-    const policy = () => ({ role: 'r', owner: 'o', isWorkflowWorker: false });
-    const sessionSpaceId = () => 'space-1';
+    const policy = () => ({ role: 'r', owner: 'o' });
+    const sessionScopeId = () => 'space-1';
     extensions.register({ id: 'bare' });
     extensions.register({
       id: 'a',
@@ -126,10 +126,10 @@ describe('DaemonExtensions.sessions', () => {
         return { policy };
       },
     });
-    extensions.register({ id: 'b', setup: async () => ({ sessionSpaceId }) });
+    extensions.register({ id: 'b', setup: async () => ({ sessionScopeId }) });
     expect(held).toEqual({});
     await extensions.setup(deps, core);
-    expect(held).toEqual({ policy, sessionSpaceId });
+    expect(held).toEqual({ policy, sessionScopeId });
     expect(seen).toEqual([[deps, core]]);
   });
 });

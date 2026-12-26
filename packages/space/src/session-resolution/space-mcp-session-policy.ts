@@ -25,7 +25,6 @@ export interface SpaceMcpSessionPolicy {
   readonly owner: 'space-runtime' | 'task-agent-manager' | 'direct-task-executor' | 'none';
   readonly requiredServers: readonly string[];
   readonly attachLongTermAgentTools: boolean;
-  readonly isWorkflowWorker: boolean;
 }
 
 export function spaceAgentRequiredMcpServers(): readonly string[] {
@@ -59,7 +58,6 @@ export function resolveSpaceMcpSessionPolicy(
       owner: directWorker ? 'direct-task-executor' : 'none',
       requiredServers: [],
       attachLongTermAgentTools: false,
-      isWorkflowWorker: false,
     };
   }
 
@@ -74,7 +72,6 @@ export function resolveSpaceMcpSessionPolicy(
       owner: 'task-agent-manager',
       requiredServers: spaceWorkflowWorkerRequiredMcpServers(),
       attachLongTermAgentTools: false,
-      isWorkflowWorker: true,
     };
   }
 
@@ -85,7 +82,6 @@ export function resolveSpaceMcpSessionPolicy(
       owner: 'space-runtime',
       requiredServers: spaceAgentRequiredMcpServers(),
       attachLongTermAgentTools: true,
-      isWorkflowWorker: false,
     };
   }
 
@@ -95,7 +91,6 @@ export function resolveSpaceMcpSessionPolicy(
     owner: 'none',
     requiredServers: [],
     attachLongTermAgentTools: false,
-    isWorkflowWorker: false,
   };
 }
 

@@ -12,7 +12,7 @@ import {
   buildHyperneoGroups,
   createHyperneoAdapter,
   hyperneoWorkStatus,
-  skipSpaceQuery,
+  skipLocatedQuery,
 } from '../../../../src/lib/drivers/hyperneo-adapter';
 import { mergePlaceGroups } from '../../../../src/lib/drivers/places';
 import type { PlaceGroup, WorkAdapter } from '../../../../src/lib/drivers/types';
@@ -340,9 +340,9 @@ const findOnly = {
   homeDir: '/Users/test',
 };
 
-describe('skipSpaceQuery', () => {
+describe('skipLocatedQuery', () => {
   test('leaves Spaces to the space adapter without reading anything', async () => {
-    expect(skipSpaceQuery({ includeClosed: false, limit: 20, location: 'space:sp' })).toEqual({
+    expect(skipLocatedQuery({ includeClosed: false, limit: 20, location: 'space:sp' })).toEqual({
       reason: [],
     });
     const adapter = createHyperneoAdapter({

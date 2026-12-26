@@ -8,7 +8,7 @@ import {
   readCopilotJournal,
   readCopilotTurnFacts,
 } from './copilot-observations.ts';
-import { skipSpaceQuery } from './hyperneo-adapter.ts';
+import { skipLocatedQuery } from './hyperneo-adapter.ts';
 import { reject } from './work-operations.ts';
 import type { FindQuery, PlaceGroup, WorkAdapter, WorkSummary } from './types.ts';
 import { createCopilotDesktopControl } from './copilot-desktop-control.ts';
@@ -93,7 +93,7 @@ function group(sessions: CopilotDesktopSession[], query: FindQuery, machine: str
 
 const find = (superpipe({})('copilot-desktop-find') as PipelineAPI)
   .input(['query', 'read', 'machine'])
-  .pipe(skipSpaceQuery, 'query', 'result:groups')
+  .pipe(skipLocatedQuery, 'query', 'result:groups')
   .pipe((query: FindQuery, read: Read) => read(query), ['query', 'read'], 'sessions')
   .pipe(group, ['sessions', 'query', 'machine'], 'groups')
   .endAsync('groups') as (query: FindQuery, read: Read, machine: string) => Promise<PlaceGroup[]>;

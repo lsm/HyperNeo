@@ -20,7 +20,7 @@ import { claudeBackgroundVerbs } from './claude-code-background.ts';
 import type { DriverLimitRecorder } from './driver-limit.ts';
 import type { SpawnFn } from '../runtime-spawn/types.ts';
 import { listFeedFilesAsync, readFeedPrefix } from './work-feed.ts';
-import { skipSpaceQuery } from './hyperneo-adapter.ts';
+import { skipLocatedQuery } from './hyperneo-adapter.ts';
 import { mergePlaceGroups, withChatEvidence } from './places.ts';
 import type {
   FindQuery,
@@ -288,7 +288,7 @@ async function unarchiveClaudeCode(
 
 const runClaudeCodeFind = (superpipe({})('claude-code-find-work') as PipelineAPI)
   .input(['query', 'deps', 'scan'])
-  .pipe(skipSpaceQuery, 'query', 'result:groups')
+  .pipe(skipLocatedQuery, 'query', 'result:groups')
   .pipe(
     async (query: FindQuery, deps: ClaudeCodeAdapterDeps) =>
       query.text ? await deps.searchChats(query.text) : [],

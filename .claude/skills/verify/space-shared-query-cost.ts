@@ -120,7 +120,7 @@ await timed('turn page of a 5,000-message session', () => readWorkTurnPage(raw, 
 await timed('inventory', () => inventory.read({ limit: 50, includeArchived: false }), (pages: { kind: string; total: number }[]) => pages.map(({ kind, total }) => `${kind} ${total}`).join(', '));
 await timed('one session', () => inventory.readSession('session-4998'), (row: { scopeOwned: number }) => row.scopeOwned);
 await timed('session status', () => sessions.guardedUpdateSession('session-4995', { status: 'active' }, 'archived'), (outcome) => outcome);
-await timed('workspace ownership', () => sessions.isWorkspaceRegisteredToSpace('space-150', '/elsewhere'), (owned) => owned);
+await timed('workspace ownership', () => sessions.isWorkspaceOwnedByScope('space-150', '/elsewhere'), (owned) => owned);
 await timed('index 50 messages', () => {
   raw.exec("INSERT OR IGNORE INTO message_search_pending SELECT id, 1 FROM sdk_messages WHERE seq > 199900 LIMIT 50");
   return messages.flushMessageSearchIndex(50);

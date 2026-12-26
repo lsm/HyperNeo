@@ -1111,7 +1111,6 @@ export class QueryRunner {
       queryOptions = optionsBuilder.addSessionStateOptions(queryOptions);
       const mcpServerNames = Object.keys(queryOptions.mcpServers ?? {}).sort();
       const policy = this.ctx.db.sessionHooks?.policy?.(session);
-      const isWorkflowSubSession = policy?.isWorkflowWorker;
       const sessionTaskId = session.context?.taskId as string | undefined;
       const snapshotPayload = {
         event: 'query.mcp.snapshot',
@@ -1119,15 +1118,13 @@ export class QueryRunner {
         sessionType: session.type,
         role: policy?.role ?? 'session',
         owner: policy?.owner ?? 'none',
-        ...(policy?.spaceId ? { spaceId: policy.spaceId } : {}),
+        ...(policy?.scopeId ? { scopeId: policy.scopeId } : {}),
         ...(sessionTaskId ? { taskId: sessionTaskId } : {}),
-        ...(isWorkflowSubSession ? { workflowSubSession: true } : {}),
         mcpServers: mcpServerNames,
       };
       logger.info(
         `QueryRunner.start(): session ${session.id} mcp servers visible at first turn: ` +
           `[${mcpServerNames.join(', ')}]` +
-          (isWorkflowSubSession ? ' (workflow sub-session)' : '') +
           ` ${JSON.stringify(snapshotPayload)}`
       );
 

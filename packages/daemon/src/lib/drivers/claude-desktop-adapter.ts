@@ -39,7 +39,7 @@ import { NEO_WORKER_PERMISSION_MODES } from '@hyperneo/shared/types/settings';
 import type { SpawnFn } from '../runtime-spawn/index.ts';
 import { restartReservation } from '../system/restart-reservation.ts';
 import type { WorkChatMatch } from '../../storage/work-chat-search.ts';
-import { skipSpaceQuery } from './hyperneo-adapter.ts';
+import { skipLocatedQuery } from './hyperneo-adapter.ts';
 import { withChatEvidence } from './places.ts';
 import type {
   FindQuery,
@@ -610,7 +610,7 @@ type LoadRecords = (query: FindQuery) => Promise<ClaudeDesktopRecord[]>;
 
 const runClaudeDesktopFind = (superpipe({})('claude-desktop-find-work') as PipelineAPI)
   .input(['query', 'deps', 'load', 'chats'])
-  .pipe(skipSpaceQuery, 'query', 'result:groups')
+  .pipe(skipLocatedQuery, 'query', 'result:groups')
   .pipe((load: LoadRecords, query: FindQuery) => load(query), ['load', 'query'], 'records')
   .pipe(loadLiveClaudeSessions, ['deps', 'records'], 'liveSessions')
   .pipe(matchClaudeSessions, 'chats', 'matched')

@@ -33,7 +33,7 @@ export function createSpaceScopeHooks(
   const storedSpaceId = (session: Session) =>
     resolveSessionSpaceId(session, scopeDeps) ?? session.context?.spaceId;
   return {
-    sessionSpaceId: (session) => resolveSessionSpaceId(session, scopeDeps),
+    sessionScopeId: (session) => resolveSessionSpaceId(session, scopeDeps),
     sessionOwnership: (session) => spaceSessionOwnership(session, storedSpaceId(session)),
     liveSession: (sessionId) => context.taskAgentManager?.getCachedAgentSessionById(sessionId),
     isRuntimeSettingsPreparing: (sessionId) =>

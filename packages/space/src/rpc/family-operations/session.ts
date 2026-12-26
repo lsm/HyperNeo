@@ -15,7 +15,7 @@ export function registerSpaceSessionOperations(context: SpaceFamilyContext): Ope
       hooks.liveSession?.(sessionId) ?? deps.sessionManager.getCachedSession(sessionId),
     getSession: (sessionId) => deps.db.getSession(sessionId),
     updateSession: (sessionId, updates) => deps.db.updateSession(sessionId, updates),
-    sessionSpaceId: (session) => hooks.sessionSpaceId?.(session),
+    sessionSpaceId: (session) => hooks.sessionScopeId?.(session),
     audit: (entry) => {
       try {
         new McpAuditLogRepository(deps.db.getDatabase()).createEntry({

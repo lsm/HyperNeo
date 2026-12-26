@@ -3,7 +3,7 @@ import { opendir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { errorMessage } from '../utils/error-message.ts';
-import { skipSpaceQuery } from './hyperneo-adapter.ts';
+import { skipLocatedQuery } from './hyperneo-adapter.ts';
 import { mergePlaceGroups } from './places.ts';
 import type { FindQuery, PlaceGroup, WorkAdapter, WorkSummary } from './types.ts';
 
@@ -133,7 +133,7 @@ export function createCopilotFind(
   };
   return (superpipe({})('copilot-find') as PipelineAPI)
     .input(['query'])
-    .pipe(skipSpaceQuery, 'query', 'result:groups')
+    .pipe(skipLocatedQuery, 'query', 'result:groups')
     .pipe(load, 'query', 'loaded')
     .pipe(combine, ['loaded', 'query'], 'groups')
     .endAsync('groups') as (query: FindQuery) => Promise<PlaceGroup[]>;
