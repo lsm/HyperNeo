@@ -5,7 +5,7 @@ import type {
   ReferenceType,
 } from '@hyperneo/shared';
 import { MAX_IMAGE_BASE64_SIZE } from '../session/message-persistence.ts';
-import type { MailboxAddress } from './address.ts';
+import { isAddressField, type MailboxAddress } from './address.ts';
 import { WORKER_REPORT_KINDS } from '@hyperneo/shared/types/worker-report';
 import { createUlid, decodeUlidTimestamp, isUlid } from './ulid.ts';
 
@@ -219,43 +219,21 @@ export function toMailboxPolicy(
   return { value: { ttlMs, maxAttempts, priority } };
 }
 
-function isEncodable(value: string): boolean {
-  try {
-    encodeURIComponent(value);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function toMailboxAddress(to: MailboxAddress): MailboxProjection<MailboxAddress> {
   if (to?.kind === 'session') {
-    return typeof to.sessionId === 'string' && to.sessionId.length > 0 && isEncodable(to.sessionId)
+    return isAddressField(to.sessionId)
       ? { value: { kind: 'session', sessionId: to.sessionId } }
       : { reason: 'to.sessionId must be a non-empty string' };
   }
   if (to?.kind === 'agent') {
-    if (typeof to.spaceId !== 'string' || to.spaceId.length === 0 || !isEncodable(to.spaceId)) {
-      return { reason: 'to.spaceId must be a non-empty string' };
-    }
-    if (
-      typeof to.handle !== 'string' ||
-      to.handle.length === 0 ||
-      !isEncodable(to.handle) ||
-      to.handle.includes('/')
-    ) {
+    if (!isAddressField(to.spaceId)) return { reason: 'to.spaceId must be a non-empty string' };
+    if (!isAddressField(to.handle) || to.handle.includes('/')) {
       return { reason: 'to.handle must be a non-empty string without "/"' };
     }
-    if (
-      to.taskId !== undefined &&
-      (typeof to.taskId !== 'string' || to.taskId.length === 0 || !isEncodable(to.taskId))
-    ) {
+    if (to.taskId !== undefined && !isAddressField(to.taskId)) {
       return { reason: 'to.taskId must be a non-empty string' };
     }
-    if (
-      to.node !== undefined &&
-      (typeof to.node !== 'string' || to.node.length === 0 || !isEncodable(to.node))
-    ) {
+    if (to.node !== undefined && !isAddressField(to.node)) {
       return { reason: 'to.node must be a non-empty string' };
     }
     return {
@@ -310,42 +288,10 @@ function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0;
 }
 
-function isAddressField(value: unknown): value is string {
-  if (!isNonEmptyString(value)) return false;
-  try {
-    encodeURIComponent(value);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function projectStoredAddress(value: unknown): MailboxAddress | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
-  const record = value as Record<string, unknown>;
-  if (record.kind === 'session') {
-    const sessionId = record.sessionId;
-    if (!isAddressField(sessionId)) return null;
-    return { kind: 'session', sessionId };
-  }
-  if (record.kind === 'agent') {
-    const spaceId = record.spaceId;
-    const handle = record.handle;
-    const taskId = record.taskId;
-    const node = record.node;
-    if (!isAddressField(spaceId)) return null;
-    if (!isAddressField(handle) || handle.includes('/')) return null;
-    if (taskId !== undefined && !isAddressField(taskId)) return null;
-    if (node !== undefined && !isAddressField(node)) return null;
-    return {
-      kind: 'agent',
-      spaceId,
-      handle,
-      ...(taskId !== undefined ? { taskId } : {}),
-      ...(node !== undefined ? { node } : {}),
-    };
-  }
-  return null;
+  const projected = toMailboxAddress(value as MailboxAddress);
+  return 'value' in projected ? projected.value : null;
 }
 
 export function parseMailboxEntry(

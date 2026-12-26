@@ -1146,3 +1146,50 @@ describe('mailbox entry optional field round-trip law', () => {
     }
   );
 });
+
+describe('address projection on the send and stored sides', () => {
+  const message: MailboxMessage = {
+    type: 'user',
+    message: { content: 'hello' },
+    parent_tool_use_id: null,
+  };
+  const stored = (to: unknown) =>
+    parseMailboxEntry({
+      id: '00000000000000000000000000',
+      to,
+      origin: 'test',
+      message,
+      status: 'enqueued',
+      policy: { ttlMs: 1, maxAttempts: 1, priority: 0 },
+    });
+  const sent = (to: unknown) =>
+    createMailboxEntry({ to: to as MailboxAddress, message, origin: 'test' });
+
+  test.each<[string, Record<string, unknown>, MailboxAddress]>([
+    [
+      'session',
+      { kind: 'session', sessionId: 's', node: 'n', lane: 'x' },
+      { kind: 'session', sessionId: 's' },
+    ],
+    [
+      'agent',
+      { kind: 'agent', spaceId: 'sp', handle: 'c', sessionId: 's' },
+      { kind: 'agent', spaceId: 'sp', handle: 'c' },
+    ],
+  ])('both sides drop extra %s address fields', (_label, to, expected) => {
+    expect(sent(to).to).toStrictEqual(expected);
+    expect(stored(to)?.to).toStrictEqual(expected);
+  });
+
+  test('a bad field throws its reason on send and reads back as null', () => {
+    const to = { kind: 'agent', spaceId: 'sp', handle: 'c', node: 3 };
+    expect(() => sent(to)).toThrow(new TypeError('to.node must be a non-empty string'));
+    expect(stored(to)).toBeNull();
+  });
+
+  test('a propertied array is accepted on send and rejected when stored', () => {
+    const to = Object.assign([], { kind: 'session', sessionId: 's' });
+    expect(sent(to).to).toStrictEqual({ kind: 'session', sessionId: 's' });
+    expect(stored(to)).toBeNull();
+  });
+});

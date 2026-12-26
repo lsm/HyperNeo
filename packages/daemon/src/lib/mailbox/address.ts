@@ -18,7 +18,7 @@ function decodeSegment(raw: string): string | null {
   }
 }
 
-function isNonEmptyString(value: unknown): value is string {
+export function isAddressField(value: unknown): value is string {
   if (typeof value !== 'string' || value.length === 0) return false;
   try {
     encodeURIComponent(value);
@@ -93,7 +93,7 @@ export function isValidAddress(addr: MailboxAddress): boolean {
   const keys = Object.keys(record);
   if (addr.kind === 'session') {
     if (keys.length !== 2 || !keys.includes('kind') || !keys.includes('sessionId')) return false;
-    return isNonEmptyString(record.sessionId);
+    return isAddressField(record.sessionId);
   }
   if (addr.kind === 'agent') {
     for (const key of keys) {
@@ -102,10 +102,10 @@ export function isValidAddress(addr: MailboxAddress): boolean {
     if (!keys.includes('kind') || !keys.includes('spaceId') || !keys.includes('handle')) {
       return false;
     }
-    if (!isNonEmptyString(record.spaceId)) return false;
-    if (!isNonEmptyString(record.handle) || record.handle.includes('/')) return false;
-    if (record.taskId !== undefined && !isNonEmptyString(record.taskId)) return false;
-    if (record.node !== undefined && !isNonEmptyString(record.node)) return false;
+    if (!isAddressField(record.spaceId)) return false;
+    if (!isAddressField(record.handle) || record.handle.includes('/')) return false;
+    if (record.taskId !== undefined && !isAddressField(record.taskId)) return false;
+    if (record.node !== undefined && !isAddressField(record.node)) return false;
     return true;
   }
   return false;
@@ -126,7 +126,7 @@ export function parseRemoteAddress(raw: string): RemoteSessionAddress | null {
   const targetSeparator = rest.indexOf(REMOTE_SEPARATOR);
   if (targetSeparator === -1) return null;
   const daemonId = decodeSegment(rest.slice(0, targetSeparator));
-  if (daemonId === null || !isNonEmptyString(daemonId)) return null;
+  if (daemonId === null || !isAddressField(daemonId)) return null;
   const target = parseAddress(rest.slice(targetSeparator + REMOTE_SEPARATOR.length));
   if (target === null || target.kind !== 'session') return null;
   return { kind: 'remote-session', daemonId, sessionId: target.sessionId };
