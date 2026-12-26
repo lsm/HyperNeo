@@ -65,7 +65,10 @@ export function signoffImages(url: string, body: string, selection: 'all' | 'com
         : /\bafter\b/i.test(caption)
           ? 'After'
           : '';
-      if (selection === 'comparison' && !label) continue;
+      if (selection === 'comparison') {
+        if (!label) continue;
+        if (images.length === 5 && images.every((image) => image.label === label)) continue;
+      }
       images.push({ sha, path, label });
       if (images.length === 6) return images;
     }

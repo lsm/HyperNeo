@@ -8,7 +8,8 @@ Swift views, Android UI source and Android layouts must leave zero cards with no
 unavailable second blob. Restore the second blob at the separate asset commit.
 With both blobs readable, check that two After labels, two Before labels and
 unrelated headings each leave zero cards. Restore the Before and After headings.
-Leave an unrelated logo unreadable. Expect one card with both attachments.
+Leave an unrelated logo unreadable. Put six Before links ahead of the first
+After link. Expect one card with five Before previews and one After preview.
 Simulate an older card with only Before. Replace the embedded images with plain
 Before and After Markdown links to blob URLs ending in `?raw=true`. The next request must retire it and
 open exactly one replacement with both images. Open Before at desktop
