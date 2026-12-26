@@ -299,6 +299,29 @@ pub(super) fn recorded_window(record: &super::tabs::Opened, id: Option<u32>) -> 
     )
 }
 
+fn resolve_launch(bundle: &str, urls: &CFArray<CFURL>, anchor: &SecRequirement) -> Value {
+    let class = "launch";
+    let refuse = |reason: &str| json!({"reason": reason, "class": class});
+    if urls.len() != 1 {
+        return refuse("target_mismatch");
+    }
+    let url = urls.get(0).unwrap();
+    let Ok(code) = SecStaticCode::from_path(&url, Flags::NONE) else {
+        return refuse("target_unverified");
+    };
+    let signer = match signer(code.as_concrete_TypeRef() as _) {
+        Ok(signer) if signer.bundle_id.eq_ignore_ascii_case(bundle) => signer,
+        Ok(_) => return refuse("target_mismatch"),
+        Err(reason) => return refuse(reason),
+    };
+    if code.check_validity(Flags::STRICT_VALIDATE, anchor).is_err() {
+        return refuse("target_unverified");
+    }
+    json!({"value": {
+        "bundle_id": signer.bundle_id, "team_id": signer.team_id, "requirement": signer.requirement,
+        "class": class, "path": url.to_path().map(|path| path.display().to_string())}})
+}
+
 fn resolve_target(tool: &str, arguments: &Value, instance: Option<&Value>, worker: bool) -> Value {
     let Some(class) = class(tool) else {
         return json!({"reason": "tool_not_allowed"});
@@ -319,27 +342,7 @@ fn resolve_target(tool: &str, arguments: &Value, instance: Option<&Value>, worke
             return refuse("target_unverified");
         }
         let urls: CFArray<CFURL> = unsafe { CFArray::wrap_under_create_rule(urls as _) };
-        if urls.len() != 1 {
-            return refuse("target_mismatch");
-        }
-        let url = urls.get(0).unwrap();
-        let Ok(code) = SecStaticCode::from_path(&url, Flags::NONE) else {
-            return refuse("target_unverified");
-        };
-        let signer = match signer(code.as_concrete_TypeRef() as _) {
-            Ok(signer) if signer.bundle_id.eq_ignore_ascii_case(bundle) => signer,
-            Ok(_) => return refuse("target_mismatch"),
-            Err(reason) => return refuse(reason),
-        };
-        if code
-            .check_validity(Flags::STRICT_VALIDATE, &anchor)
-            .is_err()
-        {
-            return refuse("target_unverified");
-        }
-        return json!({"value": {
-            "bundle_id": signer.bundle_id, "team_id": signer.team_id, "requirement": signer.requirement,
-            "class": class, "path": url.to_path().map(|path| path.display().to_string())}});
+        return resolve_launch(bundle, &urls, &anchor);
     }
     let Some(pid) = arguments["pid"]
         .as_i64()
@@ -409,6 +412,51 @@ fn resolve_target(tool: &str, arguments: &Value, instance: Option<&Value>, worke
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn launch_ignores_only_empty_bundle_remnants() {
+        use super::*;
+        use std::{fs, os::unix::fs::PermissionsExt};
+
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().join("Example.app");
+        let macos = app.join("Contents/MacOS");
+        fs::create_dir_all(&macos).unwrap();
+        let leftover = CFURL::from_path(&app, true).unwrap();
+        let calculator = CFURL::from_path("/System/Applications/Calculator.app", true).unwrap();
+        let anchor = SecRequirement::from_str(ANCHOR).unwrap();
+        let launch = |urls: &[CFURL]| {
+            resolve_launch(
+                "com.apple.calculator",
+                &CFArray::from_CFTypes(urls),
+                &anchor,
+            )
+        };
+        let both = || launch(&[leftover.clone(), calculator.clone()]);
+
+        assert_eq!(both()["value"]["bundle_id"], "com.apple.calculator");
+        assert_eq!(
+            launch(std::slice::from_ref(&leftover))["reason"],
+            "target_mismatch"
+        );
+        assert_eq!(
+            launch(&[calculator.clone(), calculator.clone()])["reason"],
+            "target_mismatch"
+        );
+
+        fs::set_permissions(&macos, fs::Permissions::from_mode(0)).unwrap();
+        let unreadable = both();
+        fs::set_permissions(&macos, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(unreadable["reason"], "target_mismatch");
+
+        let plist = app.join("Contents/Info.plist");
+        fs::write(&plist, b"").unwrap();
+        assert_eq!(both()["reason"], "target_mismatch");
+        fs::remove_file(plist).unwrap();
+        fs::write(macos.join("Example"), b"unsigned").unwrap();
+        assert_eq!(both()["reason"], "target_mismatch");
+        assert_eq!(launch(&[leftover])["reason"], "target_unverified");
+    }
+
     #[test]
     fn only_visible_system_panels_count_as_dialogs() {
         use super::system_panel;
