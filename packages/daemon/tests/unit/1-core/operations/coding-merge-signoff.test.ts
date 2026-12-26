@@ -403,6 +403,25 @@ describe('the coding merge sign-off card', () => {
     expect(policyFor(false)).toEqual({ kind: 'scope', askId: 'a1', todoId: 't1' });
   });
 
+  test('checks for a new UI label before recording a text-only approval', async () => {
+    const track = tracking(true) as unknown as Parameters<typeof codingMergeCardPolicy>[0];
+    const question = {
+      ...codingMergeSignoffCard(url, facts, { todoId: 't1' }, policy),
+      id: 'q',
+      askId: 'a1',
+      state: 'open',
+    } as unknown as NeoQuestion;
+    let ui: boolean | null = false;
+    const check = codingMergeCardPolicy(track, { kind: 'answer', question }, async () => ui);
+    expect(check?.kind).toBe('verify');
+    if (check?.kind !== 'verify') throw new Error('Missing live check');
+    expect(await check.verify()).toBeNull();
+    ui = true;
+    expect(await check.verify()).toMatchObject({ kind: 'reject', retire: true });
+    ui = null;
+    expect(await check.verify()).toMatchObject({ kind: 'reject' });
+  });
+
   test('retires legacy Merge cards before an incomplete preview can be approved', () => {
     const track = tracking(true) as unknown as Parameters<typeof codingMergeCardPolicy>[0];
     const draft = codingMergeSignoffCard(url, facts, { todoId: 't1' }, policy);

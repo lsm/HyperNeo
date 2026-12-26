@@ -289,6 +289,23 @@ describe('asking the human to sign a merge', () => {
     }
   });
 
+  test('a text-only signature cannot authorize a newly required comparison', async () => {
+    const f = asking();
+    f.todo('match', 'open', [pr(7)]);
+    try {
+      expect(await f.ask()).toBe(true);
+      f.db.exec(`UPDATE neo_questions SET state = 'answered', answered_by = 'button',
+        answer = '${JSON.stringify(CODING_MERGE_PRESS)}'`);
+      expect(f.repo.mergeConsent(url(7), head, true)).toBeUndefined();
+      const root = `https://github.com/acme/app/raw/${head}`;
+      expect(await f.ask(`![Before](${root}/one.png) ![After](${root}/two.png)`)).toMatchObject({
+        askId: 'open',
+      });
+    } finally {
+      await f.close();
+    }
+  });
+
   test('opens one card and keeps waiting on it', async () => {
     const f = asking();
     f.todo('match', 'open', [pr(7)]);
