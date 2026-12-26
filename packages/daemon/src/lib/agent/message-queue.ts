@@ -391,13 +391,11 @@ export class MessageQueue {
     }, this.timeoutMs);
   }
 
-  clear(reason = new Error('Interrupted by user')): void {
-    this.stopEpoch += 1;
-    this.clearEpoch += 1;
-    const deliveredCompactions = this.internalCompactionsAwaitingBoundary > 0;
-    const rejectedCompactions =
-      this.queue.some((message) => this.isInternalCompaction(message)) ||
-      [...this.claimed].some((message) => this.isInternalCompaction(message));
+  private resetCompactionState(): boolean {
+    const abandoned =
+      this.internalCompactionsAwaitingBoundary > 0 ||
+      this.hasQueuedInternalCompaction() ||
+      this.hasInFlightInternalCompaction();
     this.internalCompactionsAwaitingBoundary = 0;
     this.internalCompactionIdsAwaitingBoundary.clear();
     this.internalCompactionResultAttributionArmed = false;
@@ -407,21 +405,21 @@ export class MessageQueue {
     this.internalCompactionBuffered = false;
     this.deliveryGate = null;
     this.internalCompactionDeliveryHolds = 0;
-    for (const msg of this.queue) {
+    return abandoned;
+  }
+
+  clear(reason = new Error('Interrupted by user')): void {
+    this.stopEpoch += 1;
+    this.clearEpoch += 1;
+    const abandonedCompactions = this.resetCompactionState();
+    for (const msg of [...this.queue, ...this.claimed]) {
       if (msg.timeoutId) {
         clearTimeout(msg.timeoutId);
       }
       msg.reject(reason);
     }
     this.queue = [];
-    for (const msg of this.claimed) {
-      if (msg.timeoutId) {
-        clearTimeout(msg.timeoutId);
-      }
-      msg.reject(reason);
-    }
     this.claimed.clear();
-    const yieldedCompactions = [...this.yielded].filter((msg) => this.isInternalCompaction(msg));
     for (const msg of this.yielded) {
       if (msg.timeoutId) {
         clearTimeout(msg.timeoutId);
@@ -433,7 +431,7 @@ export class MessageQueue {
       }
     }
     this.yielded.clear();
-    if (deliveredCompactions || yieldedCompactions.length > 0 || rejectedCompactions) {
+    if (abandonedCompactions) {
       this.onInternalCompactionsAborted?.();
     }
   }
@@ -640,18 +638,7 @@ export class MessageQueue {
   stop(): void {
     this.stopEpoch += 1;
     this.running = false;
-    const deliveredCompactions = this.internalCompactionsAwaitingBoundary > 0;
-    const rejectedCompactions =
-      this.queue.some((message) => this.isInternalCompaction(message)) ||
-      [...this.claimed].some((message) => this.isInternalCompaction(message)) ||
-      [...this.yielded].some((message) => this.isInternalCompaction(message));
-    this.internalCompactionsAwaitingBoundary = 0;
-    this.internalCompactionIdsAwaitingBoundary.clear();
-    this.internalCompactionResultAttributionArmed = false;
-    this.outstandingCompactionBoundaries = [];
-    this.unboundedCompactOutcome = false;
-    this.daemonFrontTerminalResult = false;
-    this.internalCompactionBuffered = false;
+    const abandonedCompactions = this.resetCompactionState();
     this.cancelInternalCompactionEntries(true, true);
     this.yielded = new Set(
       [...this.yielded].filter((msg) => {
@@ -665,10 +652,8 @@ export class MessageQueue {
         return true;
       })
     );
-    this.deliveryGate = null;
-    this.internalCompactionDeliveryHolds = 0;
     this.wakeWaiters();
-    if (deliveredCompactions || rejectedCompactions) {
+    if (abandonedCompactions) {
       this.onInternalCompactionsAborted?.();
     }
   }

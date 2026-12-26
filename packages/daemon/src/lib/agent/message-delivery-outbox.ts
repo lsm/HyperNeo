@@ -539,6 +539,11 @@ function hasSettledUuidSibling(db: BunDatabase, sessionId: string, messageUuid: 
   return row !== null && row !== undefined;
 }
 
+function ensuredPayload(ctx: EnsurePromptSettledCtx, released: boolean): ReleasedDeliveryPayload {
+  const { maxRetries, sessionId, messageUuid, delivery } = ctx;
+  return buildReleasedPayload({ ...delivery, maxRetries, sessionId, messageUuid, released });
+}
+
 function applyEnsurePrompt(ctx: EnsurePromptSettledCtx): EnsurePromptAppliedCtx {
   const outcome = ctx.db.transaction(() => {
     if (ctx.existing !== null) {
@@ -567,21 +572,7 @@ function applyEnsurePrompt(ctx: EnsurePromptSettledCtx): EnsurePromptAppliedCtx 
       }
       const active = findActiveDeliveryJob(ctx.db, ctx.sessionId, ctx.messageUuid);
       if (active === null) {
-        enqueueDeliveryJob(
-          ctx.jobQueue,
-          buildReleasedPayload({
-            maxRetries: ctx.maxRetries,
-            sessionId: ctx.sessionId,
-            messageUuid: ctx.messageUuid,
-            origin: ctx.delivery.origin,
-            parentToolUseId: ctx.delivery.parentToolUseId,
-            released,
-            injectedMidTurn: ctx.delivery.injectedMidTurn,
-            admittedAt: ctx.delivery.admittedAt,
-            admissionRowid: ctx.delivery.admissionRowid,
-            priority: ctx.delivery.priority,
-          })
-        );
+        enqueueDeliveryJob(ctx.jobQueue, ensuredPayload(ctx, released));
         return { dbId: fresh.dbId, activated: true, released, countsTowardsBadge: false };
       }
       if (active.processing) {
@@ -592,23 +583,7 @@ function applyEnsurePrompt(ctx: EnsurePromptSettledCtx): EnsurePromptAppliedCtx 
           countsTowardsBadge: false,
         };
       }
-      releaseActiveDeliveryJobs(
-        ctx.db,
-        ctx.jobQueue,
-        buildReleasedPayload({
-          maxRetries: ctx.maxRetries,
-          sessionId: ctx.sessionId,
-          messageUuid: ctx.messageUuid,
-          origin: ctx.delivery.origin,
-          parentToolUseId: ctx.delivery.parentToolUseId,
-          released,
-          injectedMidTurn: ctx.delivery.injectedMidTurn,
-          admittedAt: ctx.delivery.admittedAt,
-          admissionRowid: ctx.delivery.admissionRowid,
-          priority: ctx.delivery.priority,
-        }),
-        released
-      );
+      releaseActiveDeliveryJobs(ctx.db, ctx.jobQueue, ensuredPayload(ctx, released), released);
       return { dbId: fresh.dbId, activated: true, released, countsTowardsBadge: false };
     }
     const admission = decideMessageAdmission(normalizeMessageAdmissionInput(ctx.message), {
@@ -625,21 +600,7 @@ function applyEnsurePrompt(ctx: EnsurePromptSettledCtx): EnsurePromptAppliedCtx 
       admission
     );
     if (ctx.materializeOnly !== true) {
-      enqueueDeliveryJob(
-        ctx.jobQueue,
-        buildReleasedPayload({
-          maxRetries: ctx.maxRetries,
-          sessionId: ctx.sessionId,
-          messageUuid: ctx.messageUuid,
-          origin: ctx.delivery.origin,
-          parentToolUseId: ctx.delivery.parentToolUseId,
-          released: ctx.ensureStatus !== 'deferred',
-          injectedMidTurn: ctx.delivery.injectedMidTurn,
-          admittedAt: ctx.delivery.admittedAt,
-          admissionRowid: ctx.delivery.admissionRowid,
-          priority: ctx.delivery.priority,
-        })
-      );
+      enqueueDeliveryJob(ctx.jobQueue, ensuredPayload(ctx, ctx.ensureStatus !== 'deferred'));
     }
     return {
       dbId: core.id,
@@ -749,17 +710,7 @@ function commitActivatePrompts(ctx: ActivatePromptsCtx): ActivatePromptsCommitte
       ensureReleasedDeliveryJob(
         ctx.db,
         ctx.jobQueue,
-        buildReleasedPayload({
-          maxRetries: ctx.maxRetries,
-          sessionId: ctx.sessionId,
-          messageUuid,
-          injectedMidTurn: ctx.injectedMidTurn,
-          origin: ctx.origin,
-          parentToolUseId: ctx.parentToolUseId,
-          released: true,
-          admittedAt: ctx.admittedAt,
-          admissionRowid: ctx.admissionRowid,
-        })
+        buildReleasedPayload({ ...ctx, messageUuid, released: true, priority: undefined })
       );
       activated.push({ dbId: row.db_id, messageUuid });
     });
@@ -836,17 +787,7 @@ function commitRetryPrompt(ctx: RetryPromptCtx & DeliveryLimit): RetryPromptCtx 
       rePendingDeliveryJob(
         ctx.db,
         ctx.jobQueue,
-        buildReleasedPayload({
-          maxRetries: ctx.maxRetries,
-          sessionId: ctx.sessionId,
-          messageUuid: ctx.messageUuid,
-          origin: ctx.origin,
-          parentToolUseId: ctx.parentToolUseId,
-          released: true,
-          injectedMidTurn: ctx.injectedMidTurn,
-          admittedAt: ctx.admittedAt,
-          admissionRowid: ctx.admissionRowid,
-        })
+        buildReleasedPayload({ ...ctx, released: true, priority: undefined })
       );
       if (ctx.sdkMessageRepo) ctx.sdkMessageRepo.updateMessageStatus([row.db_id], 'enqueued');
       else
