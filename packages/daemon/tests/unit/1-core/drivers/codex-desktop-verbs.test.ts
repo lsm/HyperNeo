@@ -507,9 +507,15 @@ describe('codex-desktop adapter status and send', () => {
         ok: true,
         value: { archived: true, worktree: { directory: folder, removed: false } },
       });
-      expect(existsSync(folder)).toBe(true);
       if (state !== 'clean')
         expect(JSON.stringify(result)).toMatch(state === 'dirty' ? /changes/ : /unpushed/);
+      const cleanup = spawnSync('git', ['worktree', 'remove', '--force', '--', folder], {
+        cwd: repo,
+        encoding: 'utf8',
+      });
+      expect(cleanup.stderr).toMatch(/locked work(?:ing )?tree/);
+      expect(cleanup.status).toBe(128);
+      expect(existsSync(folder)).toBe(true);
     }
   );
 

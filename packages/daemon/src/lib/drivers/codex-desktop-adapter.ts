@@ -115,6 +115,8 @@ import {
   cleanupOwnedWorktree,
   type GitCheckout,
   prepareWorkerFolder,
+  withCodexArchiveWorktree,
+  type WorktreeArchiveLock,
   type WorktreeProtection,
 } from './work-placement.ts';
 import { gitWorktreeProject } from './worktree-project.ts';
@@ -2253,27 +2255,48 @@ async function archiveCodexThread(
 ): Promise<Result<WorkArchived>> {
   const { id, folder, archived } = detail.thread;
   const readReviews = admitRelated ? deps.readApprovalReviews : undefined;
-  if (!archived || readReviews) {
-    const appServer = () => deps.appServer().catch(() => deps.bootstrapServer());
-    const nativeArchive = await withCodexAppServer({ appServer }, async (server) => {
-      if (!archived) {
-        const refused = (await checkInput?.()) ?? (await requestCodexThreadArchive(server, id));
-        if (refused) return refused;
+  const archive = async (
+    server?: CodexAppServer
+  ): Promise<Result<WorktreeArchiveLock | undefined>> => {
+    const primary = await withCodexArchiveWorktree<Result<WorktreeArchiveLock | undefined>>(
+      folder,
+      deps.worktreesDir,
+      async (lock, retain) => {
+        if (server && !archived) {
+          const inputRefusal = await checkInput?.();
+          if (inputRefusal) return inputRefusal;
+          try {
+            const refused = await requestCodexThreadArchive(server, id);
+            if (refused) return refused;
+          } catch (error) {
+            if (!(error instanceof CodexRequestError)) retain();
+            throw error;
+          }
+        }
+        retain();
+        return { ok: true, value: lock };
       }
-      if (admitRelated && readReviews) {
-        const refused = await archiveCodexApprovalReviews(
-          server,
-          await readReviews(),
-          id,
-          admitRelated
-        );
-        if (refused) return refused;
-      }
-      return { ok: true, value: undefined };
-    });
-    if (!nativeArchive.ok) return nativeArchive;
-  }
-  const worktree = await cleanupOwnedWorktree(folder, [deps.worktreesDir], { protection });
+    );
+    if (!primary.ok) return primary;
+    if (server && admitRelated && readReviews) {
+      const refused = await archiveCodexApprovalReviews(
+        server,
+        await readReviews(),
+        id,
+        admitRelated
+      );
+      if (refused) return refused;
+    }
+    return primary;
+  };
+  const appServer = () => deps.appServer().catch(() => deps.bootstrapServer());
+  const nativeArchive =
+    !archived || readReviews ? await withCodexAppServer({ appServer }, archive) : await archive();
+  if (!nativeArchive.ok) return nativeArchive;
+  const worktree = await cleanupOwnedWorktree(folder, [deps.worktreesDir], {
+    protection,
+    archiveLock: nativeArchive.value,
+  });
   return { ok: true, value: { archived: !archived, ...(worktree ? { worktree } : {}) } };
 }
 

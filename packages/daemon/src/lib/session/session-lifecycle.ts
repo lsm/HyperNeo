@@ -453,7 +453,7 @@ export class SessionLifecycle {
 
   private async discardWorktree(worktree: WorktreeMetadata): Promise<void> {
     try {
-      await this.worktreeManager.removeWorktree(worktree, true);
+      await this.worktreeManager.removeWorktree(worktree, true, 'session admission rollback');
     } catch (removeError) {
       this.logger.error(
         '[SessionLifecycle] Failed to remove orphan worktree after admission failure:',
@@ -818,7 +818,7 @@ export class SessionLifecycle {
         : await commit();
     } finally {
       if (!written && worktreeBaseBranch && worktree)
-        await this.worktreeManager.removeWorktree(worktree);
+        await this.worktreeManager.removeWorktree(worktree, true, 'session restore rollback');
     }
     if (!written) return { success: false, reason: 'This session cannot be reopened' };
 
