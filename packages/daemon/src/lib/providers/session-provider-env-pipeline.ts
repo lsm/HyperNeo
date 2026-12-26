@@ -44,6 +44,10 @@ export function makeSessionProviderEnvStages(deps: {
     sessionConfig: ProviderSessionConfig
   ): ProviderEnvVars;
 }): SessionProviderEnvStages {
+  const withEnvVars = (request: SessionProviderEnvRequest): SessionProviderEnvRequest => ({
+    ...request,
+    envVars: deps.buildEnvVars(request.provider!, request.modelId, request.sessionConfig),
+  });
   return {
     resolveProvider(request) {
       const provider = deps.getProvider(request.providerId);
@@ -61,10 +65,7 @@ export function makeSessionProviderEnvStages(deps: {
     },
     buildEnvOnce(request) {
       try {
-        return {
-          ...request,
-          envVars: deps.buildEnvVars(request.provider!, request.modelId, request.sessionConfig),
-        };
+        return withEnvVars(request);
       } catch {
         return request;
       }
@@ -84,10 +85,7 @@ export function makeSessionProviderEnvStages(deps: {
     },
     rebuildEnvOrReject(request) {
       try {
-        return {
-          ...request,
-          envVars: deps.buildEnvVars(request.provider!, request.modelId, request.sessionConfig),
-        };
+        return withEnvVars(request);
       } catch (err) {
         const detail = err instanceof Error ? err.message : String(err);
         throw new Error(
