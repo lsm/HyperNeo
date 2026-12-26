@@ -8,7 +8,7 @@ import { chmodSync, copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { NEO_RESIDENT_FAMILIES, residentOperation } from '../../../packages/daemon/src/lib/operations/resident-tools.ts';
-import { operationsCapabilityContribution } from '../../../packages/daemon/src/lib/operations/door-briefing.ts';
+import { operationsCapabilityContribution } from '../../../packages/space/src/briefings/door-briefing.ts';
 import { createOperationRegistry, defineOperation } from '../../../packages/daemon/src/lib/operations/registry.ts';
 import { z } from '../../../packages/daemon/node_modules/zod/index.js';
 import { getConfig } from '../../../packages/daemon/src/config.ts';

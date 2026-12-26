@@ -17,4 +17,4 @@ bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence \
 - After a restart, a hook that lost events is patched without any request.
 - `unwatchRepo` deletes the hook.
 
-For Space off, run [the extension tables journey](github-extension-tables.md).
+With Space off the address answers 404. To prove that, run [the extension tables journey](github-extension-tables.md).

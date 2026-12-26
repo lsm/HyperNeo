@@ -29,8 +29,7 @@ the fresh run directory. This proves synthetic storage isolation and retry
 semantics, not production lock attribution or a day of phone reliability.
 
 The helper configures `disableWorktrees` on the daemon Config and awaits the job
-processor's stop before creating fixtures. It does not rely on the unused
-`disableGoalProcessing` setting. A disposable Git repo and explicit worktree
+processor's stop before creating fixtures. A disposable Git repo and explicit worktree
 request through session.create must retain the original workspace and exactly
 one Git worktree. observed.json records that RPC/Git evidence; the tests-first
 reproduction instead created a second worktree inside the synthetic data dir.

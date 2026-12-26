@@ -5,6 +5,7 @@ import type { ExternalEventExtensionConfigStore } from '../../../../src/lib/exte
 import { Logger } from '../../../../src/lib/logger';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
 import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
+import { GitHubEventExtension as WebhookGitHubEventExtension } from '../../helpers/github-webhooks-extension';
 
 const BASE = 'https://api.github.com/repos/acme/widgets';
 const SINCE = '2026-01-01T00:00:00.000Z';
@@ -666,7 +667,7 @@ describe('GitHub repository webhook writes', () => {
     runMigrations(db, () => {});
     createTables(db);
     const sent: Array<{ url: string; method?: string; body: string }> = [];
-    const extension = new GitHubEventExtension(db, 'token', {
+    const extension = new WebhookGitHubEventExtension(db, 'token', {
       fetchImpl: (async (input: string | URL | Request, init?: RequestInit) => {
         sent.push({ url: String(input), method: init?.method, body: String(init?.body) });
         return new Response('{"id":5}');

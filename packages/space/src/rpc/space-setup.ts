@@ -1,9 +1,11 @@
+import { SpaceSessionRepository } from '../storage/space-session-repository.ts';
 import { setupAgentMemoryHandlers } from './agent-memory-handlers.ts';
 import { createWorkflowTaskRecoveryExecutor } from '../tasks/recovery-executor.ts';
 import { recoverTaskExecution } from '../tasks/recover-task-execution.ts';
 import { createCompletionGateBindings } from '../tasks/complete-task-gates.ts';
 import { isCoderOwnedMergeWorkflow } from '../workflows/post-approval-router.ts';
 import { createSpaceCallerScopeResolver } from '../session-resolution/space-caller-scope.ts';
+import { createSpaceSystemPromptText } from '../briefings/system-prompt-text.ts';
 import { createSpaceScopeResolver } from '../runtime/space-scope-resolver.ts';
 import { createDatabaseDirectTaskWorkerResolver } from '../tasks/direct-task-worker-identity.ts';
 import { generateUUID } from '@hyperneo/shared';
@@ -74,7 +76,6 @@ import {
   SPACE_CONVERSATION_FRICTION_ANALYZE,
 } from '../job-queue-constants.ts';
 import { ChannelCycleRepository } from '../storage/channel-cycle-repository.ts';
-import { SessionRepository } from '../../../daemon/src/storage/repositories/session-repository.ts';
 import { setupSpaceAgentReminderHandlers } from './space-agent-reminder-handlers.ts';
 import { setupSpaceAgentSubscriptionHandlers } from './space-agent-subscription-handlers.ts';
 import { setupSpaceAgentTemplateHandlers } from './space-agent-template-handlers.ts';
@@ -231,7 +232,7 @@ async function setupSpaceServices(
   const taskScheduleRepo = new TaskScheduleRepository(deps.db.getDatabase());
   const spaceRepo = new SpaceRepository(deps.db.getDatabase());
   const sqlite = deps.db.getDatabase();
-  const sessionRepo = new SessionRepository(sqlite);
+  const sessionRepo = new SpaceSessionRepository(sqlite);
   const evolutionRepo = new EvolutionRepository(sqlite);
   const agentMemoryRepo = new AgentMemoryRepository(sqlite, deps.reactiveDb, deps.db.getEmbedder());
   agentMemoryRepo.backfillPendingEmbeddings();
@@ -1233,7 +1234,6 @@ function completeSpaceSetup(
     spaceWorkflowRunRepo,
     artifactRepo,
     channelCycleRepo,
-    spaceRepo,
     longHorizonAgentRepo,
     spaceGoalService,
     spaceWorkflowRepo,
@@ -1389,19 +1389,6 @@ function completeSpaceSetup(
     })
   );
 
-  deps.sessionManager.setSpaceScopeResolver(
-    createSpaceScopeResolver({
-      getSession: (sessionId) => deps.db.getSession(sessionId),
-      getSpace: (spaceId) => spaceRepo.getSpace(spaceId),
-      hasDirectWorkerProvenance: (sessionId) =>
-        directTaskExecutionRepo.hasSessionProvenance(sessionId),
-      resolveDirectWorker: directTaskWorkerResolver,
-      taskRepo: spaceTaskRepo,
-      nodeExecutionRepo,
-      longHorizonAgentRepo,
-    })
-  );
-
   spaceRuntimeService.setTaskAgentManager(taskAgentManager);
   spaceRuntimeService.start();
 
@@ -1518,6 +1505,18 @@ export async function createSpaceRpc(deps: SpaceRpcDependencies, core: Extension
       deps.internalEventBus
     ),
     ...createSpaceScopeHooks(family),
+    systemPromptText: createSpaceSystemPromptText(
+      createSpaceScopeResolver({
+        getSession: (sessionId) => deps.db.getSession(sessionId),
+        getSpace: (spaceId) => services.spaceRepo.getSpace(spaceId),
+        hasDirectWorkerProvenance: family.hasDirectWorkerProvenance,
+        resolveDirectWorker: directTaskWorkerResolver,
+        taskRepo: services.spaceTaskRepo,
+        nodeExecutionRepo: services.nodeExecutionRepo,
+        longHorizonAgentRepo: services.longHorizonAgentRepo,
+      }),
+      (session) => services.spaceRuntimeService.attachedCapabilitiesFor(session)
+    ),
     ...createWorkflowSessionHooks((session, options) =>
       services.spaceRuntimeService.provisionWorkflowSession(session, options)
     ),

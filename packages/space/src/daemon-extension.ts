@@ -43,6 +43,7 @@ import type { SpaceAgentInactivityWatchdogService } from './agents/inactivity-wa
 import type { SpaceGoalService } from './goals/service.ts';
 import type { GoalAutomationService } from './goals/automation-service.ts';
 import type { GitHubEventExtension } from '../../daemon/src/lib/external-events/github/github-event-extension.ts';
+import { GitHubWebhooks } from './github/webhooks/github-webhooks.ts';
 import type { ExternalEventService } from '../../daemon/src/lib/external-events/external-event-service.ts';
 import type { ExternalEventStore } from './external-events/external-event-store.ts';
 import { setupSpaceGitHubHandlers } from './rpc/space-github-handlers.ts';
@@ -333,6 +334,7 @@ export function createSpaceDaemonExtension(host: DaemonExtensionHost): DaemonExt
   const externalEvents = createSpaceExternalEvents(sqlite, host.reactiveDb, host.internalEventBus);
   let rpc: Awaited<ReturnType<typeof createSpaceRpc>> | undefined;
   let lifecycle: ReturnType<typeof createSpaceLifecycle> | undefined;
+  let githubWebhooks: GitHubWebhooks;
   return {
     id: 'space',
     defaultOperations: createSpaceDefaultOperations,
@@ -342,6 +344,7 @@ export function createSpaceDaemonExtension(host: DaemonExtensionHost): DaemonExt
     logs: createSpaceLogEvidence(host.db),
     externalEvents,
     captureMailboxAdmission: (entry) => captureDirectMailboxAdmission(sqlite, entry),
+    githubDelivery: (github) => (githubWebhooks = new GitHubWebhooks(github, true)),
     setup: async (deps, core) => {
       rpc = await createSpaceRpc(
         {
@@ -355,6 +358,7 @@ export function createSpaceDaemonExtension(host: DaemonExtensionHost): DaemonExt
       setupSpaceGitHubHandlers(
         deps.messageHub,
         deps.externalEventExtensionManager.getExtension('github') as GitHubEventExtension,
+        githubWebhooks,
         deps.externalEventExtensionContext
       );
       lifecycle = createSpaceLifecycle({

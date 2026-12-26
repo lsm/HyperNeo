@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { z } from 'zod';
-import { assembleSessionBriefing } from '../../../../src/lib/briefings/assemble-session-briefing.ts';
-import type { AttachedMcpServerConfig } from '../../../../src/lib/briefings/contribution.ts';
+import { assembleSessionBriefing } from '../../../../../space/src/briefings/assemble-session-briefing.ts';
+import type { AttachedMcpServerConfig } from '../../../../../space/src/briefings/contribution.ts';
 import {
   isBuiltInMcpServer,
   OPERATIONS_MCP_SERVER_NAME,
@@ -9,7 +9,7 @@ import {
 import {
   describeResolvedOperations,
   operationsCapabilityContribution,
-} from '../../../../src/lib/operations/door-briefing.ts';
+} from '../../../../../space/src/briefings/door-briefing.ts';
 import {
   createOperationRegistry,
   defineOperation,

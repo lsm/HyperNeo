@@ -5,7 +5,7 @@ import { setupSpaceGitHubHandlers } from '../../../../../space/src/rpc/space-git
 import { DbGateway, bindGateway } from '../../../../src/storage/db-gateway/db-gateway';
 import type { DbOp } from '../../../../src/storage/db-gateway/db-op';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
-import { GitHubEventExtension } from '../../../../src/lib/external-events/github/github-event-extension';
+import { GitHubEventExtension } from '../../helpers/github-webhooks-extension';
 import type { ExternalEventExtensionConfigStore } from '../../../../src/lib/external-events/extension-config-store';
 import { InProcessTransport, MessageHub } from '@hyperneo/shared';
 import { createExternalEventConfigStore } from '../../helpers/external-event-config-store';
@@ -106,7 +106,7 @@ describe('GitHub capability callback reader wiring', () => {
     client.registerTransport(left);
     server.registerTransport(right);
     await Promise.all([left.initialize(), right.initialize()]);
-    setupSpaceGitHubHandlers(server, extension, context);
+    setupSpaceGitHubHandlers(server, extension, extension.webhooks, context);
   });
   afterEach(async () => {
     gateway.release?.();

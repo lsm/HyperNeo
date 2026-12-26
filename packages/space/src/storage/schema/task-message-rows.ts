@@ -1,5 +1,5 @@
-import { sdkMessageBodyAt } from '../repositories/sdk-message-body-read.ts';
-import type { Database as BunDatabase } from '../sqlite-compat.ts';
+import { sdkMessageBodyAt } from '../../../../daemon/src/storage/repositories/sdk-message-body-read.ts';
+import type { Database as BunDatabase } from '../../../../daemon/src/storage/sqlite-compat.ts';
 
 export const TASK_MESSAGE_FLAG = {
   text: 1,

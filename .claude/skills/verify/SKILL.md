@@ -139,7 +139,10 @@ For keeping that starter alive past Desktop's idle stop, check [the keep-alive r
 For worktrees left behind by online tests, check [a second pass in one checkout](journeys/online-space-test-retry.md).
 
 For what sessions ask an extension, check [session hooks](journeys/session-space-hooks.md).
+For the system prompt text an extension adds, check [prompts on and off](journeys/system-prompt-extension.md).
 For opening a workflow worker's session, check [Space on and off](journeys/workflow-session-open.md).
+
+For the task message table and its triggers, check [task rows](journeys/task-rows-space-owned.md).
 
 ## Rules
 
@@ -614,9 +617,7 @@ For in-process helpers, `disableWorktrees` belongs inside the `config` supplied
 to `createDaemonApp`, not among the app options. Build it as
 `{ ...getConfig(overrides), disableWorktrees: true }`; `getConfig` does not accept
 that field as an override. Verify it through session.create
-in a disposable Git repository when worktree isolation matters. The parsed
-`disableGoalProcessing` field currently has no runtime consumer; it is not an
-isolation control. Metadata-only helpers that do not exercise jobs must await
+in a disposable Git repository when worktree isolation matters. Metadata-only helpers that do not exercise jobs must await
 `app.jobProcessor.stop()` before seeding fixtures, and use the fresh synthetic DB
 without saved goal work. Job journeys explicitly start the processor they test.
 

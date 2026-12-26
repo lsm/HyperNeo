@@ -16,6 +16,7 @@ import type {
 import type { SDKMessage } from '@hyperneo/shared/sdk';
 import { z } from 'zod';
 import { NO_PROVIDER_NOTICE } from '../../../../src/lib/session/session-provider-plan.ts';
+import { sessionOperationsContribution } from '../../../../../space/src/briefings/system-prompt-text.ts';
 import { AgentSession } from '../../../../src/lib/agent/agent-session';
 import {
   initializeProviders,
@@ -7322,7 +7323,7 @@ describe('AgentSession', () => {
     });
   });
 
-  describe('getOperationsCapabilityContribution', () => {
+  describe('operations registry of a session', () => {
     const getDatabase = setupMcpTestDatabase();
     function stubOperation(name: string) {
       return defineOperation({
@@ -7369,7 +7370,7 @@ describe('AgentSession', () => {
         createOperationRegistry([stubOperation('task.create'), stubOperation('goal.list')])
       );
 
-      const { briefing } = await agentSession.getOperationsCapabilityContribution();
+      const { briefing } = await sessionOperationsContribution(agentSession);
 
       expect(briefing).toContain('2 operations across 2 areas: goal, task');
     });
@@ -7387,7 +7388,7 @@ describe('AgentSession', () => {
 
       let registry = createOperationRegistry([stubOperation('task.create')]);
       agentSession.setOperationRegistryProvider(() => registry);
-      expect((await agentSession.getOperationsCapabilityContribution()).briefing).toContain(
+      expect((await sessionOperationsContribution(agentSession)).briefing).toContain(
         '1 operation across 1 area: task'
       );
 
@@ -7395,7 +7396,7 @@ describe('AgentSession', () => {
         stubOperation('task.create'),
         stubOperation('space.get'),
       ]);
-      expect((await agentSession.getOperationsCapabilityContribution()).briefing).toContain(
+      expect((await sessionOperationsContribution(agentSession)).briefing).toContain(
         '2 operations across 2 areas: space, task'
       );
     });
@@ -7426,7 +7427,7 @@ describe('AgentSession', () => {
       );
       agentSession.setCallerScopeResolver(() => ({ spaceId: 'space-1', role: 'long_term_agent' }));
 
-      expect((await agentSession.getOperationsCapabilityContribution()).briefing).toContain(
+      expect((await sessionOperationsContribution(agentSession)).briefing).toContain(
         'shows this session 1 operation across 1 area: task.'
       );
     });
@@ -7480,7 +7481,7 @@ describe('AgentSession', () => {
       agentSession.setOperationRegistryProvider(() => registry);
 
       await agentSession.getOperationMcpServer();
-      const { briefing } = await agentSession.getOperationsCapabilityContribution();
+      const { briefing } = await sessionOperationsContribution(agentSession);
 
       expect(briefing).toContain('1 operation across 1 area: workflow');
     });

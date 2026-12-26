@@ -9,7 +9,7 @@ import { SDK_MESSAGE_COLUMN_TYPES, deriveSdkMessageColumns } from '../../../pack
 import { NAMED_QUERY_REGISTRY } from '../../../packages/daemon/src/lib/live-query/registry.ts';
 import { SPACE_LIVE_QUERIES } from '../../../packages/space/src/live-query/registry.ts';
 import { BACKGROUND_TASK_METADATA_SQL } from '../../../packages/daemon/src/lib/live-query/queries/messages.ts';
-import { ensureTaskMessageRows } from '../../../packages/daemon/src/storage/schema/task-message-rows.ts';
+import { ensureTaskMessageRows } from '../../../packages/space/src/storage/schema/task-message-rows.ts';
 import type { SDKMessage } from '@hyperneo/shared/sdk';
 import { writeSdkMessageBody } from '../../../packages/daemon/src/storage/repositories/sdk-message-body-write.ts';
 

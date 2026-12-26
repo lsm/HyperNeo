@@ -4,7 +4,7 @@ import { promisify } from 'node:util';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database as BunDatabase } from '../../../daemon/src/storage/sqlite-compat.ts';
 import type { ReactiveDatabase } from '../../../daemon/src/storage/reactive-database.ts';
-import { SessionRepository } from '../../../daemon/src/storage/repositories/session-repository.ts';
+import { SpaceSessionRepository } from '../storage/space-session-repository.ts';
 import { SpaceRepository } from '../storage/space-repository.ts';
 import { SpaceTaskRepository } from '../storage/space-task-repository.ts';
 import { SpaceGoalRepository } from '../storage/space-goal-repository.ts';
@@ -273,7 +273,7 @@ export class SpaceManager {
     this.workspaceManager = new SpaceWorkspaceManager({
       spaces: this.spaceRepo,
       workspaces: this.workspaceRepo,
-      sessionReferences: new SessionRepository(db),
+      sessionReferences: new SpaceSessionRepository(db),
       transaction: <T>(fn: () => T) => db.transaction(fn, 'immediate')(),
       taskReferences: {
         countActiveTasksByWorkspacePath: (spaceId, workspacePath) =>

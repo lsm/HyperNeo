@@ -1,4 +1,4 @@
-import type { Database } from '../sqlite-compat.ts';
+import type { Database } from '../../../../daemon/src/storage/sqlite-compat.ts';
 import {
   TASK_MESSAGE_BODY_COLUMNS,
   TASK_MESSAGE_BODY_SELECT,
@@ -35,9 +35,6 @@ export function runMigration419(db: Database): void {
     )
     .all();
   if (tables.length !== 2) return;
-  db.exec(`CREATE TABLE IF NOT EXISTS sdk_message_body_copy_active (
-    singleton INTEGER PRIMARY KEY DEFAULT 1 CHECK(singleton=1)
-  )`);
   db.exec('DROP TRIGGER IF EXISTS task_message_rows_ai');
   db.exec('DROP TRIGGER IF EXISTS task_message_rows_au');
   db.exec(`CREATE TRIGGER task_message_rows_ai AFTER INSERT ON sdk_messages
