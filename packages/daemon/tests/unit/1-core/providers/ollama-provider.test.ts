@@ -363,6 +363,19 @@ describe('OllamaProvider', () => {
     });
   });
 
+  it.each([401, 403])('classifies a cloud key rejected with HTTP %i', async (status) => {
+    const provider = new OllamaProvider({
+      kind: 'cloud',
+      env: {},
+      fetchImpl: mock(async () => new Response(null, { status })) as unknown as typeof fetch,
+    });
+    provider.setCredentials({ type: 'api_key', apiKey: 'rejected' });
+    expect(await provider.getModels()).toEqual([]);
+    expect((await provider.getAuthStatus()).errorKind).toBe('credential');
+    provider.setCredentials({ type: 'api_key', apiKey: 'replacement' });
+    expect((await provider.getAuthStatus()).errorKind).toBeUndefined();
+  });
+
   it('surfaces local auth failures with the local API key env var', async () => {
     process.env.OLLAMA_API_KEY = 'bad-local-key';
     const fetchMock = mock(async () => new Response('Unauthorized', { status: 401 }));

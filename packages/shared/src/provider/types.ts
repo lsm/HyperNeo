@@ -42,6 +42,8 @@ export interface ProviderSessionConfig {
 
 export type ProviderFailureErrorKind = 'transient' | 'credential';
 
+export type ProviderState = 'ready' | 'needs_sign_in' | 'refused' | 'unreachable' | 'off';
+
 export interface ProviderAuthStatusInfo {
   isAuthenticated: boolean;
   method?: 'api_key' | 'oauth';
@@ -143,7 +145,7 @@ export interface Provider {
 
   getTitleGenerationModel?(): string;
 
-  getAuthStatus?(): Promise<ProviderAuthStatusInfo>;
+  getAuthStatus?(options?: { includeAccount?: boolean }): Promise<ProviderAuthStatusInfo>;
 
   setCredentials?(credentials: ProviderCredentials): void | Promise<void>;
 

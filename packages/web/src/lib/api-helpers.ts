@@ -26,6 +26,7 @@ import type {
 } from '@hyperneo/shared';
 import type {
   ProviderAuthResponse,
+  ProviderState,
   ProviderCallbackRelayResponse,
   ProviderLogoutResponse,
   ListProviderAuthStatusResponse,
@@ -179,6 +180,7 @@ export async function refreshProvider(providerId: string): Promise<ProviderRefre
 
 export type ListedProvider = ProviderRecord & {
   available: boolean;
+  state: ProviderState;
   readyHarnesses?: OxapHarnessId[];
   detectedHarnessExecutable?: string;
 };

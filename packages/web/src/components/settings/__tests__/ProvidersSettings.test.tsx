@@ -1,4 +1,4 @@
-import { MODEL_LIST_REQUEST_TIMEOUT_MS } from '@hyperneo/shared/provider';
+import { MODEL_LIST_REQUEST_TIMEOUT_MS, type ProviderState } from '@hyperneo/shared/provider';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render, cleanup, screen, waitFor, fireEvent } from '@testing-library/preact';
 import type { ProviderRecord } from '@hyperneo/shared';
@@ -221,26 +221,36 @@ import { globalStore } from '../../../lib/global-store.ts';
 import { ConnectionTimeoutError } from '../../../lib/errors.ts';
 import { connectionState } from '../../../lib/state.ts';
 
+function defaultProviderState(
+  provider: Pick<ProviderRecord, 'authType' | 'healthStatus' | 'isEnabled'> & { available: boolean }
+): ProviderState {
+  if (!provider.isEnabled) return 'off';
+  if (provider.healthStatus === 'unhealthy') return 'unreachable';
+  if (provider.available) return 'ready';
+  return provider.authType === 'none' ? 'unreachable' : 'needs_sign_in';
+}
+
 function createMockProvider(
   id: string,
   providerId: string,
-  overrides: Partial<ProviderRecord & { available: boolean }> = {}
-): ProviderRecord & { available: boolean } {
-  return {
+  overrides: Partial<ProviderRecord & { available: boolean; state: ProviderState }> = {}
+): ProviderRecord & { available: boolean; state: ProviderState } {
+  const record = {
     id,
     providerId,
     displayName: providerId,
-    kind: 'built_in',
-    authType: 'api_key',
+    kind: 'built_in' as const,
+    authType: 'api_key' as const,
     isEnabled: true,
     isDefault: false,
     sortOrder: 0,
-    healthStatus: 'unknown',
+    healthStatus: 'unknown' as const,
     createdAt: Date.now(),
     updatedAt: Date.now(),
     available: false,
     ...overrides,
   };
+  return { ...record, state: overrides.state ?? defaultProviderState(record) };
 }
 
 describe('ProvidersSettings', () => {
