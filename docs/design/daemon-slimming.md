@@ -55,7 +55,7 @@ Still open from that work: the remaining steps of [the daemon without Space](dae
 
 | Kind | Measured | How |
 |---|---:|---|
-| One-off scripts that nothing runs | 3,273 | File names searched across the repository |
+| One-off scripts that nothing runs | 3,125 | File names searched across the repository |
 | Methods and functions no production code names | 697 | Every identifier in `daemon`, `space`, `cli`, `shared`, `messaging` and `prompts` |
 | Blocks with the same structure | 2,526 | Syntax trees compared with names and values removed; counts every copy but one |
 | Functions at least 70% alike | 973 | Partly the same code as the row above |
@@ -82,12 +82,12 @@ These rows add up to about 3% of the daemon. The rest of the code is there once,
 
 ### Step 1: delete one-off scripts (2 PRs)
 
-They are measurement tools whose results are already written up. The product never runs them. Kept: `decision-pipeline.ts` (ADR 0004 cites it), `delivery-latest-job.ts` and the live-scale regression, which are in use, and every relay check script.
+They are measurement tools whose results are already written up. The product never runs them. Kept: `decision-pipeline.ts` (ADR 0004 cites it), `delivery-latest-job.ts` and the live-scale regression, which are in use, `space-task-feeds.ts` (ADR 0008 judges its steps 7 and 8 with it, and they are not done), and every relay check script.
 
 1. **Scripts nothing mentions**: `benchmark/graph-tools/`, `daemon-embed-lag.sh`, `job-queue-cleanup.ts`, `live-query-hash.ts`, `statement-caching.ts`, `turn-embedding-loop-lag.ts`, `compare-neo-prompt-text.ts`, `measure-worker-messages.ts`.
    Estimate: 14 files, 1,711 lines, 0 test lines.
-2. **Scripts only old reports mention**: `live-query-evaluation.ts`, `sdk-message-index-audit.ts`, `explain-sweep.ts`, `space-task-feeds.ts`. The reports link to the last commit that has them.
-   Estimate: 4 files, 1,562 lines, 0 test lines.
+2. **Scripts only old reports mention**: `live-query-evaluation.ts`, `sdk-message-index-audit.ts`, `explain-sweep.ts`. The reports link to the last commit that has them.
+   Estimate: 3 files, 1,414 lines, 0 test lines.
 
 Risk: very low. Someone may want to repeat a measurement; the script is in Git history.
 Proof: `bun run check`, and a search for each file name.
@@ -173,10 +173,10 @@ Proof: the tests of the touched files unchanged, and one verify journey through 
 | After | Lines |
 |---|---:|
 | Today | 249,357 |
-| Step 1 | 246,084 |
-| Step 2 | 245,387 |
-| Step 3 | about 244,900 |
-| Step 4 | about 244,400 |
+| Step 1 | 246,232 |
+| Step 2 | 245,535 |
+| Step 3 | about 245,000 |
+| Step 4 | about 244,500 |
 | Step 5 at 7.2% | about 227,000 |
 | Step 5 at the earlier trial's rates | about 204,000 |
 | Goal | 150,000 |

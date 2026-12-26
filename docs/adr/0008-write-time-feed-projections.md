@@ -59,8 +59,7 @@ per-task projection on subscribe; (3) active turn reads it.
 
 ### Measured cost
 
-[`packages/daemon/scripts/benchmark/space-task-feeds.ts`](https://github.com/lsm/HyperNeo/blob/750efa541f2ac76771d1d306761ac22c448da23e/packages/daemon/scripts/benchmark/space-task-feeds.ts)
-(#5756, since removed) replays scoped
+`packages/daemon/scripts/benchmark/space-task-feeds.ts` (#5756) replays scoped
 `sdk_messages` writes against a copy of the tts database (5.9M messages) and
 times each Space task feed. Warm medians per write:
 
