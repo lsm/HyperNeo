@@ -48,6 +48,17 @@ interface PendingQuestionResolver {
   attemptToken: { isLive(): boolean };
 }
 
+interface QuestionOutcome {
+  verb: 'respond to' | 'cancel';
+  noun: 'submit' | 'cancel';
+  done: 'answered' | 'cancelled';
+  state: 'submitted' | 'cancelled';
+  responses: QuestionDraftResponse[];
+  cancelReason?: QuestionCancelReason;
+  supersededMessage: string;
+  result(pendingQuestion: PendingUserQuestion, input?: Record<string, unknown>): PermissionResult;
+}
+
 export const QUESTION_CANCEL_MESSAGE = AGENT_QUESTION_CANCELLED;
 
 const ATTEMPT_TOKEN_ALWAYS_LIVE: { isLive(): boolean } = { isLive: () => true };
@@ -295,7 +306,11 @@ export class AskUserQuestionHandler {
         blockedPath?: string;
         decisionReason?: string;
         agentID?: string;
-        matchedAskRule?: { source: string; toolName: string; ruleContent?: string };
+        matchedAskRule?: {
+          source: string;
+          toolName: string;
+          ruleContent?: string;
+        };
       }
     ): Promise<PermissionResult> => {
       if (toolName !== 'AskUserQuestion') {
@@ -322,136 +337,46 @@ export class AskUserQuestionHandler {
     toolUseId: string,
     responses: QuestionDraftResponse[]
   ): Promise<void> {
-    const { stateManager } = this.ctx;
-    const currentState = stateManager.getState();
-
-    if (currentState.status !== 'waiting_for_input') {
-      throw new Error(
-        `Cannot respond to question: agent is not waiting for input (status: ${currentState.status})`
-      );
-    }
-
-    if (currentState.pendingQuestion.toolUseId !== toolUseId) {
-      throw new Error(
-        `Tool use ID mismatch: expected ${currentState.pendingQuestion.toolUseId}, got ${toolUseId}`
-      );
-    }
-
-    const pendingQuestion = currentState.pendingQuestion;
-
-    const resolver = this.pendingResolver;
-    const resolverMatches = !!resolver && resolver.toolUseId === toolUseId;
-
-    if (resolverMatches && resolver && !resolver.attemptToken.isLive()) {
-      this.logger.warn(
-        `AskUserQuestion ${toolUseId}: submit for a superseded attempt; settling the stale ` +
-          `callback with deny so the closed query can finish without mutating the ` +
-          `successor's state`
-      );
-      this.trackResolvedQuestion(toolUseId, pendingQuestion, 'cancelled', responses);
-      this.pendingResolver = null;
-      resolver.resolve({
-        behavior: 'deny',
-        message:
-          'The query attempt that asked this question was superseded; the answer could not ' +
-          'be delivered.',
-      });
-      await this.rollbackStaleWaitingState(toolUseId);
-      return;
-    }
-
-    const answers = this.buildAnswers(
-      pendingQuestion,
+    await this.settleQuestion(toolUseId, {
+      verb: 'respond to',
+      noun: 'submit',
+      done: 'answered',
+      state: 'submitted',
       responses,
-      resolverMatches ? resolver.input : undefined
-    );
-
-    this.trackResolvedQuestion(toolUseId, pendingQuestion, 'submitted', responses);
-
-    if (resolverMatches) {
-      try {
-        await stateManager.setProcessing(toolUseId, 'streaming');
-      } catch (err) {
-        resolver.resolve({
-          behavior: 'deny',
-          message: 'AskUserQuestion failed to transition; the question was not answered.',
-        });
-        this.trackResolvedQuestion(toolUseId, pendingQuestion, 'cancelled', responses);
-        if (this.pendingResolver === resolver) {
-          this.pendingResolver = null;
-        }
-        throw err;
-      }
-      if (this.pendingResolver !== resolver) {
-        this.logger.warn(
-          `AskUserQuestion ${toolUseId}: submit arrived after the question was superseded; dropping it`
-        );
-        this.trackResolvedQuestion(toolUseId, pendingQuestion, 'cancelled', responses);
-        const current = this.pendingResolver;
-        if (current) {
-          try {
-            await stateManager.setWaitingForInput(current.pendingQuestion);
-          } catch (restoreError) {
-            current.resolve({
-              behavior: 'deny',
-              message: 'AskUserQuestion failed to restore the card; the question was not answered.',
-            });
-            if (this.pendingResolver === current) {
-              this.pendingResolver = null;
-            }
-            throw restoreError;
-          }
-        }
-        return;
-      }
-      if (!resolver.attemptToken.isLive()) {
-        this.logger.warn(
-          `AskUserQuestion ${toolUseId}: attempt superseded during the processing transition; ` +
-            `settling the stale callback with deny instead of allowing`
-        );
-        this.trackResolvedQuestion(toolUseId, pendingQuestion, 'cancelled', responses);
-        this.pendingResolver = null;
-        resolver.resolve({
-          behavior: 'deny',
-          message:
-            'The query attempt that asked this question was superseded; the answer could not ' +
-            'be delivered.',
-        });
-        await this.rollbackStaleWaitingState(toolUseId);
-        return;
-      }
-      this.pendingResolver = null;
-      resolver.resolve({
+      supersededMessage:
+        'The query attempt that asked this question was superseded; the answer could not ' +
+        'be delivered.',
+      result: (pendingQuestion, input) => ({
         behavior: 'allow',
         updatedInput: {
-          ...resolver.input,
-          answers,
+          ...input,
+          answers: this.buildAnswers(pendingQuestion, responses, input),
         },
-      });
-      return;
-    }
-
-    if (resolver) {
-      this.logger.warn(
-        `AskUserQuestion ${toolUseId}: submit for a superseded question; dropping it`
-      );
-      this.trackResolvedQuestion(toolUseId, pendingQuestion, 'cancelled', responses);
-      return;
-    }
-
-    await this.deliverQueuedAnswer(toolUseId, pendingQuestion, {
-      behavior: 'allow',
-      updatedInput: { answers },
+      }),
     });
   }
 
   async handleQuestionCancel(toolUseId: string): Promise<void> {
+    await this.settleQuestion(toolUseId, {
+      verb: 'cancel',
+      noun: 'cancel',
+      done: 'cancelled',
+      state: 'cancelled',
+      responses: [],
+      cancelReason: 'user_cancelled',
+      supersededMessage: QUESTION_CANCEL_MESSAGE,
+      result: () => ({ behavior: 'deny', message: QUESTION_CANCEL_MESSAGE }),
+    });
+  }
+
+  private async settleQuestion(toolUseId: string, outcome: QuestionOutcome): Promise<void> {
     const { stateManager } = this.ctx;
+    const { verb, noun, done, state, responses } = outcome;
     const currentState = stateManager.getState();
 
     if (currentState.status !== 'waiting_for_input') {
       throw new Error(
-        `Cannot cancel question: agent is not waiting for input (status: ${currentState.status})`
+        `Cannot ${verb} question: agent is not waiting for input (status: ${currentState.status})`
       );
     }
 
@@ -462,93 +387,94 @@ export class AskUserQuestionHandler {
     }
 
     const pendingQuestion = currentState.pendingQuestion;
-
     const resolver = this.pendingResolver;
-    if (resolver && resolver.toolUseId === toolUseId && !resolver.attemptToken.isLive()) {
+    const matched = resolver?.toolUseId === toolUseId ? resolver : null;
+    const recordCancelled = () =>
+      this.trackResolvedQuestion(toolUseId, pendingQuestion, 'cancelled', responses);
+    const recordDropped = () => {
+      if (state === 'submitted') recordCancelled();
+    };
+    const denySuperseded = async (stale: PendingQuestionResolver) => {
+      this.pendingResolver = null;
+      stale.resolve({ behavior: 'deny', message: outcome.supersededMessage });
+      await this.rollbackStaleWaitingState(toolUseId);
+    };
+
+    if (matched && !matched.attemptToken.isLive()) {
       this.logger.warn(
-        `AskUserQuestion ${toolUseId}: cancel for a superseded attempt; settling the stale ` +
+        `AskUserQuestion ${toolUseId}: ${noun} for a superseded attempt; settling the stale ` +
           `callback with deny so the closed query can finish without mutating the ` +
           `successor's state`
       );
-      this.trackResolvedQuestion(toolUseId, pendingQuestion, 'cancelled', []);
-      this.pendingResolver = null;
-      resolver.resolve({
-        behavior: 'deny',
-        message: QUESTION_CANCEL_MESSAGE,
-      });
-      await this.rollbackStaleWaitingState(toolUseId);
+      recordCancelled();
+      await denySuperseded(matched);
       return;
     }
 
-    this.trackResolvedQuestion(toolUseId, pendingQuestion, 'cancelled', [], 'user_cancelled');
+    const result = outcome.result(pendingQuestion, matched?.input);
+    this.trackResolvedQuestion(toolUseId, pendingQuestion, state, responses, outcome.cancelReason);
 
-    if (resolver && resolver.toolUseId === toolUseId) {
-      try {
-        await stateManager.setProcessing(toolUseId, 'streaming');
-      } catch (err) {
-        resolver.resolve({
-          behavior: 'deny',
-          message: 'AskUserQuestion failed to transition; the question was not cancelled.',
-        });
-        if (this.pendingResolver === resolver) {
-          this.pendingResolver = null;
-        }
-        throw err;
-      }
-      if (this.pendingResolver !== resolver) {
+    if (!matched) {
+      if (resolver) {
         this.logger.warn(
-          `AskUserQuestion ${toolUseId}: cancel arrived after the question was superseded; dropping it`
+          `AskUserQuestion ${toolUseId}: ${noun} for a superseded question; dropping it`
         );
-        const current = this.pendingResolver;
-        if (current) {
-          try {
-            await stateManager.setWaitingForInput(current.pendingQuestion);
-          } catch (restoreError) {
-            current.resolve({
-              behavior: 'deny',
-              message:
-                'AskUserQuestion failed to restore the card; the question was not cancelled.',
-            });
-            if (this.pendingResolver === current) {
-              this.pendingResolver = null;
-            }
-            throw restoreError;
-          }
-        }
+        recordDropped();
         return;
       }
-      if (!resolver.attemptToken.isLive()) {
-        this.logger.warn(
-          `AskUserQuestion ${toolUseId}: attempt superseded during the processing transition; ` +
-            `settling the stale cancel with deny`
-        );
+      await this.deliverQueuedAnswer(toolUseId, pendingQuestion, result);
+      return;
+    }
+
+    try {
+      await stateManager.setProcessing(toolUseId, 'streaming');
+    } catch (err) {
+      matched.resolve({
+        behavior: 'deny',
+        message: `AskUserQuestion failed to transition; the question was not ${done}.`,
+      });
+      recordDropped();
+      if (this.pendingResolver === matched) {
         this.pendingResolver = null;
-        resolver.resolve({
-          behavior: 'deny',
-          message: QUESTION_CANCEL_MESSAGE,
-        });
-        await this.rollbackStaleWaitingState(toolUseId);
-        return;
       }
-      this.pendingResolver = null;
-      resolver.resolve({
-        behavior: 'deny',
-        message: QUESTION_CANCEL_MESSAGE,
-      });
-      return;
+      throw err;
     }
 
-    if (resolver) {
+    if (this.pendingResolver !== matched) {
       this.logger.warn(
-        `AskUserQuestion ${toolUseId}: cancel for a superseded question; dropping it`
+        `AskUserQuestion ${toolUseId}: ${noun} arrived after the question was superseded; dropping it`
       );
+      recordDropped();
+      const current = this.pendingResolver;
+      if (current) {
+        try {
+          await stateManager.setWaitingForInput(current.pendingQuestion);
+        } catch (restoreError) {
+          current.resolve({
+            behavior: 'deny',
+            message: `AskUserQuestion failed to restore the card; the question was not ${done}.`,
+          });
+          if (this.pendingResolver === current) {
+            this.pendingResolver = null;
+          }
+          throw restoreError;
+        }
+      }
       return;
     }
 
-    await this.deliverQueuedAnswer(toolUseId, pendingQuestion, {
-      behavior: 'deny',
-      message: QUESTION_CANCEL_MESSAGE,
-    });
+    if (!matched.attemptToken.isLive()) {
+      this.logger.warn(
+        `AskUserQuestion ${toolUseId}: attempt superseded during the processing transition; ` +
+          `settling the stale ${noun} with deny`
+      );
+      recordDropped();
+      await denySuperseded(matched);
+      return;
+    }
+
+    this.pendingResolver = null;
+    matched.resolve(result);
   }
 
   async markQuestionOrphaned(
