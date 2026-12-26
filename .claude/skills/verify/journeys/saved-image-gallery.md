@@ -1,0 +1,16 @@
+# Saved image attachments in Neo
+
+Use the isolated browser pairing from [session photos](web-session-photo-row.md).
+Before launch, run `preview-register.ts <run> seed` and use
+`legacy-attachment-fixture.ts` with the seeded todo to save two distinct PNGs
+titled Before and After, with report.md titled Notes between them.
+
+1. Use `neo.question.ask` on the seeded ask with these three refs, a choice
+   and a core evidence retirement condition pointing to an absent fixture file.
+2. Open the question in Neo. Check both thumbnails and captions. Click After
+   and check the image, title and 2 / 2. Use Left then Right to verify the
+   image and title change together. Escape and open Notes to read Complete bytes.
+3. Repeat with just Before. It opens with its title and no navigation buttons.
+   Check the same attachment list on a publication and an expanded todo.
+
+Save the list and open gallery screenshots before stopping the isolated daemon.

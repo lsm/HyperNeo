@@ -8,12 +8,13 @@ import { Portal } from './ui/Portal.tsx';
 
 export const ATTACHMENT_LIGHTBOX_TEST_ID = 'attachment-lightbox';
 
-export type GalleryPhoto = { label: string; kind?: 'image' | 'video'; source?: string } & (
-  | { src: string }
-  | { load: (signal: AbortSignal) => Promise<Blob | string> }
-);
+export type GalleryPhoto = {
+  label: string;
+  kind?: 'image' | 'video';
+  source?: string;
+} & ({ src: string } | { load: (signal: AbortSignal) => Promise<Blob | string> });
 
-type GalleryProps = { photos?: readonly GalleryPhoto[]; startIndex?: number };
+type GalleryProps = { photos?: readonly GalleryPhoto[]; startIndex?: number; showLabels?: boolean };
 
 export function galleryStep(index: number, count: number, step: number) {
   return Math.max(0, Math.min(count - 1, index + step));
@@ -65,6 +66,7 @@ export function PhotoLightbox({
   src,
   label,
   photos,
+  showLabels,
   startIndex = 0,
   onClose,
 }: {
@@ -143,6 +145,11 @@ export function PhotoLightbox({
         ) : (
           <img src={photo.src} alt={photo.label} class={imageClass} />
         )}
+        {showLabels && (
+          <div class="absolute top-5 max-w-[80vw] break-words rounded-xl bg-surface px-3 py-2 text-fg">
+            {photo.label}
+          </div>
+        )}
         {'source' in photo && photo.source && (
           <div
             class="absolute right-5 top-5 flex max-w-[80vw] flex-col items-end gap-1 text-sm text-fg"
@@ -213,6 +220,7 @@ export function PhotoThumbnail({
   style,
   initiallyOpen = false,
   photos,
+  showLabels,
   startIndex,
 }: {
   src: string;
@@ -242,6 +250,7 @@ export function PhotoThumbnail({
       {open && (
         <PhotoLightbox
           photos={photos && photos.length > 1 ? photos : undefined}
+          showLabels={showLabels}
           startIndex={startIndex}
           src={fullSrc ?? src}
           label={label}
