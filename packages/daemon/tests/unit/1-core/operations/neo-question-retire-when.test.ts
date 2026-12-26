@@ -804,7 +804,11 @@ test('standalone approvals follow one current revision per session and PR withou
       'Change it?',
     ])
       expect(codingMergeCardPolicy(tracking, { ...withdraw, reply })).toBeNull();
-    for (const reply of ['Change the icon first', '\u5148\u6539\u56fe\u6807'])
+    for (const reply of [
+      'Change the icon first',
+      'Please, change the icon first',
+      '\u5148\u6539\u56fe\u6807',
+    ])
       expect(codingMergeCardPolicy(tracking, { ...withdraw, reply })).toEqual({ kind: 'withdraw' });
     expect(
       codingMergeCardPolicy(tracking, {

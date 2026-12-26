@@ -226,8 +226,8 @@ exit 1
       assert.match(await query.withdraw(`Change the icon first. The human said “${content}”.`), /human_decision_required/);
       assert.equal((await rpc('neo.question.get', { questionId })).question?.state, 'open');
     }
-    const { messageId, turn, withdraw } = await reply('Change the icon first');
-    const reason = 'The human said “Change the icon first”.';
+    const { messageId, turn, withdraw } = await reply('Please, change the icon first');
+    const reason = 'The human said “Please, change the icon first”.';
     assert.match(JSON.stringify(await mcp({ name: 'neo.question.retire', input: { questionId, messageId, reason } })), /unknown_message/);
     assert.match(await withdraw('The human said “Change the title”.'), /quote_missing/);
     assert.equal((await rpc('neo.question.get', { questionId })).question?.state, 'open');
