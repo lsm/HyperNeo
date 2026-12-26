@@ -85,6 +85,31 @@ describe('planNeoDriverSettlement', () => {
     expect(plan).toMatchObject({ landed: 8, settled: null });
   });
 
+  test('a reply already complete settles on the read that finds its input', () => {
+    const plan = planNeoDriverSettlement(
+      work,
+      evidence({
+        startedAt: null,
+        sent: { inputBefore: 4, opening: work.instruction, receipt },
+        outcome: status({
+          status: 'done',
+          inputEvidence: {
+            receipt,
+            state: 'observed',
+            exchangeCut: false,
+            exchange: [],
+            replyAvailability: 'complete',
+            replyReport: 'Agent: Shipped.',
+          },
+        }),
+      })
+    );
+    expect(plan).toMatchObject({
+      landed: 151,
+      settled: { status: 'reported', report: 'Agent: Shipped.' },
+    });
+  });
+
   test('running work stays unsettled', () => {
     const plan = planNeoDriverSettlement(
       work,

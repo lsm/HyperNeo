@@ -56,6 +56,7 @@ const use = (name: string, input: unknown) => ({ type: 'tool_use', id: `toolu_${
 let read = false;
 let searched = false;
 let reported = false;
+let reportedAt = 0;
 const model = createServer(async (req, res) => {
   const chunks: Buffer[] = [];
   for await (const chunk of req) chunks.push(Buffer.from(chunk));
@@ -88,6 +89,7 @@ const model = createServer(async (req, res) => {
       return stream(res, use('ToolSearch', { query: `select:${report}` }));
     }
     reported = true;
+    reportedAt = Date.now();
     log.push('report');
     return stream(res, use(report, { kind: 'done', text: 'Synthetic result.', remaining: [] }));
   }
@@ -140,7 +142,7 @@ try {
   const todoId = (JSON.parse(text) as { todo: { id: string } }).todo.id;
   workerId = () => (JSON.parse((db.prepare('SELECT ref FROM neo_todo_sessions WHERE todo_id=?').get(todoId) as { ref: string }).ref) as { id: string }).id;
   const todo = () =>
-    db.prepare('SELECT t.state, t.blocked_reason, t.remaining_json, s.ref FROM neo_todos t LEFT JOIN neo_todo_sessions s ON s.todo_id=t.id WHERE t.id=?').get(todoId) as { state: string; ref: string | null };
+    db.prepare('SELECT t.state, t.blocked_reason, t.remaining_json, t.finished_at, s.ref FROM neo_todos t LEFT JOIN neo_todo_sessions s ON s.todo_id=t.id WHERE t.id=?').get(todoId) as { state: string; ref: string | null; finished_at: number | null };
   for (let poll = 0; poll < 240 && todo().state !== 'done'; poll++) await Bun.sleep(1000);
   const after = todo();
   evidence.todo = after;
@@ -149,7 +151,11 @@ try {
     .all(workerId());
   assert((evidence.summaries as unknown[]).length > 0, `the worker never compacted: ${JSON.stringify(evidence)}`);
   assert.equal(after.state, 'done', JSON.stringify(evidence));
-  console.log('PASS: a compacted worker’s reply finished its todo');
+  evidence.refreshesAfterReply = db
+    .prepare("SELECT COUNT(*) AS n FROM job_queue WHERE queue='neo.work.driver.refresh' AND started_at > ? AND started_at <= ?")
+    .get(reportedAt, after.finished_at);
+  assert.deepEqual(evidence.refreshesAfterReply, { n: 1 }, JSON.stringify(evidence));
+  console.log('PASS: a compacted worker’s reply finished its todo on the first refresh');
 } finally {
   writeFileSync(join(run, 'evidence/compacted-worker-response.json'), JSON.stringify(evidence, null, 2));
   await transport.close();
