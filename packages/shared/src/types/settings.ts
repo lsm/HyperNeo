@@ -236,8 +236,6 @@ export interface GlobalSettings extends SDKSupportedSettings, FileOnlySettings {
 
   githubPollingInterval?: number;
 
-  coordinatorMode?: boolean;
-
   maxConcurrentWorkers?: number;
 
   modelProvider?: string;
@@ -295,7 +293,6 @@ export const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
   exa: {
     enabled: false,
   },
-  coordinatorMode: false,
   maxConcurrentWorkers: 3,
   sandbox: {
     enabled: false,

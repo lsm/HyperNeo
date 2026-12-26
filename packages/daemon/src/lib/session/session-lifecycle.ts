@@ -228,10 +228,7 @@ export class SessionLifecycle {
     if (isOxapHarness(harness)) {
       const refusal =
         codexSessionRefusal(
-          effectiveOxapConfig(
-            { ...carriedConfig, sandbox, coordinatorMode: params.config?.coordinatorMode },
-            globalSettings
-          ),
+          effectiveOxapConfig({ ...carriedConfig, sandbox }, globalSettings),
           false,
           false
         ) ??
@@ -334,7 +331,6 @@ export class SessionLifecycle {
           (harness === 'oxap-codex'
             ? undefined
             : canonicalThinkingLevel(globalSettings, storedThinking).thinkingLevel),
-        coordinatorMode: params.config?.coordinatorMode ?? globalSettings.coordinatorMode,
         provider,
         sandbox,
         ...(isOxapHarness(harness) ? { harness } : {}),

@@ -45,7 +45,6 @@ export interface SessionContext {
 export interface SessionFeatures {
   rewind: boolean;
   worktree: boolean;
-  coordinator: boolean;
   archive: boolean;
   sessionInfo: boolean;
 }
@@ -53,7 +52,6 @@ export interface SessionFeatures {
 export const DEFAULT_WORKER_FEATURES: SessionFeatures = {
   rewind: true,
   worktree: true,
-  coordinator: true,
   archive: true,
   sessionInfo: true,
 };
@@ -62,7 +60,6 @@ export const DEFAULT_WORKER_FEATURES: SessionFeatures = {
 export const DEFAULT_LOBBY_FEATURES: SessionFeatures = {
   rewind: false,
   worktree: false,
-  coordinator: false,
   archive: false,
   sessionInfo: false,
 };
@@ -194,8 +191,6 @@ export interface SessionConfig extends Omit<SDKConfig, 'tools'> {
   autoScroll?: boolean;
 
   chatDisplayMode?: ChatDisplayMode;
-
-  coordinatorMode?: boolean;
 
   thinkingLevel?: Thinking;
 

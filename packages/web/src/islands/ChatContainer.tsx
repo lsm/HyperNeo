@@ -231,7 +231,6 @@ export default function ChatContainer({
   const [loadTimedOut, setLoadTimedOut] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [displayMode, setDisplayMode] = useState<ChatDisplayMode>('compact');
-  const [coordinatorMode, setCoordinatorMode] = useState(true);
   const [sandboxEnabled, setSandboxEnabled] = useState(false);
   const [searchTargetMessageId, setSearchTargetMessageId] = useState<string | null>(null);
   const searchLoadTargetRef = useRef<SearchMessageLoadTarget | null>(null);
@@ -338,9 +337,6 @@ export default function ChatContainer({
     setDisplayMode(
       resolveChatDisplayMode(info?.config.chatDisplayMode, globalSettings.value?.chatDisplayMode)
     );
-    if (info?.config.coordinatorMode !== undefined) {
-      setCoordinatorMode(info.config.coordinatorMode);
-    }
     if (info?.config.sandbox?.enabled !== undefined) {
       setSandboxEnabled(info.config.sandbox.enabled);
     }
@@ -468,18 +464,14 @@ export default function ChatContainer({
     switchModel,
     currentAction,
     streamingPhase,
-    coordinatorSwitching,
     sandboxSwitching,
     handleModelSwitchWithConfirmation,
-    handleCoordinatorModeChange,
     handleSandboxModeChange,
   } = useChatComposerController({
     sessionId,
     agentState,
     messages,
     isProcessing,
-    coordinatorMode,
-    setCoordinatorMode,
     sandboxEnabled,
     setSandboxEnabled,
     pendingModelSwitch: store.sessionInfo.value?.metadata?.pendingModelSwitch ?? null,
@@ -1001,7 +993,6 @@ export default function ChatContainer({
     isRecovering ||
     sessionTerminal ||
     modelSwitching ||
-    coordinatorSwitching ||
     sandboxSwitching;
   const harness = session?.config?.harness;
   const imagesSupported =
@@ -1386,15 +1377,12 @@ export default function ChatContainer({
         availableModels={availableModels}
         modelSwitching={modelSwitching}
         modelLoading={modelLoading}
-        coordinatorMode={coordinatorMode}
-        coordinatorSwitching={coordinatorSwitching}
         sandboxEnabled={sandboxEnabled}
         sandboxSwitching={sandboxSwitching}
         isWaitingForInput={isWaitingForInput}
         isConnected={isConnected}
         isRecovering={isRecovering}
         onModelSwitch={handleModelSwitchWithConfirmation}
-        onCoordinatorModeChange={handleCoordinatorModeChange}
         onSandboxModeChange={handleSandboxModeChange}
         onSend={handleSendMessage}
         supportsQueueDelivery

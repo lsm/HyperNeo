@@ -805,7 +805,6 @@ describe('worker-template spawn payload (ATC-1 pin, feeds slice 7 lock semantics
     expect(init?.features).toEqual({
       rewind: false,
       worktree: false,
-      coordinator: false,
       archive: false,
       sessionInfo: false,
     });
