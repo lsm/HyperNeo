@@ -675,6 +675,38 @@ describe('NeoAskTodos', () => {
     expect(onAnswer).toHaveBeenCalledWith('source', 'yes');
   });
 
+  it('copies the attach command of a background session that has no link', async () => {
+    locale.value = 'en';
+    const copy = vi.spyOn(clipboard, 'copyToClipboard').mockResolvedValue(true);
+    const app = render(
+      <NeoAskTodos
+        entry={entry({
+          questions: [
+            question('source', {
+              sourceSession: {
+                adapter: 'claude-code',
+                id: 'worker',
+                name: 'Background worker',
+                label: 'Claude · Background worker',
+                provider: 'Claude',
+                link: null,
+                attach: '1a2b3c4d',
+              },
+            }),
+          ],
+        })}
+        onOpen={vi.fn()}
+        onAnswer={vi.fn()}
+      />
+    );
+    fireEvent.click(app.getByRole('button', { name: 'Copy attach command' }));
+    expect(copy).toHaveBeenCalledWith('claude attach 1a2b3c4d');
+    await waitFor(() =>
+      expect(toastsSignal.value.at(-1)?.message).toContain('claude attach 1a2b3c4d')
+    );
+    copy.mockRestore();
+  });
+
   it('shows a short localized opener even when the source title is broken', () => {
     const onOpen = vi.fn();
     const app = render(

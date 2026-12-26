@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { pairMessageCopyBrowser } from './neo-whole-message-copy-web.mjs';
 import { revealAsk } from './queue-ask.mjs';
 
-const [port, run, askId] = process.argv.slice(2);
+const [port, run, askId, backgroundAskId] = process.argv.slice(2);
 const { chromium } = createRequire(import.meta.url)('playwright');
 const browser = await chromium.launch({ headless: true, executablePath: process.env.VERIFY_BROWSER });
 try {
@@ -23,6 +23,7 @@ try {
     locale: 'en',
     storageState,
   });
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const page = await context.newPage();
   await page.route('**/*', (route) =>
     new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort()
@@ -32,6 +33,13 @@ try {
   const card = await revealAsk(page, askId);
   await card.waitFor({ state: 'visible' });
   await page.screenshot({ path: `${run}/evidence/card.png`, animations: 'disabled' });
+  const background = await revealAsk(page, backgroundAskId);
+  const copy = background.getByRole('button', { name: 'Copy attach command' });
+  await copy.click();
+  await page.getByText('Copied claude attach 1a2b3c4d', { exact: false }).waitFor();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  if (copied !== 'claude attach 1a2b3c4d') throw new Error(`clipboard: ${copied}`);
+  await page.screenshot({ path: `${run}/evidence/attach.png`, animations: 'disabled' });
 } finally {
   await browser.close();
 }

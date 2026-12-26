@@ -98,6 +98,10 @@ export const WorkSummarySchema = z.object({
     .describe('Last observed assistant runtime identity; not a prediction of the next turn.')
     .optional(),
   remoteLink: z.string().optional(),
+  attach: z
+    .string()
+    .describe('Background job the human opens with claude attach when there is no link.')
+    .optional(),
   remoteControl: WorkRemoteControlStateSchema.optional(),
   remoteControlDetail: z.string().optional(),
   score: z.number().optional(),

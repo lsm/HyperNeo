@@ -142,6 +142,15 @@ describe('Claude session ownership discovery', () => {
     expect(await readClaudeSessionOwner(live, dir)).toEqual({ owner: 'cli', startedAt: 5000 });
   });
 
+  test.each([
+    ['bg', { owner: 'cli' as const, jobId: '1a2b3c4d' }],
+    ['interactive', { owner: 'cli' as const }],
+  ])('names the job of a background session only: %s', async (kind, expected) => {
+    const record = { ...registration, kind, jobId: '1a2b3c4d' };
+    writeFileSync(join(dir, '123.json'), JSON.stringify(record));
+    expect(await readClaudeSessionOwner(live, dir)).toEqual(expected);
+  });
+
   test('fails closed on malformed or unreadable records', async () => {
     writeFileSync(join(dir, '123.json'), '{broken');
     expect(await readClaudeSessionOwner(live, dir)).toEqual({ owner: 'unknown' });
