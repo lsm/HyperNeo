@@ -571,7 +571,7 @@ export function NeoComposer({
             class="group grid size-11 shrink-0 place-items-center rounded-full text-fg hover:text-accent"
           >
             <span class="grid size-8 place-items-center rounded-full group-hover:bg-fill-soft">
-              <NeoIcon name="plus" strokeWidth={2.64} />
+              <NeoIcon name="plus" strokeWidth={2.16} />
             </span>
           </button>
           <div class="neo-composer-preferences min-w-0">
@@ -645,7 +645,7 @@ export function NeoComposer({
                 {voicePhase === 'sending' ? (
                   <Spinner size="sm" color="border-current" />
                 ) : (
-                  <NeoIcon name="up" class="!size-4.5" strokeWidth={2.93} />
+                  <NeoIcon name="up" class="!size-4.5" strokeWidth={2.4} />
                 )}
               </span>
             </button>

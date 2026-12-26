@@ -65,7 +65,7 @@ const solid: Partial<Record<keyof typeof paths, string>> = {
 export function NeoIcon({
   name,
   class: className = '',
-  strokeWidth = name === 'mic' ? 2.2 : name === 'voice' ? 1.9 : 1.6,
+  strokeWidth = name === 'mic' ? 1.8 : name === 'voice' ? 1.9 : 1.6,
 }: {
   name: keyof typeof paths;
   class?: string;
