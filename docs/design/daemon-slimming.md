@@ -6,7 +6,7 @@ Status: proposal, 2026-12-25, tracked in #14771 under epic #13825. Design only; 
 
 The goal is to take the daemon from about 250,000 production lines to about 150,000, with the same behaviour and the same features.
 
-The slices below keep every feature and should end near 228,000 lines, about 21,000 fewer. That is an estimate from a small sample, not a floor: the code may shrink more or less than this. If an earlier, better trial held everywhere, the daemon would end near 205,000. No safe route to 150,000 is known today. Going further by removing features is separate work: the owner will go through a list of candidates and decide on each one.
+The slices below remove no feature and should end near 228,000 lines, about 21,000 fewer. That is an estimate from a small sample, not a floor: the code may shrink more or less than this. If an earlier, better trial held everywhere, the daemon would end near 205,000. No safe route to 150,000 is known today. The owner has also chosen six features to remove. That is separate work, listed at the end.
 
 So this plan does the safe part and measures again early. It does not hide the gap by moving code to another package, turning code into JSON, or widening the line limit.
 
@@ -56,10 +56,10 @@ Still open from that work: the remaining steps of [the daemon without Space](dae
 | Kind | Measured | How |
 |---|---:|---|
 | One-off scripts that nothing runs | 3,119 | File names searched across the repository |
-| Methods and functions nothing calls | not counted yet | Needs the checked list that step 2 asks for |
+| Methods and functions nothing calls | 450 | The 39 names in step 2, with the code only they use; deleted in a trial |
 | Blocks with the same structure | 2,526 | Syntax trees compared with names and values removed; counts every copy but one |
 | Functions at least 70% alike | 973 | Partly the same code as the row above |
-| Pipelines with a single plain step | not counted | 79 found; see step 4 |
+| Pipelines with a single plain step | 91 | 20 of 79; the other 59 stay, see step 4 |
 | Types with 80% or more of the same fields | 113 | 12 types |
 
 These rows add up to about 3% of the daemon. They count dead and repeated code only, so they do not limit what a rewrite can save.
@@ -85,28 +85,34 @@ These rows add up to about 3% of the daemon. They count dead and repeated code o
 They are measurement tools whose results are already written up. The product never runs them. Kept: `decision-pipeline.ts` (ADR 0004 cites it), `delivery-latest-job.ts` and the live-scale regression, which are in use, `space-task-feeds.ts` (ADR 0008 judges its steps 7 and 8 with it, and they are not done), and every relay check script.
 
 1. **Scripts nothing mentions**: `benchmark/graph-tools/`, `daemon-embed-lag.sh`, `job-queue-cleanup.ts`, `live-query-hash.ts`, `statement-caching.ts`, `turn-embedding-loop-lag.ts`, `compare-neo-prompt-text.ts`, `measure-worker-messages.ts`.
-   Estimate: 14 files, 1,705 lines, 0 test lines.
-2. **Scripts only old reports mention**: `live-query-evaluation.ts`, `sdk-message-index-audit.ts`, `explain-sweep.ts`. Done in #14776. The reports, including their steps to reproduce, link to the last commit that has the scripts.
-   Estimate: 3 files, 1,414 lines, 0 test lines.
+   Done in #14777: 14 files, 1,705 lines, 0 test lines.
+2. **Scripts only old reports mention**: `live-query-evaluation.ts`, `sdk-message-index-audit.ts`, `explain-sweep.ts`. Done in #14776: 3 files, 1,414 lines, 0 test lines. The reports, including their steps to reproduce, link to the last commit that has the scripts.
 
 Risk: very low. Someone may want to repeat a measurement; the script is in Git history.
 Proof: `bun run check`, and a search for each file name.
 
-### Step 2: delete code nothing calls
+### Step 2: delete code nothing calls (4 PRs)
 
-The first version of this plan counted 697 lines from a search that missed real callers, so that number is withdrawn. No saving is counted and nothing is deleted until a list of symbols is published and checked.
+Only the 39 names below count. The first version of this plan counted 697 lines in 60 files from a search that missed real callers; that number is withdrawn.
 
-The list names each symbol with its file and lines. For each one, the check covers:
+Each name was searched in every tracked file: all packages, build scripts, workflows and `.claude/skills`. Words inside strings count as uses, because the database gateway and the job queue call methods by string. Apart from its own declaration and code deleted with it, each name appears only in tests and documents. Deleting all of them in a trial removed 450 lines from 28 files and passed type checks, lint and knip. Tests were not run and the trial was not kept.
 
-- **The whole repository**: every package, build script, workflow and `.claude/skills`. For example, `scripts/build-binary.ts` and the web build call `readReleaseBuildCommit`, and verify journeys call `getOverride` and `listForScope`.
-- **Calls by string**: the database gateway takes method names from written lists (`storage/db-gateway/db-op.ts`).
-- **Tests**: a symbol stays if tests use it to check code that stays.
+3. **Storage** (9 names): `getShortIdAllocator`, and `getCounter` with the whole unused `ShortIdAllocator` class; `cancelForSession`, `rescheduleDelivery`; `reopenRetiredQuestion`; `referencesRepo`; `sourceSQL`, `expandedSQL`, `setAllowBareNamedParameters`.
+   Estimate: 7 files, 79 lines, at least 101 test lines.
+4. **Agent and session** (16 names): `setRuntimeMcpServers`, `getFirstMessageReceived`, `onSlashCommandsFetched`; `shouldCompact`, `shouldCompactAt`; `recordFeed`, `forgetFeed`, `recordResidualWindow`; `revokeDeliveredCompaction`; `firstAssistantText`; `setAskUserQuestionHook`; `initializeSessionWorkspace`, `interruptCachedProviderSessions`, `interruptProviderSessions`, `interruptProviderSessionsById`, `getTotalSessions`. The delivery metrics snapshot keeps its fields, so its output does not change.
+   Estimate: 8 files, 129 lines, at least 125 test lines.
+5. **`lib/` files and MCP import** (8 names): `refreshFromFile` with the `file` write path only it uses; `diffConfig`; `invalidateAll`; `getWorkspacePath`; `getHandlerCountForNamespace`; `getClient`, `broadcastToSession`, `canClientAccept`.
+   Estimate: 7 files, 180 lines, at least 62 test lines.
+6. **Providers, drivers and the small folders** (6 names): `buildSdkOptions`; `selectConfiguration` (the adapter calls `selectCodexConfiguration` directly); `migrateFromEnv`; `requireNeoAskProject`; `defaultNeoSession`, `neoChanged`.
+   Estimate: 6 files, 62 lines, at least 17 test lines.
 
-These stay in any case, because #10599 kept them on purpose for tests that drive live steps: `relayNativeDesktopMessage`, `createInThreadAsrRelay`, `loadArtifactContextBinding`, `admitArtifactContext`. Reset functions for tests also stay.
+- **Tests move first where they also check code that stays.** This applies to `refreshFromFile` (move to `refreshAll`), `shouldCompact`, `setAskUserQuestionHook` and the three `interrupt…` methods.
+- **`refreshFromFile` accounts for 135 of the 450 lines.** Without it, step 2 is 38 names, 26 files and 315 lines.
+- **These stay although only tests name them:** methods that tests use to check live behaviour (for example `detachRuntimeMcpServer` and `hasRecoveryInterceptedResultAfter`), test reset functions, old migration steps, callbacks that a library calls, and the four functions #10599 kept on purpose.
 
-The PRs (slices 3 to 6) and their estimates come from that list. Each PR repeats the check on fresh `dev` and drops any symbol that has gained a caller.
+Each PR repeats the search on fresh `dev` and drops any name that has gained a caller. The trial also lowered the `outside` count of `check:pipeline-ratchet` from 707 to 705, so the PRs update that baseline.
 
-Risk: low once the list is checked.
+Risk: low. A method name built at run time would be missed.
 Proof: type check, knip, the tests of the touched files, and the verify skill's daemon start.
 
 ### Step 3: merge real repeats (10 PRs, after tests that pin the differences)
@@ -129,19 +135,29 @@ The other repeats are under about 20 lines each and are handled in step 5, when 
 These copies differ on purpose. Where no test covers a difference yet, a test-only PR pins it before the merge:
 
 - **Repository aliases (7).** `ref-facts` resolves an alias for every reference. `work-facts` does so only for `github.com` and returns no canonical address for an invalid URL.
-- **Shared requests in flight (7).** `ref-facts` keys them `read:` or `refresh:`, so a read that may reuse a finished pull request never joins a forced refresh at that first step. `work-facts` has one key per URL, `request:<url>:status`.
+- **Shared requests in flight (7).** `ref-facts` keys them `read:` or `refresh:`, so a read that may reuse a finished pull request never joins a forced refresh at that first step. `work-facts` has one key per URL, `request:<url>:status`, and then `<url>:status` for the canonical address.
 - **Calendar ID (10).** Google accepts an optional `calendarId` for events. Outlook's strict schema has no such field and must keep rejecting it.
 - **Operation names (9, 10, 13).** Each `defineOperation({ name: '…' })` stays written out in the source, because `scripts/check-operation-names.ts` reads it as text.
 
 Risk: medium. Each PR lists every other difference between the copies and keeps it, or stops.
 Proof: the tests of both sides unchanged, plus a verify journey through each caller for 7, 8 and 10.
 
-### Step 4: keep the pipelines of named operations
+### Step 4: call 20 one-step pipelines directly (optional, last, 1 PR)
 
-In 79 places, in 55 files, a pipeline wraps one plain function. The first version of this plan called all of them directly and counted about 505 lines. That is dropped, and nothing is counted.
+In 79 places, in 55 files, a pipeline wraps one plain function. The first version of this plan called all of them directly and counted about 505 lines. Checked one by one, 59 have to stay:
 
-- **Named operations keep their pipeline.** This covers 32 of the 79. The repository requires one pipeline per operation, and tests check that the operation enters it (`remaining-operation-pipelines.test.ts`, `work-adapters-pipeline.test.ts`). For `neo.coding.result`, a plain function would also make registration throw (`lib/neo/pack-runner.ts`).
-- **The other 47 stay too, unless one is proven safe.** A candidate list must show for each that errors, timing and the order of effects stay the same. Only then does it get a PR and an estimate.
+- **32 named operations.** The repository requires one pipeline per operation, and tests check that some of them enter it (`remaining-operation-pipelines.test.ts`, `work-adapters-pipeline.test.ts`). For `neo.coding.result`, a plain function would also make registration throw (`lib/neo/pack-runner.ts`).
+- **17 that write to the database.** Outside a pipeline these writes fail `check:pipeline-ratchet`.
+- **10 business paths** that are asynchronous or write indirectly. A direct call could change how errors arrive or the order of effects.
+
+The other 20 are synchronous decisions or calculations that do not write:
+
+17. **One-step decisions**: 5 in Neo packs (33 lines), 4 in storage (21), 8 in OXAP (25) and 3 in agent and drivers (12). Estimate: 17 files, 91 lines, 0 test lines.
+
+This saves little, so it comes after step 5 or not at all. Before it starts, confirm that a direct call to a one-step pure function fits [ADR 0004](../adr/0004-superpipe-pipelines.md).
+
+Risk: low. One result changes from `undefined` to `null` (`sdkSideBodyStartup`); both callers treat them the same. Prompt text stays identical.
+Proof: type check, `check:pipeline-ratchet` unchanged, and the tests of the touched files. A trial passed the first two; tests were not run.
 
 ### Step 5: rewrite in place, folder by folder (about 97 PRs)
 
@@ -179,14 +195,14 @@ Proof: the tests of the touched files unchanged, and one verify journey through 
 |---|---:|
 | Baseline | 249,357 |
 | Step 1 | 246,238 |
-| Step 2 | not counted until its list is checked |
-| Step 3 | about 245,700 |
-| Step 4 | not counted |
+| Step 2 | 245,788 |
+| Step 3 | about 245,300 |
 | Step 5 at 7.2% | about 228,000 |
 | Step 5 at the earlier trial's rates | about 205,000 |
+| Step 4, if done | 91 fewer |
 | Goal | 150,000 |
 
-The first version said 227,000. The difference is the savings in steps 2 and 4, which are no longer counted. The last forecast uses 30% for repositories and 15% for the other source. Neither rate is proven to keep behaviour across the whole daemon. Reaching the goal would take about 40% of the source left after step 4.
+The first version said 227,000. The difference is mostly step 4, which now saves 91 lines instead of about 505, and step 2, which saves 450 instead of 697. The last forecast uses 30% for repositories and 15% for the other source. Neither rate is proven to keep behaviour across the whole daemon. Reaching the goal would take about 40% of the source left after step 3.
 
 New features are not in this forecast. Without a limit on growth the total will keep rising.
 
@@ -197,4 +213,14 @@ After steps 1 to 3 and the first 10 PRs of step 5, count again. Ten PRs cover ab
 - **At 15% or more**, continue and update the forecast.
 - **Below 15%**, show the owner the measured rate and ask whether more of this work is worth it. At 7.2%, the other 87 PRs would remove about 15,600 lines.
 
-This design removes no feature. The owner's decisions on the separate feature list are not part of this forecast; each one that is approved gets its own plan.
+## Features the owner chose to remove
+
+The owner went through a separate list of features on 25 December. Each removal gets its own plan; none is part of the steps above.
+
+- **Remove:** the Git history of Neo's home folder (1,698 lines), `@` file suggestions in the message box (977), importing MCP servers from Claude's configuration (969), rewinding a chat and its files (574), copying a session (551), and coordinator mode inside a session (183).
+- **Keep:** talking to other people's Neo, and extending Neo's rules with your own files.
+- **Not decided:** the plugin bridge for Claude Desktop.
+
+The six add up to about 4,950 lines, which would take the estimate from about 228,000 to between 223,000 and 224,000. The line counts are estimates too, and 150,000 is still far away.
+
+Two slices overlap with these removals and must not be counted twice. If the MCP import goes first, `refreshFromFile` in slice 5 goes with it. If coordinator mode goes first, slice 14 is dropped.
