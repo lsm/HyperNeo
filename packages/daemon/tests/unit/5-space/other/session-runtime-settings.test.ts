@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
+import { spaceSessionOwnership } from '../../../../../space/src/session/ownership';
 import { vi } from 'vitest';
 import type { Session, SessionConfig } from '@hyperneo/shared';
 import type { ModelInfo } from '@hyperneo/shared';
@@ -127,8 +128,7 @@ function harness(): Harness {
   const ops = createSessionRuntimeSettingsOperations({
     getLiveSession: (sessionId) => h.live.get(sessionId) ?? null,
     getSession: (sessionId) => h.sessions.get(sessionId) ?? null,
-    sessionSpaceId: (session) =>
-      (session.context as { spaceId?: string } | undefined)?.spaceId ?? undefined,
+    extensionOwnership: (session) => spaceSessionOwnership(session, session.context?.spaceId),
     allowsAgentCaller: () => h.extensionAllows,
     capture: (id) => {
       const session = h.sessions.get(id);

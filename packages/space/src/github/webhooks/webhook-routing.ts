@@ -12,7 +12,7 @@ export function routeWebhookKind(eventType: string): WebhookKind {
 export function admittedWatchedRepos(
   watched: GitHubWatchedRepo[],
   repo: GitHubPollingRepo,
-  isSpaceEnabled: (spaceId: string) => boolean
+  isScopeEnabled: (spaceId: string) => boolean
 ): GitHubWatchedRepo[] {
   const owner = repo.owner.toLowerCase();
   const repoName = repo.repo.toLowerCase();
@@ -21,7 +21,7 @@ export function admittedWatchedRepos(
       r.enabled &&
       r.owner.toLowerCase() === owner &&
       r.repo.toLowerCase() === repoName &&
-      isSpaceEnabled(r.spaceId)
+      isScopeEnabled(r.spaceId)
   );
 }
 

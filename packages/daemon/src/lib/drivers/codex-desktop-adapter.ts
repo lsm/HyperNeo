@@ -2401,7 +2401,7 @@ export function createCodexDesktopAdapter(deps: CodexDesktopAdapterDeps): WorkAd
       runCodexFind(
         query,
         deps,
-        query.text && !query.spaceId && deps.searchChats ? await deps.searchChats(query.text) : [],
+        query.text && !query.location && deps.searchChats ? await deps.searchChats(query.text) : [],
         list
       ),
     sessions: async () =>

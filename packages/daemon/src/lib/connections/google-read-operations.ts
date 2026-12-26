@@ -49,7 +49,7 @@ export const itemSchema = z.object({
 });
 export const policy = {
   safetyClass: 'read' as const,
-  roles: ['neo', 'workflow_worker', 'direct_task_worker', 'long_term_agent'] as const,
+  roles: ['neo', 'agent'] as const,
 };
 const scope = 'https://www.googleapis.com/auth/gmail.readonly';
 const base = 'https://gmail.googleapis.com/gmail/v1/users/me/messages';

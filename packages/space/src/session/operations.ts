@@ -22,7 +22,7 @@ import {
   parseProcessingState,
   SESSION_MESSAGE_LIMIT_DEFAULT,
   SESSION_MESSAGE_LIMIT_MAX,
-  type SpaceSessionMessage,
+  type SessionMessageSummary,
 } from '../../../daemon/src/lib/session/session-reads.ts';
 import {
   getSpaceSessionRow,
@@ -74,7 +74,7 @@ const SessionMessageSchema = z.object({
   timestamp: z.string(),
   cursor: z.string(),
   content_summary: z.string(),
-}) satisfies z.ZodType<SpaceSessionMessage>;
+}) satisfies z.ZodType<SessionMessageSummary>;
 
 const SessionDetailSchema = SessionSummarySchema.extend({
   raw_status: z.string(),

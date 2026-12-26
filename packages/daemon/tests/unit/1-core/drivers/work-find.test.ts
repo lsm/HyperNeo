@@ -342,7 +342,7 @@ const findOnly = {
 
 describe('skipSpaceQuery', () => {
   test('leaves Spaces to the space adapter without reading anything', async () => {
-    expect(skipSpaceQuery({ includeClosed: false, limit: 20, spaceId: 'sp' })).toEqual({
+    expect(skipSpaceQuery({ includeClosed: false, limit: 20, location: 'space:sp' })).toEqual({
       reason: [],
     });
     const adapter = createHyperneoAdapter({
@@ -360,7 +360,7 @@ describe('skipSpaceQuery', () => {
       ...findOnly,
     });
     expect(
-      await adapter.find({ includeClosed: true, limit: 20, spaceId: 'sp', text: 'x' })
+      await adapter.find({ includeClosed: true, limit: 20, location: 'space:sp', text: 'x' })
     ).toEqual([]);
   });
 });

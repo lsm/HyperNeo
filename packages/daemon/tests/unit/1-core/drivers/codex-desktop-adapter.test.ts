@@ -326,13 +326,13 @@ describe('codex-desktop adapter against a Codex state database', () => {
   });
 
   test('matches threads by title and projects by name, and has no Spaces', async () => {
-    const find = (query: { text?: string; spaceId?: string }) =>
+    const find = (query: { text?: string; location?: string }) =>
       adapter().find({ includeClosed: false, limit: 20, ...query });
     expect((await find({ text: 'loader' })).map((g) => g.work.map((w) => w.ref.id))).toEqual([
       ['t2'],
     ]);
     expect((await find({ text: 'superpipe' })).map((g) => g.place.name)).toEqual(['superpipe']);
-    expect(await find({ spaceId: 'sp1' })).toEqual([]);
+    expect(await find({ location: 'space:sp1' })).toEqual([]);
   });
 
   test('names a thread with no name, title or message', async () => {
@@ -402,7 +402,7 @@ describe('codex-desktop adapter against a Codex state database', () => {
       homeDir: '/Users/test',
       gitCheckout: async () => null,
       newId: () => 'abcd1234-0000',
-    }).find({ includeClosed: false, limit: 20, spaceId: 'sp1' });
+    }).find({ includeClosed: false, limit: 20, location: 'space:sp1' });
     expect(groups).toEqual([]);
   });
 });

@@ -1,3 +1,4 @@
+import './register-space-schema.ts';
 import assert from 'node:assert/strict';
 import { resolveStorageAdmission as admitArtifactStorage } from '../../../packages/daemon/src/lib/artifacts/resolve-operation.ts';
 import { createHash, randomUUID } from 'node:crypto';

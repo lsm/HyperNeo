@@ -108,7 +108,7 @@ export class GitHubWebhooks implements GitHubDelivery {
         if (!context) return null;
         return {
           getGlobalConfig: () => context.config.getGlobalConfig(this.host.sourceId),
-          isSpaceEnabled: (spaceId: string) => this.host.repo.isSpaceEnabled(spaceId),
+          isScopeEnabled: (spaceId: string) => this.host.repo.isScopeEnabled(spaceId),
           publishEvent: async (spaceId: string, event) => {
             if (tokenLoginSnapshot === undefined) {
               tokenLoginSnapshot = await this.host.loginSnapshot();

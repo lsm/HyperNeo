@@ -1,3 +1,4 @@
+import './register-space-schema.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { spyOn } from 'bun:test';

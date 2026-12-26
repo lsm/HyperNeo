@@ -1,9 +1,6 @@
-import type { Connector } from '../../../daemon/src/lib/github/connectors/connector.ts';
-import {
-  getConnector,
-  getRegisteredConnectorIds,
-  isConnectorsLayerEnabled,
-} from '../../../daemon/src/lib/github/connectors/connector.ts';
+import type { Connector } from '../github/connectors/connector.ts';
+import { isConnectorsLayerEnabled } from '../settings.ts';
+import { getConnector, getRegisteredConnectorIds } from '../github/connectors/connector.ts';
 import { resolveGithubConfigDir } from '../../../daemon/src/lib/github/gh-lookup-helpers.ts';
 import type { HookExecutorContext } from './hook-executor.ts';
 

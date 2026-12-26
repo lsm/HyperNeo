@@ -125,10 +125,10 @@ try {
   assert(description.includes("New local workers default to '<engine> <project> <n>'"));
   assert(!description.includes('use work.rename after starting'));
   const db = app.db.getDatabase();
-  const spacePlace = { machine: 'synthetic', spaceId: 'naming-space', name: 'Space' };
+  const spacePlace = { machine: 'synthetic', location: 'space:naming-space', name: 'Space' };
   db.prepare(
     'INSERT INTO spaces(id,slug,workspace_path,name,created_at,updated_at) VALUES(?,?,?,?,1,1)'
-  ).run(spacePlace.spaceId, spacePlace.spaceId, place.folder, spacePlace.name);
+  ).run('naming-space', 'naming-space', place.folder, spacePlace.name);
   const spaceNames: string[] = [];
   adapters.push(
     createSpaceAdapter({

@@ -29,7 +29,7 @@ export function registerSessionOperations(context: FamilyOperationContext): Oper
     ...createSessionRuntimeSettingsOperations({
       getLiveSession: (sessionId) => getLiveSession(sessionId) ?? null,
       getSession,
-      sessionSpaceId: (session) => sessionSpaceId(session) ?? session.context?.spaceId,
+      extensionOwnership: (session) => hooks.sessionOwnership?.(session),
       allowsAgentCaller: (caller, target, access) =>
         hooks.allowsSessionSettings?.(caller, target, access) ?? false,
       capture: (id) => context.deps.db.captureSessionRuntimeSettings(id),

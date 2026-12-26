@@ -3,6 +3,7 @@ import {
   createStartFolder,
   ensureStartFolder,
   requireStartFolder,
+  selectLocalStartFolder,
 } from '../../../../src/lib/drivers/start-folder';
 
 function deps(existing: string[], fail?: string) {
@@ -109,5 +110,18 @@ describe('createStartFolder', () => {
     expect(made).toEqual([]);
     createStartFolder({ folder: '/Users/me/new', create: true }, { makeFolder });
     expect(made).toEqual(['/Users/me/new']);
+  });
+});
+
+test('a place its adapter locates without a folder is refused before the folder rules', () => {
+  const place = { machine: 'mac', location: 'space:s1', name: 'Workshop' };
+  expect(
+    selectLocalStartFolder({ place }, { ...deps([]).deps, machine: 'mac' }, 'Pick a folder.')
+  ).toEqual({
+    reason: {
+      ok: false,
+      reason: 'invalid_place',
+      detail: 'Workshop has no folder; start work there through the adapter that lists it.',
+    },
   });
 });

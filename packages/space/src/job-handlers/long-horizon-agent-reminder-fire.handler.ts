@@ -1,5 +1,5 @@
 import type { SpaceLongHorizonAgentReminder } from '@hyperneo/shared';
-import { LONG_HORIZON_AGENT_REMINDER_FIRE } from '../../../daemon/src/lib/job-queue-constants.ts';
+import { LONG_HORIZON_AGENT_REMINDER_FIRE } from '../job-queue-constants.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
 import { getNextRunAt } from '../../../daemon/src/lib/scheduler/cron-utils.ts';
 import {

@@ -308,21 +308,21 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
   }
 
   async pollOnce(fetchImpl: typeof fetch = this.options.fetchImpl ?? fetch): Promise<number> {
-    return await this.pollEnabledSpaces(fetchImpl);
+    return await this.pollEnabledScopes(fetchImpl);
   }
 
-  async pollEnabledSpaces(
+  async pollEnabledScopes(
     fetchImpl: typeof fetch = this.options.fetchImpl ?? fetch
   ): Promise<number> {
-    return this.withPollingHealth(undefined, () => this.pollEnabledSpacesCore(fetchImpl));
+    return this.withPollingHealth(undefined, () => this.pollEnabledScopesCore(fetchImpl));
   }
 
-  private async pollEnabledSpacesCore(
+  private async pollEnabledScopesCore(
     fetchImpl: typeof fetch = this.options.fetchImpl ?? fetch
   ): Promise<number> {
     if (!this.context) return 0;
     if (!(await this.isPollingGloballyEnabled())) return 0;
-    if (this.repo.isSpaceEnabled(SESSION_EVENT_SCOPE))
+    if (this.repo.isScopeEnabled(SESSION_EVENT_SCOPE))
       await this.options.replaySessionTerminals?.();
     if (Date.now() < this.rateLimitedUntil) {
       log.warn('GitHub polling cycle skipped — rate limited until', {
@@ -337,7 +337,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
     const cycle = crypto.randomUUID();
     for (const [index, repo] of repos.entries()) {
       if (Date.now() < this.rateLimitedUntil) break;
-      if (!this.repo.isSpaceEnabled(repo.spaceId)) continue;
+      if (!this.repo.isScopeEnabled(repo.spaceId)) continue;
       count += await this.pollWatchedRepo(repo, fetchImpl, repos.length - index, cycle);
     }
     return count;
@@ -363,7 +363,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
       });
       return 0;
     }
-    if (!this.repo.isSpaceEnabled(spaceId)) return 0;
+    if (!this.repo.isScopeEnabled(spaceId)) return 0;
     if (spaceId === SESSION_EVENT_SCOPE) await this.options.replaySessionTerminals?.();
     let count = 0;
     const repos = this.repo
@@ -401,7 +401,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
     const eligible: GitHubWatchedRepo[] = [];
     for (const repo of repos) {
       if (referenced && this.reapUnreferencedSessionRepo(repo, referenced)) continue;
-      if (this.repo.isSpaceEnabled(repo.spaceId)) eligible.push(repo);
+      if (this.repo.isScopeEnabled(repo.spaceId)) eligible.push(repo);
     }
     try {
       return await poll();
@@ -516,7 +516,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
 
   private async runPollCycle(): Promise<void> {
     try {
-      await this.pollEnabledSpaces();
+      await this.pollEnabledScopes();
     } catch (error) {
       log.warn('GitHub polling cycle failed', {
         error: error instanceof Error ? error.message : String(error),
@@ -644,7 +644,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
         headers: {
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
           Accept: 'application/vnd.github+json',
-          'User-Agent': 'HyperNeo-Space-GitHub/1.0',
+          'User-Agent': 'HyperNeo-GitHub/1.0',
           'X-GitHub-Api-Version': '2022-11-28',
         },
         signal: AbortSignal.timeout(TOKEN_VALIDATION_TIMEOUT_MS),
@@ -1285,7 +1285,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
         Accept: 'application/vnd.github+json',
         ...(init.body ? { 'Content-Type': 'application/json' } : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        'User-Agent': 'HyperNeo-Space-GitHub/1.0',
+        'User-Agent': 'HyperNeo-GitHub/1.0',
         'X-GitHub-Api-Version': '2022-11-28',
         ...init.headers,
       },

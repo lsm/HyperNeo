@@ -8,10 +8,10 @@
 Both runs use a fresh database. The CLI port overrides the file, the file
 sets the structured log path, and an unknown section warns once. No
 `VERIFY_LOG_LEVEL` is set: that warning shows only because the file sets
-`logging.logLevel`. The daemon
-accepts `spaceEvents`. With `flags.space` enabled in the file, the first run
-creates an empty `space_goals` table. The second sets `HYPERNEO_SPACE=` and
-requires that table to be absent.
+`logging.logLevel`. With `flags.space` enabled in the file, the first run accepts `spaceEvents` and
+`flags.workflowConnectors`, which Space registers, and creates an empty
+`space_goals` table. The second sets `HYPERNEO_SPACE=`: that table is absent and
+both settings are reported as unsupported.
 After startup each run changes the retry limit from 13 to 17, sends a
 session message and checks that the queued delivery still uses 13. Check that `daemon_config` starts empty
 and a synthetic row survives restart unchanged.

@@ -57,7 +57,7 @@ describe('createCopilotDesktopAdapter', () => {
   test('skips the Desktop database for a Space-scoped search', async () => {
     const read = vi.fn(async () => [session]);
     const adapter = createCopilotDesktopAdapter(read, 'host', '/home');
-    expect(await adapter.find({ ...query, spaceId: 'unrelated' })).toEqual([]);
+    expect(await adapter.find({ ...query, location: 'space:unrelated' })).toEqual([]);
     expect(read).not.toHaveBeenCalled();
   });
 

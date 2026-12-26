@@ -26,7 +26,10 @@ export const PlaceSchema = z.object({
   machine: z.string(),
   daemon: z.string().min(1).optional(),
   folder: z.string().optional(),
-  spaceId: z.string().optional(),
+  location: z
+    .string()
+    .optional()
+    .describe('Where the place is inside its adapter, when it has no folder.'),
   name: z.string(),
   codeIdentity: z.string().optional(),
   remotes: z.array(z.string()).optional(),
@@ -400,7 +403,7 @@ export interface FindQuery {
   idPrefix?: string;
   text?: string;
   folder?: string;
-  spaceId?: string;
+  location?: string;
   includeClosed: boolean;
   limit: number;
 }

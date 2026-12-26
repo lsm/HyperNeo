@@ -334,7 +334,11 @@ export async function runSessionCommand(args: string[], env: Env = process.env):
     return runRemoteCommand(args.slice(1), env);
   }
   if (args[0] === 'config') {
-    const { runConfigCommand } = await import('./config-cli.ts');
+    const [{ runConfigCommand }, { loadExtensionSettings }] = await Promise.all([
+      import('./config-cli.ts'),
+      import('@hyperneo/daemon/lib/space-module-loader'),
+    ]);
+    await loadExtensionSettings();
     return runConfigCommand(args.slice(1), env);
   }
   if (args[0] === 'service') {

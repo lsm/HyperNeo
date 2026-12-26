@@ -43,13 +43,16 @@ if (process.argv[2] === '--hyperneo-relay-handshake-check') {
   const environment = process.env;
   if (environment.NODE_ENV !== 'test') environment.NODE_ENV = 'production';
 
-  const [{ getConfig }, { installProcessFatalLogging }] = await Promise.all([
-    import('@hyperneo/daemon/config'),
-    import('@hyperneo/daemon/lib/process-fatal-logger'),
-  ]);
+  const [{ getConfig }, { loadExtensionSettings }, { installProcessFatalLogging }] =
+    await Promise.all([
+      import('@hyperneo/daemon/config'),
+      import('@hyperneo/daemon/lib/space-module-loader'),
+      import('@hyperneo/daemon/lib/process-fatal-logger'),
+    ]);
   installProcessFatalLogging();
 
   const { dataDir: _dataDir, ...overrides } = options;
+  await loadExtensionSettings();
   const config = getConfig(overrides);
 
   console.log(`\n🚀 HyperNeo Daemon`);

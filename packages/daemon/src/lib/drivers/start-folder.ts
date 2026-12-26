@@ -104,8 +104,13 @@ export function selectLocalStartFolder(
   deferPreparation = false
 ): { value: string } | { reason: Rejected } {
   const { place } = request;
-  if (place.spaceId) {
-    return { reason: reject('invalid_place', 'Spaces take work through the space adapter.') };
+  if (place.location) {
+    return {
+      reason: reject(
+        'invalid_place',
+        `${place.name} has no folder; start work there through the adapter that lists it.`
+      ),
+    };
   }
   if (place.machine !== deps.machine) {
     return { reason: reject('invalid_place', `${place.name} is on ${place.machine}, not here.`) };
