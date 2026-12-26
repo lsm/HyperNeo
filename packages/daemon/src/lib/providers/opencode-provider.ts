@@ -10,17 +10,12 @@ import type {
   ProviderUsageResult,
 } from '@hyperneo/shared/provider';
 import { ApiKeyProvider } from './shared/api-key-provider.ts';
-import { fetchRemoteModelList } from './shared/model-list.js';
 import {
   createOpenAIChatBridgeServer,
   type OpenAIChatBridgeConfig,
   type OpenAIChatBridgeServer,
 } from './openai-chat-bridge/server.js';
-import {
-  mergeDiscoveredModels,
-  ProviderDiscoveryCache,
-  providerDiscoveryFingerprint,
-} from './shared/discovery-cache.js';
+import { mergeDiscoveredModels } from './shared/discovery-cache.js';
 import {
   DEFAULT_CONTEXT_WINDOW,
   extractOpencodeGoCatalog,
@@ -96,7 +91,6 @@ export class OpencodeProvider extends ApiKeyProvider implements Provider {
     };
   }
 
-  private readonly discoveryCache = new ProviderDiscoveryCache();
   private readonly bridges = new Map<string, OpenAIChatBridgeServer>();
   private readonly bridgePromises = new Map<string, Promise<OpenAIChatBridgeServer>>();
   private discoveredModelIds = new Set<string>();
@@ -118,7 +112,7 @@ export class OpencodeProvider extends ApiKeyProvider implements Provider {
   }
 
   clearModelCache(): void {
-    this.discoveryCache.clear();
+    super.clearModelCache();
     this.discoveredModelIds = new Set<string>();
   }
 
@@ -259,36 +253,23 @@ export class OpencodeProvider extends ApiKeyProvider implements Provider {
     }
   }
 
-  private discoveryFingerprint(): string {
-    return providerDiscoveryFingerprint({
-      baseUrl: OpencodeProvider.MODEL_LIST_URL,
-      credentialKey: this.getApiKey(),
-    });
-  }
+  protected readonly modelListUrl = OpencodeProvider.MODEL_LIST_URL;
 
   async listRemoteModels(options: ListRemoteModelsOptions = {}): Promise<ModelInfo[]> {
-    const apiKey = this.getApiKey();
-    if (!apiKey) throw new Error('OpenCode Go API key not configured');
+    const apiKey = this.requireApiKey();
     this.ensureCatalogLoading();
-    const fingerprint = this.discoveryFingerprint();
-    if (!options.force) {
-      const cached = this.discoveryCache.get(fingerprint);
-      if (cached) return cached;
-    }
-    const models = await fetchRemoteModelList({
+    return this.discoverModels(apiKey, {
       url: OpencodeProvider.MODEL_LIST_URL,
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        ...OpencodeProvider.clientHeaders(),
+      headers: OpencodeProvider.clientHeaders(),
+      force: options.force,
+      toModels: (models) => {
+        const discovered = models
+          .filter((model) => this.supportsModelId(model.id))
+          .map((model) => this.toRemoteModelInfo(model));
+        this.discoveredModelIds = new Set(discovered.map((model) => model.id));
+        return discovered;
       },
-      fetchImpl: this.fetchImpl,
     });
-    const discovered = models
-      .filter((model) => this.supportsModelId(model.id))
-      .map((model) => this.toRemoteModelInfo(model));
-    this.discoveredModelIds = new Set(discovered.map((model) => model.id));
-    this.discoveryCache.set(fingerprint, discovered);
-    return discovered;
   }
 
   getUsage(): Promise<ProviderUsageResult> {
