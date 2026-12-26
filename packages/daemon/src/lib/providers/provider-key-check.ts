@@ -19,7 +19,7 @@ type Probe = {
   headers: Record<string, string>;
   method?: 'POST';
   success: z.ZodType;
-  requireChallenge?: boolean;
+  challengeHeaders?: Record<string, string>;
 };
 
 const models = z.object({ data: z.array(z.object({ id: z.string() })) });
@@ -88,18 +88,19 @@ function keyProbe({ providerId, apiKey, region }: KeyCandidate, provider?: Provi
       };
     default: {
       if (!(provider instanceof CustomEndpointProvider)) return null;
-      const { baseUrl } = provider.getConfig();
+      const { baseUrl, headers: configured = {} } = provider.getConfig();
+      const challengeHeaders = Object.fromEntries(new Headers(configured));
+      const credentials = /^(authorization|proxy-authorization|cookie|x-api-key|api-key)$/;
+      if (Object.keys(challengeHeaders).some((name) => credentials.test(name))) return null;
       const type = provider.getType();
       const url = buildModelListUrl(baseUrl, type);
       if (new URL(url).protocol !== 'https:') return null;
+      if (type === 'anthropic-messages') challengeHeaders['anthropic-version'] ??= '2023-06-01';
       return {
         url,
-        headers:
-          type === 'anthropic-messages'
-            ? { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' }
-            : headers,
+        headers: type === 'anthropic-messages' ? { 'x-api-key': apiKey } : headers,
         success: type === 'ollama-native' ? z.object({ models: z.array(z.object({})) }) : models,
-        requireChallenge: true,
+        challengeHeaders,
       };
     }
   }
@@ -114,12 +115,15 @@ async function requestVerdict(probe: Probe | null): Promise<Verdict> {
       cache: 'no-store',
       signal: AbortSignal.timeout(10_000),
     };
-    if (probe.requireChallenge) {
-      const anonymous = await fetch(probe.url, options);
+    if (probe.challengeHeaders) {
+      const anonymous = await fetch(probe.url, { ...options, headers: probe.challengeHeaders });
       await anonymous.body?.cancel();
       if (anonymous.status !== 401 && anonymous.status !== 403) return 'unknown';
     }
-    const response = await fetch(probe.url, { ...options, headers: probe.headers });
+    const response = await fetch(probe.url, {
+      ...options,
+      headers: { ...probe.challengeHeaders, ...probe.headers },
+    });
     if (response.status === 401 || response.status === 403) return 'refused';
     if (!response.ok) return 'unknown';
     const body: unknown = await response.json();

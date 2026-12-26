@@ -94,6 +94,7 @@ describe('Custom endpoint key check', () => {
     type: 'anthropic-messages',
     baseUrl: 'https://custom.example.test/v1',
     apiKey: 'stored-key',
+    headers: { 'X-Tenant': 'proof' },
     models: [
       {
         id: 'proof-model',
@@ -102,6 +103,21 @@ describe('Custom endpoint key check', () => {
     ],
     defaultModelId: 'proof-model',
   };
+
+  it('returns unknown when configured authentication could mask the candidate', async () => {
+    const registry = new ProviderRegistry();
+    const provider = new CustomEndpointProvider({
+      ...config,
+      headers: { 'X-API-Key': 'stored-key' },
+    });
+    registry.register(provider);
+    const request = vi.fn();
+    vi.stubGlobal('fetch', request);
+    expect(await registry.checkKey({ providerId: provider.id, apiKey: 'candidate' })).toBe(
+      'unknown'
+    );
+    expect(request).not.toHaveBeenCalled();
+  });
 
   it('withholds the typed key from a public model list', async () => {
     const registry = new ProviderRegistry();
@@ -114,7 +130,9 @@ describe('Custom endpoint key check', () => {
     );
     expect(request).toHaveBeenCalledExactlyOnceWith(
       'https://custom.example.test/v1/models',
-      expect.not.objectContaining({ headers: expect.anything() })
+      expect.objectContaining({
+        headers: { 'x-tenant': 'proof', 'anthropic-version': '2023-06-01' },
+      })
     );
   });
 });
