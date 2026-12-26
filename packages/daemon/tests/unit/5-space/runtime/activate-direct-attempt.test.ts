@@ -98,7 +98,7 @@ test('stale caller cannot activate its successor or another session', () => {
   expect(tasks.getTask(taskId)?.status).toBe('open');
 });
 
-test.each(['missing', 'inactive', 'workspace', 'foreign-task', 'coordinator', 'pointer'] as const)(
+test.each(['missing', 'inactive', 'workspace', 'foreign-task', 'pointer'] as const)(
   'persisted %s session evidence is rejected',
   (state) => {
     if (state === 'missing') db.prepare('DELETE FROM sessions WHERE id = ?').run('worker');
@@ -110,9 +110,7 @@ test.each(['missing', 'inactive', 'workspace', 'foreign-task', 'coordinator', 'p
           ? { status: 'archived' }
           : state === 'workspace'
             ? { workspacePath: '/other' }
-            : state === 'foreign-task'
-              ? { context: { spaceId, taskId: 'other' } }
-              : { config: { ...sessions.getSession('worker')!.config, coordinatorMode: true } }
+            : { context: { spaceId, taskId: 'other' } }
       );
     expect(activate()).toHaveProperty('activated', false);
     expect(attempts.get('attempt')?.phase).toBe('reserved');

@@ -66,7 +66,6 @@ try {
     thinkingUpdate: await refusedBy('session.update', { sessionId, config: { thinkingLevel: 'max' } }),
     thinkingSet: await refusedBy('session.thinking.set', { sessionId, level: 'max' }),
     sandboxSwitch: await refusedBy('session.sandbox.switch', { sessionId, sandboxEnabled: true }),
-    coordinatorSwitch: await refusedBy('session.coordinator.switch', { sessionId, coordinatorMode: true }),
   };
   assert.match(String(doors.sdkToOxap), /Claude Code chat cannot move to an OXAP Codex provider/);
   assert.match(String(doors.oxapToSdk), /OXAP Codex model haiku does not publish support for this thinking level/);
@@ -74,7 +73,6 @@ try {
   assert.match(String(doors.thinkingUpdate), /OXAP Codex model codex-6-luna does not publish support for this thinking level/);
   assert.match(JSON.stringify(doors.thinkingSet), /OXAP Codex model codex-6-luna does not publish support for this thinking level/);
   assert.match(JSON.stringify(doors.sandboxSwitch), /this restriction is not supported/);
-  assert.match(JSON.stringify(doors.coordinatorSwitch), /this restriction is not supported/);
   assert.equal(JSON.stringify(app.db.getSession(sessionId)?.config), before);
   assert.equal(app.db.getSession(sdkSession)?.config.provider, 'anthropic');
   evidence.refusedDoors = doors;

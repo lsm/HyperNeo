@@ -185,20 +185,12 @@ test.each(['paused', 'stopped'] as const)(
   }
 );
 
-test.each(['workspace', 'coordinator'] as const)(
-  'persisted %s changes invalidate prepared-session admission',
-  (change) => {
-    makeRunning();
-    expect(admit(input)).not.toBeNull();
-    if (change === 'workspace')
-      sessions.updateSession(input.sessionId, { workspacePath: '/other' });
-    else
-      sessions.updateSession(input.sessionId, {
-        config: { ...sessions.getSession(input.sessionId)!.config, coordinatorMode: true },
-      });
-    expect(admit(input)).toBeNull();
-  }
-);
+test('persisted workspace changes invalidate prepared-session admission', () => {
+  makeRunning();
+  expect(admit(input)).not.toBeNull();
+  sessions.updateSession(input.sessionId, { workspacePath: '/other' });
+  expect(admit(input)).toBeNull();
+});
 
 test('matching explicit task workspace remains admissible', () => {
   tasks.updateTask(taskId, { workspacePath: '/task-repo' });

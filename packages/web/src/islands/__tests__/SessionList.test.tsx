@@ -596,12 +596,11 @@ describe('SessionsSidebar', () => {
     expect(screen.getByText('Loose Chat')).toBeTruthy();
   });
 
-  it('nests clones under their parent, marks returned ones, and lists orphans as roots', () => {
+  it('nests clones under their parent and lists orphans as roots', () => {
     const parent = createMockSession('parent', 'Parent Chat', '/workspace/hyperneo');
-    const returned = {
+    const older = {
       ...createMockSession('clone-1', 'Parent Chat · 分身', '/workspace/hyperneo'),
       parentSessionId: 'parent',
-      metadata: { messageCount: 0, clone: { returnedAt: '2026-09-24T00:00:00.000Z' } },
     };
     const open = {
       ...createMockSession('clone-2', 'Parent Chat · 分身', '/workspace/hyperneo'),
@@ -609,7 +608,7 @@ describe('SessionsSidebar', () => {
       lastActiveAt: '2026-05-17T12:00:00.000Z',
     };
     const orphan = { ...createMockSession('orphan', 'Orphan'), parentSessionId: 'gone' };
-    mockSessionsSignal.value = [parent, returned, open, orphan];
+    mockSessionsSignal.value = [parent, older, open, orphan];
 
     render(<SessionsSidebar />);
 
@@ -618,9 +617,8 @@ describe('SessionsSidebar', () => {
       screen.getByRole('button', { name: 'Show child conversations for Parent Chat' })
     );
     const cards = screen.getAllByTestId('session-card').map((card) => card.textContent);
-    expect(cards).toEqual(['Parent Chat', 'Parent Chat 2', 'Parent Chat 3✓', 'Orphan']);
+    expect(cards).toEqual(['Parent Chat', 'Parent Chat 2', 'Parent Chat 3', 'Orphan']);
     expect(screen.queryByTestId('session-clone-glyph')).toBeNull();
-    expect(screen.getAllByTestId('session-clone-returned')).toHaveLength(1);
     expect(screen.queryByTestId('session-spawn')).toBeNull();
   });
 

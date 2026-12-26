@@ -90,7 +90,6 @@ export interface DaemonBehaviorConfig {
     workspaceRoot?: string;
     copilotCliPath?: string;
     codexCliPath?: string;
-    claudeDesktopModsConnectionFile?: string;
   };
   logging?: {
     logFile?: string;
@@ -120,7 +119,6 @@ export interface DaemonBehaviorConfig {
     workflowConnectors?: boolean;
     pairingV2?: boolean;
     space?: boolean;
-    claudeDesktopMods?: boolean;
     useDevProxy?: boolean;
     lagProfile?: boolean;
     nativeLagProfile?: boolean;
@@ -200,10 +198,6 @@ const FAMILY_ROWS: FamilyRows = {
     workspaceRoot: [undefined, 'fallback user folder'],
     copilotCliPath: [undefined, 'Copilot executable override', 'COPILOT_CLI_PATH'],
     codexCliPath: [undefined, 'Codex executable override', 'CODEX_CLI_PATH'],
-    claudeDesktopModsConnectionFile: [
-      undefined,
-      'absolute path to the desktop mods connection file',
-    ],
   },
   logging: {
     logFile: [undefined, 'structured log path or off'],
@@ -249,7 +243,6 @@ const FAMILY_ROWS: FamilyRows = {
     workflowConnectors: [true, 'enable workflow runtime connectors'],
     pairingV2: [false, 'enable pairing v2'],
     space: [false, 'enable the Space extension'],
-    claudeDesktopMods: [false, 'enable the Claude Desktop mods bridge'],
     useDevProxy: [false, 'route Anthropic through the development proxy'],
     lagProfile: [false, 'enable event loop lag profiling'],
     nativeLagProfile: [false, 'enable native lag sampling'],
@@ -291,7 +284,6 @@ const BOOLEAN_LEGACY_STRINGS: Record<string, readonly [readonly string[], boolea
   sqlQueryObservability: [['0', 'false', 'off'], false, true],
   pairingV2: [['on'], true],
   space: [['on'], true],
-  claudeDesktopMods: [['1'], true],
   useDevProxy: [['1'], true],
   lagProfile: [['1'], true],
   nativeLagProfile: [['1'], true],

@@ -195,7 +195,6 @@ try {
   } });
   await hub.request('models.list', { forceRefresh: true });
   await hub.request('settings.global.update', { updates: {
-    coordinatorMode: false,
     desktopControlModels: [{ provider: `custom:${model}`, model }],
   } });
   const sql = app.db.getDatabase();

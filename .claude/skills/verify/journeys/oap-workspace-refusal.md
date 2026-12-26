@@ -18,7 +18,7 @@ nested config harness is refused at create and update, and these doors refuse
 before they save, leaving the stored config byte-identical: an SDK chat moving
 to the OXAP provider, the OXAP chat moving to `anthropic`, `permissionMode:
 plan`, a thinking level through `session.update` and `session.thinking.set`,
-`session.sandbox.switch` on, and `session.coordinator.switch` on. After the fixture removes the hub setting, a message produces a visible refusal
+and `session.sandbox.switch` on. After the fixture removes the hub setting, a message produces a visible refusal
 saying the OXAP hub is not installed, without entering the SDK startup gate
 or tracking an SDK child. A second session injects a synthetic OAP hub into its
 runtime and sends two turns through the daemon; each must persist a text result

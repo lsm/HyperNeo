@@ -44,14 +44,12 @@ export interface SessionContext {
 
 export interface SessionFeatures {
   worktree: boolean;
-  coordinator: boolean;
   archive: boolean;
   sessionInfo: boolean;
 }
 
 export const DEFAULT_WORKER_FEATURES: SessionFeatures = {
   worktree: true,
-  coordinator: true,
   archive: true,
   sessionInfo: true,
 };
@@ -59,7 +57,6 @@ export const DEFAULT_WORKER_FEATURES: SessionFeatures = {
 /** @public */
 export const DEFAULT_LOBBY_FEATURES: SessionFeatures = {
   worktree: false,
-  coordinator: false,
   archive: false,
   sessionInfo: false,
 };
@@ -191,8 +188,6 @@ export interface SessionConfig extends Omit<SDKConfig, 'tools'> {
   autoScroll?: boolean;
 
   chatDisplayMode?: ChatDisplayMode;
-
-  coordinatorMode?: boolean;
 
   thinkingLevel?: Thinking;
 
@@ -365,9 +360,6 @@ export interface SessionMetadata {
   sessionType?: SessionType;
   pairedSessionId?: string;
   currentTaskId?: string;
-  clone?: {
-    returnedAt?: string;
-  };
   movedUnderParent?: boolean;
   recoveryContext?: {
     lastKnownState: string;

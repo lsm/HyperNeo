@@ -5,13 +5,6 @@ import {
   POST_APPROVAL_COMPLETION_INSTRUCTIONS,
 } from '@hyperneo/prompts';
 import { isOperationName } from '@hyperneo/shared/types/operation-names';
-import { coderAgent } from '../../../../src/lib/agent/coordinator/coder.ts';
-import { COORDINATOR_AGENT } from '../../../../src/lib/agent/coordinator/coordinator.ts';
-import { debuggerAgent } from '../../../../src/lib/agent/coordinator/debugger.ts';
-import { reviewerAgent } from '../../../../src/lib/agent/coordinator/reviewer.ts';
-import { testerAgent } from '../../../../src/lib/agent/coordinator/tester.ts';
-import { vcsAgent } from '../../../../src/lib/agent/coordinator/vcs.ts';
-import { verifierAgent } from '../../../../src/lib/agent/coordinator/verifier.ts';
 import { NON_DELEGATING_GENERAL_AGENT } from '../../../../src/lib/agent/non-delegating-agent.ts';
 import { LONG_HORIZON_SCHEDULING_GUARDRAIL } from '../../../../../space/src/agents/long-horizon-tools.ts';
 import { getPresetAgentTemplates } from '../../../../../space/src/agents/seed-agents.ts';
@@ -83,13 +76,6 @@ const GOLDEN: Record<string, string> = {
   PRESET_RESEARCH_PROMPT: 'acc05ba0296ae52784b5477f97bd7246446644510c8e8228540f6387bcd8495e',
   QA_SYSTEM_CONTRACT: '7075de8fef82bd84a06c5345c2b5ed6118e374709ca6ca8ef3d5ec1563e0e2bc',
   REVIEWER_SYSTEM_CONTRACT: '5a357b5ad027c15d6e8ae262c28a1192cf3ee4f58e4026bba86549062861912c',
-  COORDINATOR_PROMPT: '28f30cf29ed5764a703a90029dc468c5e905dc8eb057abf1779e3e5ce9e25487',
-  SUBAGENT_CODER_PROMPT: '5f01cfb2266c6f8a2d154da7aea4162e2297236545bcad2248447a974d6a1dac',
-  SUBAGENT_DEBUGGER_PROMPT: '844cd806780d789b9d24466d7157be365e87a55064fa1108681ec7510b12aed1',
-  SUBAGENT_REVIEWER_PROMPT: '3d62ec5b500028f9513df1c9d4cd6dad24a8e956026a12969fc59c7117c76d8d',
-  SUBAGENT_TESTER_PROMPT: '9197c4c373bd99d8b3fb88dd7ed98788cd30521ca710c8adc8be139983a40bad',
-  SUBAGENT_VCS_PROMPT: 'ea28eae3d3fb3291df5324077b0f7d602ff9abe8222ffb2eec71c69fedbdb2b1',
-  SUBAGENT_VERIFIER_PROMPT: 'b5c24ec4a2b90c6ddc5b851e33e14da2fad554c528fa93027a9bc5a08dbfbfe0',
   POST_APPROVAL_COMPLETION_INSTRUCTIONS:
     '9d4b4014a08b3c77205e6105780bb8b44a937d6709ab8521cf1aab5443d53409',
   PROMPT_TOO_LONG_CONTINUE_NAG: '6087c6a95dc3d926b9c7e683ea1f125dc8fd26052b6291c93fab1d0512f79005',
@@ -136,13 +122,6 @@ const VALUES: Record<string, string> = {
   NON_DELEGATING_GENERAL_PROMPT: NON_DELEGATING_GENERAL_AGENT.prompt,
   PRESET_CODER_PROMPT: byPreset.get('swe')!,
   PRESET_RESEARCH_PROMPT: byPreset.get('research')!,
-  COORDINATOR_PROMPT: COORDINATOR_AGENT.prompt,
-  SUBAGENT_CODER_PROMPT: coderAgent.prompt,
-  SUBAGENT_REVIEWER_PROMPT: reviewerAgent.prompt,
-  SUBAGENT_DEBUGGER_PROMPT: debuggerAgent.prompt,
-  SUBAGENT_TESTER_PROMPT: testerAgent.prompt,
-  SUBAGENT_VCS_PROMPT: vcsAgent.prompt,
-  SUBAGENT_VERIFIER_PROMPT: verifierAgent.prompt,
   POST_APPROVAL_COMPLETION_INSTRUCTIONS,
   PROMPT_TOO_LONG_CONTINUE_NAG: buildPromptTooLongContinueNag(),
   TITLE_GENERATION_PROMPT: buildTitleGenerationPrompt('').slice(0, -1),

@@ -73,7 +73,6 @@ describe('SUB_SESSION_FEATURES export', () => {
   it('has exactly the expected feature flags', () => {
     expect(SUB_SESSION_FEATURES).toEqual({
       worktree: false,
-      coordinator: false,
       archive: false,
       sessionInfo: false,
     });

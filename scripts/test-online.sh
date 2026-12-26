@@ -74,7 +74,7 @@ ONLINE_MODULES=(
 	# Split modules (resolved via ONLINE_HASH_SPLIT_SPECS — do not list
 	# here): rpc-a.
 	"convo-space|convo/*.test.ts;lifecycle/*.test.ts;space/*.test.ts"
-	"features|agent/*.test.ts;sdk/*.test.ts;components/*.test.ts;coordinator/*.test.ts;features/*.test.ts;mcp/*.test.ts;git/*.test.ts;websocket/*.test.ts"
+	"features|agent/*.test.ts;sdk/*.test.ts;components/*.test.ts;features/*.test.ts;mcp/*.test.ts;git/*.test.ts;websocket/*.test.ts"
 )
 
 # Online test directories intentionally NOT run by the mocked-online matrix.

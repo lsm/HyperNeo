@@ -90,7 +90,7 @@ try {
   raw.prepare('UPDATE spaces SET updated_at=2000,stopped=1 WHERE id=?').run(other.id);
   const readSpaces=async()=>(await hub.request<{id:string;updatedAt:number}[]>('space.listWithTasks',{summary:true})).filter(space=>space.id===edited.id || space.id===other.id);
   assert.deepEqual((await readSpaces()).map(space=>space.id),[other.id,edited.id]);
-  const spaceTarget=captureToolPreferenceRow(raw,{table:'spaces',id:edited.id});
+  const spaceTarget=captureToolPreferenceRow(raw,{table:'extension_defaults',id:edited.id});
   const spaceBefore=Date.now();
   assert.equal(commitToolDefaultUpdate(raw,spaceTarget,[],off,()=>true),'won');
   const ordered=await readSpaces();

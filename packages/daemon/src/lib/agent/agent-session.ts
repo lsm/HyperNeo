@@ -158,8 +158,6 @@ export interface AgentSessionInit {
 
   thinkingLevel?: import('@hyperneo/shared').Thinking;
 
-  coordinatorMode?: boolean;
-
   agent?: string;
 
   agents?: Record<string, import('@hyperneo/shared').AgentDefinition>;
@@ -1104,7 +1102,6 @@ export class AgentSession
       systemPrompt: init.systemPrompt,
       features,
       tools: type !== 'worker' ? { useClaudeCodePreset: false } : undefined,
-      coordinatorMode: init.coordinatorMode,
       agent: init.agent,
       agents: init.agents,
       sdkToolsPreset: init.sdkToolsPreset,

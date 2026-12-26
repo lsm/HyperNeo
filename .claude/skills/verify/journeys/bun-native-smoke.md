@@ -30,9 +30,9 @@ and GitHub settings/reader helpers. Preserve their source filters, snapshots,
 cursors, caller clocks, rollback, receipt ordering, timer ownership and no-replay
 assertions. GitHub is synthetic throughout; no remote subscription or webhook is
 changed. After those cases, the standalone Bun shared-reader and gateway probes add
-two inline-contract replacement cases. Event/job, outbox and todo receipts follow,
+two inline-contract replacement cases. Event/job and todo receipts follow,
 then claim lock and todo incidents. With boot first and todo incidents last, there
-are 143 total. Require event/job's duplicate event identity, retained feed body,
+are 142 total. Require event/job's duplicate event identity, retained feed body,
 distinct cleanup cutoffs/failed-job payload, full single-claim payload and resource
 closure; see [bun-event-job-probe.md](bun-event-job-probe.md). For the shared reader,
 require complete turn text/count, Codex snapshot and queued-error isolation flags
@@ -40,9 +40,7 @@ plus reader/database closure. See
 [bun-shared-reader-probe.md](bun-shared-reader-probe.md) for that contract. The
 gateway probe requires two concurrent writes to retain count two, the exact
 unknown-read registration error and gateway/database closure; see
-[bun-gateway-probe.md](bun-gateway-probe.md). The outbox probe requires its matching
-mailbox report, exact command/prompt, acknowledgement and committed journal sequence,
-plus resource closure; see [bun-outbox-probe.md](bun-outbox-probe.md). The todo
+[bun-gateway-probe.md](bun-gateway-probe.md). The todo
 receipt probe requires recovery/window/live-status results, complete dispatch
 receipts, trigger-refusal rollback and Map snapshot transport; see
 [bun-todo-receipt-probe.md](bun-todo-receipt-probe.md). This does not prove
@@ -68,7 +66,7 @@ Together they exercise both platform decisions without depending on the host.
 The native smoke fixture exercises the real shell entry point and wrapper with synthetic child executables: Linux
 portability, explicit Bun selection despite an inherited Node choice, quoted
 paths, mode and directory arguments, Darwin resource refusal and early exit on
-early, matrix-interior or late failures, including the first boot case, artifact publication, unwatch timer, shared-reader, gateway, event/job, outbox, todo receipt and claim lock probes, and final todo incident probe. Pin the legacy-relative invocation order and modes.
+early, matrix-interior or late failures, including the first boot case, artifact publication, unwatch timer, shared-reader, gateway, event/job, todo receipt and claim lock probes, and final todo incident probe. Pin the legacy-relative invocation order and modes.
 Keep failure status/evidence and prove later cases do not run, including the
 remaining variants after a failed sweep case. A final todo incident failure must also
 retain its evidence/status and suppress the runner success marker.

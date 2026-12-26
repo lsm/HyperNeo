@@ -453,7 +453,6 @@ describe('SessionLifecycle.create', () => {
         settingSources: ['user'],
         autoScroll: true,
         thinkingLevel: 'off',
-        coordinatorMode: false,
         sandbox: { enabled: true },
         ...extraSettings,
       })),

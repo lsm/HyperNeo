@@ -208,7 +208,7 @@ try {
   } });
   await hub.request('models.list', { forceRefresh: true });
   await hub.request('settings.global.update', { updates: {
-    coordinatorMode: false, desktopObservationCollapse: collapse,
+    desktopObservationCollapse: collapse,
     desktopControlModels: [{ provider: `custom:${model}`, model }],
   } });
   const sql = app.db.getDatabase();
@@ -267,7 +267,6 @@ try {
     assert.equal(reportResult, 'Report received.');
     console.log(`ordinary worker MCP journey PASS direct_calls=${directResults.length} guidance=1`);
   }
-  await hub.request('settings.global.update', { updates: { coordinatorMode: true } });
   const opened = await fromNeo('neo.matter.propose', { title: 'Inspect Calculator', sourcePlan: null, request: 'Inspect the Calculator window?', desktopApps: [bundleId] });
   assert(opened.ok, JSON.stringify(opened));
   const card = ask.getQuestion(opened.proposal.questionId)!;
@@ -489,7 +488,6 @@ try {
     assert.equal(ask.getTodo(added.todo.id)?.report, title);
     assert.equal(new NeoTodoSessionRepository(sql).readNudge(added.todo.id)?.workerQuestion?.title, title);
   }
-  await hub.request('settings.global.update', { updates: { coordinatorMode: false } });
   writeFileSync(join(run, 'evidence/desktop-worker-template.json'), JSON.stringify({
     card: card.text, template: 'worker.desktop', builtins: options.tools, allowedTools: options.allowedTools,
     mcpServers: Object.keys(options.mcpServers ?? {}), reports: 3, denied: true, redacted: true,
