@@ -800,6 +800,9 @@ test('standalone approvals follow one current revision per session and PR withou
       'Is CI green?',
       'Looks good',
       'Change looks good',
+      'Fix is ready',
+      'Update was merged',
+      'Fix already landed',
       'Do not change the icon',
       'Change it?',
       '\u6539\u597d\u4e86\uff0c\u5408\u5e76\u5427',
@@ -811,6 +814,10 @@ test('standalone approvals follow one current revision per session and PR withou
     for (const reply of [
       'Change the icon first',
       'Please, change the icon first',
+      'Please fix CI before merging',
+      'Fix CI',
+      'Update docs',
+      'Add tests for this',
       '\u5148\u6539\u56fe\u6807',
       '\u628a\u56fe\u6807\u6539\u4e00\u4e0b',
     ])
