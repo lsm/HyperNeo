@@ -27,6 +27,8 @@ import {
   recordClassifiedProviderFailure,
   resetProviderFailureStore,
 } from '../../../../src/lib/providers/provider-failure-store';
+import { AnthropicToCodexBridgeProvider } from '../../../../src/lib/providers/anthropic-to-codex-bridge-provider';
+import { getProviderRegistry as providers } from '../../../../src/lib/providers/registry';
 
 if (typeof (globalThis as { Bun?: unknown }).Bun === 'undefined') {
   (globalThis as { Bun?: unknown }).Bun = {
@@ -143,6 +145,20 @@ describe('Daemon App Cleanup', () => {
       expect(live).toHaveLength(1);
     } finally {
       await daemonContext.cleanup();
+    }
+  });
+
+  test('stops the Codex bridge servers during cleanup', async () => {
+    const daemonContext = await createDaemonApp({ config, verbose: false, standalone: false });
+    const added = !providers().has('anthropic-codex');
+    if (added) providers().register(new AnthropicToCodexBridgeProvider());
+    const stop = spyOn(AnthropicToCodexBridgeProvider.prototype, 'stopAllBridgeServers');
+    try {
+      await daemonContext.cleanup();
+      expect(stop).toHaveBeenCalledTimes(1);
+    } finally {
+      stop.mockRestore();
+      if (added) providers().unregister('anthropic-codex');
     }
   });
 
