@@ -22,6 +22,7 @@ git('commit', '-q', '--allow-empty', '-m', 'Synthetic');
 
 const turns: { prompt: string; mcpServers: string[] }[] = [];
 let silentStarts = 0;
+let startupRecovered = false;
 if (checkStartupDelivery) process.env.HYPERNEO_SDK_START_INACTIVITY_TIMEOUT_MS = '750';
 const sdk = await import('../../../packages/daemon/node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs');
 mock.module('@anthropic-ai/claude-agent-sdk', () => ({
@@ -33,7 +34,7 @@ mock.module('@anthropic-ai/claude-agent-sdk', () => ({
     const mcpServers = Object.keys(options?.mcpServers ?? {}).sort();
     return {
       async *[Symbol.asyncIterator]() {
-        if (checkStartupDelivery && typeof prompt !== 'string') {
+        if (checkStartupDelivery && !startupRecovered && typeof prompt !== 'string') {
           silentStarts++;
           await ended;
           return;
@@ -146,6 +147,38 @@ try {
     );
     evidence.failedTranscriptRows = failedRows.length;
     assert.equal(failedRows.length, 5);
+
+    await send();
+    const laterId = ids[5];
+    const jobQueue = app.db.getJobQueueRepo();
+    let retryAt = 0;
+    await until(async () => {
+      evidence.cooldownReceipt = await receipt(sessionId, laterId);
+      const job = jobQueue.getLatestByPayload('message_delivery', { sessionId, messageUuid: laterId });
+      if (job?.status === 'pending' && job.runAt > Date.now() + 60_000) retryAt = job.runAt;
+      return retryAt > 0 || (evidence.cooldownReceipt as { status: string }).status === 'failed';
+    }, 5_000);
+    assert.equal((evidence.cooldownReceipt as { status: string }).status, 'queued', JSON.stringify(evidence.cooldownReceipt));
+    assert(retryAt > Date.now());
+    assert.equal(turns.length, 0);
+
+    const episode = app.db.getSession(sessionId)?.metadata.queryFailureEpisode;
+    assert(episode?.failed);
+    assert.equal(episode.retryAt, retryAt);
+    startupRecovered = true;
+    const now = Date.now();
+    await app.db.updateSession(sessionId, {
+      metadata: { queryFailureEpisode: { ...episode, retryAt: now - 1 } },
+    });
+    assert.equal(jobQueue.wakeParkedDeliveries(sessionId, now), 1);
+    await until(async () => {
+      evidence.recoveredReceipt = await receipt(sessionId, laterId);
+      return (evidence.recoveredReceipt as { status: string }).status === 'delivered';
+    }, 12_000);
+    assert.equal((evidence.recoveredReceipt as { status: string }).status, 'delivered', JSON.stringify(evidence.recoveredReceipt));
+    assert.equal(turns.length, 1);
+    assert.match(turns[0].prompt, /Delivery 6/);
+    evidence.recoveredModelTurns = turns.length;
   };
 
   const verifyWorkflowSession = async () => {
