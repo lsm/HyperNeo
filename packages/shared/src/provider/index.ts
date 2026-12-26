@@ -4,6 +4,7 @@ export type {
   ProviderContext,
   ProviderCredentials,
   ProviderFailureErrorKind,
+  ProviderState,
   ProviderId,
   ProviderInfo,
   ProviderSdkConfig,

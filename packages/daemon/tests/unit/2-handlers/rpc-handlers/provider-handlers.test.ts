@@ -17,12 +17,16 @@ import {
   setModelsCache,
 } from '../../../../src/lib/model-service';
 import { detectStrandedProviders } from '../../../../src/lib/rpc-handlers/session-handlers';
+import {
+  recordClassifiedProviderFailure,
+  resetProviderFailureStore,
+} from '../../../../src/lib/providers/provider-failure-store';
 import type { ProviderRepository } from '../../../../src/storage/repositories/provider-repository';
 import { attachProviderWriter } from '../../../helpers/provider-rpc-writes';
 import type { ProviderCredentialManager } from '../../../../src/lib/credentials/provider-credential-manager';
 import { KeychainUnavailableError } from '../../../../src/lib/credentials/credential-store';
 import type { ProviderRecord, CreateProviderParams, ModelInfo } from '@hyperneo/shared';
-import type { Provider } from '@hyperneo/shared/provider';
+import type { Provider, ProviderState } from '@hyperneo/shared/provider';
 import type {
   DaemonInternalEventMap,
   InternalEventBus,
@@ -178,6 +182,9 @@ describe('Provider RPC handlers', () => {
   }
 
   describe('providers.list', () => {
+    beforeEach(() => resetProviderFailureStore());
+    afterEach(() => resetProviderFailureStore());
+
     it('returns empty array when no providers', async () => {
       const handlers = setup();
       const result = (await handlers.get('providers.list')!({}, {})) as {
@@ -229,14 +236,66 @@ describe('Provider RPC handlers', () => {
       const handlers = setup();
 
       const result = (await handlers.get('providers.list')!({}, {})) as {
-        providers: Array<ProviderRecord & { available: boolean }>;
+        providers: Array<ProviderRecord & { available: boolean; state: ProviderState }>;
       };
 
       expect(result.providers).toHaveLength(2);
       const ok = result.providers.find((p) => p.id === healthy.id);
       const failed = result.providers.find((p) => p.id === broken.id);
       expect(ok?.available).toBe(true);
+      expect(ok?.state).toBe('ready');
       expect(failed?.available).toBe(false);
+      expect(failed?.state).toBe('unreachable');
+    });
+
+    it('lists usability without returning provider credentials or auth details', async () => {
+      const cases = [
+        ['disabled', 'api_key', false, 'off'],
+        ['missing', 'api_key', false, 'needs_sign_in'],
+        ['local', 'none', false, 'unreachable'],
+        ['refresh', 'oauth', false, 'ready'],
+        ['inherited', 'api_key', true, 'ready'],
+        ['key-refused', 'api_key', true, 'refused'],
+        ['signin-refused', 'oauth', true, 'needs_sign_in'],
+        ['outage', 'api_key', true, 'unreachable'],
+        ['failed-check', 'api_key', true, 'unreachable'],
+      ] as const;
+      for (const [id, authType, available] of cases) {
+        const record = repo.createProvider({
+          providerId: id,
+          displayName: id,
+          kind: 'built_in',
+          authType,
+          isEnabled: id !== 'disabled',
+        });
+        if (id === 'disabled') continue;
+        if (id === 'failed-check') repo.updateProvider(record.id, { healthStatus: 'unhealthy' });
+        if (id.endsWith('-refused') || id === 'outage') {
+          recordClassifiedProviderFailure(id, {
+            errorKind: id === 'outage' ? 'transient' : 'credential',
+            message: 'failure detail',
+          });
+        }
+        getProviderRegistry().register({
+          id,
+          displayName: id,
+          isAvailable: async () => available,
+          getAuthStatus: async () => ({
+            isAuthenticated: available,
+            needsRefresh: id === 'refresh',
+            credentialSource: id === 'inherited' ? 'inherited' : undefined,
+          }),
+          getCredentials: async () => ({ type: 'api_key', apiKey: 'secret-marker' }),
+        } as Provider);
+      }
+      const result = (await setup().get('providers.list')!({}, {})) as {
+        providers: Array<ProviderRecord & { state: ProviderState }>;
+      };
+      expect(result.providers.map((p) => [p.providerId, p.state])).toEqual(
+        cases.map(([id, , , state]) => [id, state])
+      );
+      expect(JSON.stringify(result)).not.toContain('secret-marker');
+      expect(JSON.stringify(result)).not.toContain('failure detail');
     });
   });
 

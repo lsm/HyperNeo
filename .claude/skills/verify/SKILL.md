@@ -486,7 +486,7 @@ env -i HOME="$RUN/home" PATH="$PATH" TMPDIR="$RUN/tmp" NODE_ENV=test HYPERNEO_US
 
 For remote model selection, check [provider lookup](journeys/remote-model-provider.md).
 
-For provider settings, check [provider listing](journeys/provider-list-read.md).
+For provider settings, check [provider listing](journeys/provider-list-read.md) and [provider states](journeys/provider-states.md).
 
 For session tool settings, check [MCP override precedence](journeys/session-mcp-list.md).
 

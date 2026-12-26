@@ -7,7 +7,13 @@ import {
 } from '../oxap/oxap-settings.ts';
 import { VOICE_CREDENTIAL_PROVIDER_ID } from './settings-handlers.ts';
 import type { CreateProviderParams, ProviderRecord, UpdateProviderParams } from '@hyperneo/shared';
-import type { ListRemoteModelsOptions, ProviderCredentials } from '@hyperneo/shared/provider';
+import type {
+  ListRemoteModelsOptions,
+  ProviderAuthStatusInfo,
+  ProviderCredentials,
+  ProviderFailureErrorKind,
+  ProviderState,
+} from '@hyperneo/shared/provider';
 import type { ProviderRepository } from '../../storage/repositories/provider-repository.ts';
 import type { ProviderCredentialManager } from '../credentials/provider-credential-manager.ts';
 import {
@@ -21,6 +27,10 @@ import { withCustomEndpointsLock } from './custom-endpoint-handlers.js';
 import type { DaemonInternalEventMap, InternalEventBus } from '../internal-event-bus.ts';
 import { clearCacheAndNotifyProvidersChanged } from './auth-handlers.ts';
 import { withProviderLock } from './provider-mutation-lock.ts';
+import {
+  classifyProviderFailure,
+  getProviderFailure,
+} from '../providers/provider-failure-store.js';
 import { Logger } from '../logger.ts';
 import {
   providerRpcReads,
@@ -29,6 +39,24 @@ import {
 } from '../../storage/repositories/provider-rpc-writes.ts';
 
 const log = new Logger('provider-handlers');
+
+function resolveProviderState(
+  record: ProviderRecord,
+  available: boolean,
+  auth: ProviderAuthStatusInfo | undefined,
+  failureKind: ProviderFailureErrorKind | undefined,
+  probeFailed: boolean
+): ProviderState {
+  if (!record.isEnabled) return 'off';
+  const kind = failureKind ?? auth?.errorKind;
+  const method = auth?.method ?? record.authType;
+  if (kind === 'credential') return method === 'oauth' ? 'needs_sign_in' : 'refused';
+  if (kind === 'transient' || probeFailed) return 'unreachable';
+  if (record.healthStatus === 'unhealthy') return 'unreachable';
+  if (record.authType === 'none') return available ? 'ready' : 'unreachable';
+  if (!available && !auth?.isAuthenticated && !auth?.needsRefresh) return 'needs_sign_in';
+  return 'ready';
+}
 
 const VALID_PROVIDER_KINDS = new Set(['built_in', 'custom_endpoint']);
 const VALID_AUTH_TYPES = new Set(['api_key', 'oauth', 'none']);
@@ -248,13 +276,31 @@ export function setupProviderHandlers(deps: ProviderHandlerDeps): void {
     const enriched = await Promise.all(
       records.map(async (record) => {
         const provider = registry.get(record.providerId);
-        if (!provider) return { ...record, available: false };
+        let available = false;
+        let probeFailed = false;
         try {
-          return { ...record, available: await provider.isAvailable() };
+          available = (await provider?.isAvailable()) ?? false;
         } catch (error) {
           log.error(`Failed to check availability for ${record.providerId}:`, error);
-          return { ...record, available: false };
+          probeFailed = true;
         }
+        let auth: ProviderAuthStatusInfo | undefined;
+        if (record.isEnabled && provider?.getAuthStatus) {
+          try {
+            auth = await provider.getAuthStatus();
+          } catch (error) {
+            auth = { isAuthenticated: false, errorKind: classifyProviderFailure(error).errorKind };
+          }
+        }
+        const failure = getProviderFailure(record.providerId);
+        const state = resolveProviderState(
+          record,
+          available,
+          auth,
+          failure?.errorKind,
+          probeFailed
+        );
+        return { ...record, available, state };
       })
     );
     const options = data as { forNewSession?: boolean; forSettings?: boolean } | undefined;
