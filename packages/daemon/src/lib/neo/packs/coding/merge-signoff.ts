@@ -1,5 +1,5 @@
 import { missingScreenshots } from './ui-screenshots.ts';
-import { signoffSummary } from './merge-preview.ts';
+import { signoffComparison, signoffSummary } from './merge-preview.ts';
 import type { NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { neoDerivedId } from '../../derived-id.ts';
 import { choiceCard } from '../../human-card.ts';
@@ -35,12 +35,20 @@ export function currentMergeSignoff(
   return { id, card };
 }
 
+export const missingMergeScreenshots = (
+  url: string,
+  facts: Extract<CodingDaemonMergeFacts, { ok: true }>
+) =>
+  missingScreenshots({ files: facts.files, labels: facts.labels }) &&
+  !signoffComparison(url, facts.body).length;
+
 export const codingMergeNeedsOnlySignoff = (
+  url: string,
   facts: CodingDaemonMergeFacts,
   policy: CodingMergePolicy
 ) =>
   facts.ok &&
-  !missingScreenshots(facts) &&
+  !missingMergeScreenshots(url, facts) &&
   facts.planConsent === undefined &&
   decideCodingDaemonMerge(facts, policy).kind === 'needs_human_signoff' &&
   decideCodingDaemonMerge({ ...facts, planConsent: true }, policy).kind === 'merge';

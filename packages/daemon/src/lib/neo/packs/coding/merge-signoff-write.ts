@@ -1,5 +1,5 @@
 import { missingScreenshots } from './ui-screenshots.ts';
-import { signoffImages } from './merge-preview.ts';
+import { signoffComparison } from './merge-preview.ts';
 import type { ArtifactRef } from '@hyperneo/shared/types/artifact-file';
 import type { ReactiveDatabase } from '../../../../storage/reactive-database.ts';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
@@ -53,7 +53,7 @@ class CodingMergeSignoffRepository {
     facts: Extract<CodingDaemonMergeFacts, { ok: true }>,
     policy: CodingMergePolicy,
     preview?: { askId: string; files: ArtifactRef[] }
-  ): boolean | 'screenshots' | { askId: string; images: ReturnType<typeof signoffImages> } {
+  ): boolean | 'screenshots' | { askId: string; images: ReturnType<typeof signoffComparison> } {
     const key = codingPrKey(url) ?? url;
     const scopes = new CodingTodoPrRepository(this.db).mergeCardReceipts(key, facts.head);
     if (!scopes.length || new Set(scopes.map(({ askId }) => askId)).size !== 1) return false;
@@ -73,9 +73,8 @@ class CodingMergeSignoffRepository {
     );
     if (plan !== 'open') return plan === 'waiting';
     if (required) {
-      const images = signoffImages(key, facts.body ?? '', 'comparison');
-      const labels = new Set(images.map(({ label }) => label));
-      if (!labels.has('Before') || !labels.has('After')) return 'screenshots';
+      const images = signoffComparison(key, facts.body);
+      if (!images.length) return 'screenshots';
       if (!preview) return { askId: scopes[0].askId, images };
       if (preview.askId !== scopes[0].askId || preview.files.length !== images.length) return false;
     }

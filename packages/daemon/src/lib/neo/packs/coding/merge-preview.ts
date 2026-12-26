@@ -36,7 +36,7 @@ export function signoffImages(url: string, body: string, selection: 'all' | 'com
     if (/^\s*\|?\s*:?-{3,}\s*\|/.test(line)) headers = lines[index - 1]?.split('|') ?? [];
     if (!line.includes('|')) headers = [];
     for (const match of line.matchAll(
-      /<img\b[^>]*?\ssrc\s*=\s*["']([^"']+)["'][^>]*>|!\[([^\]]*)\]\(\s*<?([^\s)>]+)>?[^)]*\)/gi
+      /<img\b[^>]*?\ssrc\s*=\s*["']([^"']+)["'][^>]*>|!?\[([^\]]*)\]\(\s*<?([^\s)>]+)>?[^)]*\)/gi
     )) {
       const blob =
         /^(https:\/\/github\.com\/[\w.-]+\/[\w.-]+)\/(?:blob|raw)\/([a-f0-9]{40})\/([^?#]+)/i.exec(
@@ -57,7 +57,9 @@ export function signoffImages(url: string, body: string, selection: 'all' | 'com
         continue;
       const column = line.slice(0, match.index).split('|').length - 1;
       const caption =
-        headers[column] || match[2] || /\salt=["']([^"']+)/i.exec(match[0])?.[1] || '';
+        [headers[column], match[2], /\salt=["']([^"']+)/i.exec(match[0])?.[1]].find(
+          (text) => text && /\b(before|after)\b/i.test(text)
+        ) ?? '';
       const label = /\bbefore\b/i.test(caption)
         ? 'Before'
         : /\bafter\b/i.test(caption)
@@ -69,4 +71,10 @@ export function signoffImages(url: string, body: string, selection: 'all' | 'com
     }
   }
   return images;
+}
+
+export function signoffComparison(url: string, body = '') {
+  const images = signoffImages(url, body, 'comparison');
+  const labels = new Set(images.map(({ label }) => label));
+  return labels.has('Before') && labels.has('After') ? images : [];
 }

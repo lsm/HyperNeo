@@ -45,7 +45,7 @@ const policy = {
 describe('the coding merge sign-off card', () => {
   test('requires screenshots for Swift views but not stores or tests', () => {
     const held = (path: string) =>
-      !codingMergeNeedsOnlySignoff({ ...facts, files: [path] }, policy);
+      !codingMergeNeedsOnlySignoff(url, { ...facts, files: [path] }, policy);
     expect(held('App/Views/Home.swift')).toBe(true);
     expect(held('App/SettingsView.swift')).toBe(true);
     expect(held('App/Store/Settings.swift')).toBe(false);
@@ -54,7 +54,7 @@ describe('the coding merge sign-off card', () => {
 
   test('requires screenshots for Android views and visual resources', () => {
     const held = (file: string) =>
-      !codingMergeNeedsOnlySignoff({ ...facts, files: ['app/src/' + file] }, policy);
+      !codingMergeNeedsOnlySignoff(url, { ...facts, files: ['app/src/' + file] }, policy);
     for (const path of [
       'main/java/app/ui/Composer.kt',
       'main/kotlin/app/HomeScreen.kt',
@@ -109,13 +109,20 @@ describe('the coding merge sign-off card', () => {
 
   test('holds UI sign-off until the PR links screenshots', () => {
     const ui = { ...facts, files: ['src/Panel.tsx'] };
-    expect(codingMergeNeedsOnlySignoff(ui, policy)).toBe(false);
+    expect(codingMergeNeedsOnlySignoff(url, ui, policy)).toBe(false);
     expect(
-      codingMergeNeedsOnlySignoff({ ...ui, body: '![Panel](https://example.org/p.png)' }, policy)
-    ).toBe(true);
-    expect(codingMergeNeedsOnlySignoff({ ...facts, labels: ['human-merge', 'ui'] }, policy)).toBe(
-      false
-    );
+      codingMergeNeedsOnlySignoff(
+        url,
+        { ...ui, body: '![Panel](https://example.org/p.png)' },
+        policy
+      )
+    ).toBe(false);
+    const root = `https://github.com/o/r/blob/${head}`;
+    const body = `[Before](${root}/old.png?raw=true) [After](${root}/new.png?raw=true)`;
+    expect(codingMergeNeedsOnlySignoff(url, { ...ui, body }, policy)).toBe(true);
+    expect(
+      codingMergeNeedsOnlySignoff(url, { ...facts, labels: ['human-merge', 'ui'] }, policy)
+    ).toBe(false);
   });
 
   test('checks the final page of a large PR against the same revision', async () => {
@@ -326,16 +333,19 @@ describe('the coding merge sign-off card', () => {
   });
 
   test('opens only when human sign-off is the one gate left', () => {
-    expect(codingMergeNeedsOnlySignoff(facts, policy)).toBe(true);
-    expect(codingMergeNeedsOnlySignoff({ ...facts, labels: [] }, policy)).toBe(false);
+    expect(codingMergeNeedsOnlySignoff(url, facts, policy)).toBe(true);
+    expect(codingMergeNeedsOnlySignoff(url, { ...facts, labels: [] }, policy)).toBe(false);
     expect(
       codingMergeNeedsOnlySignoff(
+        url,
         { ...facts, requiredCi: { count: 1, head, green: false } },
         policy
       )
     ).toBe(false);
-    expect(codingMergeNeedsOnlySignoff(facts, { ...policy, mergePolicy: 'human' })).toBe(false);
-    expect(codingMergeNeedsOnlySignoff({ ...facts, planConsent: false }, policy)).toBe(false);
+    expect(codingMergeNeedsOnlySignoff(url, facts, { ...policy, mergePolicy: 'human' })).toBe(
+      false
+    );
+    expect(codingMergeNeedsOnlySignoff(url, { ...facts, planConsent: false }, policy)).toBe(false);
   });
 
   test('is a one-button card bound to the pull request head', () => {

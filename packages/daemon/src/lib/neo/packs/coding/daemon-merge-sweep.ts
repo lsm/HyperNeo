@@ -40,7 +40,7 @@ import {
   decideCodingDaemonMerge,
 } from './daemon-merge-gates.ts';
 import { codingMergeGithubSchemas } from './merge-operation.ts';
-import { codingMergeNeedsOnlySignoff } from './merge-signoff.ts';
+import { codingMergeNeedsOnlySignoff, missingMergeScreenshots } from './merge-signoff.ts';
 
 const log = new Logger('CodingDaemonMerge');
 const CODING_MERGE_REREAD_MS = 600_000;
@@ -494,13 +494,14 @@ export function createCodingDaemonMergeSweep(
         const { facts: consented } = await withConsent({ ...candidate, facts: current });
         const signoff =
           consented.ok &&
-          codingMergeNeedsOnlySignoff(consented, candidate.policy) &&
+          codingMergeNeedsOnlySignoff(candidate.url, consented, candidate.policy) &&
           (await delivery.signoff?.(candidate.url, consented, candidate.policy));
         if (signoff === true) continue;
         const screenshots =
-          signoff === 'screenshots' || (consented.ok && missingScreenshots(consented));
+          signoff === 'screenshots' ||
+          (consented.ok && missingMergeScreenshots(candidate.url, consented));
         const instructions =
-          'Embed images from this repository using /raw/ or /blob/ with a full commit SHA. Label the table columns or image alt text Before and After.';
+          'Link or embed images from this repository using /raw/ or /blob/ with a full commit SHA. Label the columns, links or images Before and After.';
         const request = `${candidate.url} Add comparison screenshots to the PR body. ${instructions}`;
         if (screenshots) {
           const { owner: org, repo, number } = parsePrUrl(candidate.url)!;

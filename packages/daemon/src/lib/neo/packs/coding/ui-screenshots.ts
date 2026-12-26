@@ -18,6 +18,19 @@ const reviewRequest =
 const cardReviewRequest =
   /(?:^\s*|[,.;!?]\s+|[，。；！？]\s*)(?:(?:please|(?:can|could|would|will) you|i(?:['\u2019]d| would) like you to)\s+)*(?:(?:review|look at|(?:take|have) a look|check|test|approve|merge|inspect|preview|sign[ -]?off|phone[ -](?:test(?:ing)?|qa)|ui (?:review|test|qa|approval))\b|(?:请|請)?(?:看|审阅|審閱|检查|檢查|测试|測試|验收|驗收|批准|手机测试|手機測試))/imu;
 
+function androidUi(path: string) {
+  if (/(?:^|\/)(?:androidTest|testFixtures)(?:\/|$)|(?:Test|Spec)\.(?:kt|java)$/i.test(path))
+    return false;
+  return (
+    /(?:^|\/)res\/(?:layout|drawable|mipmap|menu|values|color|font|anim|animator|navigation|transition)(?:-[^/]+)?\//i.test(
+      path
+    ) ||
+    /(?:(?:^|\/)(?:ui|views?|screens?|compose|components?|widgets?)\/.*|(?:Activity|Fragment|View|Screen|Dialog|Composable|BottomSheet))\.(?:kt|java)$/i.test(
+      path
+    )
+  );
+}
+
 export function missingScreenshots({
   card = '',
   purpose = '',
@@ -37,7 +50,8 @@ export function missingScreenshots({
     files?.some(
       (path) =>
         !/(?:^|\/)(__tests__|tests?)\/|\.(test|spec)\./i.test(path) &&
-        (/\.(tsx|jsx|vue|svelte|css|scss|storyboard)$/i.test(path) ||
+        (androidUi(path) ||
+          /\.(tsx|jsx|vue|svelte|css|scss|storyboard)$/i.test(path) ||
           (!/(?:^|\/)[^/]*Tests\//i.test(path) &&
             /(?:(?:^|\/)Views?\/.*|(?:View|Screen|ViewController))\.swift$/i.test(path)))
     ) ||
