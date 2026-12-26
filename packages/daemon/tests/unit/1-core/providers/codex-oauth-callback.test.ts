@@ -1,8 +1,7 @@
-import { afterAll, afterEach, describe, expect, spyOn, test } from 'bun:test';
+import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { mkdtempSync } from 'node:fs';
-import { readFile, rm } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AnthropicToCodexBridgeProvider } from '../../../../src/lib/providers/anthropic-to-codex-bridge-provider.ts';
@@ -10,22 +9,40 @@ import { AnthropicToCodexBridgeProvider } from '../../../../src/lib/providers/an
 const root = mkdtempSync(join(tmpdir(), 'hyperneo-codex-callback-'));
 afterAll(() => rm(root, { recursive: true, force: true }));
 
-const listen = http.Server.prototype.listen;
-const listenSpy = spyOn(http.Server.prototype, 'listen');
-afterEach(() => listenSpy.mockRestore());
+let restoreListen: () => void;
+beforeEach(() => {
+  const spy = spyOn(http.Server.prototype, 'listen').mockImplementation(function (
+    this: http.Server
+  ) {
+    return this;
+  });
+  restoreListen = () => spy.mockRestore();
+});
+afterEach(() => restoreListen());
 
 type Flow = { server: http.Server; state: string };
 
 async function startFlow(name: string) {
-  listenSpy.mockImplementation(function (this: http.Server, ...args: unknown[]) {
-    return listen.call(this, 0, args[1] as () => void);
-  } as typeof listen);
   const provider = new AnthropicToCodexBridgeProvider({}, join(root, name), join(root, 'codex'));
   await provider.startOAuthFlow();
-  const flow = (provider as unknown as { activeOAuthFlow: Flow }).activeOAuthFlow;
-  if (!flow.server.listening) await new Promise((done) => flow.server.once('listening', done));
-  const { port } = flow.server.address() as AddressInfo;
-  return { provider, state: flow.state, base: `http://127.0.0.1:${port}` };
+  const { server, state } = (provider as unknown as { activeOAuthFlow: Flow }).activeOAuthFlow;
+  const visit = (url: string) => {
+    const reply: [number?, string?] = [];
+    server.emit(
+      'request',
+      { url },
+      {
+        writeHead: (status: number) => {
+          reply[0] = status;
+        },
+        end: (body: string) => {
+          reply[1] = body;
+        },
+      }
+    );
+    return reply;
+  };
+  return { provider, state, visit };
 }
 
 async function settled(provider: AnthropicToCodexBridgeProvider) {
@@ -38,14 +55,13 @@ describe('Codex OAuth callback', () => {
     ['wrong-state', () => '?state=other&code=c', 'Invalid state parameter'],
     ['no-code', (state: string) => `?state=${state}`, 'No authorization code received'],
   ])('rejects %s and fails the sign-in', async (name, query, message) => {
-    const { provider, state, base } = await startFlow(name);
-    const response = await fetch(`${base}/auth/callback${query(state)}`);
-    expect([response.status, await response.text()]).toEqual([400, message]);
+    const { provider, state, visit } = await startFlow(name);
+    expect(visit(`/auth/callback${query(state)}`)).toEqual([400, message]);
     expect(await settled(provider)).toBe('failed');
   });
 
   test('stores the exchanged tokens and reports them', async () => {
-    const { provider, state, base } = await startFlow('success');
+    const { provider, state, visit } = await startFlow('success');
     const changed: unknown[] = [];
     provider.onCredentialsChanged((credentials) => {
       changed.push(credentials);
@@ -57,8 +73,8 @@ describe('Codex OAuth callback', () => {
       refresh_token: 'refresh',
       expires_in: 3600,
     });
-    expect((await fetch(`${base}/other`)).status).toBe(404);
-    expect((await fetch(`${base}/auth/callback?state=${state}&code=c`)).status).toBe(200);
+    expect(visit('/other')).toEqual([404, 'Not found']);
+    expect(visit(`/auth/callback?state=${state}&code=c`)[0]).toBe(200);
     expect(await settled(provider)).toBe('done');
     const stored = JSON.parse(await readFile(join(root, 'success', 'auth.json'), 'utf-8'));
     expect(stored.openai).toMatchObject({
@@ -68,5 +84,18 @@ describe('Codex OAuth callback', () => {
     });
     expect(changed).toMatchObject([{ type: 'oauth', accessToken: 'access' }]);
     expect(await provider.getApiKey()).toBe('access');
+  });
+});
+
+describe('Codex login import', () => {
+  test('takes the API key when the Codex file also holds an OAuth login', async () => {
+    const codexDir = join(root, 'both');
+    await mkdir(codexDir);
+    await writeFile(
+      join(codexDir, 'auth.json'),
+      JSON.stringify({ OPENAI_API_KEY: 'from-api-key', tokens: { access_token: 'from-oauth' } })
+    );
+    const provider = new AnthropicToCodexBridgeProvider({}, join(root, 'imported'), codexDir);
+    expect(await provider.getCredentials()).toEqual({ type: 'api_key', apiKey: 'from-api-key' });
   });
 });
