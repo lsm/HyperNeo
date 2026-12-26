@@ -720,6 +720,21 @@ describe('claude-desktop adapter against the app session records', () => {
     expect(JSON.parse(readFileSync(path, 'utf8')).isArchived).toBe(false);
   });
 
+  test('offers no queue, stop or withdraw', () => {
+    const driver = adapter([]);
+    expect(driver.capabilities).toEqual([
+      'find',
+      'start',
+      'send',
+      'steer',
+      'status',
+      'turns',
+      'archive',
+      'unarchive',
+    ]);
+    expect([driver.queue, driver.stop, driver.withdraw]).toEqual([undefined, undefined, undefined]);
+  });
+
   test('unarchives through the app and leaves an open session alone', async () => {
     const driver = adapter([]);
     const ref = { adapter: driver.id, id: 'local_a1' };

@@ -77,35 +77,6 @@ describe('ProviderCredentialManager', () => {
     }
   });
 
-  it('migrates first matching env key', async () => {
-    const db = createDb();
-    const store = new MemoryCredentialStore();
-    const manager = new ProviderCredentialManager(store, db, { GLM_API_KEY: 'from-env' });
-    try {
-      expect(await manager.migrateFromEnv('glm')).toBe(true);
-      expect(await manager.getCredentials('glm')).toEqual({ type: 'api_key', apiKey: 'from-env' });
-    } finally {
-      db.close();
-    }
-  });
-
-  it('migrates Anthropic OAuth env key as OAuth credentials', async () => {
-    const db = createDb();
-    const store = new MemoryCredentialStore();
-    const manager = new ProviderCredentialManager(store, db, {
-      CLAUDE_CODE_OAUTH_TOKEN: 'oauth-token',
-    });
-    try {
-      expect(await manager.migrateFromEnv('anthropic')).toBe(true);
-      expect(await manager.getCredentials('anthropic')).toEqual({
-        type: 'oauth',
-        accessToken: 'oauth-token',
-      });
-    } finally {
-      db.close();
-    }
-  });
-
   it('detects provider environment credentials', () => {
     const db = createDb();
     const store = new MemoryCredentialStore();

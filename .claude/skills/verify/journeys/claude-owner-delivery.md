@@ -55,9 +55,8 @@ The daemon matrix uses synthetic Desktop peers; the native proof uses the instal
 receiver with a local model. Neither proves GUI approval/rendering, real providers
 or live delivery. Preserve the existing held-retry journey's one-relay fallback.
 
-Also run CLI probe and optional Desktop plugin compatibility contracts from `packages/daemon`:
-`bunx vitest run --config vitest.config.ts tests/unit/1-core/drivers/{claude-code-adapter,claude-desktop-mods-driver,claude-owner-delivery}.test.ts`
+Also run CLI probe contracts from `packages/daemon`:
+`bunx vitest run --config vitest.config.ts tests/unit/1-core/drivers/{claude-code-adapter,claude-owner-delivery}.test.ts`
 
 Its valid receiver fixture must provide a permission mode and receipt-bound
-transcript input. The separate missing-mode case must refuse without sending;
-plugin queue controls must continue to preserve confirmed native send/steer.
+transcript input. The separate missing-mode case must refuse without sending.

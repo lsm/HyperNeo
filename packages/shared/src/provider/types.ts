@@ -200,8 +200,6 @@ export interface ProviderContext {
   readonly sessionConfig?: ProviderSessionConfig;
 
   getSdkModelId(): string;
-
-  buildSdkOptions<T extends Record<string, unknown>>(baseOptions: T): Promise<T>;
 }
 
 export interface ProviderInfo {

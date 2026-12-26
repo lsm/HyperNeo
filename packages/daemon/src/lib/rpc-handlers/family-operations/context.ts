@@ -2,7 +2,6 @@ import type { NeoWorkerNameSource } from '../../neo/worker-name.ts';
 import type { NeoAttentionEvent } from '../../neo/attention/decide.ts';
 import type { NeoAttentionOutcome } from '../../neo/attention/tell.ts';
 import type { createClaudeInboxDriver } from '../../drivers/claude-inbox-driver.ts';
-import type { createClaudeDesktopModsDriver } from '../../drivers/claude-desktop-mods-driver.ts';
 import type { WorkExecutionPreparation } from '../../drivers/start-preparation.ts';
 import type { RPCHandlerDependencies } from '../index.ts';
 import type { SessionScheduler } from '../../scheduler/session-schedules.ts';
@@ -20,15 +19,12 @@ export interface FamilyOperationContext {
   readonly driverChecks?: DriverCheck[];
   readonly sessionScheduler: SessionScheduler;
   readonly startupTasks?: Promise<void>[];
-  readonly defaultNeoSession?: () => string | undefined;
   readonly desktopQueued?: (todoId: string, occupied: number) => Promise<void>;
-  readonly neoChanged?: () => void;
   readonly neoSessionLinkChanged?: (ref: WorkRef, state: RemoteControlState) => void;
   readonly ensureNeo?: () => Promise<string>;
   readonly neoPacks: () => readonly NeoPack[];
   readonly extensionAdapters?: (host: DaemonAdapterHost) => readonly WorkAdapter[];
   readonly claudeInbox?: ReturnType<typeof createClaudeInboxDriver>;
-  readonly claudeDesktopMods?: ReturnType<typeof createClaudeDesktopModsDriver>;
   readonly executionPreparations?: () => readonly {
     id: string;
     prepareExecution?: WorkExecutionPreparation;

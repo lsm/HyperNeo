@@ -10,7 +10,11 @@ import { latestOxapChoices } from '../../lib/oxap/oxap-tool-choices.ts';
 import { SkillRepository } from './skill-repository.ts';
 import { AppMcpServerRepository } from './app-mcp-server-repository.ts';
 import { McpEnablementRepository } from './mcp-enablement-repository.ts';
-import { captureToolPreferenceRow, type ToolPreferenceSnapshot } from './tool-preference-commit.ts';
+import {
+  captureToolPreferenceRow,
+  toolDefaultsStore,
+  type ToolPreferenceSnapshot,
+} from './tool-preference-commit.ts';
 import { pinnedSlotVetoes } from './session-tool-selection-migration.ts';
 import { scopeChainForSession } from '../../lib/mcp/resolve-mcp-servers.ts';
 import {
@@ -82,11 +86,11 @@ function capture(
   if (request.kind === 'mcp' && request.enabled === null) {
     const global = captureToolPreferenceRow(raw, { table: 'global_settings', id: 1 });
     const space = session.context.spaceId
-      ? captureToolPreferenceRow(raw, { table: 'spaces', id: session.context.spaceId })
+      ? captureToolPreferenceRow(raw, { table: 'extension_defaults', id: session.context.spaceId })
       : undefined;
     guards.push(global, ...(space ? [space] : []));
     const globalDefaults = storedDefaults(global.row?.settings);
-    const spaceDefaults = storedDefaults(space?.row?.config);
+    const spaceDefaults = storedDefaults(space?.row?.[toolDefaultsStore(space.key)?.column ?? '']);
     defaults = selectSessionToolDefaults(
       session,
       globalDefaults,

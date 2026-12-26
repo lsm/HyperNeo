@@ -7,12 +7,13 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { ChangeRecorder, defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
 import type { ReactiveDatabase } from '../reactive-database.ts';
-import { schemaTableExists } from '../schema/extensions.ts';
+import { extensionToolDefaults } from '../schema/extensions.ts';
 import { McpEnablementRepository } from './mcp-enablement-repository.ts';
 import {
   captureToolPreferenceRow,
   commitToolPreferenceRows,
   commitToolDefaultUpdate,
+  toolDefaultsStore,
 } from './tool-preference-commit.ts';
 import { projectLegacyToolDefaultUpdate } from '../../lib/tools/legacy-tool-preferences.ts';
 import { projectLegacySessionToolSelection } from '../../lib/tools/session-tool-choice.ts';
@@ -60,14 +61,17 @@ function capture(db: Database, request: ToolDefaultTransition) {
     overrides: new McpEnablementRepository(db, changes),
   };
   const global = captureToolPreferenceRow(db, { table: 'global_settings', id: 1 });
+  const extension = extensionToolDefaults();
   const targets = request.spaceId
-    ? [captureToolPreferenceRow(db, { table: 'spaces', id: request.spaceId })]
+    ? [captureToolPreferenceRow(db, { table: 'extension_defaults', id: request.spaceId })]
     : [
         global,
-        ...(schemaTableExists(db, 'spaces')
-          ? (db.prepare('SELECT id FROM spaces ORDER BY updated_at DESC').all() as { id: string }[])
+        ...(extension
+          ? (db.prepare(`SELECT id FROM ${extension.table} ORDER BY updated_at DESC`).all() as {
+              id: string;
+            }[])
           : []
-        ).map((space) => captureToolPreferenceRow(db, { table: 'spaces', id: space.id })),
+        ).map(({ id }) => captureToolPreferenceRow(db, { table: 'extension_defaults', id })),
       ];
   const sources =
     request.spaceId && request.edits.some((edit) => edit.selected === null)
@@ -75,10 +79,9 @@ function capture(db: Database, request: ToolDefaultTransition) {
       : targets;
   const defaults = new Map<string | number, SessionToolSelection | undefined>();
   for (const target of sources) {
-    if (!target.row) return { reason: { ok: false, reason: 'default_target_not_found' } };
-    const config = JSON.parse(
-      String(target.row[target.key.table === 'spaces' ? 'config' : 'settings'] ?? '{}')
-    );
+    const store = toolDefaultsStore(target.key);
+    if (!target.row || !store) return { reason: { ok: false, reason: 'default_target_not_found' } };
+    const config = JSON.parse(String(target.row[store.column] ?? '{}'));
     if (!config || typeof config !== 'object' || Array.isArray(config))
       throw new Error('Tool defaults must contain a JSON object');
     if (
@@ -168,7 +171,7 @@ function commit(
         overrides: [],
       });
     for (const target of prepared.targets) {
-      const spaceId = target.key.table === 'spaces' ? target.key.id : undefined;
+      const spaceId = target.key.table === 'extension_defaults' ? target.key.id : undefined;
       const session = {
         id: `defaults:${spaceId ?? 'global'}`,
         context: spaceId ? { spaceId } : {},
@@ -206,7 +209,7 @@ function commit(
       if (isDeepStrictEqual(projection.selection, baseline)) continue;
       if (commitToolDefaultUpdate(db, target, [], projection.selection, () => true) !== 'won')
         return false;
-      prepared.local.notifyChange(target.key.table);
+      prepared.local.notifyChange(toolDefaultsStore(target.key)!.table);
     }
     return true;
   });
