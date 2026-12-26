@@ -175,6 +175,14 @@ describe('HyperNeo todo reply attribution', () => {
     expect((await settle())?.report).toBe('Agent: Own final report');
   });
 
+  test('a compaction summary earlier in the session does not hide a later reply', async () => {
+    put('compaction-summary', 'user', 'This session is being continued', null);
+    db.prepare("UPDATE sdk_messages SET is_synthetic=1 WHERE id='compaction-summary'").run();
+    put('report', 'assistant', 'Own final report', null);
+    put('terminal', 'result', '', 20);
+    expect((await settle())?.report).toBe('Agent: Own final report');
+  });
+
   test('inputs acknowledged at the same terminal watermark share its verified reply', async () => {
     put('mid-turn', 'user', 'Consumed with the todo', 10);
     put('report', 'assistant', 'Shared turn report', null);
