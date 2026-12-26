@@ -140,7 +140,7 @@
     "io": 2
   },
   "packages/daemon/src/lib/external-events/github/github-repository.ts": {
-    "db": 20
+    "db": 4
   },
   "packages/daemon/src/lib/external-events/session-external-event-store.ts": {
     "db": 10
@@ -638,6 +638,9 @@
   },
   "packages/space/src/external-events/external-event-store.ts": {
     "db": 48
+  },
+  "packages/space/src/github/webhooks/webhook-repo-store.ts": {
+    "db": 16
   },
   "packages/space/src/goals/automation-schedule-sync.ts": {
     "db": 2

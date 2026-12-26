@@ -1,3 +1,7 @@
+import {
+  markWebhookReceived,
+  updateWebhookStatus,
+} from '../../../../../space/src/github/webhooks/webhook-repo-store';
 import { clearGitHubWebhookRegistration } from '../../../../src/storage/repositories/github-webhook-clear-persist';
 import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
 import { setupSpaceGitHubHandlers } from '../../../../../space/src/rpc/space-github-handlers';
@@ -148,7 +152,7 @@ describe('GitHubEventExtension health snapshot (space.github.health)', () => {
       webhookActive: true,
       webhookLastCheckedAt: 1_700_000_002_000,
     });
-    extension.repo.markWebhookReceived(repoA.id);
+    markWebhookReceived(extension.db, repoA.id);
     extension.repo.upsertWatchedRepo({
       spaceId: 'space-1',
       owner: 'acme',
@@ -558,7 +562,7 @@ describe('GitHubEventExtension health snapshot (space.github.health)', () => {
       repo: 'widgets',
       webhookEnabled: true,
     });
-    extension.repo.markWebhookReceived(repo.id);
+    markWebhookReceived(extension.db, repo.id);
     extension.repo.upsertWatchedRepo({
       spaceId: 'space-1',
       owner: 'acme',
@@ -1108,14 +1112,14 @@ describe('GitHubEventExtension health snapshot (space.github.health)', () => {
       repo: 'widgets',
       webhookEnabled: true,
     });
-    extension.repo.updateWebhookStatus(repo.id, {
+    updateWebhookStatus(extension.db, repo.id, {
       active: true,
       lastError: 'webhook update uncertain: timeout',
     });
     expect(extension.repo.getWatchedRepoById(repo.id)?.webhookLastError).toContain(
       'update uncertain'
     );
-    extension.repo.markWebhookReceived(repo.id);
+    markWebhookReceived(extension.db, repo.id);
     expect(extension.repo.getWatchedRepoById(repo.id)?.webhookLastError).toBeNull();
   });
 
@@ -1130,8 +1134,8 @@ describe('GitHubEventExtension health snapshot (space.github.health)', () => {
       repo: 'widgets',
       webhookEnabled: true,
     });
-    extension.repo.updateWebhookStatus(repo.id, { active: false, lastError: 'missing events' });
-    extension.repo.markWebhookReceived(repo.id);
+    updateWebhookStatus(extension.db, repo.id, { active: false, lastError: 'missing events' });
+    markWebhookReceived(extension.db, repo.id);
     expect(extension.repo.getWatchedRepoById(repo.id)?.webhookLastError).toBe('missing events');
   });
 
@@ -1146,7 +1150,7 @@ describe('GitHubEventExtension health snapshot (space.github.health)', () => {
       repo: 'widgets',
       webhookEnabled: true,
     });
-    extension.repo.markWebhookReceived(repo.id);
+    markWebhookReceived(extension.db, repo.id);
     expect(extension.repo.getWatchedRepoById(repo.id)?.lastWebhookAt).not.toBeNull();
     clearGitHubWebhookRegistration(db, repo.id);
     expect(extension.repo.getWatchedRepoById(repo.id)?.lastWebhookAt).toBeNull();
@@ -1511,7 +1515,7 @@ describe('GitHubEventExtension health snapshot (space.github.health)', () => {
       webhookEnabled: true,
       webhookSecret: 'old-secret',
     });
-    extension.repo.markWebhookReceived(repo.id);
+    markWebhookReceived(extension.db, repo.id);
     expect(extension.repo.getWatchedRepoById(repo.id)?.lastWebhookAt).not.toBeNull();
     try {
       const clientHub = await setupHub(extension, new HealthConfigStore());
@@ -1839,12 +1843,12 @@ describe('GitHubEventExtension health snapshot (space.github.health)', () => {
       repo: 'widgets',
       webhookEnabled: true,
     });
-    extension.repo.updateWebhookStatus(repo.id, {
+    updateWebhookStatus(extension.db, repo.id, {
       lastCheckedAt: Date.now(),
       lastError: 'check timed out',
     });
     expect(extension.repo.getWatchedRepoById(repo.id)?.webhookLastError).toBe('check timed out');
-    extension.repo.markWebhookReceived(repo.id);
+    markWebhookReceived(extension.db, repo.id);
     expect(extension.repo.getWatchedRepoById(repo.id)?.webhookLastError).toBeNull();
     await extension.stop();
   });
@@ -1888,12 +1892,12 @@ describe('GitHubEventExtension health snapshot (space.github.health)', () => {
       repo: 'widgets',
       webhookEnabled: true,
     });
-    extension.repo.updateWebhookStatus(repo.id, {
+    updateWebhookStatus(extension.db, repo.id, {
       active: false,
       lastCheckedAt: Date.now(),
       lastError: 'GitHub webhook is missing required events',
     });
-    extension.repo.markWebhookReceived(repo.id);
+    markWebhookReceived(extension.db, repo.id);
     expect(extension.repo.getWatchedRepoById(repo.id)?.webhookLastError).toBe(
       'GitHub webhook is missing required events'
     );
