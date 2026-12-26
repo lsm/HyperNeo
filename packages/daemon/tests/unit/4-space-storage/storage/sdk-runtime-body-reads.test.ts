@@ -10,7 +10,7 @@ import {
 } from '../../../../src/storage/repositories/hyperneo-work-detail-read';
 import { verifyPromptContent } from '../../../../src/lib/agent/message-delivery-outbox';
 import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository';
-import { ensureTaskMessageRows } from '../../../../src/storage/schema/task-message-rows';
+import { ensureTaskMessageRows } from '../../../../../space/src/storage/schema/task-message-rows';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { runScopedQuery } from '../../../../../space/src/db-query/scoped-query';

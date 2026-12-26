@@ -11,8 +11,8 @@ env -i HOME="$RUN/home" PATH="$PATH" TMPDIR="$RUN" NODE_ENV=test \
 ```
 
 `$RUN/evidence/bun-daemon-boot.json` must show `pass: true`, `spaceTables: 0`
-and `noMissingTables: true`. The probe builds the Space table list from
-`SPACE_SCHEMA.baseline` plus `SPACE_SCHEMA.tables`, drives session, message and live-query reads, then
+and `noMissingTables: true`. The probe takes the Space tables to be
+those a fresh database gains when `SPACE_SCHEMA` is registered, drives session, message and live-query reads, then
 stops the daemon. `bun-daemon-boot-probe.test.ts` runs this in CI.
 
 For a database that already has Space tables, run

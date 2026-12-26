@@ -27,4 +27,7 @@ migrations up to 607 leave behind, one SQL statement per array element, ordered 
 indexes, views, triggers. They omit `migration_markers` (the runner creates it) and FTS
 shadow tables. `createTables` adds the rest at every start, as before.
 
+The daemon baseline leaves out `task_message_rows`, its index and its triggers: Space's
+schema extension creates them. A v0.77.0 database keeps the ones it has.
+
 Migrations up to 607 are deleted. Number new ones from 608.

@@ -6,6 +6,9 @@ export function runMigration418(db: Database): void {
     seq INTEGER PRIMARY KEY,
     sdk_message TEXT NOT NULL
   )`);
+  db.exec(`CREATE TABLE IF NOT EXISTS sdk_message_body_copy_active (
+    singleton INTEGER PRIMARY KEY DEFAULT 1 CHECK(singleton=1)
+  )`);
   db.exec(`CREATE TRIGGER IF NOT EXISTS sdk_message_bodies_ad AFTER DELETE ON sdk_messages
     BEGIN DELETE FROM sdk_message_bodies WHERE seq=old.rowid; END`);
 }
