@@ -3,10 +3,8 @@ import type { SDKUserMessage } from '@hyperneo/shared/sdk';
 import type { ExternalEventEssenceEntry } from '../../../daemon/src/lib/external-events/deferred-event-digest.ts';
 import { essenceEntryFromExternalEvent } from '../../../daemon/src/lib/external-events/event-essence-entry.ts';
 import type { ExternalEventRecord } from '../../../daemon/src/lib/external-events/types.ts';
-import {
-  buildImmediateEventMessageUuid,
-  isQueuedExternalEventExpired,
-} from '../../../daemon/src/lib/external-events/event-delivery-rules.ts';
+import { buildImmediateEventMessageUuid } from '../../../daemon/src/lib/external-events/event-delivery-rules.ts';
+import { isQueuedExternalEventExpired } from '../external-events/admission-gates.ts';
 import { PENDING_DIGEST_UUID_PREFIX } from '../../../daemon/src/lib/messaging/pending-digest.ts';
 import {
   type RenderPendingDigestCtx,

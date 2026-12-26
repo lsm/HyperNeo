@@ -6,7 +6,7 @@ import { SPACE_SCHEMA } from '../packages/space/src/storage/schema/space-schema'
 import { registerSchemaExtension } from '../packages/daemon/src/storage/schema/extensions';
 import { createTables, runMigrations } from '../packages/daemon/src/storage/schema/index';
 import { Database } from '../packages/daemon/src/storage/sqlite-compat';
-import { spaceTables } from './check-space-use';
+import { allowed, spaceTables } from './check-space-use';
 
 const roots: string[] = [];
 afterEach(() => {
@@ -18,6 +18,40 @@ const fresh = 'packages/daemon/src/new.ts';
 const importsSpace = "import type { A } from '../../space/src/a.ts';";
 const namesTable = "db.prepare('SELECT id FROM space_tasks');";
 
+function allowedStubs(): [string, string][] {
+  const files = new Map<string, string[]>();
+  for (const entry of allowed) {
+    const [file, name] = entry.split(' ');
+    files.set(file, [...(files.get(file) ?? []), name]);
+  }
+  return [...files].flatMap(([file, names], index): [string, string][] => {
+    const classes = new Map<string, string[]>();
+    const functions = names.filter((name) => !name.includes('.'));
+    for (const [owner, member] of names.filter((n) => n.includes('.')).map((n) => n.split('.'))) {
+      classes.set(owner, [...(classes.get(owner) ?? []), member]);
+    }
+    const declared = [
+      ...functions.map((name) => `export function ${name}() {}`),
+      ...[...classes].map(
+        ([owner, members]) =>
+          `export class ${owner} { ${members.map((m) => `${m}() {}`).join(' ')} }\nnew ${owner}();`
+      ),
+    ];
+    const used = [
+      ...functions.map((name) => `${name}();`),
+      ...[...classes].flatMap(([owner, members]) => members.map((m) => `new ${owner}().${m}();`)),
+    ];
+    const from = file.replace('packages/', '../../');
+    return [
+      [file, declared.join('\n')],
+      [
+        `packages/space/src/allowed-${index}.ts`,
+        `import { ${[...functions, ...classes.keys()].join(', ')} } from '${from}';\n${used.join('\n')}`,
+      ],
+    ];
+  });
+}
+
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'space-use-'));
   roots.push(root);
@@ -27,6 +61,7 @@ function fixture() {
     writeFileSync(file, text);
   };
   put(loader, "await import('../../../space/src/daemon-module.ts');");
+  for (const [path, text] of allowedStubs()) put(path, text);
   const run = () => {
     const result = Bun.spawnSync(
       [process.execPath, join(import.meta.dir, 'check-space-use.ts'), root],
@@ -34,7 +69,8 @@ function fixture() {
     );
     return { code: result.exitCode, output: result.stdout.toString() + result.stderr.toString() };
   };
-  return { put, run };
+  const remove = (path: string) => rmSync(join(root, path));
+  return { put, remove, run };
 }
 
 test('the loader passes', () => {
@@ -110,4 +146,62 @@ test('every table only Space creates is checked for', () => {
   const added = tables().filter((name) => !daemon.includes(name));
   expect(added).toContain('space_tasks');
   expect(added.filter((name) => !/_fts_/.test(name) && !spaceTables.includes(name))).toEqual([]);
+});
+
+const helper = 'packages/daemon/src/helper.ts';
+const spaceUser = 'packages/space/src/user.ts';
+const daemonHelper = `export function shared() {}
+export class Door {
+  open() {}
+  private shut() {}
+}`;
+const usesBoth = `import { Door, shared } from '../../daemon/src/helper.ts';
+shared();
+new Door().open();`;
+
+test('a daemon export and method only Space uses fail', () => {
+  const f = fixture();
+  f.put(helper, daemonHelper);
+  f.put(spaceUser, usesBoth);
+  const result = f.run();
+  for (const name of ['shared', 'Door', 'Door.open']) {
+    expect(result.output).toContain(`${helper} ${name} is used only by packages/space`);
+  }
+  expect(result.code).toBe(1);
+});
+
+test('a daemon export the daemon also uses passes, and tests do not count as use', () => {
+  const f = fixture();
+  f.put(helper, daemonHelper);
+  f.put(spaceUser, usesBoth);
+  f.put('packages/daemon/src/own.ts', usesBoth.replace('../../daemon/src/', './'));
+  expect(f.run().code).toBe(0);
+  f.put('packages/daemon/src/own.ts', '');
+  f.put('packages/daemon/tests/own.test.ts', usesBoth.replace('../../daemon/src/', '../src/'));
+  expect(f.run().code).toBe(1);
+});
+
+test('an allowed export the daemon now uses must leave the list', () => {
+  const f = fixture();
+  f.put(fresh, "import { asRecord } from './lib/record.ts';\nasRecord();");
+  const result = f.run();
+  expect(result.output).toContain('asRecord is allowed but not Space-only');
+  expect(result.code).toBe(1);
+});
+
+test('an allowed export whose file is gone must leave the list', () => {
+  const f = fixture();
+  f.remove('packages/daemon/src/lib/record.ts');
+  const result = f.run();
+  expect(result.output).toContain('asRecord is allowed but not Space-only');
+  expect(result.code).toBe(1);
+});
+
+test.each(['packages/web/vite.config.ts', 'scripts/probe.ts'])('a use in %s counts', (path) => {
+  const f = fixture();
+  f.put(helper, daemonHelper);
+  f.put(spaceUser, usesBoth);
+  const from = path.startsWith('scripts') ? '../packages/daemon/src/' : '../daemon/src/';
+  f.put(path, usesBoth.replace('../../daemon/src/', from));
+  expect(f.run().code).toBe(0);
 });
