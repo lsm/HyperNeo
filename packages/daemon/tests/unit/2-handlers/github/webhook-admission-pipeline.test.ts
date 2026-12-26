@@ -8,7 +8,7 @@ import {
   type WebhookAdmissionCtx,
   type WebhookAdmissionDeps,
   type WebhookPrResolution,
-} from '../../../../src/lib/external-events/github/webhook-admission-pipeline';
+} from '../../../../../space/src/github/webhooks/webhook-admission-pipeline';
 
 function watched(
   overrides: {

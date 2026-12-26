@@ -51,6 +51,7 @@ describe('CLI server routes', () => {
           HOME: join(root, 'home'),
           TMPDIR: process.env.TMPDIR,
           NODE_ENV: 'test',
+          HYPERNEO_SPACE: 'on',
           HYPERNEO_DATA_DIR: join(root, 'data'),
           DB_PATH: join(root, 'data', 'daemon.db'),
         },

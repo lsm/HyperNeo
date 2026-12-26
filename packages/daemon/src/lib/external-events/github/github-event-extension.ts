@@ -67,7 +67,7 @@ import {
   GitHubApiError,
   gitHubPollingHeaders,
 } from './github-api.ts';
-import { GitHubWebhooks } from './github-webhooks.ts';
+import type { GitHubDelivery, GitHubDeliveryHost } from './github-delivery.ts';
 
 const log = new Logger('github-event-extension');
 const DEFAULT_POLL_INTERVAL_MS = 120_000;
@@ -99,7 +99,7 @@ interface GitHubEventExtensionOptions {
   getPollIntervalMs?: () => number | undefined;
   fetchImpl?: typeof fetch;
   credentialStore?: CredentialStore;
-  autoReconcileWebhooks?: boolean;
+  delivery?: (host: GitHubDeliveryHost) => GitHubDelivery | undefined;
   sessionWatchRepos?: () => WatchedRepoName[] | Promise<WatchedRepoName[]>;
   reportPollingHealth?: (
     repos: GitHubWatchedRepo[],
@@ -235,8 +235,8 @@ export interface GitHubHealthSnapshot {
 
 export class GitHubEventExtension implements HttpExternalEventExtension {
   readonly sourceId = 'github';
-  readonly routes: GitHubWebhooks['routes'];
-  readonly webhooks: GitHubWebhooks;
+  readonly routes: GitHubDelivery['routes'];
+  private readonly delivery?: GitHubDelivery;
 
   readonly repo: GitHubEventExtensionRepository;
   private context?: ExternalEventExtensionContext;
@@ -271,30 +271,28 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
     this.repo = new GitHubEventExtensionRepository(db);
     this.eventStore = options.spaceEvents ?? null;
     this.credentialStore = options.credentialStore;
-    this.webhooks = new GitHubWebhooks(
-      {
-        sourceId: this.sourceId,
-        repo: this.repo,
-        eventStore: this.eventStore,
-        context: () => this.context,
-        fetchImpl: () => this.options.fetchImpl ?? fetch,
-        githubFetch: (path, init) => this.githubFetch(path, init),
-        resolveToken: () => this.resolveToken(),
-        rateLimitedUntil: () => this.rateLimitedUntil,
-        loginSnapshot: () => this.loginSnapshot(),
-        publishEvent: (spaceId, event, context, tokenLogin) =>
-          this.publishEvent(spaceId, event, context, tokenLogin),
-      },
-      options.autoReconcileWebhooks
-    );
-    this.routes = this.webhooks.routes;
+    this.delivery = options.delivery?.({
+      sourceId: this.sourceId,
+      repo: this.repo,
+      eventStore: this.eventStore,
+      context: () => this.context,
+      fetchImpl: () => this.options.fetchImpl ?? fetch,
+      githubFetch: (path, init) => this.githubFetch(path, init),
+      resolveToken: () => this.resolveToken(),
+      rateLimitedUntil: () => this.rateLimitedUntil,
+      loginSnapshot: () => this.loginSnapshot(),
+      publishEvent: (spaceId, event, context, tokenLogin) =>
+        this.publishEvent(spaceId, event, context, tokenLogin),
+      deliveryEnabled: () => this.isWebhookDeliveryEnabled(),
+    });
+    this.routes = this.delivery?.routes ?? [];
   }
 
   async start(context: ExternalEventExtensionContext): Promise<void> {
     this.context = context;
     this.stopped = false;
     await this.reconcileSessionWatches();
-    this.webhooks.start();
+    this.delivery?.start();
     if (!(await this.isPollingGloballyEnabled()) || this.getPollIntervalMs() <= 0) return;
     this.scheduleNextPoll();
   }
@@ -303,9 +301,9 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
     this.stopped = true;
     if (this.pollTimer) clearTimeout(this.pollTimer);
     this.pollTimer = null;
-    const webhooksStopped = this.webhooks.stop();
+    const deliveryStopped = this.delivery?.stop();
     await this.activePollCycle;
-    await webhooksStopped;
+    await deliveryStopped;
     if (this.selfEchoLoginRefresh) await this.selfEchoLoginRefresh;
   }
 
@@ -418,6 +416,12 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
       );
       await this.options.reportPollingHealth?.(eligible, reached, Date.now());
     }
+  }
+
+  private async isWebhookDeliveryEnabled(): Promise<boolean> {
+    if (!this.context) return false;
+    const global = await this.context.config.getGlobalConfig(this.sourceId);
+    return global.globallyEnabled && global.capabilities.webhooks !== false;
   }
 
   private async isPollingGloballyEnabled(): Promise<boolean> {
@@ -862,7 +866,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
     let currentCredentialFingerprint = credentialFingerprint(await this.resolveToken());
     const token = await this.resolveTokenStatus(options.lightweight === true);
     const globallyEnabled = await this.isPollingGloballyEnabled();
-    const webhookDeliveryEnabled = await this.webhooks.isWebhookDeliveryEnabled();
+    const webhookDeliveryEnabled = await this.isWebhookDeliveryEnabled();
     const intervalMs = this.getPollIntervalMs();
     for (
       let attempt = 0;

@@ -10,6 +10,10 @@ import type { BuiltinCommandSkill } from '../builtins.ts';
 import type { BridgeMapping } from '../client-event-bridge.ts';
 import type { ExternalEventPublisher } from '../external-events/external-event-service.ts';
 import type { ExternalEventReads } from '../external-events/types.ts';
+import type {
+  GitHubDelivery,
+  GitHubDeliveryHost,
+} from '../external-events/github/github-delivery.ts';
 import type { DaemonInternalEventMap, InternalEventBus } from '../internal-event-bus.ts';
 import type { MailboxDeliveryDeps } from '../mailbox/delivery.ts';
 import type { SessionReportHandler } from '../messaging/message-send.ts';
@@ -135,6 +139,7 @@ export interface DaemonExtension {
   logs?: ExtensionLogs;
   externalEvents?: ExtensionExternalEvents;
   captureMailboxAdmission?: MailboxDeliveryDeps['captureAdmission'];
+  githubDelivery?(host: GitHubDeliveryHost): GitHubDelivery;
   setup?(deps: RPCHandlerDependencies, core: ExtensionCoreCalls): Promise<SessionHooks>;
   operations?(context: FamilyOperationContext): readonly OperationDefinition[];
   connect?(operations: readonly OperationDefinition[]): void;
@@ -200,6 +205,10 @@ export class DaemonExtensions {
     }
     return undefined;
   };
+
+  githubDelivery(host: GitHubDeliveryHost): GitHubDelivery | undefined {
+    return this.loaded.find((extension) => extension.githubDelivery)?.githubDelivery?.(host);
+  }
 
   captureLog(event: StructuredLogEvent): void {
     for (const extension of this.loaded) extension.logs?.capture(event);
