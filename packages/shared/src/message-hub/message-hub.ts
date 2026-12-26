@@ -397,6 +397,7 @@ export class MessageHub {
     }
 
     const context: CallContext = {
+      receivedAtMs: started,
       messageId: message.id,
       sessionId: message.sessionId,
       method: message.method,
@@ -416,6 +417,7 @@ export class MessageHub {
         requestId: message.id,
       });
       resultMsg._transportName = message._transportName;
+      context.onSending?.();
       await this.sendResponseToClient(resultMsg, clientId);
       reply = result;
     } catch (error) {
@@ -433,6 +435,7 @@ export class MessageHub {
         requestId: message.id,
       });
       errorMsg._transportName = message._transportName;
+      context.onSending?.();
       await this.sendResponseToClient(errorMsg, clientId);
     } finally {
       context.onReply?.(performance.now() - started, reply);

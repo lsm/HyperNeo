@@ -824,7 +824,7 @@ For proposals without todos, check [matter title reads](journeys/matter-title-re
 
 For proposal buttons before a matter exists, follow [standalone cards in chat](journeys/standalone-chat.md).
 
-For per-call server times, check [card answer logs](journeys/card-answer-logs.md).
+For per-call server times, check [card answer logs](journeys/card-answer-logs.md) and [stage attribution](journeys/card-answer-stages.md).
 For a card answered during a snapshot, check [wake reads](journeys/card-answer-wakes.md).
 
 For a card answered during a todo sweep, check [concurrent answers](journeys/card-answer-sweep.md).
