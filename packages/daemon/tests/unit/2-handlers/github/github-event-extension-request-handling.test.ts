@@ -216,7 +216,7 @@ describe('GitHub polling request content', () => {
 });
 
 describe.each(SITES)('GitHub polling failure handling at %s', (site) => {
-  test.each([
+  test.each<[string, unknown, string]>([
     ['an Error', new Error('socket hang up'), 'socket hang up'],
     ['a non-Error', 'boom', 'network request failed'],
   ])('records %s thrown by the request', async (_label, thrown, message) => {
@@ -243,7 +243,7 @@ describe.each(SITES)('GitHub polling failure handling at %s', (site) => {
     expect(result.partial ?? result.error).toBe(emptyBodyLabel[site]);
   });
 
-  test.each([
+  test.each<[string, Reply, number]>([
     ['429 with quota left', { status: 429 }, 60],
     ['403 secondary limit text', { status: 403, text: 'secondary rate limit' }, 60],
     ['403 with Retry-After', { status: 403, headers: { 'Retry-After': '120' } }, 120],
@@ -278,7 +278,7 @@ describe.each(SITES)('GitHub polling failure handling at %s', (site) => {
 });
 
 describe('GitHub polling differences between endpoints', () => {
-  test.each([
+  test.each<[string, string[], number, boolean]>([
     ['reviewComments', ALL, 0, true],
     ['checks7', [...through('checks7'), PAGE_2, ...ALL.slice(through('checks7').length)], 0, true],
     ['detail7', through('detail7'), 0, false],
@@ -322,7 +322,9 @@ describe('GitHub polling differences between endpoints', () => {
     expect(changed.backoffSeconds).toBe(60);
   });
 
-  test.each([
+  test.each<
+    [string, (cursor: PollCursor) => string | undefined, string | undefined, string | undefined]
+  >([
     ['comments', (cursor: PollCursor) => cursor.etags?.issue_comments, 'old', 'new'],
     [
       'checks7',
@@ -354,7 +356,7 @@ describe('GitHub polling differences between endpoints', () => {
     }
   );
 
-  test.each([
+  test.each<[string, Reply]>([
     ['throws', { throws: new Error('down') }],
     ['fails', { status: 500, text: 'down' }],
     ['is rate limited', { status: 429 }],
