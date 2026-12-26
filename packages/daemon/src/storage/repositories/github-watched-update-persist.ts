@@ -6,6 +6,10 @@ import type {
 import { gitHubWatchedTableForId } from './github-scope.ts';
 type Params = Parameters<GitHubEventExtensionRepository['upsertWatchedRepo']>[0];
 
+function flag(next: boolean | undefined, current: boolean): number {
+  return (next === undefined ? current : next) ? 1 : 0;
+}
+
 export function persistGitHubWatchedRepoUpdate(
   db: Database,
   params: Params,
@@ -14,6 +18,7 @@ export function persistGitHubWatchedRepoUpdate(
 ): void {
   const table = gitHubWatchedTableForId(db, existing.id);
   if (!table) return;
+  const active = params.webhookActive === undefined ? existing.webhookActive : params.webhookActive;
   db.prepare(
     `UPDATE ${table}
 						 SET enabled = ?, webhook_enabled = ?, polling_enabled = ?, webhook_secret = COALESCE(?, webhook_secret),
@@ -22,42 +27,14 @@ export function persistGitHubWatchedRepoUpdate(
 						     webhook_last_error = ?, webhook_configured_at = COALESCE(?, webhook_configured_at), updated_at = ?
 						 WHERE id = ?`
   ).run(
-    params.enabled === undefined ? (existing.enabled ? 1 : 0) : params.enabled ? 1 : 0,
-    params.webhookEnabled === undefined
-      ? existing.webhookEnabled
-        ? 1
-        : 0
-      : params.webhookEnabled
-        ? 1
-        : 0,
-    params.pollingEnabled === undefined
-      ? existing.pollingEnabled
-        ? 1
-        : 0
-      : params.pollingEnabled
-        ? 1
-        : 0,
+    flag(params.enabled, existing.enabled),
+    flag(params.webhookEnabled, existing.webhookEnabled),
+    flag(params.pollingEnabled, existing.pollingEnabled),
     params.webhookSecret ?? null,
     params.webhookRemoteId ?? null,
     params.webhookUrl ?? null,
-    params.webhookAutoRegistered === undefined
-      ? existing.webhookAutoRegistered
-        ? 1
-        : 0
-      : params.webhookAutoRegistered
-        ? 1
-        : 0,
-    params.webhookActive === undefined
-      ? existing.webhookActive === null
-        ? null
-        : existing.webhookActive
-          ? 1
-          : 0
-      : params.webhookActive === null
-        ? null
-        : params.webhookActive
-          ? 1
-          : 0,
+    flag(params.webhookAutoRegistered, existing.webhookAutoRegistered),
+    active === null ? null : active ? 1 : 0,
     params.webhookLastCheckedAt ?? null,
     params.webhookLastError === undefined ? existing.webhookLastError : params.webhookLastError,
     params.webhookConfiguredAt ?? null,
