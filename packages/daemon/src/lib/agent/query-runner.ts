@@ -2054,6 +2054,8 @@ export class QueryRunner {
             `(attempt ${retryAttempt + 1}/${maxProviderRetries})…`,
           backoffMs: delayMs,
           snapshotRequeueLabel: `provider error retry (attempt ${retryAttempt + 1}/${maxProviderRetries})`,
+          guardAfterExit: true,
+          restartQueue: true,
         });
       }
 

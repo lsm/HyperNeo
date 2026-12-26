@@ -4277,6 +4277,66 @@ describe('QueryRunner', () => {
     });
   });
 
+  describe('provider backoff retry prompt', () => {
+    let savedApiKey: string | undefined;
+    let savedBaseDelay: string | undefined;
+
+    beforeEach(() => {
+      savedApiKey = process.env.ANTHROPIC_API_KEY;
+      savedBaseDelay = process.env.HYPERNEO_PROVIDER_RETRY_BASE_DELAY_MS;
+      process.env.ANTHROPIC_API_KEY = 'sk-test-key';
+      process.env.HYPERNEO_PROVIDER_RETRY_BASE_DELAY_MS = '0';
+      mockSession.workspacePath = tmpdir();
+    });
+
+    afterEach(() => {
+      if (savedApiKey === undefined) delete process.env.ANTHROPIC_API_KEY;
+      else process.env.ANTHROPIC_API_KEY = savedApiKey;
+      if (savedBaseDelay === undefined) delete process.env.HYPERNEO_PROVIDER_RETRY_BASE_DELAY_MS;
+      else process.env.HYPERNEO_PROVIDER_RETRY_BASE_DELAY_MS = savedBaseDelay;
+    });
+
+    it('delivers the re-enqueued prompt to the retry, not to the read the failed query left open', async () => {
+      const realQueue = new MessageQueue();
+      realQueue.start();
+      runner = createRunner({ messageQueue: realQueue });
+      const abandoned = runner
+        .createMessageGeneratorWrapper(1, undefined, undefined, () => false)
+        .next();
+      let delivered: unknown = 'nothing';
+      buildSpy.mockImplementationOnce(async () => {
+        throw new Error('503 Service Unavailable');
+      });
+      buildSpy.mockImplementationOnce(async () => {
+        const read = await Promise.race([
+          realQueue.messageGenerator('test-session').next(),
+          new Promise<undefined>((resolve) => setTimeout(resolve, 200)),
+        ]);
+        delivered = read?.value?.message.uuid ?? 'nothing';
+        throw new Error('end of retry');
+      });
+      const runnerPrivate = runner as unknown as {
+        _lastConsumedUserMessage: { uuid: string; content: unknown[] };
+        runQuery: (
+          queryGeneration: number,
+          retryAttempt: number,
+          recoveryState: { rateLimitCooldownScheduled: boolean }
+        ) => Promise<void>;
+      };
+      runnerPrivate._lastConsumedUserMessage = {
+        uuid: 'consumed-uuid',
+        content: [{ type: 'text', text: 'C' }],
+      };
+      queryGeneration = 1;
+
+      await runnerPrivate.runQuery(1, 0, { rateLimitCooldownScheduled: false });
+
+      expect(delivered).toBe('consumed-uuid');
+      expect((await abandoned).done).toBe(true);
+      realQueue.stop();
+    });
+  });
+
   describe('rate-limit handoff suppression contract', () => {
     let savedApiKey: string | undefined;
 
@@ -5422,6 +5482,7 @@ describe('QueryRunner', () => {
         'display',
         'query.close',
         'exit.reset',
+        'queue.start',
         'enqueue:pm1',
         'build#2',
         'queue.clear',
@@ -5459,6 +5520,7 @@ describe('QueryRunner', () => {
         'display',
         'query.close',
         'exit.reset',
+        'queue.start',
         'build#2',
         'queue.clear',
         'terminal.begin',
