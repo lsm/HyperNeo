@@ -8,13 +8,13 @@ import type { FamilyOperationContext } from './context.ts';
 export function registerSessionOperations(context: FamilyOperationContext): OperationDefinition[] {
   const hooks = context.deps.extensions.sessions;
   const getSession = (sessionId: string) => context.deps.db.getSession(sessionId);
-  const sessionSpaceId = (session: Session) => hooks.sessionSpaceId?.(session);
+  const sessionScopeId = (session: Session) => hooks.sessionScopeId?.(session);
   const getLiveSession = (sessionId: string) =>
     hooks.liveSession?.(sessionId) ?? context.deps.sessionManager.getCachedSession(sessionId);
   const moveSession = createSetSessionParentOperation({
     getSession,
     listChildren: (sessionId) => context.deps.db.listChildSessions(sessionId),
-    sessionSpaceId: (session) => sessionSpaceId(session) ?? session.context?.spaceId,
+    sessionScopeId: (session) => sessionScopeId(session) ?? session.context?.spaceId,
     setParent: async (sessionId, parentId) => {
       const current = context.deps.db.getSession(sessionId);
       if (current)

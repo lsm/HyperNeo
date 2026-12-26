@@ -206,8 +206,8 @@ export class Database {
     this.reactiveDb?.forgetSessionTask(session.id);
   }
 
-  isWorkspaceRegisteredToSpace(spaceId: string, workspacePath: string): boolean {
-    return this.sessionRepo.isWorkspaceRegisteredToSpace(spaceId, workspacePath);
+  isWorkspaceOwnedByScope(scopeId: string, workspacePath: string): boolean {
+    return this.sessionRepo.isWorkspaceOwnedByScope(scopeId, workspacePath);
   }
 
   getSession(id: string): Session | null {

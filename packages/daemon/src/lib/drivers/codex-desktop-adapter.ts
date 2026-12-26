@@ -64,7 +64,7 @@ import {
   listedCodexStatus,
 } from './codex-work-status.ts';
 import { workExecutionLocation } from './execution-location.ts';
-import { skipSpaceQuery } from './hyperneo-adapter.ts';
+import { skipLocatedQuery } from './hyperneo-adapter.ts';
 import { matchChatsBy } from './match-chats.ts';
 import { withChatEvidence } from './places.ts';
 import { workStartConfiguration } from './start-configuration.ts';
@@ -389,7 +389,7 @@ export async function loadCodexSnapshot(
 
 const runCodexFind = (superpipe({})('codex-find-work') as PipelineAPI)
   .input(['query', 'deps', 'chats', 'list'])
-  .pipe(skipSpaceQuery, 'query', 'result:groups')
+  .pipe(skipLocatedQuery, 'query', 'result:groups')
   .pipe(loadCodexSnapshot, ['query', 'deps'], 'snapshot')
   .pipe(matchCodexThreads, 'chats', 'matched')
   .pipe(resolveCodexFolders, ['snapshot', 'deps'], 'folders')

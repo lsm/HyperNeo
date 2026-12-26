@@ -22,7 +22,7 @@ export function runMigrations(db: BunDatabase, createBackup: () => void): void {
   const run = (key: string, migration: () => void): void => {
     runMarkedMigration(db, key, migration, ensureBackup);
   };
-  const spaceStep = (key: string): void => {
+  const extensionStep = (key: string): void => {
     const migration = extensionMigration(key);
     if (migration) run(key, () => migration(db));
   };
@@ -31,7 +31,7 @@ export function runMigrations(db: BunDatabase, createBackup: () => void): void {
 
   runExtensionRepairs(db);
 
-  spaceStep('space_migration_566');
+  extensionStep('space_migration_566');
   run(migrationMarkerKey(608), () => runMigration608(db));
   run(NEO_PLAN_SIGNOFF_ROLLOUT, () => undefined);
 }

@@ -214,6 +214,19 @@ export function thinkingRefusal(
   return row.thinking ? undefined : `${row.label} does not take a thinking level.`;
 }
 
+export function startEffort(
+  providerId: string,
+  effort: string,
+  record: () => Pick<ProviderRecord, 'configJson'> | null
+): string {
+  try {
+    const engine = engineForProvider(providerId, record);
+    return isOxapHarness(engine) && !oxapHarness(engine).thinking ? 'off' : effort;
+  } catch {
+    return effort;
+  }
+}
+
 export function oxapModelSwitchRefusal(
   config: Pick<SessionConfig, 'harness' | 'model' | 'thinkingLevel'>,
   nativeSessionId: string | null | undefined,

@@ -42,8 +42,7 @@ export interface DaemonAdapterHost {
 export interface SessionPolicy {
   readonly role: string;
   readonly owner: string;
-  readonly spaceId?: string;
-  readonly isWorkflowWorker: boolean;
+  readonly scopeId?: string;
 }
 
 export interface ToolErrorGuardrail {
@@ -66,7 +65,7 @@ export interface SessionHooks {
     options: SessionOpenOptions
   ): (() => Promise<void>) | undefined;
   policy?(session: Session): SessionPolicy;
-  sessionSpaceId?(session: Session): string | undefined;
+  sessionScopeId?(session: Session): string | undefined;
   sessionOwnership?(session: Session): string | undefined;
   systemPromptText?(session: AgentSession): Promise<string | undefined>;
   liveSession?(sessionId: string): AgentSession | undefined;
@@ -82,14 +81,14 @@ export interface SessionHooks {
     session: Session,
     stalled: { attempts: number; episode: number }
   ): Promise<boolean>;
-  removed?(sessionId: string, spaceId: string): Promise<void>;
+  removed?(sessionId: string, scopeId: string): Promise<void>;
   allowsSessionSettings?(
     caller: OperationCaller,
     target: Session,
     access: 'read' | 'write'
   ): boolean;
   ensureSession?: SessionHandlerDeps['ensureSession'];
-  primaryAgentFor?: SessionHandlerDeps['primaryAgentFor'];
+  permanentSessionOwner?: SessionHandlerDeps['permanentSessionOwner'];
   indexedSession?(sessionId: string): AgentSession | undefined;
   isHeldByLimit?(sessionId: string): boolean;
   cooldownRetryAt?(sessionId: string): number | null;

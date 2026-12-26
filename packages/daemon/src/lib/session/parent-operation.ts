@@ -39,7 +39,7 @@ const ResultSchema = z.union([
 export interface SetSessionParentDependencies {
   readonly getSession: (sessionId: string) => Session | null;
   readonly listChildren: (sessionId: string) => Session[];
-  readonly sessionSpaceId: (session: Session) => string | undefined;
+  readonly sessionScopeId: (session: Session) => string | undefined;
   readonly setParent: (sessionId: string, parentId: string | null) => Promise<void>;
 }
 
@@ -68,7 +68,7 @@ export function loadMove(input: Input, deps: SetSessionParentDependencies): Gate
 
 export function requirePlainSessions(move: Move, deps: SetSessionParentDependencies): Gate<Move> {
   const special = (session: Session) =>
-    session.id.startsWith('neo:') || deps.sessionSpaceId(session) !== undefined;
+    session.id.startsWith('neo:') || deps.sessionScopeId(session) !== undefined;
   return special(move.session) || (move.parent !== null && special(move.parent))
     ? reject('unsupported_session', 'Neo and Space sessions keep their own structure')
     : { value: move };

@@ -61,6 +61,34 @@ test('the word spaces and a space_id column pass', () => {
   expect(f.run().code).toBe(0);
 });
 
+test.each([
+  'interface SpaceThing {}',
+  'export type Space = { id: string };',
+  'export async function spaceStep() {}',
+  'const spaceStep = (key: string) => key;',
+  'const spaceStep = key => key;',
+  'const spaceStep = async key => key;',
+  'const spaceStep = <T>(key: T) => key;',
+  'const spaceStep: (key: string) => string = key => key;',
+  'const spaceStep: { (key: string): string; } = (key) => key;',
+])('a new file declaring %s fails', (text) => {
+  const f = fixture();
+  f.put(fresh, text);
+  const result = f.run();
+  expect(result.output).toContain(`${fresh} declares a Space type or function`);
+  expect(result.code).toBe(1);
+});
+
+test('the loader may declare Space names, and neutral words pass', () => {
+  const f = fixture();
+  f.put(loader, 'export function spaceModules() {}');
+  f.put(
+    fresh,
+    'interface SpacerProps {} function isSpaceEnabled() {} const spaceId = input.id; const spaceName: string = input.name;'
+  );
+  expect(f.run().code).toBe(0);
+});
+
 test('the loader may import Space but not name its tables', () => {
   const f = fixture();
   f.put(loader, namesTable);

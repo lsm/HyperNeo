@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { HandoffReference } from '../lib/handoffs/outbox.ts';
-import { extensionMessageTaskTable } from './schema/extensions.ts';
+import { extensionMessageTasks } from './schema/extensions.ts';
 import {
   isMessageSearchIndexEligible,
   MESSAGE_SEARCH_TERMINAL_SESSION_TTL_MS,
@@ -100,7 +100,7 @@ export function readWorkTurnPage(
     .get(sessionId) as MessageSearchEligibilityRow | undefined;
   if (!session) return readWorkTurns(db, sessionId, around, before, after);
   if (!isMessageSearchIndexEligible(session, now)) return null;
-  const tasks = extensionMessageTaskTable(db);
+  const tasks = extensionMessageTasks(db)?.table;
   const scope = workTurnScope(tasks);
   const select = (
     condition: string,

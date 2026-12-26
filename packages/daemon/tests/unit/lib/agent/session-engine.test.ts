@@ -14,6 +14,7 @@ import {
   oxapModelSwitchRefusal,
   sdkFallbackProviders,
   selectSessionEngine,
+  startEffort,
   thinkingRefusal,
 } from '../../../../src/lib/agent/session-engine';
 
@@ -148,6 +149,16 @@ describe('decideSwitch', () => {
     const sdk = { provider: 'anthropic' } as const;
     expect(decideSwitch(sdk, 'anthropic-codex', 'oxap-codex')).toMatch(/cannot move to/);
     expect(decideSwitch(sdk, 'glm', 'sdk')).toBe(true);
+  });
+});
+
+describe('startEffort', () => {
+  it('sends off to a provider whose engine takes no thinking level', () => {
+    const on = (harness: string) => () => ({ configJson: JSON.stringify({ harness }) });
+    expect(startEffort('opencode', 'medium', on('oxap-opencode-dsh'))).toBe('off');
+    expect(startEffort('anthropic-codex', 'medium', on('oxap-codex'))).toBe('medium');
+    expect(startEffort('opencode', 'medium', () => null)).toBe('medium');
+    expect(startEffort('opencode', 'medium', () => ({ configJson: '{' }))).toBe('medium');
   });
 });
 

@@ -65,7 +65,6 @@ test('only a current running identity with an active owner is admitted without m
     taskId,
     spaceId,
     phase: 'running',
-    isWorkflowWorker: false,
   });
   expect(tasks.getTask(taskId)).toEqual(task);
   expect(attempts.get(input.attemptId)).toEqual(attempt);
