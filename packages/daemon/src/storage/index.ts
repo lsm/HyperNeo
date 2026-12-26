@@ -233,10 +233,6 @@ export class Database {
     return this.sessionRepo.countHumanSessions();
   }
 
-  listSessionsBySpaceAgent(spaceId: string, agentId: string): Session[] {
-    return this.sessionRepo.listSessionsBySpaceAgent(spaceId, agentId);
-  }
-
   listOxapSessionModels(harness: string): Promise<string[]> {
     return this.gateway.call(oxapSessionModelReads, 'models', harness);
   }

@@ -41,7 +41,6 @@ const EXPECTED_ENV_BY_FAMILY: Record<string, string[]> = {
   startup: [
     'HYPERNEO_MAX_SUBSCRIPTIONS_PER_CLIENT',
     'HYPERNEO_DISABLE_WORKTREES',
-    'HYPERNEO_DISABLE_GOAL_PROCESSING',
     'HYPERNEO_LOG_MAX_BYTES',
     'HYPERNEO_LOG_RETAINED_FILES',
     'HYPERNEO_LOG_MAX_PENDING_BYTES',
@@ -104,7 +103,6 @@ const EXPECTED_RESTART_KEYS = [
   'jobQueueMaxConcurrent',
   'maxSubscriptionsPerClient',
   'disableWorktrees',
-  'disableGoalProcessing',
   'logMaxBytes',
   'logRetainedFiles',
   'logMaxPendingBytes',
@@ -171,7 +169,7 @@ describe('DAEMON_CONFIG_KEY_CATALOG', () => {
       sdkAcp: 5,
       providersMisc: 3,
       spaceEvents: 4,
-      startup: 11,
+      startup: 10,
       server: 7,
       paths: 6,
       logging: 3,
@@ -179,7 +177,7 @@ describe('DAEMON_CONFIG_KEY_CATALOG', () => {
       providers: 8,
       flags: 7,
     });
-    expect(DAEMON_CONFIG_KEY_CATALOG).toHaveLength(70);
+    expect(DAEMON_CONFIG_KEY_CATALOG).toHaveLength(69);
   });
 
   it('has globally unique keys and legacy env names', () => {

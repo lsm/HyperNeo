@@ -1,4 +1,5 @@
 import { fillPrompt, GOAL_OUTCOME_READY } from '@hyperneo/prompts';
+import type { SpaceSessionRepository } from '../storage/space-session-repository.ts';
 import type { TaskTransitionExpectation } from '../tasks/task-manager.ts';
 import type {
   McpServerConfig,
@@ -174,7 +175,7 @@ export interface SpaceRuntimeServiceConfig {
   memoryRepo?: AgentMemoryRepository;
   actorRegistryRepos?: {
     spaceRepo: SpaceRepository;
-    sessionRepo: SessionRepository;
+    sessionRepo: SpaceSessionRepository;
     longHorizonAgentRepo?: SpaceLongHorizonAgentRepository;
     workflowRepo: SpaceWorkflowRepository;
     workflowRunRepo: SpaceWorkflowRunRepository;

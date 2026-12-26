@@ -92,7 +92,6 @@ import {
   type DaemonCommandMap,
   type InternalCommandBus,
 } from './lib/internal-command-bus.ts';
-import { createInternalQueryBus, type DaemonQueryMap } from './lib/internal-query-bus.ts';
 import { clearCacheAndNotifyProvidersChanged } from './lib/rpc-handlers/auth-handlers.ts';
 import { CLAUDE_DESKTOP_SESSIONS } from './lib/rpc-handlers/family-operations/drivers.ts';
 import { emitChanged } from './lib/rpc-handlers/app-mcp-handlers.ts';
@@ -433,7 +432,6 @@ export interface DaemonAppContext extends ExtensionServices {
   transport: WebSocketServerTransport;
   internalEventBus: InternalEventBus<DaemonInternalEventMap>;
   commandBus: InternalCommandBus<DaemonCommandMap>;
-  queryBus: ReturnType<typeof createInternalQueryBus<DaemonQueryMap>>;
   extensionManager: ExternalEventExtensionManager;
   reactiveDb: ReturnType<typeof createReactiveDatabase>;
   liveQueries: LiveQueryEngine;
@@ -809,8 +807,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     const unsubscribeStructuredLogs = unsubscribeEarlyStructuredLogs;
 
     const commandBus = createInternalCommandBus<DaemonCommandMap>();
-
-    const queryBus = createInternalQueryBus<DaemonQueryMap>();
 
     seedDefaultMcpEntries(db);
 
@@ -1989,7 +1985,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       transport,
       internalEventBus,
       commandBus,
-      queryBus,
       extensionManager,
       reactiveDb,
       liveQueries,
