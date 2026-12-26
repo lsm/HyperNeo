@@ -171,7 +171,7 @@ try {
     sessionId,
     originMessageId: 'neo-track:synthetic-ask',
     title: 'Synthetic follow-ups',
-    sourcePlan: null,
+    sourcePlan: null, goal: false,
     request: 'Follow up on a stopped Codex worker',
     createdAt: 1,
   });

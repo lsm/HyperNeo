@@ -104,6 +104,7 @@ import {
   type NeoTodoPlacementWrite,
   placeNeoTodo,
 } from './neo-todo-placement.ts';
+import { NEO_GOAL_SETTLED, NEO_GOAL_TAKEN } from '../../lib/neo/matter-goal.ts';
 import { NeoTodoSessionRepository, neoWorkerKey } from './neo-todo-session-repository.ts';
 import { breakdownId, needsPlanBreakdown, restartBreakdown } from '../../lib/neo/plan-breakdown.ts';
 import { neoLeftoversMessage, type NeoWorkerFolder } from '../../lib/neo/todo-completion.ts';
@@ -749,8 +750,8 @@ export class NeoMatterRepository {
   ): NeoAsk {
     this.db
       .prepare(
-        `INSERT INTO neo_matters (id, project_id, parent_id, session_id, origin_message_id, title, topic, request, created_at, updated_at, desktop_apps, source_plan)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO neo_matters (id, project_id, parent_id, session_id, origin_message_id, title, topic, request, created_at, updated_at, desktop_apps, source_plan, done_when)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         matter.id,
@@ -764,7 +765,8 @@ export class NeoMatterRepository {
         matter.createdAt,
         matter.createdAt,
         matter.desktopApps ? JSON.stringify(mergeMatterDesktopApps([], matter.desktopApps)) : null,
-        matter.sourcePlan ?? null
+        matter.sourcePlan ?? null,
+        matter.doneWhen ?? null
       );
     this.changed();
     return this.getMatter(matter.id)!;
@@ -879,6 +881,14 @@ export class NeoMatterRepository {
     if (!saved) return null;
     this.changed();
     return this.getMatter(id);
+  }
+
+  matterGoalRefusal(matterId: string, goal: string): string | null {
+    const matter = this.getMatter(matterId);
+    if (matter?.status !== 'open') return NEO_GOAL_SETTLED;
+    const started =
+      this.listTodos(matterId).length > 0 || this.listQuestionsForMatters([matterId]).length > 0;
+    return started && matter.doneWhen !== goal ? NEO_GOAL_TAKEN : null;
   }
 
   async editMatter(

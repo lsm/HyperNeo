@@ -5,7 +5,7 @@ const ASK = {
   name: 'neo.matter.propose',
   input: {
     title: 'Attach open PRs',
-    sourcePlan: null,
+    sourcePlan: null, goal: false,
     request: 'Attach the open PRs to their sessions',
   },
 };

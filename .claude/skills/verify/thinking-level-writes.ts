@@ -118,7 +118,7 @@ try {
   const target = { ...fixture, verb: 'start', adapter: 'hyperneo', effort: ' XHIGH ' };
   const mcp = createOperationMcpHandler(app.sessionManager.getOperationRegistry(), () => ({ sessionId: root.sessionId, role: 'neo' }));
   const fromNeo = async (name: string, input: Record<string, unknown>) => JSON.parse((await mcp({ name, input: withTodoOperationWork(name, input) })).content[0].text);
-  const opened = await fromNeo('neo.matter.propose', { title: 'Thinking settings', sourcePlan: null, request: 'Verify saved todo efforts.' });
+  const opened = await fromNeo('neo.matter.propose', { title: 'Thinking settings', sourcePlan: null, goal: false, request: 'Verify saved todo efforts.' });
   assert(opened.ok, JSON.stringify(opened));
   const matter = await approveStandaloneProposal(new NeoAskTodoRepository(app.db.getDatabase()), opened,
     (questionId) => invoke<{ ok: boolean }>('neo.question.answer', { questionId, answer: 'yes' }));

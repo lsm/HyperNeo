@@ -57,6 +57,7 @@ import {
   type NeoInputBinding,
   type NeoInputReads,
 } from './input-matter.ts';
+import { NeoGoal } from './matter-goal.ts';
 import { ArtifactRefSchema } from '../artifacts/file-contracts.ts';
 import { readCardArtifactFacts, unverifiedCardArtifact } from './card-artifact-admission.ts';
 import { PublicHandoffReference } from '../handoffs/outbox.ts';
@@ -552,6 +553,7 @@ const Asked = {
   input: Text.optional().describe(
     'The id on the `<human-message>` tag this question serves. A question on an unbound message stands alone unless the draft needs a matter.'
   ),
+  goal: NeoGoal,
   sourcePlan: Text.max(300)
     .nullable()
     .optional()
@@ -1585,8 +1587,11 @@ export function createNeoQuestionOperations(
       (
         plan: QuestionPlan & { replaced: NeoQuestion | null; verified: string | null },
         reply: { context: NeoCardReplyContext | null; mutationId: string },
-        input: Bound
+        input: Bound,
+        binding: NeoInputBinding<{ standalone: StandaloneInput }>
       ): QuestionReceipt | Rejection => {
+        const goal =
+          'value' in binding && 'matterId' in binding.value ? binding.value.doneWhen : undefined;
         let reason = 'question_closed: the question to replace is no longer open.';
         const question = store.writeCardReply(reply.context, reply.mutationId, () => {
           const decision = cardScope(input, plan.ask?.id);
@@ -1627,13 +1632,27 @@ export function createNeoQuestionOperations(
             reason = QUESTION_HELD;
             return null;
           }
+          const taken = goal && store.matterGoalRefusal(plan.ask!.id, goal);
+          if (taken) {
+            reason = taken;
+            return null;
+          }
           const id = reply.mutationId;
           const draft = input.standalone
             ? { ...plan.draft, inputMessageId: input.standalone.inputMessageId }
             : plan.draft;
-          return plan.replaced
+          const written = plan.replaced
             ? replaceHumanCard(store, plan.replaced, id, draft, Date.now())
             : openHumanCard(store, id, input.standalone ?? plan.ask!.id, draft, Date.now());
+          if (written && goal)
+            store.commitMatterEdit(
+              plan.ask!.id,
+              plan.ask!.sessionId,
+              'done_when',
+              goal,
+              Date.now()
+            );
+          return written;
         });
         if (question && reply.context) publicationChanged(reply.context.conversationId);
         return question
@@ -1644,7 +1663,7 @@ export function createNeoQuestionOperations(
             }
           : { ok: false, reason };
       },
-      ['outcome', 'reply', 'input'],
+      ['outcome', 'reply', 'input', 'binding'],
       'outcome'
     )
     .pipe(

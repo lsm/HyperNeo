@@ -32,7 +32,7 @@ import { NeoAskTodoRepository } from './neo-ask-todo-repository.ts';
 import type { NeoTodoPlacementWrite } from './neo-todo-placement.ts';
 import { NeoTodoSessionRepository } from './neo-todo-session-repository.ts';
 
-type Input = ({ askId: string } | { placement: NeoTodoPlacementWrite }) & {
+type Input = ({ askId: string; goal?: string } | { placement: NeoTodoPlacementWrite }) & {
   saved?: string | null;
   scheduledTodo?: ScheduledTodoClaim;
   routingRefusal?: NeoRoutingRefusal;
@@ -103,6 +103,8 @@ const add = (superpipe({})('neo.todo.commit-add') as PipelineAPI)
         : requireNeoTodoAddAsk(store.getMatter('askId' in input ? input.askId : undefined));
       if ('reason' in open) return open;
       const ask = open.value;
+      const taken = 'goal' in input && input.goal && store.matterGoalRefusal(ask.id, input.goal);
+      if (taken) return { reason: { ok: false, reason: taken } };
       const planned = planNeoTodoDraft(
         placed ? { ...input.draft, after: placed.value.after } : input.draft,
         policies
@@ -180,6 +182,8 @@ const add = (superpipe({})('neo.todo.commit-add') as PipelineAPI)
     ): Receipt => {
       const { draft } = plan;
       if (plan.opens) store.openMatter(plan.ask);
+      if ('goal' in input && input.goal)
+        store.commitMatterEdit(plan.ask.id, plan.ask.sessionId, 'done_when', input.goal, input.now);
       const inserted = store.addTodo(
         input.todoId,
         plan.ask.id,

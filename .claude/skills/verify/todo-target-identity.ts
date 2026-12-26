@@ -67,7 +67,7 @@ try {
   seedHistoricalAsk(todos, sender, { title: 'Refused target batch', sourcePlan: null, request: 'Resolve every target before recording' });
   const beforeBatch = todos.listMatters(null, 100);
   const batch = await handler({ name: 'neo.matter.propose', input: withTodoOperationWork('neo.matter.propose', {
-    title: 'Refused target batch', sourcePlan: null, request: 'Resolve every target before recording',
+    title: 'Refused target batch', sourcePlan: null, goal: false, request: 'Resolve every target before recording',
     todos: [worker.slice(0, 8), 'deadbeef'].map((id, n) => ({ plan: false, after: [], title: `Batch item ${n}`, check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'missing-proof') } }, instruction: 'Synthetic instruction', target: { verb: 'send', ref: { adapter: 'hyperneo', id }, ...triple } })),
   }) });
   evidence.push({ operation: 'neo.matter.propose', batch });
@@ -95,7 +95,7 @@ try {
   assert.equal(addedSpace.ok, true, JSON.stringify(addedSpace));
   assert.deepEqual(sessions.get(addedSpace.todo.id)?.ref, { adapter: 'space', id: taskId });
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM work_delivery_inputs').get().n, 0);
-  const reopenInput = { title: 'Idempotent worker ask', sourcePlan: null, request: 'Keep tracking it', todos: [{ plan: false, after: [], title: 'Unfinished gate', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'missing-proof') } } }, { plan: false, after: [0], title: 'Recorded worker', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'missing-proof') } }, instruction: 'Work', target: { verb: 'send', ref: { adapter: 'hyperneo', id: worker }, ...triple } }] };
+  const reopenInput = { title: 'Idempotent worker ask', sourcePlan: null, goal: false, request: 'Keep tracking it', todos: [{ plan: false, after: [], title: 'Unfinished gate', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'missing-proof') } } }, { plan: false, after: [0], title: 'Recorded worker', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'missing-proof') } }, instruction: 'Work', target: { verb: 'send', ref: { adapter: 'hyperneo', id: worker }, ...triple } }] };
   seedHistoricalAsk(todos, sender, reopenInput);
   const opened = JSON.parse((await handler({ name: 'neo.matter.propose', input: withTodoOperationWork('neo.matter.propose', reopenInput) })).content[0].text);
   assert.equal(opened.ok, true);

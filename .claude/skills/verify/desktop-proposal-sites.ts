@@ -60,7 +60,7 @@ const sites = ['https://shop.example', 'https://pay.example'];
 const draft = {
   title: 'Order printer paper',
   request: 'Order a box of printer paper?',
-  sourcePlan: null,
+  sourcePlan: null, goal: false,
   desktopApps: ['com.apple.Safari'],
   desktopSites: sites,
 };
@@ -80,13 +80,13 @@ try {
     const refusals = {
       otherSites: await neo('neo.matter.propose', { ...draft, desktopSites: ['https://shop.example'] }),
       noSites: await neo('neo.matter.propose', { ...draft, desktopSites: undefined }),
-      noScope: await neo('neo.matter.propose', { title: draft.title, request: draft.request, sourcePlan: null }),
+      noScope: await neo('neo.matter.propose', { title: draft.title, request: draft.request, sourcePlan: null, goal: false }),
       noBrowser: await neo('neo.matter.propose', {
-        title: 'Mail the note', request: 'Mail the note?', sourcePlan: null,
+        title: 'Mail the note', request: 'Mail the note?', sourcePlan: null, goal: false,
         desktopApps: ['com.apple.mail'], desktopSites: sites,
       }),
       notOrigin: await neo('neo.matter.propose', {
-        title: 'Other shop', request: 'Order elsewhere?', sourcePlan: null,
+        title: 'Other shop', request: 'Order elsewhere?', sourcePlan: null, goal: false,
         desktopApps: ['com.apple.Safari'], desktopSites: ['https://shop.example/cart'],
       }),
     };
@@ -111,9 +111,9 @@ try {
       { bundleId: 'com.apple.Safari', name: 'Safari', seen: 'all', sites },
     ]);
     const { title, request, sourcePlan } = draft;
-    const sitesOnly = await neo('neo.matter.propose', { title, request, sourcePlan, desktopSites: sites });
+    const sitesOnly = await neo('neo.matter.propose', { title, request, sourcePlan, goal: false, desktopSites: sites });
     assert.match(sitesOnly.reason ?? '', /desktop_apps_need_new_card/);
-    const reused = await neo('neo.matter.propose', { title, request, sourcePlan });
+    const reused = await neo('neo.matter.propose', { title, request, sourcePlan, goal: false });
     assert.deepEqual(reused.matter?.desktopApps?.[0]?.sites, sites, JSON.stringify(reused));
     Object.assign(results, { sitesOnly, reused });
   }

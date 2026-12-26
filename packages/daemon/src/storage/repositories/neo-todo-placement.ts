@@ -10,6 +10,7 @@ import {
   type NeoTodoPlacementFacts,
   type NeoTodoPlacementRequest,
   planNeoTodoPlacement,
+  requireNeoPlacementGoal,
 } from '../../lib/neo/todo-placement.ts';
 import type { Database } from '../sqlite-compat.ts';
 import { NeoHumanInputRepository } from './neo-human-input-worker.ts';
@@ -54,7 +55,7 @@ function placementFacts(
   };
 }
 
-export function decideNeoTodoPlacement(
+function matchNeoTodoPlacement(
   db: Database,
   store: NeoMatterRepository,
   request: NeoTodoPlacementRequest,
@@ -86,6 +87,19 @@ export function decideNeoTodoPlacement(
           matterKeyMatchId: match,
         },
     now
+  );
+}
+
+export function decideNeoTodoPlacement(
+  db: Database,
+  store: NeoMatterRepository,
+  request: NeoTodoPlacementRequest,
+  packs: Packs,
+  now: number
+): NeoTodoPlacement {
+  return requireNeoPlacementGoal(
+    matchNeoTodoPlacement(db, store, request, packs, now),
+    request.goal
   );
 }
 

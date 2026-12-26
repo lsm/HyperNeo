@@ -53,7 +53,7 @@ async function start(root: string, phase: string) {
       request: 'Review the release changes',
       topic: 'Release',
       projectId: 'synthetic-project',
-      sourcePlan: null,
+      sourcePlan: null, goal: false,
       desktopApps: [{ bundleId: 'org.example.app', name: 'Example', seen: 'all' }],
     };
     if (phase === 'upgrade') {

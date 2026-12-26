@@ -95,7 +95,7 @@ try {
     projectId: null,
     originMessageId: null,
     title: 'Folder proof',
-    sourcePlan: null,
+    sourcePlan: null, goal: false,
     request: 'Prove the folder gate',
     createdAt: 1,
   });

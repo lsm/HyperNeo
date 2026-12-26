@@ -134,7 +134,7 @@ try {
   });
   const ask = await mcp('neo.matter.propose', {
     title: 'Delegation proof',
-    sourcePlan: null,
+    sourcePlan: null, goal: false,
     request: 'Prove shared worker preferences',
     todos: [],
   });
@@ -180,7 +180,7 @@ try {
   });
   observed.push({ agentWriteRefusal: denied });
   assert.equal(denied.isError, true);
-  const secondAsk = await mcp('neo.matter.propose', { title: 'Delegation follow-up', sourcePlan: null, request: 'Check updated preferences' });
+  const secondAsk = await mcp('neo.matter.propose', { title: 'Delegation follow-up', sourcePlan: null, goal: false, request: 'Check updated preferences' });
   const secondMatter = await approveStandaloneProposal(store, secondAsk, pressYes);
   const second = await start('After preference change', undefined, secondMatter.id);
   assert.equal(second.todo.state, 'doing');

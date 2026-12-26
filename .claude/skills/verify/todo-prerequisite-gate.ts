@@ -54,7 +54,7 @@ try {
     new NeoRepository(db).reserveBinding({ sessionId: sender, kind: 'neo', projectId: null });
     const bound = { verb: 'bind', ref };
     seedHistoricalAsk(store, sender, { title: 'Synthetic prerequisites', sourcePlan: null, request: 'Finish A before J and X before Y' });
-    const opened = await invoke('neo.matter.propose', { title: 'Synthetic prerequisites', sourcePlan: null, request: 'Finish A before J and X before Y', todos: [{ title: 'A', check, plan: false, after: [], target: bound }, { title: 'J', check, plan: false, after: [0] }, { title: 'X', check, plan: false, after: [], target: bound }] });
+    const opened = await invoke('neo.matter.propose', { title: 'Synthetic prerequisites', sourcePlan: null, goal: false, request: 'Finish A before J and X before Y', todos: [{ title: 'A', check, plan: false, after: [], target: bound }, { title: 'J', check, plan: false, after: [0] }, { title: 'X', check, plan: false, after: [], target: bound }] });
     assert.equal(opened.ok, true, JSON.stringify(opened));
     const [a, j, x] = opened.todos.map((todo: { id: string }) => todo.id);
     const askId = opened.todos[0].matterId;

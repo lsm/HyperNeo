@@ -57,7 +57,7 @@ try {
     invoke: (name, input) => invokeOperation(registry, name, input, { source: 'internal', role: 'neo', sessionId: 'fixture-neo' }),
   });
   let askNumber = 0;
-  const open = async () => { const result = await world.invoke('neo.matter.propose', { title: `Synthetic matter ${askNumber++}`, sourcePlan: null, request: 'Track tasks', todos: [] }); return (await approveStandaloneProposal(world.store, result)).id; };
+  const open = async () => { const result = await world.invoke('neo.matter.propose', { title: `Synthetic matter ${askNumber++}`, sourcePlan: null, goal: false, request: 'Track tasks', todos: [] }); return (await approveStandaloneProposal(world.store, result)).id; };
   const finished = (askId: string) => world.store.listTodos(askId).filter(({ state }) => state === 'done').map(({ id }) => id);
   const bind = async (askId: string, id: string, at: number) => {
     const result = await world.invoke('neo.todo.add', { ...world.draft(id), after: finished(askId), askId, target: undefined });

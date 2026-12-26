@@ -78,7 +78,7 @@ for (const phase of ['initial', 'restart']) {
         check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'not-created') } },
         plan: false, after: [],
       };
-      for (const options of [{}, { sourcePlan: null }, { askId: 'synthetic-ask' }]) {
+      for (const options of [{}, { sourcePlan: null, goal: false }, { askId: 'synthetic-ask' }]) {
         const refused = await mcp('neo.todo.add', { ...instruction, ...options });
         assert.match(refused.reason ?? '', /^card_reply:/);
       }

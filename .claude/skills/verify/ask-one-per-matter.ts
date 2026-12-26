@@ -54,7 +54,7 @@ try {
       };
     }
     const started = performance.now();
-    const first = await invoke('first ask for the pull request', 'neo.matter.propose', { title: 'Review the fix', sourcePlan: null, request: `Review ${pull} and merge it` });
+    const first = await invoke('first ask for the pull request', 'neo.matter.propose', { title: 'Review the fix', sourcePlan: null, goal: false, request: `Review ${pull} and merge it` });
     const elapsed = performance.now() - started;
 
     assert.equal(first.ok, true, JSON.stringify(first));
@@ -66,7 +66,7 @@ try {
     if (large) {
       const start = performance.now();
       const blocked = await invoke('try adding work before approval', 'neo.matter.propose', {
-        title: 'Review the fix', sourcePlan: null, request: 'Review the change',
+        title: 'Review the fix', sourcePlan: null, goal: false, request: 'Review the change',
         todos: [{
           title: 'Check the result', instruction: 'Check the evidence.', plan: false, after: [],
           named: { workKind: 'general' }, estimate: { steps: 1, by: 'neo' },
@@ -81,16 +81,16 @@ try {
       assert.equal(inside, 1, 'Refusing todos must not enter another write transaction');
       assert.deepEqual(open(), []);
     }
-    const second = await invoke('second ask for the same pull request', 'neo.matter.propose', { title: 'Deploy the fix', sourcePlan: null, request: 'Deploy synthetic/proof#7 once it is merged' });
+    const second = await invoke('second ask for the same pull request', 'neo.matter.propose', { title: 'Deploy the fix', sourcePlan: null, goal: false, request: 'Deploy synthetic/proof#7 once it is merged' });
     assert.equal(second.ok, false);
     assert(second.reason.startsWith('ask_open:'), second.reason);
     assert(second.reason.includes(`(${first.proposal.questionId})`), second.reason);
     assert.deepEqual(open(), []);
-    const retry = await invoke('retry with the first title', 'neo.matter.propose', { title: 'Review the fix', sourcePlan: null, request: `Review ${pull} and merge it` });
+    const retry = await invoke('retry with the first title', 'neo.matter.propose', { title: 'Review the fix', sourcePlan: null, goal: false, request: `Review ${pull} and merge it` });
     assert.equal(retry.proposal.questionId, first.proposal.questionId);
-    const other = await invoke('ask for another pull request', 'neo.matter.propose', { title: 'Review the next', sourcePlan: null, request: 'Review synthetic/proof#8' });
+    const other = await invoke('ask for another pull request', 'neo.matter.propose', { title: 'Review the next', sourcePlan: null, goal: false, request: 'Review synthetic/proof#8' });
     assert.equal(other.ok, true, JSON.stringify(other));
-    const plain = await invoke('ask that names no pull request', 'neo.matter.propose', { title: 'Tidy the notes', sourcePlan: null, request: 'No reference here' });
+    const plain = await invoke('ask that names no pull request', 'neo.matter.propose', { title: 'Tidy the notes', sourcePlan: null, goal: false, request: 'No reference here' });
     assert.equal(plain.ok, true, JSON.stringify(plain));
     assert.deepEqual(open(), []);
     const store = new NeoAskTodoRepository(db);
@@ -144,7 +144,7 @@ try {
       };
       const start = performance.now();
       const approved = await invoke('retry after approval', 'neo.matter.propose', {
-        title: matter.title, request: matter.request, sourcePlan: null,
+        title: matter.title, request: matter.request, sourcePlan: null, goal: false,
       });
       console.log(JSON.stringify({ receiptMs: performance.now() - start, mainTodoReads }));
       assert.equal(approved.matter.id, matter.id);
@@ -152,7 +152,7 @@ try {
       assert.equal(mainTodoReads, 0, 'Read the approved proposal receipt in the worker');
       const planning = performance.now();
       const invalid = await invoke('add work with a missing dependency', 'neo.matter.propose', {
-        title: matter.title, request: matter.request, sourcePlan: null,
+        title: matter.title, request: matter.request, sourcePlan: null, goal: false,
         todos: [{
           title: 'Follow up', instruction: 'Check the evidence.', plan: false, after: ['missing'],
           named: { workKind: 'general' }, estimate: { steps: 1, by: 'neo' },
@@ -165,7 +165,7 @@ try {
       assert.equal(mainTodoReads, 0, 'Check proposal dependencies off the main thread');
       const recheck = performance.now();
       const repeated = await invoke('repeat an existing todo', 'neo.matter.propose', {
-        title: matter.title, request: matter.request, sourcePlan: null,
+        title: matter.title, request: matter.request, sourcePlan: null, goal: false,
         todos: [{
           title: 'Existing work', instruction: 'Check the evidence.', plan: false, after: [],
           named: { workKind: 'general' }, estimate: { steps: 1, by: 'neo' },
@@ -232,7 +232,7 @@ try {
     }
     const settled = await invoke('settle the first ask', 'neo.matter.settle', { matterId: matter.id, status: 'dropped', outcome: 'Synthetic: not needed' });
     assert.equal(settled.ok, true, JSON.stringify(settled));
-    const again = await invoke('ask for the pull request after the first is settled', 'neo.matter.propose', { title: 'Deploy the fix', sourcePlan: null, request: 'Deploy synthetic/proof#7 once it is merged' });
+    const again = await invoke('ask for the pull request after the first is settled', 'neo.matter.propose', { title: 'Deploy the fix', sourcePlan: null, goal: false, request: 'Deploy synthetic/proof#7 once it is merged' });
     assert.equal(again.ok, true, JSON.stringify(again));
     assert.notEqual(again.proposal.questionId, first.proposal.questionId);
 
@@ -251,16 +251,16 @@ try {
       };
     }
     const fullStart = performance.now();
-    const full = await invoke('project ask for the full form', 'neo.matter.propose', { projectId: project.id, title: 'Review nine', sourcePlan: null, request: 'Review https://github.com/synthetic/proof/pull/9' });
+    const full = await invoke('project ask for the full form', 'neo.matter.propose', { projectId: project.id, title: 'Review nine', sourcePlan: null, goal: false, request: 'Review https://github.com/synthetic/proof/pull/9' });
     db.prepare = prepare;
     console.log(JSON.stringify({ projectReads, fullMs: performance.now() - fullStart }));
     assert.equal(projectReads, 0, 'Fully qualified references do not need project repositories');
     assert.equal(full.ok, true, JSON.stringify(full));
     for (const request of ['Merge PR #9 once green', 'Deploy proof#9', 'Deploy Proof#9', 'Merge #009', 'Deploy proof#009'])
-      assert.match((await invoke(`project ask for "${request}"`, 'neo.matter.propose', { projectId: project.id, title: `Short ${request}`, sourcePlan: null, request })).reason, new RegExp(`^ask_open: .*\\(${full.proposal.questionId}\\) is already open for synthetic/proof#9`));
-    const unbound = await invoke('ask with no project for "#9"', 'neo.matter.propose', { title: 'Loose nine', sourcePlan: null, request: 'Merge #9' });
+      assert.match((await invoke(`project ask for "${request}"`, 'neo.matter.propose', { projectId: project.id, title: `Short ${request}`, sourcePlan: null, goal: false, request })).reason, new RegExp(`^ask_open: .*\\(${full.proposal.questionId}\\) is already open for synthetic/proof#9`));
+    const unbound = await invoke('ask with no project for "#9"', 'neo.matter.propose', { title: 'Loose nine', sourcePlan: null, goal: false, request: 'Merge #9' });
     assert.equal(unbound.ok, true, JSON.stringify(unbound));
-    const next = await invoke('project ask for "#10"', 'neo.matter.propose', { projectId: project.id, title: 'Ten', sourcePlan: null, request: 'Merge #10' });
+    const next = await invoke('project ask for "#10"', 'neo.matter.propose', { projectId: project.id, title: 'Ten', sourcePlan: null, goal: false, request: 'Merge #10' });
     assert.equal(next.ok, true, JSON.stringify(next));
     if (process.argv.includes('project-reads')) {
       db.exec("UPDATE neo_matters SET request = replace(request, 'synthetic/proof#', '#') WHERE status = 'open' AND id LIKE 'prior-%'");
@@ -275,7 +275,7 @@ try {
       };
       const shortStart = performance.now();
       const duplicate = await invoke('match shorthand across open matters', 'neo.matter.propose', {
-        projectId: project.id, title: 'Look at the first change', sourcePlan: null, request: 'Review #101',
+        projectId: project.id, title: 'Look at the first change', sourcePlan: null, goal: false, request: 'Review #101',
       });
       db.prepare = prepare;
       console.log(JSON.stringify({ projectReads, shortMs: performance.now() - shortStart }));
@@ -283,7 +283,7 @@ try {
       assert.equal(projectReads, 1);
       db.prepare('INSERT INTO neo_project_workspaces (alias, project_id) VALUES (?, ?)').run('repo:synthetic/other', project.id);
       const ambiguous = await invoke('retry after binding another repository', 'neo.matter.propose', {
-        projectId: project.id, title: 'Look at the first change', sourcePlan: null, request: 'Review #101',
+        projectId: project.id, title: 'Look at the first change', sourcePlan: null, goal: false, request: 'Review #101',
       });
       assert.equal(ambiguous.ok, true, JSON.stringify(ambiguous));
     }

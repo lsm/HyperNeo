@@ -34327,6 +34327,20 @@
             "minItems": 1,
             "type": "array"
           },
+          "goal": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "const": false,
+                "type": "boolean"
+              }
+            ],
+            "description": "Required when this call opens a new matter; leave it out otherwise. A string makes the matter a goal: it is listed in the Goals view with that line as its done-when and stays open after its steps finish until that standard is met. Write it in the human's words. false makes an ordinary matter. This is the matter's goal, not a todo's doneWhen."
+          },
           "noLabel": {
             "maxLength": 24,
             "minLength": 1,
@@ -51528,6 +51542,20 @@
                   "focused": {
                     "type": "boolean"
                   },
+                  "goal": {
+                    "anyOf": [
+                      {
+                        "maxLength": 2000,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      {
+                        "const": false,
+                        "type": "boolean"
+                      }
+                    ],
+                    "description": "Required when this call opens a new matter; leave it out otherwise. A string makes the matter a goal: it is listed in the Goals view with that line as its done-when and stays open after its steps finish until that standard is met. Write it in the human's words. false makes an ordinary matter. This is the matter's goal, not a todo's doneWhen."
+                  },
                   "input": {
                     "description": "The id on the `<human-message>` tag this question serves. A question on an unbound message stands alone unless the draft needs a matter.",
                     "minLength": 1,
@@ -51838,6 +51866,20 @@
                   },
                   "focused": {
                     "type": "boolean"
+                  },
+                  "goal": {
+                    "anyOf": [
+                      {
+                        "maxLength": 2000,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      {
+                        "const": false,
+                        "type": "boolean"
+                      }
+                    ],
+                    "description": "Required when this call opens a new matter; leave it out otherwise. A string makes the matter a goal: it is listed in the Goals view with that line as its done-when and stays open after its steps finish until that standard is met. Write it in the human's words. false makes an ordinary matter. This is the matter's goal, not a todo's doneWhen."
                   },
                   "input": {
                     "description": "The id on the `<human-message>` tag this question serves. A question on an unbound message stands alone unless the draft needs a matter.",
@@ -65874,6 +65916,20 @@
                 "type": "object"
               }
             ]
+          },
+          "goal": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "const": false,
+                "type": "boolean"
+              }
+            ],
+            "description": "Required when this call opens a new matter; leave it out otherwise. A string makes the matter a goal: it is listed in the Goals view with that line as its done-when and stays open after its steps finish until that standard is met. Write it in the human's words. false makes an ordinary matter. This is the matter's goal, not a todo's doneWhen."
           },
           "input": {
             "description": "The id on the `<human-message>` tag of the human message this todo serves. The daemon picks its ask: the question or Neo message it replied to, else the ask opened for it, else its recorded follow-up binding, else a new one.",

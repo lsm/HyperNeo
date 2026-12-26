@@ -56,7 +56,7 @@ try {
       ['c-tutor', '孩子'],
       ['d-roof', '家'],
     ]) {
-      const opened = await call('neo.matter.propose', { title, sourcePlan: null, request: 'Synthetic request', topic });
+      const opened = await call('neo.matter.propose', { title, sourcePlan: null, goal: false, request: 'Synthetic request', topic });
       assert.equal(opened.ok, true);
       ids[title] = (await approveStandaloneProposal(new NeoAskTodoRepository(db), opened)).id;
     }
