@@ -10,17 +10,18 @@ bun run test:space-use
 ```
 
 The first command must exit zero and print zero files that import
-`packages/space` and zero that name a Space table. The second runs the same CLI in
+`packages/space`, zero that name a Space table and zero that declare a Space type or function. The second runs the same CLI in
 disposable folders and checks the table list against the schema that only Space
 creates.
 
 For a full-source proof, add a disposable `.ts` file beneath
 `packages/daemon/src` that imports from `../../space/src/` and queries
-`space_tasks`. `bun run check:space-use` must exit one and name the file twice.
+`space_tasks` and declares `interface SpaceThing {}`. `bun run check:space-use` must exit one and name
+the file three times.
 Delete it and rerun for exit zero.
 
 There is no list of tolerated files. Only `space-module-loader.ts` may import
-Space. A query that needs a Space table takes it from the extension:
+Space or declare names starting with `Space`. A query that needs a Space table takes it from the extension:
 `SchemaExtension` in `packages/daemon/src/storage/schema/extensions.ts`.
 
 Matching is lexical over every file under `packages/daemon/src`. `spaces` counts

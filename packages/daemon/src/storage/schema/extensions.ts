@@ -19,7 +19,8 @@ export interface ExtensionToolDefaults {
 
 export interface ExtensionMessageTasks {
   table: string;
-  columns: readonly ['id', 'space_id', 'task_number', 'status', 'completed_at', 'updated_at'];
+  scopeColumn: string;
+  numberColumn: string;
 }
 
 export interface ExtensionInventorySource {
@@ -60,7 +61,7 @@ export interface SchemaExtension {
   inventory?: readonly ExtensionInventorySource[];
   ownedSessions?: ExtensionSessionCondition;
   endedTaskSessions?: ExtensionSessionCondition;
-  ownsWorkspace?(db: BunDatabase, spaceId: string, path: string): boolean;
+  ownsWorkspace?(db: BunDatabase, scopeId: string, path: string): boolean;
   operations?: ReadonlyMap<string, DbOp<never, unknown>>;
 }
 
@@ -135,10 +136,11 @@ export function extensionToolDefaults(): ExtensionToolDefaults | undefined {
   return [...schemaExtensions.values()].find((extension) => extension.toolDefaults)?.toolDefaults;
 }
 
-export function extensionMessageTaskTable(db: BunDatabase): string | undefined {
-  const table = [...schemaExtensions.values()].find((extension) => extension.messageTasks)
-    ?.messageTasks?.table;
-  return table && schemaTableExists(db, table) ? table : undefined;
+export function extensionMessageTasks(db: BunDatabase): ExtensionMessageTasks | undefined {
+  const tasks = [...schemaExtensions.values()].find(
+    (extension) => extension.messageTasks
+  )?.messageTasks;
+  return tasks && schemaTableExists(db, tasks.table) ? tasks : undefined;
 }
 
 export function extensionInventorySources(): ExtensionInventorySource[] {
@@ -156,9 +158,9 @@ export function extensionSessionCondition(
   return parts.length ? `(${parts.join(' OR ')})` : '0';
 }
 
-export function extensionOwnsWorkspace(db: BunDatabase, spaceId: string, path: string): boolean {
+export function extensionOwnsWorkspace(db: BunDatabase, scopeId: string, path: string): boolean {
   return [...schemaExtensions.values()].every(
-    (extension) => extension.ownsWorkspace?.(db, spaceId, path) ?? true
+    (extension) => extension.ownsWorkspace?.(db, scopeId, path) ?? true
   );
 }
 

@@ -294,7 +294,9 @@ export function matchHyperneoSessions(
   return matchChatsBy(chats, (chat) => (chat.taskId === null ? chat.sessionId : null));
 }
 
-export function skipSpaceQuery(query: FindQuery): { value: FindQuery } | { reason: PlaceGroup[] } {
+export function skipLocatedQuery(
+  query: FindQuery
+): { value: FindQuery } | { reason: PlaceGroup[] } {
   return query.location ? { reason: [] } : { value: query };
 }
 
@@ -356,7 +358,7 @@ function mapHyperneoFind(rows: HyperneoFindRows, neoRoot: string) {
 
 const runHyperneoFind = (superpipe({})('hyperneo-find-work') as PipelineAPI)
   .input(['query', 'deps', 'chats'])
-  .pipe(skipSpaceQuery, 'query', 'result:groups')
+  .pipe(skipLocatedQuery, 'query', 'result:groups')
   .pipe(loadHyperneoFind, ['query', 'deps'], 'rows')
   .pipe((deps: HyperneoAdapterDeps) => deps.neoFolder(), 'deps', 'neoRoot')
   .pipe(mapHyperneoFind, ['rows', 'neoRoot'], 'mapped')
@@ -531,7 +533,7 @@ export async function deliverToHyperneo(
 export function selectStartFolder(request: StartRequest, deps: HyperneoAdapterDeps): Gate<string> {
   const admitted = workStartPreparation.admit(request.preparation, !!deps.prepareExecution);
   if ('reason' in admitted) return admitted;
-  return selectLocalStartFolder(request, deps, 'Start new work in a project folder or a Space.');
+  return selectLocalStartFolder(request, deps, 'Start new work in a project folder.');
 }
 
 type HyperneoStartRequest = StartRequest & { provider?: string };

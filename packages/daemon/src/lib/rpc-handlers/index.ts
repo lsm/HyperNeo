@@ -389,7 +389,8 @@ export async function setupRPCHandlers(
         ),
       }),
       listClones: (parentId) => deps.db.listChildSessions(parentId),
-      primaryAgentFor: (sessionId) => deps.extensions.sessions.primaryAgentFor?.(sessionId) ?? null,
+      permanentSessionOwner: (sessionId) =>
+        deps.extensions.sessions.permanentSessionOwner?.(sessionId) ?? null,
     }
   );
 

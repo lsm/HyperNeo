@@ -9,7 +9,7 @@ import {
   readAntigravityDesktopArchived,
 } from './antigravity-desktop-control.ts';
 import { createAntigravityDesktopHistory } from './antigravity-desktop-history.ts';
-import { skipSpaceQuery } from './hyperneo-adapter.ts';
+import { skipLocatedQuery } from './hyperneo-adapter.ts';
 import type { FindQuery, PlaceGroup, WorkAdapter, WorkSummary, WorkVerb } from './types.ts';
 
 const ADAPTER = 'antigravity-desktop';
@@ -98,7 +98,7 @@ async function withoutArchived(
 
 const find = (superpipe({})('antigravity-desktop-find') as PipelineAPI)
   .input(['query', 'read', 'readArchived', 'machine'])
-  .pipe(skipSpaceQuery, 'query', 'result:groups')
+  .pipe(skipLocatedQuery, 'query', 'result:groups')
   .pipe((query: FindQuery, read: Read) => read(query), ['query', 'read'], 'found')
   .pipe(
     async (sessions: AntigravityDesktopSession[], readArchived: ReadArchived) =>

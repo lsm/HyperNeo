@@ -1140,7 +1140,7 @@ describe('Session RPC Handlers — models.list', () => {
           kind: 'unresolved',
           reason: 'session_resolution_unavailable',
         }),
-        primaryAgentFor: (sessionId) =>
+        permanentSessionOwner: (sessionId) =>
           sessionId === 'sess-1' ? { id: 'agent-1', displayName: 'Scout' } : null,
       });
 

@@ -112,7 +112,7 @@ export interface SessionHandlerDeps {
   ensureSession(target: SessionTarget): Promise<EnsureSessionOutcome>;
   resolveClones?: ResolveClones;
   listClones?: (parentId: string) => Session[];
-  primaryAgentFor?: (sessionId: string) => { id: string; displayName: string } | null;
+  permanentSessionOwner?: (sessionId: string) => { id: string; displayName: string } | null;
   stagedImages?: StagedImages;
   adoptNeoPick?: (sessionId: string, pick?: { model: string; provider: string }) => Promise<void>;
 }
@@ -121,7 +121,7 @@ function agentPrimarySessionRefusal(
   deps: SessionHandlerDeps | undefined,
   sessionId: string
 ): { success: false; reason: 'agent_primary_session'; agentId: string; agentName: string } | null {
-  const agent = deps?.primaryAgentFor?.(sessionId);
+  const agent = deps?.permanentSessionOwner?.(sessionId);
   return agent
     ? {
         success: false,

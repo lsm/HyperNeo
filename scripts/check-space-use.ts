@@ -34,13 +34,20 @@ const named = new RegExp(
 );
 const specifiers = /(?:\bfrom|\bimport|\brequire)\s*\(?\s*['"`]([^'"`]+)['"`]/g;
 
-type Lists = { imports: string[]; tables: string[] };
-const kinds = ['imports', 'tables'] as const;
-const messages = { imports: 'imports packages/space', tables: 'names a Space table' };
+const declared =
+  /\b(?:type|interface|class|function|enum)[\s*]+[Ss]paces?(?![a-z])|\b(?:const|let)\s+[Ss]paces?(?![a-z])\w*\s*=\s*(?:async\b\s*)?(?:\(|function\b)/;
+
+type Lists = { imports: string[]; tables: string[]; names: string[] };
+const kinds = ['imports', 'tables', 'names'] as const;
+const messages = {
+  imports: 'imports packages/space',
+  tables: 'names a Space table',
+  names: 'declares a Space type or function',
+};
 
 function scan(root: string): Lists {
   const space = resolve(root, 'packages/space') + sep;
-  const found: Lists = { imports: [], tables: [] };
+  const found: Lists = { imports: [], tables: [], names: [] };
   const walk = (dir: string) => {
     for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
       const path = `${dir}/${entry.name}`;
@@ -56,6 +63,7 @@ function scan(root: string): Lists {
       );
       if (imports && path !== loader) found.imports.push(path);
       if (named.test(text)) found.tables.push(path);
+      if (declared.test(text) && path !== loader) found.names.push(path);
     }
   };
   walk(source);

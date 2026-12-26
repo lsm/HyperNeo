@@ -12,7 +12,8 @@ const plugin = (id = 'plugin'): SchemaExtension => ({
   tables: () => {},
   messageTasks: {
     table: 'plugin_jobs',
-    columns: ['id', 'space_id', 'task_number', 'status', 'completed_at', 'updated_at'],
+    scopeColumn: 'space_id',
+    numberColumn: 'task_number',
   },
   inventory: [
     {
@@ -89,7 +90,7 @@ describe('extension parts of shared queries', () => {
       'session',
     ]);
     expect(inventory.readSession('worker')?.scopeOwned).toBe(0);
-    expect(sessions.isWorkspaceRegisteredToSpace('team', '/other')).toBe(true);
+    expect(sessions.isWorkspaceOwnedByScope('team', '/other')).toBe(true);
     sessions.updateSession('worker', { status: 'archived' });
     expect(sessions.guardedUpdateSession('worker', { status: 'active' }, 'archived')).toBe(
       'written'
