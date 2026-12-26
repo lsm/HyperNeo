@@ -118,7 +118,16 @@ class NeoTodoMoves {
         copilotClient: start.adapter === move.target.adapter ? start.copilotClient : undefined,
       };
       sessions.create(move.todoId, replacement, true);
-      named = { ...todo.named, routing: routingRecord(todo, replacement, null) };
+      const previous = todo.named?.routing as
+        | { automatic?: boolean; line?: { daemon?: string } }
+        | undefined;
+      const routing = routingRecord(todo, replacement, null);
+      const remoteHome =
+        start.place?.name === 'Home' &&
+        start.place.daemon &&
+        previous?.automatic &&
+        previous.line?.daemon === start.place.daemon;
+      named = { ...todo.named, routing: remoteHome ? { ...routing, automatic: true } : routing };
     }
     markWorkUnusable(this.db, move.fromRef, 'todo moved');
     store.updateTodo(

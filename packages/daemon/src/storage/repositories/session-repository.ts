@@ -353,31 +353,30 @@ export class SessionRepository {
           AND json_extract(processing_state, '$.reason') = 'restart'`)
       .get(sessionId) as { uuid: string | null } | null;
     if (!row) return false;
-    if (row.uuid) {
-      const jobs = new JobQueueRepository(this.db);
-      const recovery = RESTART_RECOVERY_PREFIX + row.uuid;
-      const prompts = [row.uuid, recovery];
-      const pending = [
-        ...jobs.listActiveByPayload('mailbox', {
-          'to.sessionId': sessionId,
-          messageUuid: recovery,
-        }),
-        ...prompts.flatMap((messageUuid) =>
-          jobs.listActiveByPayload('message_delivery', { sessionId, messageUuid })
-        ),
-      ];
-      if (pending.some((job) => job.status === 'processing')) return false;
-      for (const job of pending) jobs.deleteJob(job.id);
-      const changes = new ChangeRecorder();
-      for (const uuid of prompts) {
-        sdkMessageWrites.run(
-          this.db,
-          { method: 'markDeliveryFailedByUuid', args: [sessionId, uuid] },
-          changes
-        );
-      }
-      for (const change of changes.changes) this.changes?.notifyChange(change.table, change.scope);
+    const jobs = new JobQueueRepository(this.db);
+    const prompts = new Set<string>();
+    if (row.uuid) prompts.add(row.uuid);
+    const pending = [
+      ...jobs.listActiveByPayload('mailbox', { 'to.sessionId': sessionId }),
+      ...jobs.listActiveByPayload('message_delivery', { sessionId }),
+    ].filter(({ queue, payload: { messageUuid } }) => {
+      if (typeof messageUuid !== 'string') return false;
+      if (!messageUuid.startsWith(RESTART_RECOVERY_PREFIX))
+        return queue === 'message_delivery' && messageUuid === row.uuid;
+      prompts.add(messageUuid);
+      return true;
+    });
+    if (pending.some((job) => job.status === 'processing')) return false;
+    for (const job of pending) jobs.deleteJob(job.id);
+    const changes = new ChangeRecorder();
+    for (const uuid of prompts) {
+      sdkMessageWrites.run(
+        this.db,
+        { method: 'markDeliveryFailedByUuid', args: [sessionId, uuid] },
+        changes
+      );
     }
+    for (const change of changes.changes) this.changes?.notifyChange(change.table, change.scope);
     this.updateSession(sessionId, { processingState: JSON.stringify({ status: 'interrupted' }) });
     return true;
   }
