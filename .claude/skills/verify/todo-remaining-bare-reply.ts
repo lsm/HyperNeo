@@ -11,6 +11,7 @@ import { registerOperationMcpTools } from '../../../packages/daemon/src/lib/oper
 import { todoWorkerReportTarget } from '../../../packages/daemon/src/lib/desktop/opt-in.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
+import { neoTodoRunnerWrites } from '../../../packages/daemon/src/storage/repositories/neo-todo-runner-state.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
 import { workerInputWrites } from '../../../packages/daemon/src/storage/repositories/worker-input-worker.ts';
 
@@ -78,6 +79,29 @@ try {
     assert.equal(sent.content[0].text, 'Report received.');
     await new Promise((done) => setTimeout(done, 5));
   };
+  const gateway = gatewayFor(db);
+  const run = gateway.run.bind(gateway) as (op: unknown, input: { method?: string }) => Promise<unknown>;
+  let loseDelivery = false;
+  let afterDecision: (() => Promise<void>) | null = null;
+  let duringDelivery: (() => Promise<void>) | null = null;
+  gateway.run = (async (op: unknown, input: { method?: string }) => {
+    if (op === workerInputWrites && loseDelivery) {
+      loseDelivery = false;
+      return new Promise(() => {});
+    }
+    const value = await run(op, input);
+    if (op === neoTodoRunnerWrites && afterDecision && (value as { remaining?: unknown }).remaining) {
+      const reply = afterDecision;
+      afterDecision = null;
+      await reply();
+    }
+    if (op === workerInputWrites && duringDelivery) {
+      const reply = duringDelivery;
+      duringDelivery = null;
+      await reply();
+    }
+    return value;
+  }) as typeof gateway.run;
   const service = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
   const sweep = async (step: string) => {
     await service.todoRunner.refresh((message, error) => {
@@ -89,24 +113,6 @@ try {
     observed.push({ step, state: todo.state, blockedReason: todo.blockedReason, questions: inputs.length, told });
     return { todo, inputs, told };
   };
-
-  const gateway = gatewayFor(db);
-  const call = gateway.call.bind(gateway) as (...args: unknown[]) => Promise<unknown>;
-  let loseDelivery = false;
-  let duringDelivery: (() => Promise<void>) | null = null;
-  gateway.call = (async (...args: unknown[]) => {
-    if (args[0] === workerInputWrites && loseDelivery) {
-      loseDelivery = false;
-      return new Promise(() => {});
-    }
-    const value = await call(...args);
-    if (args[0] === workerInputWrites && duringDelivery) {
-      const reply = duringDelivery;
-      duringDelivery = null;
-      await reply();
-    }
-    return value;
-  }) as typeof gateway.call;
 
   const clock = Date.now;
   const frozen = clock();
@@ -130,7 +136,9 @@ try {
   assert.equal(unrelated.kind, 'completed', JSON.stringify(unrelated));
   assert.equal((await sweep('another session replies done')).inputs.length, 1);
 
-  await answer('All of it is done.');
+  store.updateTodo(store.getTodo('lane')!, { named: { routing: { automatic: true } } as never }, clock());
+  const harder = await invokeOperation(app.sessionManager.getOperationRegistry(), 'message.send', { to: owner, kind: 'done', text: 'All of it is done; it needed a stronger line.', harder: 'lane' }, { source: 'mcp', sessionId: 'doer', role: 'direct_task_worker' });
+  assert.match(JSON.stringify(harder), /accepted/);
   const again = await sweep('done reply without remaining');
   assert.equal(again.inputs.length, 2, 'the doer is asked again');
   assert.match(again.inputs[1].message, /had no remaining/);
@@ -163,15 +171,20 @@ try {
   void cut.todoRunner.checkNow(['lane'], () => {});
   for (let wait = 0; loseDelivery && wait < 200; wait += 1) await new Promise((done) => setTimeout(done, 10));
   assert.equal(loseDelivery, false, 'the follow-up delivery was interrupted');
+  afterDecision = () => answer('One more PR.', ['last PR']);
+  const resent = await sweep('a restart interrupted the follow-up; an answer arrives as it is resent');
+  assert.equal(resent.inputs.length, 4);
+  assert.match(resent.inputs[3].message, /Continue with: next PR/);
+  assert.equal(afterDecision, null);
   duringDelivery = () => answer('Merged 2 PRs.', []);
-  const more = await sweep('a restart interrupted the follow-up; the final answer arrives while it is resent');
-  assert.equal(more.inputs.length, 4);
-  assert.match(more.inputs[3].message, /Continue with: next PR/);
+  const more = await sweep('that answer counts; the final one arrives while the follow-up is sent');
+  assert.equal(more.inputs.length, 5);
+  assert.match(more.inputs[4].message, /Continue with: last PR/);
   assert.equal(duringDelivery, null);
   const done = await sweep('the answer sent during delivery closes the todo');
   assert.equal(done.todo.state, 'done');
   assert.equal(done.todo.report, 'Merged 2 PRs.');
-  console.log('PASS: interrupted question and follow-up resent; another session ignored; same-millisecond retry kept apart; reply during delivery counted; blocked and told Neo once, continue kept it going');
+  console.log('PASS: interrupted question and follow-up resent; another session ignored; same-millisecond retry kept apart; replies sent around delivery counted; a harder reply without remaining counted; blocked and told Neo once, continue kept it going');
 } catch (error) {
   observed.push({ error: String(error) });
   throw error;
