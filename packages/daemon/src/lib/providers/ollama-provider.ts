@@ -43,6 +43,9 @@ interface OllamaProviderOptions {
 
 class OllamaModelAuthError extends Error {}
 
+const MODEL_CACHE_TTL_MS = 5 * 60_000;
+const KNOWN_FAMILIES = ['llama', 'qwen', 'mistral', 'gemma', 'gpt-oss'];
+
 function normalizeBaseUrl(url: string): string {
   return url.trim().replace(/\/$/, '');
 }
@@ -57,12 +60,7 @@ function modelAlias(modelId: string): string {
 function familyFromModel(modelId: string, family?: string): string {
   if (family) return family;
   const id = modelId.toLowerCase();
-  if (id.includes('llama')) return 'llama';
-  if (id.includes('qwen')) return 'qwen';
-  if (id.includes('mistral')) return 'mistral';
-  if (id.includes('gemma')) return 'gemma';
-  if (id.includes('gpt-oss')) return 'gpt-oss';
-  return 'ollama';
+  return KNOWN_FAMILIES.find((name) => id.includes(name)) ?? 'ollama';
 }
 
 export class OllamaProvider implements Provider {
@@ -118,11 +116,11 @@ export class OllamaProvider implements Provider {
     if (this.kind === 'cloud') return !!this.getApiKey();
     try {
       const response = await this.fetchImpl(`${this.getBaseUrl()}/api/tags`, {
-        headers: this.getApiKey() ? { Authorization: `Bearer ${this.getApiKey()}` } : undefined,
+        headers: this.authHeaders(this.getApiKey()),
         signal: AbortSignal.timeout(DEFAULT_PROBE_TIMEOUT_MS),
       });
       if (response.status === 401 || response.status === 403) {
-        this.lastAuthError = 'Ollama API key was rejected. Check OLLAMA_API_KEY.';
+        this.lastAuthError = this.rejectedKeyMessage();
         return false;
       }
       if (response.ok) this.lastAuthError = undefined;
@@ -150,9 +148,10 @@ export class OllamaProvider implements Provider {
   }
 
   async getModels(): Promise<ModelInfo[]> {
-    if (this.kind === 'cloud' && !this.getApiKey()) return [];
+    if (this.lacksCloudKey(this.getApiKey())) return [];
     void this.ensureBridgeStarted('default').catch(() => {});
-    if (this.modelCache && Date.now() - this.modelCacheAt < 5 * 60_000) return this.modelCache;
+    const cached = this.freshCache();
+    if (cached) return cached;
     try {
       return await this.fetchModels();
     } catch (error) {
@@ -180,15 +179,9 @@ export class OllamaProvider implements Provider {
   }
 
   async listRemoteModels(options?: ListRemoteModelsOptions): Promise<ModelInfo[]> {
-    if (this.kind === 'cloud' && !this.getApiKey()) return [];
-    if (
-      !options?.force &&
-      options?.baseUrl === undefined &&
-      this.modelCache &&
-      Date.now() - this.modelCacheAt < 5 * 60_000
-    ) {
-      return this.modelCache;
-    }
+    if (this.lacksCloudKey(this.getApiKey())) return [];
+    const cached = !options?.force && options?.baseUrl === undefined ? this.freshCache() : null;
+    if (cached) return cached;
     return this.fetchModels(options?.baseUrl, options?.baseUrl === undefined);
   }
 
@@ -212,22 +205,11 @@ export class OllamaProvider implements Provider {
   }
 
   getModelForTier(_tier: ModelTier): string | undefined {
-    return this.kind === 'cloud'
-      ? OllamaProvider.DEFAULT_CLOUD_MODEL
-      : OllamaProvider.DEFAULT_LOCAL_MODEL;
+    return this.defaultModel;
   }
 
   buildSdkConfig(modelId: string, sessionConfig?: ProviderSessionConfig): ProviderSdkConfig {
-    const apiKey = sessionConfig?.apiKey || this.getApiKey();
-    if (this.kind === 'cloud' && !apiKey) {
-      throw new Error('Ollama Cloud API key not configured. Set OLLAMA_CLOUD_API_KEY.');
-    }
-    const upstreamBaseUrl = normalizeBaseUrl(
-      sessionConfig?.baseUrl ||
-        this.getBaseUrl() ||
-        (this.kind === 'cloud' ? OllamaProvider.CLOUD_BASE_URL : OllamaProvider.LOCAL_BASE_URL)
-    );
-    const bridgeKey = this.bridgeKeyFor(upstreamBaseUrl, apiKey);
+    const { key: bridgeKey } = this.bridgeTarget(sessionConfig);
     const bridge = this.bridgeServers.get(bridgeKey);
     if (!bridge) {
       throw new Error(
@@ -235,12 +217,7 @@ export class OllamaProvider implements Provider {
           'Await ensureBridgeStarted() before calling buildSdkConfig().'
       );
     }
-    const routingModelId =
-      modelId && modelId !== 'default'
-        ? modelId
-        : this.kind === 'cloud'
-          ? OllamaProvider.DEFAULT_CLOUD_MODEL
-          : OllamaProvider.DEFAULT_LOCAL_MODEL;
+    const routingModelId = modelId && modelId !== 'default' ? modelId : this.defaultModel;
     return anthropicSdkConfig({
       ANTHROPIC_BASE_URL: `http://127.0.0.1:${bridge.port}`,
       ANTHROPIC_AUTH_TOKEN: 'ollama-bridge',
@@ -254,18 +231,11 @@ export class OllamaProvider implements Provider {
   }
 
   async getAuthStatus(): Promise<ProviderAuthStatusInfo> {
-    if (this.kind === 'cloud') {
-      const apiKey = this.getApiKey();
-      return {
-        isAuthenticated: !!apiKey && this.lastAuthError === undefined,
-        method: 'api_key',
-        error: apiKey ? this.lastAuthError : 'Set OLLAMA_CLOUD_API_KEY to enable Ollama Cloud.',
-      };
-    }
+    const missingKey = this.lacksCloudKey(this.getApiKey());
     return {
-      isAuthenticated: this.lastAuthError === undefined,
+      isAuthenticated: !missingKey && this.lastAuthError === undefined,
       method: 'api_key',
-      error: this.lastAuthError,
+      error: missingKey ? 'Set OLLAMA_CLOUD_API_KEY to enable Ollama Cloud.' : this.lastAuthError,
     };
   }
 
@@ -284,12 +254,11 @@ export class OllamaProvider implements Provider {
     keepEmptyResult = false
   ): Promise<ModelInfo[]> {
     const response = await this.fetchImpl(`${normalizeBaseUrl(baseUrl)}/api/tags`, {
-      headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : undefined,
+      headers: this.authHeaders(apiKey),
       ...(timeoutMs !== undefined ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
     });
     if (response.status === 401 || response.status === 403) {
-      const keyName = this.kind === 'cloud' ? 'OLLAMA_CLOUD_API_KEY' : 'OLLAMA_API_KEY';
-      const authError = `Ollama API key was rejected. Check ${keyName}.`;
+      const authError = this.rejectedKeyMessage();
       if (updateCache) this.lastAuthError = authError;
       throw new OllamaModelAuthError(authError);
     }
@@ -309,29 +278,52 @@ export class OllamaProvider implements Provider {
     return result;
   }
 
-  private bridgeKeyFor(baseUrl: string, apiKey?: string): string {
-    return `${baseUrl}\u0000${apiKey ?? ''}`;
+  private get defaultModel(): string {
+    return this.kind === 'cloud'
+      ? OllamaProvider.DEFAULT_CLOUD_MODEL
+      : OllamaProvider.DEFAULT_LOCAL_MODEL;
+  }
+
+  private lacksCloudKey(apiKey: string | undefined): boolean {
+    return this.kind === 'cloud' && !apiKey;
+  }
+
+  private rejectedKeyMessage(): string {
+    const keyName = this.kind === 'cloud' ? 'OLLAMA_CLOUD_API_KEY' : 'OLLAMA_API_KEY';
+    return `Ollama API key was rejected. Check ${keyName}.`;
+  }
+
+  private authHeaders(apiKey: string | undefined): Record<string, string> | undefined {
+    return apiKey ? { Authorization: `Bearer ${apiKey}` } : undefined;
+  }
+
+  private freshCache(): ModelInfo[] | null {
+    return Date.now() - this.modelCacheAt < MODEL_CACHE_TTL_MS ? this.modelCache : null;
+  }
+
+  private bridgeTarget(sessionConfig?: ProviderSessionConfig) {
+    const apiKey = sessionConfig?.apiKey || this.getApiKey();
+    if (this.lacksCloudKey(apiKey)) {
+      throw new Error('Ollama Cloud API key not configured. Set OLLAMA_CLOUD_API_KEY.');
+    }
+    const baseUrl = normalizeBaseUrl(
+      sessionConfig?.baseUrl ||
+        this.getBaseUrl() ||
+        (this.kind === 'cloud' ? OllamaProvider.CLOUD_BASE_URL : OllamaProvider.LOCAL_BASE_URL)
+    );
+    return { apiKey, baseUrl, key: `${baseUrl}\u0000${apiKey ?? ''}` };
   }
 
   async ensureBridgeStarted(
     _modelId: string,
     sessionConfig?: ProviderSessionConfig
   ): Promise<void> {
-    const apiKey = sessionConfig?.apiKey || this.getApiKey();
-    if (this.kind === 'cloud' && !apiKey) {
-      throw new Error('Ollama Cloud API key not configured. Set OLLAMA_CLOUD_API_KEY.');
-    }
-    const upstreamBaseUrl = normalizeBaseUrl(
-      sessionConfig?.baseUrl ||
-        this.getBaseUrl() ||
-        (this.kind === 'cloud' ? OllamaProvider.CLOUD_BASE_URL : OllamaProvider.LOCAL_BASE_URL)
-    );
-    const key = this.bridgeKeyFor(upstreamBaseUrl, apiKey);
+    const { apiKey, baseUrl, key } = this.bridgeTarget(sessionConfig);
     if (this.bridgeServers.get(key)) return;
     const pending = this.bridgePromises.get(key);
     if (pending) return pending;
     const ready = createOllamaAnthropicBridgeServer({
-      baseUrl: upstreamBaseUrl,
+      baseUrl,
       apiKey,
       fetchImpl: this.fetchImpl,
     }).then(
@@ -354,10 +346,7 @@ export class OllamaProvider implements Provider {
   }
 
   private fallbackModels(): ModelInfo[] {
-    const id =
-      this.kind === 'cloud'
-        ? OllamaProvider.DEFAULT_CLOUD_MODEL
-        : OllamaProvider.DEFAULT_LOCAL_MODEL;
+    const id = this.defaultModel;
     return [
       {
         id,

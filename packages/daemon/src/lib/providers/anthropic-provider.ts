@@ -50,6 +50,26 @@ const CREDENTIAL_ENV_KEYS = [
 
 type CredentialEnvKey = (typeof CREDENTIAL_ENV_KEYS)[number];
 
+const OTHER_PROVIDER_PREFIXES = [
+  'glm-',
+  'deepseek-',
+  'openai-',
+  'gpt-',
+  'qwen-',
+  'copilot-',
+  'minimax-',
+];
+
+interface OAuthFlow {
+  state: string;
+  verifier: string;
+  authUrl: string;
+  completed: boolean;
+  submitting: boolean;
+  committing: boolean;
+  finish: ((error?: Error) => void) | null;
+}
+
 interface SdkModelRow {
   value: string;
   resolvedModel?: string;
@@ -95,15 +115,7 @@ export class AnthropicProvider implements Provider {
   private readonly credentialListeners = new Set<
     (credentials: ProviderCredentials) => void | Promise<void>
   >();
-  private activeOAuthFlow: {
-    state: string;
-    verifier: string;
-    authUrl: string;
-    completed: boolean;
-    submitting: boolean;
-    committing: boolean;
-    finish: ((error?: Error) => void) | null;
-  } | null = null;
+  private activeOAuthFlow: OAuthFlow | null = null;
 
   constructor(
     private readonly env: NodeJS.ProcessEnv = process.env,
@@ -119,9 +131,7 @@ export class AnthropicProvider implements Provider {
   private applyCredentials(credentials: ProviderCredentials, startsLogin = false): void {
     const signature = JSON.stringify(credentials);
     if (signature !== this.credentialSignature) {
-      this.credentialsVersion++;
-      if (startsLogin) this.loginGeneration++;
-      this.clearModelCache();
+      this.invalidateCredentials(startsLogin);
     }
     this.credentialSignature = signature;
     this.credentials = credentials;
@@ -130,8 +140,12 @@ export class AnthropicProvider implements Provider {
   requireOwnLogin(): void {
     if (this.requiresOwnLogin) return;
     this.requiresOwnLogin = true;
-    this.loginGeneration++;
+    this.invalidateCredentials(true);
+  }
+
+  private invalidateCredentials(newLogin: boolean): void {
     this.credentialsVersion++;
+    if (newLogin) this.loginGeneration++;
     this.clearModelCache();
   }
 
@@ -175,7 +189,7 @@ export class AnthropicProvider implements Provider {
 
     const { verifier, challenge } = createClaudeSubscriptionPkce();
     const state = createClaudeSubscriptionState();
-    const flow = {
+    const flow: OAuthFlow = {
       state,
       verifier,
       authUrl: buildClaudeSubscriptionAuthorizeUrl({
@@ -186,7 +200,7 @@ export class AnthropicProvider implements Provider {
       completed: false,
       submitting: false,
       committing: false,
-      finish: null as ((error?: Error) => void) | null,
+      finish: null,
     };
     this.activeOAuthFlow = flow;
     this.awaitOAuthFlowCompletion(flow).catch((error) => {
@@ -201,9 +215,7 @@ export class AnthropicProvider implements Provider {
     };
   }
 
-  private awaitOAuthFlowCompletion(
-    flow: NonNullable<AnthropicProvider['activeOAuthFlow']>
-  ): Promise<void> {
+  private awaitOAuthFlowCompletion(flow: OAuthFlow): Promise<void> {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         if (!flow.committing) flow.finish?.(new Error('OAuth flow timed out'));
@@ -327,9 +339,7 @@ export class AnthropicProvider implements Provider {
     if (this.credentials !== null) {
       this.credentials = null;
       this.credentialSignature = undefined;
-      this.loginGeneration++;
-      this.credentialsVersion++;
-      this.clearModelCache();
+      this.invalidateCredentials(true);
     }
   }
 
@@ -441,22 +451,16 @@ export class AnthropicProvider implements Provider {
 
   async getUsage(): Promise<ProviderUsageResult> {
     const version = this.credentialsVersion;
-    if (this.selectedCredential()?.key === 'CLAUDE_CODE_OAUTH_TOKEN') {
-      const response = (await this.readControlQuery((query) =>
-        query.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true })
-      ).catch(() => null)) as SDKControlGetUsageResponse | null;
-      const windows = usageWindowsFromControl(response);
-      if (windows && version === this.credentialsVersion) {
-        return { supported: true, provider: this.id, windows };
-      }
-      return {
-        supported: false,
-        provider: this.id,
-        reason: 'not_supported',
-        detail: 'Claude returned no plan usage for this sign-in.',
-      };
+    const unsupported = { supported: false, provider: this.id, reason: 'not_supported' } as const;
+    if (this.selectedCredential()?.key !== 'CLAUDE_CODE_OAUTH_TOKEN') return unsupported;
+    const response = (await this.readControlQuery((query) =>
+      query.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true })
+    ).catch(() => null)) as SDKControlGetUsageResponse | null;
+    const windows = usageWindowsFromControl(response);
+    if (windows && version === this.credentialsVersion) {
+      return { supported: true, provider: this.id, windows };
     }
-    return { supported: false, provider: this.id, reason: 'not_supported' };
+    return { ...unsupported, detail: 'Claude returned no plan usage for this sign-in.' };
   }
 
   private loginScopes(): string | undefined {
@@ -554,48 +558,23 @@ export class AnthropicProvider implements Provider {
 
   translateModelIdForSdk(modelId: string): string {
     const resolved =
-      this.sdkModelResolutions.get(modelId) ??
-      this.modelCache?.find((model) => model.id === modelId || model.alias === modelId)?.id ??
-      modelId;
+      this.sdkModelResolutions.get(modelId) ?? this.cachedModel(modelId)?.id ?? modelId;
     return anthropicContextWindow(resolved) === 1_000_000 && !/\[1m\]$/i.test(modelId)
       ? `${resolved}[1m]`
       : modelId;
   }
 
   getModelEffortLevels(modelId: string): ModelInfo['effortLevels'] {
-    return this.modelCache?.find((model) => model.id === modelId || model.alias === modelId)
-      ?.effortLevels;
+    return this.cachedModel(modelId)?.effortLevels;
+  }
+
+  private cachedModel(modelId: string): ModelInfo | undefined {
+    return this.modelCache?.find((model) => model.id === modelId || model.alias === modelId);
   }
 
   ownsModel(modelId: string): boolean {
     const lower = modelId.toLowerCase();
-
-    if (['sonnet', 'opus', 'haiku', 'fable'].includes(lower)) {
-      return true;
-    }
-
-    if (lower === 'default') {
-      return true;
-    }
-
-    if (lower.startsWith('claude-')) {
-      return true;
-    }
-
-    const otherProviderPrefixes = [
-      'glm-',
-      'deepseek-',
-      'openai-',
-      'gpt-',
-      'qwen-',
-      'copilot-',
-      'minimax-',
-    ];
-    if (otherProviderPrefixes.some((prefix) => lower.startsWith(prefix))) {
-      return false;
-    }
-
-    return true;
+    return !OTHER_PROVIDER_PREFIXES.some((prefix) => lower.startsWith(prefix));
   }
 
   getModelForTier(tier: ModelTier): string | undefined {
