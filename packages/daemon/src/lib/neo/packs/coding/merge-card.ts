@@ -7,6 +7,7 @@ import { codingApprovalUrl } from './pr-approved.ts';
 import { codingMergeGithubSchemas } from './merge-operation.ts';
 import { codingNamedPrKeys } from './turn-owner.ts';
 import { codingPrKey } from './pr-key.ts';
+import { incompleteMergePreview } from './merge-signoff.ts';
 import { CODING_MERGE_SIGNOFF } from './merge-signoff-text.ts';
 import type { CodingTodoPrRepository } from './todo-prs.ts';
 import { z } from 'zod';
@@ -340,6 +341,11 @@ export function codingMergeCardPolicy(
   if (current && fullHead.test(current) && current !== identity.head) return superseded;
   if (question.cause === NEO_PLAN_SIGNOFF)
     return tracking.planPrMerged?.(identity.url, question.todoId) ? superseded : null;
+  if (incompleteMergePreview(question))
+    return {
+      ...reject('question_superseded: wait for the daemon to recheck the merge previews.'),
+      retire: true,
+    };
   if (request.kind === 'sweep') return null;
   const scope = uniqueScope(tracking.mergeCardReceipts(identity.url, identity.head));
   if (scope.kind === 'reject') return scope;

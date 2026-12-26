@@ -27,7 +27,7 @@ export function signoffSummary(body: string) {
   );
 }
 
-export function signoffImages(url: string, body: string) {
+export function signoffImages(url: string, body: string, selection: 'all' | 'comparison' = 'all') {
   const repo = url.split('/pull/')[0].toLowerCase();
   const images: { sha: string; path: string; label: string }[] = [];
   let headers: string[] = [];
@@ -63,6 +63,7 @@ export function signoffImages(url: string, body: string) {
         : /\bafter\b/i.test(caption)
           ? 'After'
           : '';
+      if (selection === 'comparison' && !label) continue;
       images.push({ sha, path, label });
       if (images.length === 6) return images;
     }

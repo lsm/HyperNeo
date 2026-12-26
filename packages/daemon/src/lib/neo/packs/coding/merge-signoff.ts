@@ -61,9 +61,25 @@ export function codingMergeSignoffCard(
     retireWhen: {
       pack: 'coding',
       kind: 'pr_merged',
-      params: { urls: [url], head: facts.head },
+      params: {
+        urls: [url],
+        head: facts.head,
+        comparisonRequired: missingScreenshots({ files: facts.files, labels: facts.labels }),
+      },
     },
   };
+}
+
+export function incompleteMergePreview(card: NeoQuestion, required?: boolean) {
+  if (card.cause !== CODING_MERGE_SIGNOFF || card.state !== 'open') return false;
+  const stored = card.retireWhen?.params.comparisonRequired;
+  if (typeof stored !== 'boolean' || (required !== undefined && required !== stored)) return true;
+  if (!stored) return false;
+  return !['Before', 'After'].every((label) =>
+    card.artifacts?.some(
+      (file) => 'kind' in file && file.kind === 'image' && file.title.startsWith(label + ' — ')
+    )
+  );
 }
 
 export const codingMergeSigned = (

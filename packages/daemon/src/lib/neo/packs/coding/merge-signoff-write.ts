@@ -11,6 +11,7 @@ import {
   codingMergeSignoffCard,
   codingMergeSignoffHeldBack,
   currentMergeSignoff,
+  incompleteMergePreview,
   planCodingMergeSignoff,
 } from './merge-signoff.ts';
 import type { CodingMergePolicy } from './pr-ledger.ts';
@@ -57,7 +58,12 @@ class CodingMergeSignoffRepository {
     const scopes = new CodingTodoPrRepository(this.db).mergeCardReceipts(key, facts.head);
     if (!scopes.length || new Set(scopes.map(({ askId }) => askId)).size !== 1) return false;
     const store = this.store;
-    const { id, card } = currentMergeSignoff(store, key, facts.head);
+    const required = missingScreenshots({ files: facts.files, labels: facts.labels });
+    let { id, card } = currentMergeSignoff(store, key, facts.head);
+    if (card && incompleteMergePreview(card, required)) {
+      if (!store.retireQuestion(card, 'Rechecking merge previews', null, Date.now())) return false;
+      ({ id, card } = currentMergeSignoff(store, key, facts.head));
+    }
     const plan = planCodingMergeSignoff(card, () =>
       codingMergeSignoffHeldBack(
         key,
@@ -66,8 +72,8 @@ class CodingMergeSignoffRepository {
       )
     );
     if (plan !== 'open') return plan === 'waiting';
-    if (missingScreenshots({ files: facts.files, labels: facts.labels })) {
-      const images = signoffImages(key, facts.body ?? '');
+    if (required) {
+      const images = signoffImages(key, facts.body ?? '', 'comparison');
       const labels = new Set(images.map(({ label }) => label));
       if (!labels.has('Before') || !labels.has('After')) return 'screenshots';
       if (!preview) return { askId: scopes[0].askId, images };
