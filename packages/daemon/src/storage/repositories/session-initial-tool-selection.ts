@@ -6,16 +6,18 @@ import { ChangeRecorder } from '../db-gateway/db-op.ts';
 import { SkillRepository } from './skill-repository.ts';
 import { AppMcpServerRepository } from './app-mcp-server-repository.ts';
 import { McpEnablementRepository } from './mcp-enablement-repository.ts';
-import { captureToolPreferenceRow } from './tool-preference-commit.ts';
+import { captureToolPreferenceRow, toolDefaultsStore } from './tool-preference-commit.ts';
 import { selectSessionToolDefaults } from '../../lib/tools/legacy-tool-preferences.ts';
 import { prepareInitialSessionToolSelection } from '../../lib/tools/session-tool-inputs.ts';
 
 function defaults(db: Database, spaceId?: string): SessionToolSelection | undefined {
   const target = captureToolPreferenceRow(
     db,
-    spaceId ? { table: 'spaces', id: spaceId } : { table: 'global_settings', id: 1 }
+    spaceId ? { table: 'extension_defaults', id: spaceId } : { table: 'global_settings', id: 1 }
   );
-  const config = JSON.parse(String(target.row?.[spaceId ? 'config' : 'settings'] ?? '{}'));
+  const config = JSON.parse(
+    String(target.row?.[toolDefaultsStore(target.key)?.column ?? ''] ?? '{}')
+  );
   if (!config || typeof config !== 'object' || Array.isArray(config))
     throw new Error('Tool defaults must contain a JSON object');
   return config.toolSelectionDefaults;
