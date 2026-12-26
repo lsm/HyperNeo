@@ -369,9 +369,6 @@ export interface SessionMetadata {
   sessionType?: SessionType;
   pairedSessionId?: string;
   currentTaskId?: string;
-  clone?: {
-    returnedAt?: string;
-  };
   movedUnderParent?: boolean;
   recoveryContext?: {
     lastKnownState: string;

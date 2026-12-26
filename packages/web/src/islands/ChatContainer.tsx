@@ -198,9 +198,6 @@ interface ChatContainerProps {
   onRefreshAgent?: () => void;
 }
 
-const RETURN_TO_PARENT_PROMPT =
-  'Wrap up now: invoke the operation session.clone.return with a concise summary of what you learned and what is left, so your parent session can continue from it.';
-
 export default function ChatContainer({
   sessionId,
   readonly = false,
@@ -592,18 +589,6 @@ export default function ChatContainer({
     }, []),
     onMessageAccepted: handleMessageAccepted,
   });
-
-  const [returnPending, setReturnPending] = useState(false);
-  const returnedAt = session?.metadata.clone?.returnedAt ?? null;
-  useEffect(() => {
-    setReturnPending(false);
-  }, [returnedAt]);
-  const handleReturnToParent = useCallback(() => {
-    setReturnPending(true);
-    void sendMessage(RETURN_TO_PARENT_PROMPT).then((sent) => {
-      if (!sent) setReturnPending(false);
-    });
-  }, [sendMessage]);
 
   const isNewMountRef = useRef(true);
 
@@ -1169,14 +1154,6 @@ export default function ChatContainer({
         resettingAgent={sessionActions.resettingAgent}
         readonly={readonly}
         onBack={onBack}
-        onReturnToParent={
-          session?.parentSessionId &&
-          !session.id.startsWith('neo:') &&
-          !session.metadata.movedUnderParent &&
-          !returnPending
-            ? handleReturnToParent
-            : undefined
-        }
         titleOverride={titleOverride}
         displayMode={displayMode}
         onDisplayModeChange={handleDisplayModeChange}

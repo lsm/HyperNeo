@@ -2,8 +2,6 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { Client } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js';
-import { InMemoryTransport } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/inMemory.js';
 
 const run = resolve(process.argv[2]);
 const on = process.env.HYPERNEO_SPACE === 'on';
@@ -39,7 +37,6 @@ const transport = new WebSocketClientTransport({
   autoReconnect: false,
   createSocket: (address) => createLocalSocket(address, join(run, 'data/local-rpc.credential')),
 });
-const clients: InstanceType<typeof Client>[] = [];
 const evidence: Record<string, unknown> = { space: on ? 'on' : 'off' };
 try {
   assert.notEqual(app.server.port, 8399);
@@ -59,46 +56,17 @@ try {
         config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off', queryMode: 'manual' },
       })
     ).sessionId;
-  const spawn = (parentSessionId: string) => door('session.clone.spawn', { parentSessionId });
-  const report = async (sessionId: string, summary: string) => {
-    const agent = await app.sessionManager.getSessionAsync(sessionId);
-    assert(agent);
-    const client = new Client({ name: 'session-hooks-proof', version: '1' });
-    clients.push(client);
-    const [left, right] = InMemoryTransport.createLinkedPair();
-    await (await agent.getOperationMcpServer()).instance.connect(left);
-    await client.connect(right);
-    const reply = await client.callTool({
-      name: 'invoke',
-      arguments: { name: 'session.clone.return', input: { summary } },
-    });
-    const text = (reply.content as { text: string }[])[0].text;
-    assert(!reply.isError, text);
-    return JSON.parse(text);
-  };
-
   const { extensions } = (await door('daemon.extensions', {})) as {
     extensions: { id: string }[];
   };
   evidence.spaceExtensionEntries = extensions.filter(({ id }) => id === 'space').length;
   assert.equal(evidence.spaceExtensionEntries, on ? 1 : 0);
 
-  const ordinary = await plain();
-  const copy = await spawn(ordinary);
-  assert.equal(copy.accepted, true, JSON.stringify(copy));
-  evidence.ordinaryReport = await report(copy.sessionId as string, 'ordinary done');
-  assert.equal((evidence.ordinaryReport as { accepted: boolean }).accepted, true);
-  await hub.request('session.delete', { sessionId: copy.sessionId });
-  assert.equal(app.db.getSession(copy.sessionId as string), null);
+  for (const name of ['session.clone.spawn', 'session.clone.return'])
+    await assert.rejects(door(name, {}), /unknown operation|not found/i);
 
   const stray = await plain();
   await app.db.updateSession(stray, { context: { spaceId: 'gone' } });
-  evidence.strayCopy = await spawn(stray);
-  assert.deepEqual(evidence.strayCopy, {
-    accepted: false,
-    reason: 'parent_unavailable',
-    message: 'Only a Space agent session can be cloned',
-  });
   await hub.request('session.archive', { sessionId: stray, confirmed: true });
   assert.equal(app.db.getSession(stray)?.status, 'archived');
 
@@ -125,27 +93,22 @@ try {
             .get(spaceId) as { session_ids: string }
         ).session_ids
       ) as string[];
-    const clone = async () => {
-      const made = await spawn(parent);
-      assert.equal(made.accepted, true, JSON.stringify(made));
-      const id = made.sessionId as string;
-      assert(members().includes(id), 'clone did not join the Space');
-      return id;
+    const member = async () => {
+      const sessionId = await app.sessionManager.createSession({
+        workspacePath: join(run, 'workspace'),
+        spaceId,
+        parentSessionId: parent,
+        promptProvenance: app.db.getSession(parent)!.metadata.promptProvenance,
+        config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off', queryMode: 'manual' },
+      });
+      app.db
+        .getDatabase()
+        .prepare('UPDATE spaces SET session_ids = ? WHERE id = ?')
+        .run(JSON.stringify([...members(), sessionId]), spaceId);
+      return sessionId;
     };
-    const first = await clone();
-    const second = await clone();
-
-    await hub.request('space.pause', { id: spaceId });
-    const paused = {
-      accepted: false,
-      reason: 'parent_unavailable',
-      message: `Space is not active: ${spaceId}`,
-    };
-    evidence.pausedCopy = await spawn(parent);
-    assert.deepEqual(evidence.pausedCopy, paused);
-    evidence.pausedReport = await report(first, 'blocked');
-    assert.deepEqual(evidence.pausedReport, paused);
-    await hub.request('space.resume', { id: spaceId });
+    const first = await member();
+    const second = await member();
 
     for (const [method, id] of [
       ['session.delete', first],
@@ -161,9 +124,8 @@ try {
     evidence.membersAfter = members().length;
   }
   evidence.pass = true;
-  console.log(`PASS: sessions copy, report, delete and archive with Space ${evidence.space}`);
+  console.log(`PASS: sessions delete and archive with Space ${evidence.space}`);
 } finally {
-  for (const client of clients) await client.close().catch(() => {});
   await transport.close();
   await app.cleanup();
   writeFileSync(join(run, 'evidence/session-hooks.json'), JSON.stringify(evidence, null, 2));

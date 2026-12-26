@@ -116,7 +116,6 @@ import mdprovidersCodexProbeInstructions from './providers/codex-probe-instructi
 };
 import mdneoSystemAttentionClone from './neo/system/attention-clone.md' with { type: 'text' };
 import mdneoSystemGoalRound from './neo/system/goal-round.md' with { type: 'text' };
-import mdsessionCloneBrief from './session/clone-brief.md' with { type: 'text' };
 import mdspaceScopeBriefing from './space/scope/briefing.md' with { type: 'text' };
 import mdspaceScopeRoleAgent from './space/scope/role-agent.md' with { type: 'text' };
 import mdspaceScopeRoleDirectWorker from './space/scope/role-direct-worker.md' with {
@@ -481,7 +480,6 @@ const registry: Record<string, string> = {
   'providers/codex-probe-instructions.md': mdprovidersCodexProbeInstructions,
   'neo/system/attention-clone.md': mdneoSystemAttentionClone,
   'neo/system/goal-round.md': mdneoSystemGoalRound,
-  'session/clone-brief.md': mdsessionCloneBrief,
   'space/scope/briefing.md': mdspaceScopeBriefing,
   'space/scope/role-agent.md': mdspaceScopeRoleAgent,
   'space/scope/role-direct-worker.md': mdspaceScopeRoleDirectWorker,
@@ -643,7 +641,6 @@ export const {
   CODEX_PROBE_INSTRUCTIONS,
   NEO_ATTENTION_CLONE,
   NEO_GOAL_ROUND,
-  SESSION_CLONE_BRIEF,
   SPACE_SCOPE_BRIEFING,
   SPACE_SCOPE_ROLE_AGENT,
   SPACE_SCOPE_ROLE_DIRECT_WORKER,

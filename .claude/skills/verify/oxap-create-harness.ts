@@ -45,8 +45,8 @@ const transport = new WebSocketClientTransport({
 });
 const codex = { provider: 'anthropic-codex', model: OXAP_CODEX_MODEL, thinkingLevel: OXAP_CODEX_THINKING };
 const deepseek = { provider: 'deepseek', model: 'deepseek-v4-pro', thinkingLevel: 'off' };
-const evidence: { creations: string[]; refusals: string[]; clones: string[]; cloneRefusals: string[] } = {
-  creations: [], refusals: [], clones: [], cloneRefusals: [],
+const evidence: { creations: string[]; refusals: string[] } = {
+  creations: [], refusals: [],
 };
 
 try {
@@ -83,26 +83,13 @@ try {
     assert.equal(app.db.listSessions().length, count, title);
     evidence.refusals.push(title);
   };
-  const clone = async (parentSessionId: string, expected: string | undefined) => {
-    const child = await hub.request<{ accepted: boolean; sessionId: string }>('operation.invoke', {
-      name: 'session.clone.spawn', input: { parentSessionId, title: 'Synthetic clone' },
-    });
-    assert(child.accepted);
-    const { session } = await hub.request<{ session: Session }>('session.get', { sessionId: child.sessionId });
-    assert.equal(session.config.harness, expected);
-    assert.equal(session.parentSessionId, parentSessionId);
-    evidence.clones.push(expected ?? 'sdk');
-  };
-
   await save(codex.provider, 'oxap-codex', { executable });
   const oxap = await expectEngine('OXAP provider default', codex, 'oxap-codex');
-  const sdk = await expectEngine('Explicit SDK override', codex, undefined, 'sdk');
-  await clone(sdk, undefined);
+  await expectEngine('Explicit SDK override', codex, undefined, 'sdk');
 
   await save(codex.provider, 'sdk');
   await expectEngine('SDK provider default', codex, undefined);
   await expectEngine('Explicit OXAP override', codex, 'oxap-codex', 'oxap-codex');
-  await clone(oxap, 'oxap-codex');
   await refuse('Wrong provider', codex, 'oxap-deepseek', /cannot run on oxap-deepseek/);
   await refuse('Unknown harness', codex, 'unknown', /Unknown session harness/);
   await refuse('Nested harness', { ...codex, harness: 'oxap-codex' }, undefined, /harness/);
@@ -121,17 +108,6 @@ try {
 
   unlinkSync(executable);
   await refuse('Executable removed', codex, 'oxap-codex', /needs an executable file/);
-  const beforeClone = app.db.listSessions().length;
-  const rejectedClone = await hub.request('operation.invoke', {
-    name: 'session.clone.spawn', input: { parentSessionId: oxap, title: 'Refused clone' },
-  });
-  assert.deepEqual(rejectedClone, {
-    accepted: false,
-    reason: 'harness_unsupported',
-    message: 'anthropic-codex needs an executable file; check Settings → Providers',
-  });
-  assert.equal(app.db.listSessions().length, beforeClone);
-  evidence.cloneRefusals.push('Executable removed');
   writeFileSync(executable, adapterHelp, { mode: 0o700 });
   unlinkSync(app.settingsManager.getGlobalSettings().oxapHub!.path);
   await refuse('Installed hub removed', codex, 'oxap-codex', /OXAP hub is not installed/);
