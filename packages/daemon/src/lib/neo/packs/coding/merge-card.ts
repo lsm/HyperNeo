@@ -180,6 +180,17 @@ const readHold: ReadHold = async (url) => {
     : null;
 };
 
+export async function checkMergeApproval(proposal: Proposal) {
+  if (proposal.intent?.pack !== 'coding' || proposal.intent.kind !== 'merge_approval') return null;
+  const url = isMergeCheck(proposal.retireWhen) && mergeUrl(proposal.retireWhen);
+  if (!url) return missingIdentity.reason;
+  const held = await readHold(url);
+  if (held === null) return 'merge_card_labels_unreadable: retry when PR labels can be verified.';
+  return held
+    ? 'merge_signoff_is_daemon_owned: use the daemon Merge card for this human-merge head once review and checks pass.'
+    : null;
+}
+
 function ordinaryRefusal(held: boolean | null) {
   if (held === null)
     return reject(
@@ -187,7 +198,7 @@ function ordinaryRefusal(held: boolean | null) {
     );
   return held
     ? reject(
-        'merge_card_intent: use the daemon Merge card for human-merge sign-off. For a separate approval use intent {pack:"coding",kind:"merge_approval"} with the full head. For other choices declare nonApprovalPurpose and omit consent wording from the question and options.'
+        'merge_card_intent: use the daemon Merge card for human-merge sign-off. A separate merge_approval cannot clear this gate. For other choices declare nonApprovalPurpose and omit consent wording from the question and options.'
       )
     : null;
 }

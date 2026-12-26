@@ -1155,6 +1155,14 @@ try{
        assert(press.ok);
        console.log('Separate approval pressed');
      }
+     const hold = store.askQuestion('review-hold', 'signoff-ask', {
+       kind: 'choice', text: 'Review complete?', options: ['Done'], todoId: todo.id,
+       multiple: false, yesLabel: null, noLabel: null,
+     }, Date.now());
+     tick += 600_000;
+     await runSweep();
+     assert.deepEqual(store.listQuestions('signoff-ask').filter(q => q.state === 'open').map(q => q.id), [hold.id]);
+     assert(store.retireQuestion(hold, 'Review complete', null, Date.now()));
      tick += 600_000;
      await runSweep();
      await runSweep();
@@ -1188,6 +1196,16 @@ try{
    assert.equal(signed.answeredBy, 'button');
    assert.deepEqual([signed.answer].flat(), ['Merge']);
    assert.equal(mergeCalls().length, 0, 'Signing only records the decision');
+   if (process.argv.includes('reissue')) {
+     for (const change of [{ reviews: [[]] }, { pr: { ...pr, mergeStateStatus: 'UNSTABLE' } },
+       { fail: '/labels' }, { finalHead: 'b'.repeat(40) }]) {
+       publish(change);
+       tick += 600_000;
+       await runSweep();
+       assert.equal(mergeCalls().length, 0, JSON.stringify(change));
+     }
+     publish();
+   }
    tick += 600_000;
    await runSweep();
    await runSweep();

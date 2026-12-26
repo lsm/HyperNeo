@@ -8,7 +8,7 @@ import type { CodingDaemonMergeFacts } from './daemon-merge-gates.ts';
 import {
   codingMergeSignoffCard,
   codingMergeSignoffHeldBack,
-  codingMergeSignoffId,
+  currentMergeSignoff,
   planCodingMergeSignoff,
 } from './merge-signoff.ts';
 import type { CodingMergePolicy } from './pr-ledger.ts';
@@ -32,8 +32,8 @@ class CodingMergeSignoffRepository {
   attach(url: string, head: string, askId: string, count: number, files: ArtifactRef[]) {
     const owner = new CodingTodoPrRepository(this.db).mergePreviewOwner(url, head, count);
     if (owner !== askId) return false;
-    const id = codingMergeSignoffId(url, head);
-    const saved = this.store.getQuestion(id)?.artifacts ?? [];
+    const { id, card } = currentMergeSignoff(this.store, url, head);
+    const saved = card?.artifacts ?? [];
     const byId = new Map(saved.map((file) => [file.artifactId, file]));
     for (const file of files) byId.set(file.artifactId, file);
     if (byId.size <= saved.length || byId.size > count) return false;
@@ -54,8 +54,8 @@ class CodingMergeSignoffRepository {
     const scopes = new CodingTodoPrRepository(this.db).mergeCardReceipts(key, facts.head);
     if (!scopes.length || new Set(scopes.map(({ askId }) => askId)).size !== 1) return false;
     const store = this.store;
-    const id = codingMergeSignoffId(key, facts.head);
-    const plan = planCodingMergeSignoff(store.getQuestion(id), () =>
+    const { id, card } = currentMergeSignoff(store, key, facts.head);
+    const plan = planCodingMergeSignoff(card, () =>
       codingMergeSignoffHeldBack(
         key,
         scopes.flatMap(({ todoId }) => store.getTodo(todoId) ?? []),

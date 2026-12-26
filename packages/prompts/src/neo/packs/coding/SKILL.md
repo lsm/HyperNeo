@@ -45,7 +45,7 @@ For a design PR, register its URL on the plan todo with
 neo.todo.edit {todoId:planTodoId,addUrls:[PR_URL]} before asking for approval.
 Let the daemon issue the plan sign-off card. For human-merge, use the daemon's
 Merge card for the current head. A separate approval cannot clear either gate.
-Only for a distinct merge decision, use neo.question.ask with a button-only choice,
+Only for a distinct merge decision without human-merge, use neo.question.ask with a button-only choice,
 intent {pack:"coding",kind:"merge_approval"}, and retireWhen {pack:"coding",kind:"pr_merged",params:{urls:[PR_URL],head:FULL_HEAD_SHA}}.
 For an ordinary PR choice, omit head and declare nonApprovalPurpose, required
 while human-merge is present. For example, use nonApprovalPurpose:"Phone QA",

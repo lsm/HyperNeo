@@ -115,6 +115,9 @@ try {
     const pr = join(run, 'pr.json');
     writeFileSync(pr, JSON.stringify({ url, headRefOid: head, state: 'OPEN' }));
     writeFileSync(join(run, 'bin/gh'), `#!/bin/sh
+if [ "$*" = "api --hostname github.com --paginate --slurp repos/example/project/issues/88/labels" ]; then
+  exec cat "${run}/approval-labels.json"
+fi
 if [ "$1 $2 $3 $4 $5" = "pr view ${url} --json url,headRefOid,state" ]; then
   exec cat "${pr}"
 fi
@@ -141,6 +144,11 @@ exit 1
     };
     assert.match((await ask({ ...input, askId: 'ask' })).reason ?? '', /merge_card_scope_conflict/);
     assert.match((await ask({ ...input, todoId: waiting.id })).reason ?? '', /merge_card_scope_conflict/);
+    const labels = join(run, 'approval-labels.json');
+    assert.match((await ask()).reason ?? '', /merge_card_labels_unreadable/);
+    writeFileSync(labels, '[[],[{"name":"human-merge"}]]');
+    assert.match((await ask()).reason ?? '', /merge_signoff_is_daemon_owned/);
+    writeFileSync(labels, '[[]]');
     const opened = await ask();
     assert(opened.ok && opened.question, JSON.stringify(opened));
     assert.equal(opened.question.askId, undefined);

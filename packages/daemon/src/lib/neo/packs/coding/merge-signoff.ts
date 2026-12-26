@@ -15,6 +15,20 @@ import { codingPrKey } from './pr-key.ts';
 export const codingMergeSignoffId = (url: string, head: string) =>
   neoDerivedId(`${CODING_MERGE_SIGNOFF}:${url}:${head}`);
 
+export function currentMergeSignoff(
+  store: { getQuestion(id: string): NeoQuestion | null },
+  url: string,
+  head: string
+) {
+  let id = codingMergeSignoffId(url, head);
+  let card = store.getQuestion(id);
+  while (card?.cause === CODING_MERGE_SIGNOFF && card.state === 'retired') {
+    id = neoDerivedId(`${CODING_MERGE_SIGNOFF}:${id}`);
+    card = store.getQuestion(id);
+  }
+  return { id, card };
+}
+
 export const codingMergeNeedsOnlySignoff = (
   facts: CodingDaemonMergeFacts,
   policy: CodingMergePolicy

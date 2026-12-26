@@ -73,7 +73,7 @@ import { CODING_WORK_KINDS, type CodingLines } from './stage-lines.ts';
 import { createCodingReviewThreadReader } from './connector-review-thread-reader.ts';
 import { createCodingQuotaReader, runCodingGh } from './ledger-quota.ts';
 import { createCodingPlanFacts } from './plan-facts.ts';
-import { codingMergeCardPolicy } from './merge-card.ts';
+import { checkMergeApproval, codingMergeCardPolicy } from './merge-card.ts';
 import { codingApprovedHead } from './work-account-worker.ts';
 import { codingPrRowReads } from './pr-rows-worker.ts';
 import { sweepCodingUnclaimedIssues } from './unclaimed-issues.ts';
@@ -301,7 +301,8 @@ export function createCodingPack(deps: {
     ...CODING_PACK_BRIEF,
     systemCards: codingSystemCards,
     buttonOnlyCard: async ({ cause }) => cause === CODING_MERGE_SIGNOFF,
-    checkCard: (proposal) => checkUiCard(proposal, deps.readCardPr, sweepRepos),
+    checkCard: async (proposal) =>
+      (await checkMergeApproval(proposal)) ?? checkUiCard(proposal, deps.readCardPr, sweepRepos),
     cardPolicy: (request) => codingMergeCardPolicy(deps.todoPrs, request),
     readMergeFacts: readCodingDaemonMergeFacts,
     decideMerge: decideCodingDaemonMerge,
