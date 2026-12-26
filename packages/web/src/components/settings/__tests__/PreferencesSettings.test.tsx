@@ -25,11 +25,11 @@ describe('PreferencesSettings', () => {
     toastError.mockClear();
   });
 
-  it('shows the four everyday items in order and saves nothing on open', () => {
+  it('shows the five everyday items in order and saves nothing on open', () => {
     render(<PreferencesSettings />);
     expect(screen.getByText('Language and appearance')).toBeTruthy();
     expect(screen.getByText('Chats')).toBeTruthy();
-    const labels = ['Language', 'Theme', 'Default chat view', 'Show archived sessions'];
+    const labels = ['Language', 'Colors', 'Theme', 'Default chat view', 'Show archived sessions'];
     const nodes = labels.map((label) => screen.getByText(label));
     nodes
       .slice(1)
@@ -38,7 +38,7 @@ describe('PreferencesSettings', () => {
           nodes[index].compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING
         ).toBeTruthy()
       );
-    expect(document.querySelectorAll('select')).toHaveLength(3);
+    expect(document.querySelectorAll('select')).toHaveLength(4);
     expect(screen.getAllByRole('switch')).toHaveLength(1);
     expect(updateGlobalSettings).not.toHaveBeenCalled();
   });
