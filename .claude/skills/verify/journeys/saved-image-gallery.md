@@ -18,3 +18,8 @@ Save the list and open gallery screenshots before stopping the isolated daemon.
 For the decode failure case, replace Notes with a PNG truncated to its first
 24 bytes. Its dimensions still pass the header check. Verify that the gallery
 has only two pages and the truncated file retains a link that opens its preview panel.
+
+With both images open in the gallery, interrupt the browser WebSocket.
+Page back while reconnecting and verify the same image stays open on reconnect.
+Add an attachment to the same list and check the browser's artifact reads.
+Only the new image should be fetched. Removing it leaves the original URLs intact.

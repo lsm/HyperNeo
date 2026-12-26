@@ -1,5 +1,5 @@
 import type { ArtifactRef, PublicHandoffReference } from '@hyperneo/shared/types/artifact-file';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useReducer } from 'preact/hooks';
 import { readArtifactPreview } from '../../lib/artifact-preview-client.ts';
 import { connectionManager } from '../../lib/connection-manager.ts';
 import { connectionState } from '../../lib/state.ts';
@@ -8,44 +8,62 @@ import { t } from '../../lib/i18n/index.ts';
 import { openArtifactPreview } from '../../lib/artifact-preview-store.ts';
 import { formatBytes, KIND_LABELS } from './ArtifactPreview.tsx';
 
+type SavedImage = { controller: AbortController; url?: string };
+
+function releaseImage(image: SavedImage) {
+  image.controller.abort();
+  if (image.url) URL.revokeObjectURL(image.url);
+}
+
+async function loadImage(id: string, entry: SavedImage) {
+  const { signal } = entry.controller;
+  const hub = await connectionManager.getHub();
+  if (signal.aborted) return;
+  const preview = await readArtifactPreview(hub, id, signal);
+  if (signal.aborted || preview.state !== 'ready' || !preview.image) return;
+  const image = new Image();
+  const url = URL.createObjectURL(preview.image);
+  try {
+    image.src = url;
+    await image.decode();
+    if (!signal.aborted) entry.url = url;
+  } finally {
+    if (!entry.url) URL.revokeObjectURL(url);
+  }
+}
+
 function useSavedImages(ids: string[]) {
   const connected = connectionState.value === 'connected';
   const key = JSON.stringify(ids);
-  const [urls, setUrls] = useState<Map<string, string>>();
+  const entries = useRef(new Map<string, SavedImage>()).current;
+  const [, refresh] = useReducer<number, void>((revision) => revision + 1, 0);
+  useEffect(
+    () => () => {
+      entries.forEach(releaseImage);
+      entries.clear();
+    },
+    [entries]
+  );
   useEffect(() => {
-    setUrls(undefined);
-    if (!connected || !ids.length) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    const loaded = new Map<string, string>();
-    void connectionManager
-      .getHub()
-      .then(async (hub) => {
-        if (signal.aborted) return;
-        await Promise.allSettled(
-          ids.map(async (id) => {
-            const preview = await readArtifactPreview(hub, id, signal);
-            if (signal.aborted || preview.state !== 'ready' || !preview.image) return;
-            const image = new Image();
-            const url = URL.createObjectURL(preview.image);
-            try {
-              image.src = url;
-              await image.decode();
-              if (!signal.aborted) loaded.set(id, url);
-            } finally {
-              if (!loaded.has(id)) URL.revokeObjectURL(url);
-            }
-          })
-        );
-        if (!signal.aborted) setUrls(loaded);
-      })
-      .catch(() => undefined);
-    return () => {
-      controller.abort();
-      loaded.forEach((url) => URL.revokeObjectURL(url));
-    };
+    const wanted = new Set(ids);
+    for (const [id, entry] of entries) {
+      if (wanted.has(id) && (connected || entry.url)) continue;
+      releaseImage(entry);
+      entries.delete(id);
+    }
+    if (!connected) return;
+    for (const id of wanted) {
+      if (entries.has(id)) continue;
+      const entry: SavedImage = { controller: new AbortController() };
+      entries.set(id, entry);
+      void loadImage(id, entry)
+        .then(() => {
+          if (entry.url && !entry.controller.signal.aborted) refresh();
+        })
+        .catch(() => undefined);
+    }
   }, [connected, key]);
-  return connected ? urls : undefined;
+  return entries;
 }
 
 export function ArtifactCards({
@@ -58,21 +76,21 @@ export function ArtifactCards({
   const images =
     artifacts?.filter((item): item is ArtifactRef => !('type' in item) && item.kind === 'image') ??
     [];
-  const urls = useSavedImages([...new Set(images.map((item) => item.artifactId))]);
+  const entries = useSavedImages(images.map((item) => item.artifactId));
   if (!artifacts?.length) return null;
   const photos = images.flatMap(({ artifactId, title }) => {
-    const src = urls?.get(artifactId);
+    const src = entries.get(artifactId)?.url;
     return src ? [{ src, label: title }] : [];
   });
   const rows = artifacts.filter(
-    (item) => 'type' in item || item.kind !== 'image' || !urls?.has(item.artifactId)
+    (item) => 'type' in item || item.kind !== 'image' || !entries.get(item.artifactId)?.url
   );
   return (
     <ul aria-label={t('artifact.attached')} class="mt-3 flex flex-col items-stretch gap-1.5">
       {photos.length > 0 && (
         <li class="flex flex-wrap gap-2">
           {photos.map(({ src, label }, index) => (
-            <figure key={index} class="w-32 max-w-full">
+            <figure key={src} class="w-32 max-w-full">
               <PhotoThumbnail
                 src={src}
                 label={label}
