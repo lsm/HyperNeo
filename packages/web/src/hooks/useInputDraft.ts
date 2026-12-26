@@ -277,7 +277,7 @@ export function useInputDraft(
       if (!flushContent && !wasCleared) return;
       const hub = connectionManager.getHubIfConnected();
       if (!hub) return;
-      if (keepNewerDrafts && wasCleared) {
+      if (wasCleared) {
         const prior = lastNonEmptyContentRef.current;
         if (prior.sessionId === prevSessionId && prior.content.trim())
           void hub
@@ -324,60 +324,34 @@ export function useInputDraft(
 
     if (trimmedContent === '') {
       if (initialLoadSettledRef.current !== sessionId) return;
-      lastSeenContentRef.current = { sessionId, content: '', cleared: true };
+      const prior = lastNonEmptyContentRef.current;
+      const expected = prior.sessionId === sessionId ? prior.content.trim() : '';
+      const last = { sessionId, content: '', cleared: !!expected };
+      lastSeenContentRef.current = last;
       const hub = connectionManager.getHubIfConnected();
-      if (hub) {
-        const settleCleared = (): void => {
-          if (lastSeenContentRef.current.sessionId === sessionId) {
-            lastSeenContentRef.current = { sessionId, content: '' };
+      if (hub && expected) {
+        const clearLatest = async () => {
+          await pendingDraftSavesRef.current.get(sessionId)?.catch(() => {});
+          if (lastSeenContentRef.current !== last) return;
+          const saved = lastSavedDraftsRef.current.get(sessionId);
+          const result = await hub.request<{ cleared?: boolean }>('session.clearInputDraftIf', {
+            sessionId,
+            expected,
+          });
+          if (
+            result?.cleared === false &&
+            saved &&
+            saved !== expected &&
+            lastSeenContentRef.current === last
+          ) {
+            await hub.request('session.clearInputDraftIf', {
+              sessionId,
+              expected: saved,
+            });
           }
+          if (lastSeenContentRef.current === last) last.cleared = false;
         };
-        const clearTyping = (): void => {
-          hub
-            .request('session.update', {
-              sessionId,
-              metadata: {
-                inputDraft: null,
-              },
-            })
-            .then(settleCleared)
-            .catch(() => {});
-        };
-        const prior = lastNonEmptyContentRef.current;
-        if (prior && prior.sessionId === sessionId && prior.content.trim() !== '') {
-          const clearLatest = async () => {
-            if (keepNewerDrafts) await pendingDraftSavesRef.current.get(sessionId)?.catch(() => {});
-            const result = await hub.request<{ cleared?: boolean }>('session.clearInputDraftIf', {
-              sessionId,
-              expected: prior.content,
-            });
-            const saved = lastSavedDraftsRef.current.get(sessionId);
-            if (
-              keepNewerDrafts &&
-              result?.cleared === false &&
-              saved &&
-              saved !== prior.content.trim()
-            )
-              return hub.request<{ cleared?: boolean }>('session.clearInputDraftIf', {
-                sessionId,
-                expected: saved,
-              });
-            return result;
-          };
-          void clearLatest()
-            .then((res) => {
-              if (res?.cleared) {
-                settleCleared();
-                return;
-              }
-              if (!keepNewerDrafts) clearTyping();
-            })
-            .catch(() => {
-              if (!keepNewerDrafts) clearTyping();
-            });
-        } else {
-          clearTyping();
-        }
+        void clearLatest().catch(() => {});
       }
       if (deferredVoiceAdoptRef.current === sessionId) {
         deferredVoiceAdoptRef.current = null;

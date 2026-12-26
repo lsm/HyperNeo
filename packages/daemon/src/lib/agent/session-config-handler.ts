@@ -2,6 +2,7 @@ import { canonicalThinkingLevel, storedThinking } from '../thinking-level-write.
 import { resolveAutoCompactPercent, type Session } from '@hyperneo/shared';
 import type { DaemonInternalEventMap, InternalEventBus } from '../internal-event-bus.ts';
 import type { Database } from '../../storage/database.ts';
+import type { SessionInputDraftVoiceClear } from '../../storage/repositories/session-input-draft-write.ts';
 import { SettingsManager } from '../settings-manager.ts';
 import { Logger } from '../logger.ts';
 
@@ -75,10 +76,13 @@ export class SessionConfigHandler {
     return true;
   }
 
-  applyCommittedInputDraft(text: string | null): void {
+  applyCommittedInputDraft(text: string | null, clearVoice?: SessionInputDraftVoiceClear): void {
     const metadata = { ...this.ctx.session.metadata };
-    if (text === null) delete metadata.inputDraft;
-    else metadata.inputDraft = text;
+    if (clearVoice !== 'only') {
+      if (text === null) delete metadata.inputDraft;
+      else metadata.inputDraft = text;
+    }
+    if (clearVoice && clearVoice !== 'keep') delete metadata.inputDraftVoicePending;
     this.ctx.session.metadata = metadata;
   }
 

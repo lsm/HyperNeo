@@ -32,6 +32,7 @@ import {
 import {
   planSessionInputDraftWrite,
   type SessionInputDraftSnapshot,
+  type SessionInputDraftVoiceClear,
   sessionInputDraftSnapshotFromRow,
 } from './session-input-draft-write.ts';
 import {
@@ -538,25 +539,28 @@ export class SessionRepository {
     );
   }
 
-  captureSessionInputDraft(id: string): SessionInputDraftSnapshot | null {
+  captureSessionInputDraft(id: string, forClear = false): SessionInputDraftSnapshot | null {
     const row = this.db
       .prepare(
         `SELECT s.id, s.metadata, i.incarnation FROM sessions s
          LEFT JOIN session_incarnations i ON i.session_id = s.id
-         WHERE s.id = ? AND s.status NOT IN ('archived', 'ended') AND s.archived_at IS NULL`
+         WHERE s.id = ?${forClear ? '' : " AND s.status NOT IN ('archived', 'ended') AND s.archived_at IS NULL"}`
       )
       .get(id) as Record<string, unknown> | undefined;
-    return row ? sessionInputDraftSnapshotFromRow(row) : null;
+    return row ? sessionInputDraftSnapshotFromRow(row, forClear) : null;
   }
 
   casSessionInputDraft(
     snapshot: SessionInputDraftSnapshot,
-    text: string | null
+    text: string | null,
+    clearVoice?: SessionInputDraftVoiceClear
   ): 'won' | 'superseded' | 'invalid' {
-    const write = planSessionInputDraftWrite(snapshot, text);
+    const write = planSessionInputDraftWrite(snapshot, text, clearVoice);
     if ('kind' in write) return 'invalid';
     const result = this.db.prepare(write.sql).run(...write.values);
-    return result.changes > 0 ? 'won' : 'superseded';
+    if (result.changes === 0) return 'superseded';
+    this.changes?.notifyChange('sessions', this.rowScope(snapshot.id));
+    return 'won';
   }
 
   captureSessionRuntimeSettings(id: string): SessionRuntimeSettingsSnapshot | null {

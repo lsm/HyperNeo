@@ -13,12 +13,7 @@ import type {
   SessionMetadata,
   UpdateSessionRequest,
 } from '@hyperneo/shared';
-import {
-  composeDraftWhole,
-  generateUUID,
-  matchesDraftOrComposition,
-  readThinkingLevel,
-} from '@hyperneo/shared';
+import { composeDraftWhole, generateUUID, readThinkingLevel } from '@hyperneo/shared';
 import { isSDKUserMessage } from '@hyperneo/shared/sdk/type-guards';
 import { sessionListReads } from '../../storage/repositories/session-list-read.ts';
 import { activatePrompts, retryPrompt } from '../agent/message-delivery-outbox.ts';
@@ -453,21 +448,9 @@ export function setupSessionHandlers(
   messageHub.onRequest('session.clearInputDraftIf', async (data, _ctx) => {
     const { sessionId, expected } = data as { sessionId: string; expected: string };
     if (typeof expected !== 'string') throw new Error('Expected draft value is required');
-    const session = required(sessionManager.getSessionFromDB(sessionId));
-    const draft = session.metadata?.inputDraft ?? '';
-    const pending = session.metadata?.inputDraftVoicePending ?? '';
-    const match = matchesDraftOrComposition(draft, pending, expected);
-    if (!match) {
-      return { cleared: false };
-    }
-    const updates: UpdateSessionRequest = {
-      metadata: {
-        inputDraft: null,
-        ...(match === 'composition' ? { inputDraftVoicePending: null } : {}),
-      },
-    };
-    await sessionManager.updateSession(sessionId, updates as Partial<Session>);
-    return { cleared: true };
+    const cleared = await sessionManager.clearInputDraftIf(sessionId, expected);
+    if (cleared === null) throw new Error('Session not found');
+    return { cleared };
   });
 
   messageHub.onRequest('session.delete', async (data, _ctx) => {

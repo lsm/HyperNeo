@@ -35,7 +35,10 @@ import type {
   SessionMcpPreferenceEdit,
   ToolPreferenceSnapshot,
 } from './repositories/tool-preference-commit.ts';
-import type { SessionInputDraftSnapshot } from './repositories/session-input-draft-write.ts';
+import type {
+  SessionInputDraftSnapshot,
+  SessionInputDraftVoiceClear,
+} from './repositories/session-input-draft-write.ts';
 import type { SessionUpdate, SessionWriteOutcome } from './repositories/session-status-write.ts';
 import type {
   RuntimeSettingsPatch,
@@ -285,14 +288,15 @@ export class Database {
     return outcome;
   }
 
-  captureSessionInputDraft(id: string): SessionInputDraftSnapshot | null {
-    return this.sessionRepo.captureSessionInputDraft(id);
+  captureSessionInputDraft(id: string, forClear = false): SessionInputDraftSnapshot | null {
+    return this.sessionRepo.captureSessionInputDraft(id, forClear);
   }
   async casSessionInputDraft(
     snapshot: SessionInputDraftSnapshot,
-    text: string | null
+    text: string | null,
+    clearVoice?: SessionInputDraftVoiceClear
   ): Promise<'won' | 'superseded' | 'invalid'> {
-    return this.gateway.call(sessionWrites, 'casSessionInputDraft', snapshot, text);
+    return this.gateway.call(sessionWrites, 'casSessionInputDraft', snapshot, text, clearVoice);
   }
 
   captureSessionRuntimeSettings(id: string): SessionRuntimeSettingsSnapshot | null {

@@ -44,6 +44,7 @@ import type { SessionToolInventory } from '@hyperneo/shared/types/observed-tool-
 import { isOxapHarness, oxapCompactCommand } from '@hyperneo/shared/types/oxap-harnesses';
 import { savedOxapCodexReasoning, sdkFallbackProviders } from './session-engine.ts';
 import type { Database } from '../../storage/database.ts';
+import type { SessionInputDraftVoiceClear } from '../../storage/repositories/session-input-draft-write.ts';
 import type { SDKTranscriptCheck } from '../sdk-session-file-manager.ts';
 import { AgentChildProcessRepository } from '../../storage/repositories/agent-child-process-repository.ts';
 import { recordOperationRefusal } from '../../storage/repositories/operation-refusal-repository.ts';
@@ -2347,8 +2348,8 @@ export class AgentSession
     };
   }
 
-  applyCommittedInputDraft(text: string | null): void {
-    this.sessionConfigHandler.applyCommittedInputDraft(text);
+  applyCommittedInputDraft(text: string | null, clearVoice?: SessionInputDraftVoiceClear): void {
+    this.sessionConfigHandler.applyCommittedInputDraft(text, clearVoice);
   }
 
   updateMetadata(updates: Partial<Session>): Promise<void> {

@@ -28,7 +28,7 @@ import { clearModelsCache, setModelsCache } from '../../../../src/lib/model-serv
 import { resetProviderFactory } from '../../../../src/lib/providers/factory';
 import { getProviderRegistry, resetProviderRegistry } from '../../../../src/lib/providers/registry';
 import { detectStrandedProviders } from '../../../../src/lib/rpc-handlers/session-handlers';
-import type { SessionManager } from '../../../../src/lib/session-manager';
+import { SessionManager } from '../../../../src/lib/session-manager';
 import type { SpaceManager } from '../../../../../space/src/managers/space-manager';
 import type { SpaceWorkflowManager } from '../../../../../space/src/workflows/workflow-manager';
 import { SpaceRuntimeService } from '../../../../../space/src/runtime/space-runtime-service';
@@ -2650,24 +2650,26 @@ describe('Session RPC Handlers — session.get voice composition', () => {
 describe('Session RPC Handlers — session.clearInputDraftIf', () => {
   let messageHubData: ReturnType<typeof createMockMessageHub>;
   let eventBus: ReturnType<typeof createMockInternalEventBus>;
-  let sessionManager: {
-    getSessionFromDB: ReturnType<typeof mock>;
-    updateSession: ReturnType<typeof mock>;
-  };
   let persistedDraft: string | null;
   let persistedPending: string | null;
+  const updateInputDraftIf = mock(async () => ({ kind: 'won', notified: true }));
+  const snapshot = () => ({
+    id: 's1',
+    incarnation: 1,
+    draft: persistedDraft,
+    voicePending: persistedPending,
+  });
 
   beforeEach(async () => {
     messageHubData = createMockMessageHub();
     eventBus = createMockInternalEventBus();
     persistedDraft = 'snapshot';
     persistedPending = null;
-    sessionManager = {
-      getSessionFromDB: mock(() => ({
-        id: 's1',
-        metadata: { inputDraft: persistedDraft, inputDraftVoicePending: persistedPending },
-      })),
-      updateSession: mock(async () => {}),
+    updateInputDraftIf.mockClear();
+    const sessionManager = {
+      captureInputDraft: snapshot,
+      clearInputDraftIf: SessionManager.prototype.clearInputDraftIf,
+      sessionLifecycle: { updateInputDraftIf },
     } as unknown as SessionManager;
     const { setupSessionHandlers } = await import(
       '../../../../src/lib/rpc-handlers/session-handlers'
@@ -2682,9 +2684,7 @@ describe('Session RPC Handlers — session.clearInputDraftIf', () => {
       cleared: boolean;
     };
     expect(result.cleared).toBe(true);
-    expect(sessionManager.updateSession).toHaveBeenCalledWith('s1', {
-      metadata: { inputDraft: null },
-    });
+    expect(updateInputDraftIf).toHaveBeenCalledWith(snapshot(), null, 'keep');
   });
 
   it('keeps the staged transcript on a direct (typing-only) match', async () => {
@@ -2695,9 +2695,7 @@ describe('Session RPC Handlers — session.clearInputDraftIf', () => {
       cleared: boolean;
     };
     expect(result.cleared).toBe(true);
-    expect(sessionManager.updateSession).toHaveBeenCalledWith('s1', {
-      metadata: { inputDraft: null },
-    });
+    expect(updateInputDraftIf).toHaveBeenCalledWith(snapshot(), null, 'keep');
   });
 
   it('clears the staged transcript too on a composition match', async () => {
@@ -2708,9 +2706,7 @@ describe('Session RPC Handlers — session.clearInputDraftIf', () => {
       cleared: boolean;
     };
     expect(result.cleared).toBe(true);
-    expect(sessionManager.updateSession).toHaveBeenCalledWith('s1', {
-      metadata: { inputDraft: null, inputDraftVoicePending: null },
-    });
+    expect(updateInputDraftIf).toHaveBeenCalledWith(snapshot(), null, 'also');
   });
 
   it('does not clear when the persisted draft has newer edits', async () => {
@@ -2720,7 +2716,7 @@ describe('Session RPC Handlers — session.clearInputDraftIf', () => {
       cleared: boolean;
     };
     expect(result.cleared).toBe(false);
-    expect(sessionManager.updateSession).not.toHaveBeenCalled();
+    expect(updateInputDraftIf).not.toHaveBeenCalled();
   });
 
   it('trims both sides before comparing', async () => {
@@ -2740,9 +2736,7 @@ describe('Session RPC Handlers — session.clearInputDraftIf', () => {
       cleared: boolean;
     };
     expect(result.cleared).toBe(true);
-    expect(sessionManager.updateSession).toHaveBeenCalledWith('s1', {
-      metadata: { inputDraft: null, inputDraftVoicePending: null },
-    });
+    expect(updateInputDraftIf).toHaveBeenCalledWith(snapshot(), null, 'also');
   });
 });
 
