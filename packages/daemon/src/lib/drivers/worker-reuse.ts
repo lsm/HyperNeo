@@ -1,5 +1,4 @@
 import { isDeepStrictEqual } from 'node:util';
-import superpipe, { type PipelineAPI } from 'superpipe';
 import type { WorkRef, WorkSummary } from './types.ts';
 
 export interface WorkerReuseFacts {
@@ -51,7 +50,7 @@ export function chooseReusableWorker(
     )[0];
 }
 
-function decideReuse(
+export function reuseWorkerDecision(
   candidates: readonly WorkerReuseCandidate[],
   sameMatterCandidates: readonly WorkerReuseCandidate[],
   request: ReuseRequest,
@@ -78,20 +77,6 @@ function decideReuse(
   return busy ? { action: 'wait', candidate: busy, role: false } : { action: 'start' };
 }
 
-export const reuseWorkerDecision = (superpipe({})('work-start-reuse-decision') as PipelineAPI)
-  .input(['candidates', 'sameMatterCandidates', 'request', 'sameMatter', 'busyRole'])
-  .pipe(
-    decideReuse,
-    ['candidates', 'sameMatterCandidates', 'request', 'sameMatter', 'busyRole'],
-    'decision'
-  )
-  .end('decision') as (
-  candidates: readonly WorkerReuseCandidate[],
-  sameMatterCandidates: readonly WorkerReuseCandidate[],
-  request: ReuseRequest,
-  sameMatter: readonly string[],
-  busyRole: WorkerReuseCandidate | null
-) => ReuseDecision;
 export function matchingPreparation(
   stored: string | null,
   requested: { pack: string; parameters: Record<string, unknown>; sandbox?: boolean } | undefined,
