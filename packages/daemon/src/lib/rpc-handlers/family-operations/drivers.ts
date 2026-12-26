@@ -527,7 +527,6 @@ function claudeDesktopAdapters(
   searchChats: (text: string, kinds: readonly WorkChatKind[]) => Promise<readonly WorkChatMatch[]>,
   prepareExecution: WorkExecutionPreparer,
   inbox: FamilyOperationContext['claudeInbox'],
-  mods: FamilyOperationContext['claudeDesktopMods'],
   permissionMode: () => string,
   readInput: NonNullable<ClaudeDesktopAdapterDeps['readInput']>,
   readRecords: NonNullable<ClaudeDesktopAdapterDeps['readRecords']>,
@@ -550,7 +549,6 @@ function claudeDesktopAdapters(
   const deps: ClaudeDesktopAdapterDeps = {
     usageLimited,
     readInput,
-    mods: mods?.ready,
     sessionsDir,
     readRecords,
     sendInbox: inbox && whileRunning(inbox.send),
@@ -819,7 +817,6 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     searchChats,
     prepareExecution,
     context.claudeInbox,
-    context.claudeDesktopMods,
     () => neoWorkerPermissionMode(context.deps.db.getGlobalSettings().neo),
     (sessionId, marker) =>
       context.deps.db.gateway.call(readWorkInput, 'find', sessionId, {
@@ -1052,11 +1049,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     currentAdapters
   );
   context.driverChecks?.push(
-    syncClaudeOnChange(
-      syncSessions,
-      join(homedir(), '.claude', 'sessions'),
-      context.claudeDesktopMods
-    )
+    syncClaudeOnChange(syncSessions, join(homedir(), '.claude', 'sessions'))
   );
   recordHyperneoSessionChanges(
     context.deps.reactiveDb,
