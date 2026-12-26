@@ -151,6 +151,8 @@ For opening a workflow worker's session, check [Space on and off](journeys/workf
 
 For the task message table and its triggers, check [task rows](journeys/task-rows-space-owned.md).
 
+For provider keys in Neo’s drawer, check [key entry and reconnect](journeys/drawer-provider-keys.md).
+
 For checked provider saves, verify [both save calls](journeys/provider-key-save.md).
 
 For a typed provider key, check [a replacement against a warm cache](journeys/provider-key-check.md).
@@ -794,6 +796,8 @@ For proposals without todos, check [matter title reads](journeys/matter-title-re
 
 For proposal buttons before a matter exists, follow [standalone cards in chat](journeys/standalone-chat.md).
 
+For per-call server times, check [card answer logs](journeys/card-answer-logs.md).
+
 For a slow card answer, check [daemon recovery](journeys/question-answer-recovery.md) and [web refresh](journeys/question-answer-latency.md).
 
 For proposal answers and their read-only cards, follow [proposal answers in chat](journeys/standalone-proposal-answer-records.md).
@@ -874,6 +878,8 @@ For findings implemented without a direct follow-up, check [implemented findings
 For a todo whose start was refused or left uncertain, follow [refused start retry](journeys/todo-refused-start-retry.md).
 
 For a follow-up queued for a todo that never starts, follow [the start window journey](journeys/worker-input-start-window.md).
+
+For accepted messages after a workflow reset or an SDK startup timeout, check [worker delivery receipts](journeys/worker-delivery-recovery.md).
 
 For several follow-ups queued to one busy Codex worker, check [batch delivery](journeys/codex-batch-follow-ups.md).
 

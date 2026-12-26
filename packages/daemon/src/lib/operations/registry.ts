@@ -24,6 +24,9 @@ export function admitsCallerRole(
 }
 
 export interface OperationCaller {
+  readonly onQuestionKind?: (
+    kind: import('@hyperneo/shared/types/neo-ask').NeoQuestionKind
+  ) => void;
   readonly releaseSince?: number;
   readonly scheduledTodo?: ScheduledTodoClaim;
   readonly consumedInputId?: string;
