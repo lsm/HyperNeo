@@ -197,7 +197,7 @@ test('wake additions skip publications made before the wake fired', () => {
           conversationId,
           JSON.stringify([
             `neo:${conversationId}`,
-            'wake',
+            JSON.stringify(['wake']),
             conversationId,
             new Date(at).toISOString(),
           ]),
@@ -212,7 +212,7 @@ test('wake additions skip publications made before the wake fired', () => {
   }
 });
 
-test('listing wakes and paging the timeline read later publications once', async () => {
+test('listing wakes and paging the timeline read their additions once', async () => {
   const raw = db.getDatabase();
   const publish = raw.prepare(
     'INSERT INTO neo_publications(conversation_id, publication_id, payload_json, created_at) VALUES (?, ?, ?, ?)'
@@ -221,13 +221,22 @@ test('listing wakes and paging the timeline read later publications once', async
     sessionId,
     messageId,
   });
-  const later = (id: string, offset: number, payload: object) =>
+  const later = (label: string, offset: number, payload: object) => {
+    const publicationId = crypto.randomUUID();
     publish.run(
       conversationId,
-      id,
-      JSON.stringify({ shortText: `Text ${id}`, ...payload }),
+      publicationId,
+      JSON.stringify({
+        conversationId,
+        publicationId,
+        shortText: label,
+        fullText: label,
+        links: [],
+        ...payload,
+      }),
       new Date(at + offset).toISOString()
     );
+  };
   for (let i = 0; i < 5; i++) put(`wake-${i}`, i * 10);
   later('early', 5, { producerInput: origin('wake-2') });
   later('second', 60, { askOrigin: origin('wake-0') });
@@ -239,7 +248,8 @@ test('listing wakes and paging the timeline read later publications once', async
     prepared.mock.calls.filter(([sql]) => sql.includes('$.producerInput.messageId')).length;
   try {
     const expected = [['both', 'second'], ['both'], [], [], []];
-    const added = (wake: { additions: { id: string }[] }) => wake.additions.map(({ id }) => id);
+    const added = (wake: { additions: { label: string }[] }) =>
+      wake.additions.map(({ label }) => label);
     expect(wakes.latest(conversationId, 10).map(added)).toEqual(expected);
     expect(reads()).toBe(1);
     prepared.mockClear();

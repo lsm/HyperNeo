@@ -27,30 +27,76 @@ const FROM = `FROM session_schedule_wakes o CROSS JOIN sdk_messages m INDEXED BY
 export const NEO_WAKE_SELECT = `SELECT
   strftime('%Y-%m-%dT%H:%M:%fZ', o.fired_at / 1000.0, 'unixepoch') AS at,
   'wake' AS role, o.rowid AS sequence, o.message_id AS id ${FROM}`;
-export const NEO_WAKE_ADDITIONS = `WITH asks AS (
-        SELECT id, title FROM neo_matters WHERE session_id = ?1 AND origin_message_id = ?2)
-      SELECT 'ask' AS kind, id, title AS label FROM asks
-      UNION ALL SELECT 'todo', t.id, t.title FROM neo_todos t JOIN asks a ON a.id = t.matter_id
-      UNION ALL SELECT 'question', q.id, q.text FROM neo_questions q JOIN asks a ON a.id = q.matter_id
-      UNION ALL SELECT 'publication', publication_id, json_extract(payload_json, '$.shortText')
-        FROM neo_publications WHERE conversation_id = ?3 AND created_at >= ?4 AND (
-          (json_extract(payload_json, '$.producerInput.sessionId') = ?1 AND json_extract(payload_json, '$.producerInput.messageId') = ?2)
-          OR (json_extract(payload_json, '$.askOrigin.sessionId') = ?1 AND json_extract(payload_json, '$.askOrigin.messageId') = ?2))`;
+export const NEO_WAKE_ADDITIONS = `WITH asks AS MATERIALIZED (
+        SELECT id, title, origin_message_id AS origin FROM neo_matters
+        WHERE session_id = ?1 AND origin_message_id IN (SELECT value FROM json_each(?2)))
+      SELECT 'ask' AS kind, id, title AS label, NULL AS createdAt, origin AS producedFor, NULL AS askedIn FROM asks
+      UNION ALL SELECT 'todo', t.id, t.title, NULL, a.origin, NULL FROM neo_todos t JOIN asks a ON a.id = t.matter_id
+      UNION ALL SELECT 'question', q.id, q.text, NULL, a.origin, NULL FROM neo_questions q JOIN asks a ON a.id = q.matter_id
+      UNION ALL SELECT 'publication', publication_id, json_extract(payload_json, '$.shortText'), created_at,
+        CASE WHEN json_extract(payload_json, '$.producerInput.sessionId') = ?1
+          THEN json_extract(payload_json, '$.producerInput.messageId') END,
+        CASE WHEN json_extract(payload_json, '$.askOrigin.sessionId') = ?1
+          THEN json_extract(payload_json, '$.askOrigin.messageId') END
+        FROM neo_publications WHERE conversation_id = ?3 AND created_at >= ?4`;
+
+type WakeAddition = NeoConversationWake['additions'][number] & {
+  createdAt: string | null;
+  producedFor: string | null;
+  askedIn: string | null;
+};
 
 export class NeoConversationWakeRepository {
   constructor(private readonly db: Database) {}
 
   latest(conversationId: string, limit: number): NeoConversationWake[] {
-    return (
-      this.db
-        .prepare(`${NEO_WAKE_SELECT} ORDER BY at DESC, sequence DESC LIMIT ?`)
-        .all(conversationId, limit) as { id: string }[]
-    )
-      .reverse()
-      .map((row) => this.get(conversationId, row.id)!);
+    const rows = this.db
+      .prepare(`${NEO_WAKE_SELECT} ORDER BY at DESC, sequence DESC LIMIT ?`)
+      .all(conversationId, limit) as { id: string }[];
+    return [
+      ...this.read(
+        conversationId,
+        rows.reverse().map((row) => row.id)
+      ).values(),
+    ];
   }
 
   get(conversationId: string, messageId: string): NeoConversationWake | null {
+    return this.read(conversationId, [messageId]).get(messageId) ?? null;
+  }
+
+  read(conversationId: string, messageIds: string[]): Map<string, NeoConversationWake> {
+    const found = messageIds.flatMap((messageId) => {
+      const wake = this.withoutAdditions(conversationId, messageId);
+      return wake ? [{ messageId, ...wake }] : [];
+    });
+    if (!found.length) return new Map();
+    const since = Math.min(...found.map(({ wake }) => wake.firedAt));
+    const additions = this.db
+      .prepare(NEO_WAKE_ADDITIONS)
+      .all(
+        `neo:${conversationId}`,
+        JSON.stringify(found.map(({ deliveredId }) => deliveredId)),
+        conversationId,
+        new Date(since).toISOString()
+      ) as WakeAddition[];
+    return new Map(
+      found.map(({ messageId, deliveredId, wake }) => {
+        const firedAt = new Date(wake.firedAt).toISOString();
+        const own = additions.filter(
+          ({ createdAt, producedFor, askedIn }) =>
+            (createdAt === null || createdAt >= firedAt) &&
+            (producedFor === deliveredId || askedIn === deliveredId)
+        );
+        return [
+          messageId,
+          { ...wake, additions: own.map(({ kind, id, label }) => ({ kind, id, label })) },
+        ];
+      })
+    );
+  }
+
+  private withoutAdditions(conversationId: string, messageId: string) {
     const input = this.db
       .prepare(`SELECT o.fired_at AS firedAt, m.consumed_seq AS consumed, m.sdk_uuid AS deliveredId,
       o.metadata_json AS metadata ${FROM} AND o.message_id = ?`)
@@ -97,15 +143,7 @@ export class NeoConversationWakeRepository {
       timestamp: string;
       summary: unknown;
     } | null;
-    const additions = this.db
-      .prepare(NEO_WAKE_ADDITIONS)
-      .all(
-        `neo:${conversationId}`,
-        input.deliveredId,
-        conversationId,
-        new Date(input.firedAt).toISOString()
-      ) as NeoConversationWake['additions'];
-    return {
+    const wake = {
       scheduleId: source.scheduleId,
       sourceKind: source.sourceKind,
       sourceId: source.sourceId,
@@ -116,7 +154,7 @@ export class NeoConversationWakeRepository {
         typeof end?.summary === 'string'
           ? end.summary.trim().split('\n').at(-1)?.trim() || null
           : null,
-      additions,
     };
+    return { deliveredId: input.deliveredId, wake };
   }
 }

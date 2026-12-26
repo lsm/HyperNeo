@@ -58,10 +58,14 @@ class NeoConversationPageReads {
     const asks = new NeoConversationAskRepository(this.db);
     const publications = new NeoPublicationRepository(this.db);
     const sessionMessages = new NeoSessionMessageRepository(this.db);
+    const wakes = new NeoConversationWakeRepository(this.db).read(
+      page.conversationId,
+      rows.flatMap((row) => (row.role === 'wake' ? [row.id] : []))
+    );
     return rows.map((row): NeoConversationEntry => {
       const cursor = { at: row.at, role: row.role, sequence: row.sequence };
       if (row.role === 'wake') {
-        const wake = new NeoConversationWakeRepository(this.db).get(page.conversationId, row.id);
+        const wake = wakes.get(row.id);
         if (!wake) throw new Error('Recorded wake disappeared');
         return { cursor, role: row.role, wake };
       }
