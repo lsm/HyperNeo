@@ -9,13 +9,11 @@ import type {
   GitHubDeliveryHost,
 } from '../../../../daemon/src/lib/external-events/github/github-delivery.ts';
 import type { GitHubPollingRepo } from '../../../../daemon/src/lib/external-events/github/github-normalizer.ts';
-import {
-  gitHubRepoPath,
-  pickPrNumbersByHeadSha,
-} from '../../../../daemon/src/lib/external-events/github/github-pr-head-ref.ts';
+import { gitHubRepoPath } from '../../../../daemon/src/lib/external-events/github/github-pr-head-ref.ts';
 import type { GitHubWatchedRepo } from '../../../../daemon/src/lib/external-events/github/github-repository.ts';
 import type { ExternalEventExtensionContext } from '../../../../daemon/src/lib/external-events/types.ts';
 import { Logger } from '../../../../daemon/src/lib/logger.ts';
+import type { Database as BunDatabase } from '../../../../daemon/src/storage/sqlite-compat.ts';
 import {
   runGithubWebhookAdmission,
   type WebhookAdmissionContext,
@@ -23,6 +21,16 @@ import {
   type WebhookAdmissionInput,
   type WebhookPrResolution,
 } from './webhook-admission-pipeline.ts';
+import {
+  countAutoRegisteredHookRefs,
+  getAutoRegisteredRepo,
+  listWebhookValidationRepos,
+  markWebhookReceived,
+  updateSharedAutoHook,
+  updateSharedWebhookStatus,
+  updateWebhookStatus,
+} from './webhook-repo-store.ts';
+import { pickPrNumbersByHeadSha } from './webhook-routing.ts';
 
 const log = new Logger('github-event-extension');
 const DEPLOYMENT_PR_RESOLUTION_TIMEOUT_MS = 5_000;
@@ -72,6 +80,7 @@ export class GitHubWebhooks implements GitHubDelivery {
 
   constructor(
     private readonly host: GitHubDeliveryHost,
+    private readonly db: BunDatabase,
     private readonly autoReconcile = false
   ) {}
 
@@ -126,10 +135,10 @@ export class GitHubWebhooks implements GitHubDelivery {
           },
         } as WebhookAdmissionContext;
       },
-      listWebhookValidationRepos: () => this.host.repo.listWebhookValidationRepos(),
+      listWebhookValidationRepos: () => listWebhookValidationRepos(this.db),
       resolvePrNumbers: async (repo, sha) =>
         this.resolveWebhookPrNumbers(eventType ?? '', repo, sha),
-      markWebhookReceived: (repoId: string) => this.host.repo.markWebhookReceived(repoId),
+      markWebhookReceived: (repoId: string) => markWebhookReceived(this.db, repoId),
     };
 
     const input: WebhookAdmissionInput = {
@@ -265,11 +274,7 @@ export class GitHubWebhooks implements GitHubDelivery {
       params.repo,
       async (): Promise<GitHubWatchedRepo> => {
         const existing = this.host.repo.getWatchedRepo(params.spaceId, params.owner, params.repo);
-        const reusable = this.host.repo.getAutoRegisteredRepo(
-          params.owner,
-          params.repo,
-          webhookUrl
-        );
+        const reusable = getAutoRegisteredRepo(this.db, params.owner, params.repo, webhookUrl);
         const source = existing?.webhookAutoRegistered ? existing : reusable;
         const secret = existing?.webhookAutoRegistered
           ? generateWebhookSecret()
@@ -280,7 +285,7 @@ export class GitHubWebhooks implements GitHubDelivery {
           const configuredAt = Date.now();
           const storedUrl = hook.config?.url ?? webhookUrl;
           if (source?.webhookRemoteId) {
-            this.host.repo.updateSharedAutoHook({
+            updateSharedAutoHook(this.db, {
               owner: params.owner,
               repo: params.repo,
               previousWebhookRemoteId: source.webhookRemoteId,
@@ -310,13 +315,13 @@ export class GitHubWebhooks implements GitHubDelivery {
           const hookConfirmedGone = (error as Error & { hookConfirmedDeleted?: boolean })
             .hookConfirmedDeleted;
           if (hookConfirmedGone && source && source.webhookRemoteId) {
-            this.updateWebhookStatus(source, {
+            this.recordWebhookStatus(source, {
               active: false,
               lastCheckedAt: Date.now(),
               lastError: error instanceof Error ? error.message : String(error),
             });
           } else if (!(error instanceof GitHubApiError) && source && source.webhookRemoteId) {
-            this.updateWebhookStatus(source, {
+            this.recordWebhookStatus(source, {
               lastCheckedAt: Date.now(),
               lastError: `webhook update uncertain: ${
                 error instanceof Error ? error.message : String(error)
@@ -376,7 +381,7 @@ export class GitHubWebhooks implements GitHubDelivery {
           error = validateRemoteHook(effective, hook);
         } catch (healError) {
           if (!(healError instanceof GitHubApiError)) {
-            this.updateWebhookStatus(effective, {
+            this.recordWebhookStatus(effective, {
               lastCheckedAt: Date.now(),
               lastError: `webhook update uncertain: ${
                 healError instanceof Error ? healError.message : String(healError)
@@ -391,7 +396,7 @@ export class GitHubWebhooks implements GitHubDelivery {
       const currentError =
         this.host.repo.getWatchedRepoById(effective.id)?.webhookLastError ?? null;
       const priorErrorIsUpdateUncertain = currentError?.includes('update uncertain') ?? false;
-      this.updateWebhookStatus(effective, {
+      this.recordWebhookStatus(effective, {
         active: !error,
         lastCheckedAt: Date.now(),
         lastError: priorErrorIsUpdateUncertain && !selfHealPatched ? currentError : error,
@@ -399,7 +404,7 @@ export class GitHubWebhooks implements GitHubDelivery {
     } catch (error) {
       const currentError = this.host.repo.getWatchedRepoById(watched.id)?.webhookLastError ?? null;
       const priorErrorIsUpdateUncertain = currentError?.includes('update uncertain') ?? false;
-      this.updateWebhookStatus(watched, {
+      this.recordWebhookStatus(watched, {
         active: error instanceof GitHubApiError && error.status === 404 ? false : undefined,
         lastCheckedAt: Date.now(),
         lastError: priorErrorIsUpdateUncertain
@@ -415,7 +420,7 @@ export class GitHubWebhooks implements GitHubDelivery {
     return result;
   }
 
-  private updateWebhookStatus(
+  private recordWebhookStatus(
     watched: GitHubWatchedRepo,
     status: {
       active?: boolean | null;
@@ -424,7 +429,8 @@ export class GitHubWebhooks implements GitHubDelivery {
     }
   ): void {
     if (watched.webhookAutoRegistered && watched.webhookRemoteId) {
-      this.host.repo.updateSharedWebhookStatus(
+      updateSharedWebhookStatus(
+        this.db,
         watched.owner,
         watched.repo,
         watched.webhookRemoteId,
@@ -432,7 +438,7 @@ export class GitHubWebhooks implements GitHubDelivery {
       );
       return;
     }
-    this.host.repo.updateWebhookStatus(watched.id, status);
+    updateWebhookStatus(this.db, watched.id, status);
   }
 
   private async reconcileWebhookEvents(
@@ -446,7 +452,7 @@ export class GitHubWebhooks implements GitHubDelivery {
       hook = await this.getRemoteWebhook(watched);
     } catch (error) {
       if (error instanceof GitHubApiError && error.status === 404) {
-        this.updateWebhookStatus(watched, {
+        this.recordWebhookStatus(watched, {
           active: false,
           lastCheckedAt: Date.now(),
           lastError: error.message,
@@ -462,13 +468,13 @@ export class GitHubWebhooks implements GitHubDelivery {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (error instanceof GitHubApiError) {
-        this.updateWebhookStatus(watched, {
+        this.recordWebhookStatus(watched, {
           active: false,
           lastCheckedAt: Date.now(),
           lastError: message,
         });
       } else {
-        this.updateWebhookStatus(watched, {
+        this.recordWebhookStatus(watched, {
           lastCheckedAt: Date.now(),
           lastError: `webhook update uncertain: ${message}`,
         });
@@ -483,8 +489,7 @@ export class GitHubWebhooks implements GitHubDelivery {
     if (!(await this.host.deliveryEnabled())) return;
     if (Date.now() < this.host.rateLimitedUntil()) return;
     const seen = new Set<string>();
-    const hooks = this.host.repo
-      .listWebhookValidationRepos()
+    const hooks = listWebhookValidationRepos(this.db)
       .filter((r) => r.webhookAutoRegistered && r.webhookRemoteId && r.webhookSecret)
       .filter((r) => {
         const key = `${r.owner.toLowerCase()}/${r.repo.toLowerCase()}:${r.webhookRemoteId}`;
@@ -525,7 +530,7 @@ export class GitHubWebhooks implements GitHubDelivery {
       const error = validateRemoteHook(current, hook);
       const currentError = this.host.repo.getWatchedRepoById(current.id)?.webhookLastError ?? null;
       const priorUncertain = currentError?.includes('update uncertain') ?? false;
-      this.updateWebhookStatus(current, {
+      this.recordWebhookStatus(current, {
         active: !error,
         lastCheckedAt: Date.now(),
         lastError: patched || !priorUncertain ? error : currentError,
@@ -618,11 +623,7 @@ export class GitHubWebhooks implements GitHubDelivery {
   async deleteRemoteWebhookIfUnshared(watched: GitHubWatchedRepo): Promise<void> {
     if (!watched.webhookRemoteId) return;
     if (
-      this.host.repo.countAutoRegisteredHookRefs(
-        watched.owner,
-        watched.repo,
-        watched.webhookRemoteId
-      ) > 1
+      countAutoRegisteredHookRefs(this.db, watched.owner, watched.repo, watched.webhookRemoteId) > 1
     ) {
       return;
     }
@@ -641,7 +642,7 @@ export class GitHubWebhooks implements GitHubDelivery {
     } catch (error) {
       if (error instanceof GitHubApiError && error.status === 404) return;
       if (!(error instanceof GitHubApiError)) {
-        this.updateWebhookStatus(watched, {
+        this.recordWebhookStatus(watched, {
           lastCheckedAt: Date.now(),
           lastError: `webhook deletion uncertain: ${
             error instanceof Error ? error.message : String(error)

@@ -11,10 +11,7 @@ import {
 } from '../../../storage/repositories/github-watched-repo-lookups.ts';
 import { persistGitHubPollingIntent } from '../../../storage/repositories/github-polling-intent-persist.ts';
 import { persistGitHubFilterCurrentUser } from '../../../storage/repositories/github-filter-persist.ts';
-import {
-  listGitHubWatchedRepos,
-  mapGitHubWatchedRepo,
-} from '../../../storage/repositories/github-watched-repos-read.ts';
+import { listGitHubWatchedRepos } from '../../../storage/repositories/github-watched-repos-read.ts';
 import {
   readGitHubSpaceEnabled,
   readGitHubPollingIntent,
@@ -22,10 +19,8 @@ import {
 } from '../../../storage/repositories/github-space-settings-read.ts';
 import { persistGitHubSpaceEnabled } from '../../../storage/repositories/github-space-enabled-persist.ts';
 import {
-  gitHubWatchedSource,
   gitHubWatchedTableForId,
   gitHubWatchedTableForScope,
-  gitHubWatchedTables,
 } from '../../../storage/repositories/github-scope.ts';
 import type { Database as BunDatabase } from '../../../storage/sqlite-compat.ts';
 import type { GitHubPollResume } from './github-poll-slice.ts';
@@ -155,16 +150,6 @@ export class GitHubEventExtensionRepository {
     return listGitHubWatchedRepos(this.db, spaceId);
   }
 
-  listWebhookValidationRepos(): GitHubWatchedRepo[] {
-    return (
-      this.db
-        .prepare(
-          `SELECT * FROM ${gitHubWatchedSource(this.db)} WHERE webhook_enabled = 1 AND webhook_secret IS NOT NULL`
-        )
-        .all() as Record<string, unknown>[]
-    ).map((r) => this.rowToRepo(r));
-  }
-
   listPollingRepos(spaceId?: string): GitHubWatchedRepo[] {
     return listGitHubPollingRepos(this.db, spaceId);
   }
@@ -177,107 +162,8 @@ export class GitHubEventExtensionRepository {
     return findGitHubWatchedRepo(this.db, spaceId, owner, repo);
   }
 
-  getAutoRegisteredRepo(owner: string, repo: string, webhookUrl: string): GitHubWatchedRepo | null {
-    const row = this.db
-      .prepare(
-        `SELECT * FROM ${gitHubWatchedSource(this.db)}
-         WHERE lower(owner)=lower(?) AND lower(repo)=lower(?) AND webhook_auto_registered = 1
-           AND webhook_remote_id IS NOT NULL AND webhook_secret IS NOT NULL AND webhook_url = ?
-         ORDER BY updated_at DESC LIMIT 1`
-      )
-      .get(owner, repo, webhookUrl) as Record<string, unknown> | undefined;
-    return row ? this.rowToRepo(row) : null;
-  }
-
-  countAutoRegisteredHookRefs(owner: string, repo: string, webhookRemoteId: number): number {
-    const row = this.db
-      .prepare(
-        `SELECT COUNT(*) AS count FROM ${gitHubWatchedSource(this.db)}
-         WHERE lower(owner)=lower(?) AND lower(repo)=lower(?) AND webhook_auto_registered = 1
-           AND webhook_remote_id = ?`
-      )
-      .get(owner, repo, webhookRemoteId) as { count: number } | undefined;
-    return row?.count ?? 0;
-  }
-
-  updateSharedAutoHook(params: {
-    owner: string;
-    repo: string;
-    previousWebhookRemoteId: number;
-    webhookRemoteId: number;
-    webhookSecret: string;
-    webhookUrl: string;
-    webhookActive: boolean | null;
-    webhookLastCheckedAt: number;
-    webhookConfiguredAt: number;
-  }): void {
-    this.db.transaction(() => {
-      for (const { table, where } of gitHubWatchedTables(this.db)) {
-        this.db
-          .prepare(
-            `UPDATE ${table}
-	         SET webhook_remote_id = ?, webhook_secret = ?, webhook_url = ?, webhook_active = ?, webhook_last_checked_at = ?,
-	             webhook_last_error = NULL, webhook_configured_at = ?, updated_at = ?
-	         WHERE lower(owner)=lower(?) AND lower(repo)=lower(?) AND webhook_auto_registered = 1
-	           AND webhook_remote_id = ? AND ${where}`
-          )
-          .run(
-            params.webhookRemoteId,
-            params.webhookSecret,
-            params.webhookUrl,
-            params.webhookActive === null ? null : params.webhookActive ? 1 : 0,
-            params.webhookLastCheckedAt,
-            params.webhookConfiguredAt,
-            Date.now(),
-            params.owner,
-            params.repo,
-            params.previousWebhookRemoteId
-          );
-      }
-    })();
-  }
-
-  updateSharedWebhookStatus(
-    owner: string,
-    repo: string,
-    webhookRemoteId: number,
-    status: {
-      active?: boolean | null;
-      lastCheckedAt?: number | null;
-      lastError?: string | null;
-    }
-  ): void {
-    const rows = this.db
-      .prepare(
-        `SELECT id FROM ${gitHubWatchedSource(this.db)}
-         WHERE lower(owner)=lower(?) AND lower(repo)=lower(?) AND webhook_auto_registered = 1
-           AND webhook_remote_id = ?`
-      )
-      .all(owner, repo, webhookRemoteId) as { id: string }[];
-    for (const row of rows) {
-      this.updateWebhookStatus(row.id, status);
-    }
-  }
-
   getWatchedRepoById(id: string): GitHubWatchedRepo | null {
     return findGitHubWatchedRepoById(this.db, id);
-  }
-
-  markWebhookReceived(id: string): void {
-    const table = gitHubWatchedTableForId(this.db, id);
-    if (!table) return;
-    this.db
-      .prepare(
-        `UPDATE ${table}
-         SET last_webhook_at = ?,
-             webhook_last_error = CASE
-               WHEN webhook_active = 0 THEN webhook_last_error
-               ELSE NULL
-             END,
-             updated_at = ?
-         WHERE id = ?`
-      )
-      .run(Date.now(), Date.now(), id);
   }
 
   updatePollCursor(id: string, cursor: PollCursor): void {
@@ -318,46 +204,5 @@ export class GitHubEventExtensionRepository {
             lastPartialPollError: null,
           }),
     });
-  }
-
-  updateWebhookStatus(
-    id: string,
-    status: {
-      active?: boolean | null;
-      lastCheckedAt?: number | null;
-      lastError?: string | null;
-    }
-  ): void {
-    const existing = this.getWatchedRepoById(id);
-    if (!existing) return;
-    const table = gitHubWatchedTableForId(this.db, id);
-    if (!table) return;
-    this.db
-      .prepare(
-        `UPDATE ${table}
-	         SET webhook_active = ?, webhook_last_checked_at = ?, webhook_last_error = ?, updated_at = ?
-	         WHERE id = ?`
-      )
-      .run(
-        status.active === undefined
-          ? existing.webhookActive === null
-            ? null
-            : existing.webhookActive
-              ? 1
-              : 0
-          : status.active === null
-            ? null
-            : status.active
-              ? 1
-              : 0,
-        status.lastCheckedAt ?? existing.webhookLastCheckedAt,
-        status.lastError === undefined ? existing.webhookLastError : status.lastError,
-        Date.now(),
-        id
-      );
-  }
-
-  private rowToRepo(row: Record<string, unknown>): GitHubWatchedRepo {
-    return mapGitHubWatchedRepo(row);
   }
 }

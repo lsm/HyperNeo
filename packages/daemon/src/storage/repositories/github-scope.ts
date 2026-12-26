@@ -7,17 +7,14 @@ const GITHUB_SESSION_TABLES = {
   settings: 'github_session_source_settings',
 };
 
-function gitHubTablesForScope(spaceId: string): { watched: string; settings: string } | undefined {
+export function gitHubTablesForScope(
+  spaceId: string
+): { watched: string; settings: string } | undefined {
   return spaceId === GITHUB_SESSION_SCOPE ? GITHUB_SESSION_TABLES : extensionGitHubTables()[0];
 }
 
 function existingTable(db: Database, table: string | undefined): string | null {
   return table && schemaTableExists(db, table) ? table : null;
-}
-
-export function gitHubChangedTables(spaceId: string): string[] {
-  const tables = gitHubTablesForScope(spaceId);
-  return tables ? [tables.watched] : [];
 }
 
 export function gitHubWatchedTableForScope(db: Database, spaceId: string): string | null {
