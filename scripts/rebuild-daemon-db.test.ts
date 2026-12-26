@@ -1159,3 +1159,46 @@ describe('rebuild-daemon-db', () => {
     expect(rebuiltBesideLink).toEqual([]);
   });
 });
+
+describe('maintain-message-search-db', () => {
+  test('refuses an incomplete backup and includes the pending commit on retry', () => {
+    const path = fixturePath('maintenance.db');
+    const backups = fixturePath('backups/maintenance.db');
+    const maintain = () =>
+      Bun.spawnSync([
+        process.execPath,
+        join(import.meta.dir, 'maintain-message-search-db.ts'),
+        '--db-path',
+        path,
+        '--yes',
+        '--skip-vacuum',
+      ]);
+    const writer = new Database(path);
+    const reader = new Database(path);
+    try {
+      writer.exec('PRAGMA journal_mode=WAL');
+      writer.exec('CREATE TABLE messages (id INTEGER PRIMARY KEY)');
+      writer.exec('INSERT INTO messages VALUES (1)');
+      writer.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+      reader.exec('BEGIN; SELECT * FROM messages');
+      writer.exec('INSERT INTO messages VALUES (2)');
+
+      const blocked = maintain();
+      expect(blocked.exitCode).not.toBe(0);
+      expect(blocked.stderr.toString()).toContain('WAL checkpoint');
+      expect(existsSync(backups) ? readdirSync(backups) : []).toEqual([]);
+
+      reader.exec('ROLLBACK');
+      const retry = maintain();
+      expect(retry.exitCode).toBe(0);
+      const files = readdirSync(backups).filter((name) => name.endsWith('.db'));
+      expect(files).toHaveLength(1);
+      expect(
+        queryInSubprocess(join(backups, files[0]), 'SELECT id FROM messages ORDER BY id')
+      ).toEqual([{ id: 1 }, { id: 2 }]);
+    } finally {
+      reader.close();
+      writer.close();
+    }
+  });
+});

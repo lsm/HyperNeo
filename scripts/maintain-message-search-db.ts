@@ -112,13 +112,24 @@ function isProcessAlive(pid: number): boolean {
   }
 }
 
-function createBackup(dbPath: string): string {
+function createBackup(db: BunDatabase, dbPath: string): string {
+  const checkpoint = db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get() as { busy: number };
+  if (checkpoint.busy !== 0) {
+    throw new Error('WAL checkpoint blocked. Close active readers and writers, then retry.');
+  }
+
   const backupDir = join(dirname(dbPath), 'backups', basename(dbPath));
   mkdirSync(backupDir, { recursive: true });
 
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
   const backupPath = join(backupDir, `daemon-${timestamp}.db`);
-  copyFileSync(dbPath, backupPath);
+  db.transaction(() => {
+    const wal = statSync(`${dbPath}-wal`, { throwIfNoEntry: false });
+    if (wal && wal.size > 0) {
+      throw new Error('Database changed after WAL checkpoint. Stop writes and retry.');
+    }
+    copyFileSync(dbPath, backupPath);
+  }).immediate();
   cleanupOldBackups(backupDir, BACKUPS_TO_KEEP);
   return backupPath;
 }
@@ -204,11 +215,8 @@ await confirm(options);
 const beforeSize = statSync(options.dbPath).size;
 const db = new BunDatabase(options.dbPath);
 try {
-  console.log('Checkpointing WAL before backup...');
-  db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
-
-  console.log('Creating backup...');
-  const backupPath = createBackup(options.dbPath);
+  console.log('Checkpointing WAL and creating backup...');
+  const backupPath = createBackup(db, options.dbPath);
   console.log(`Backup created: ${backupPath}`);
 
   if (tableExists(db, 'message_search_fts')) {
