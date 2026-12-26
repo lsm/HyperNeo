@@ -1,6 +1,7 @@
 import {
   SESSION_BILLING_TERMINAL,
   CONSUMED_INPUT,
+  SDK_INJECTED_INPUT,
 } from '../../storage/repositories/sdk-message-input-predicates.ts';
 export {
   SESSION_BILLING_TERMINAL,
@@ -63,7 +64,7 @@ function requireInput(
 function readReplies(db: Database, receipt: Receipt, input: InputRow) {
   const uncertain = db
     .prepare(`SELECT 1 FROM sdk_messages WHERE session_id = ?1
-    AND ${CONSUMED_INPUT} AND consumed_seq IS NULL
+    AND ${CONSUMED_INPUT} AND consumed_seq IS NULL AND NOT (${SDK_INJECTED_INPUT})
     UNION ALL SELECT 1 FROM sdk_messages WHERE session_id = ?1
     AND ${CONSUMED_INPUT} AND consumed_seq = ?2 AND sdk_uuid IS NOT ?3
     AND NOT EXISTS (SELECT 1 FROM sdk_messages terminal WHERE session_id=?1

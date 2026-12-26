@@ -45,7 +45,7 @@ beforeEach(() => {
   );
   db.exec(`CREATE TABLE sdk_messages (session_id TEXT, task_id TEXT, sdk_uuid TEXT,
     message_type TEXT, sdk_message TEXT, timestamp TEXT, parent_tool_use_id TEXT,
-    send_status TEXT, consumed_seq INTEGER, is_terminal INTEGER)`);
+    send_status TEXT, consumed_seq INTEGER, is_terminal INTEGER, origin TEXT)`);
   db.exec(`INSERT INTO spaces VALUES ('sp1', 'dev-neokai')`);
   db.exec(`INSERT INTO space_tasks VALUES
     ('t1', 'sp1', 7, 'font size', 'done', 10, 'Aggregate from every node', NULL, NULL, 'run-1', 3000)`);

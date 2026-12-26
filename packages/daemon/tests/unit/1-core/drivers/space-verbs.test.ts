@@ -372,7 +372,7 @@ describe('space adapter send', () => {
     beforeEach(() => {
       db.exec(`CREATE TABLE sdk_messages (session_id TEXT, task_id TEXT, sdk_uuid TEXT,
         message_type TEXT, sdk_message TEXT, timestamp TEXT, parent_tool_use_id TEXT,
-        send_status TEXT, consumed_seq INTEGER, is_terminal INTEGER)`);
+        send_status TEXT, consumed_seq INTEGER, is_terminal INTEGER, origin TEXT)`);
       write('own-input', 'user', 10, 'Own task input');
       write('own-result', 'result', 11, 'Own task reply');
       write('event', 'user', 12, 'Unrelated PR event');
