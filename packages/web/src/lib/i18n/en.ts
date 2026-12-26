@@ -74,6 +74,7 @@ export const en = {
   'providers.removeError': 'Could not remove provider.',
   'providers.changed': 'Provider settings changed. Reopen Settings and try again.',
   'providers.failed': 'Could not confirm the change. Check the connection and provider status.',
+  'drawer.model': 'Neo’s model',
   'drawer.title': 'Settings',
   'drawer.close': 'Close settings',
   'drawer.allSettings': 'Devices & all settings',
