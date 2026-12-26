@@ -24,7 +24,9 @@ export interface NeoWorkSweep {
 
 export interface NeoAskWatch {
   readTurnedAsks(): Promise<TurnedAsk[]>;
-  implementationKinds(): ReadonlySet<string> | Promise<ReadonlySet<string>>;
+  implementationKinds(
+    asks: readonly TurnedAsk[]
+  ): ReadonlySet<string> | Promise<ReadonlySet<string>>;
   settleAsks(versions: Record<string, string>): Promise<void>;
   wakeStalledAsks(): Promise<void>;
   watchSessions(): Promise<unknown>;
@@ -74,7 +76,11 @@ export const sweepNeoWork = (superpipe({})('neo-work-sweep') as PipelineAPI)
 export const watchNeoAsks = (superpipe({})('neo-ask-watch') as PipelineAPI)
   .input(['watch'])
   .pipe((watch: NeoAskWatch) => watch.readTurnedAsks(), 'watch', 'asks')
-  .pipe((watch: NeoAskWatch) => watch.implementationKinds(), 'watch', 'kinds')
+  .pipe(
+    (watch: NeoAskWatch, asks: TurnedAsk[]) => watch.implementationKinds(asks),
+    ['watch', 'asks'],
+    'kinds'
+  )
   .pipe(planAskSettles, ['asks', 'kinds'], 'versions')
   .pipe(
     (watch: NeoAskWatch, versions: Record<string, string>) => watch.settleAsks(versions),

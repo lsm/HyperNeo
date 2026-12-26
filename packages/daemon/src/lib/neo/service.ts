@@ -2322,7 +2322,11 @@ export class NeoService {
             asks.push({ id, family: await this.todos.read('listFamilyTodos', id) });
           return asks;
         },
-        implementationKinds: () => readNeoImplementations(this.installedPacks()),
+        implementationKinds: (asks) =>
+          readNeoImplementations(
+            this.installedPacks(),
+            asks.flatMap(({ family }) => family)
+          ),
         settleAsks: async (versions) => {
           const ids = Object.keys(versions);
           if (ids.length)

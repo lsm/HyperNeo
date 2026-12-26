@@ -1,3 +1,4 @@
+import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { z } from 'zod';
 import type { NeoPack, NeoWorkKind } from './pack-contract.ts';
 
@@ -33,9 +34,11 @@ export const neoImplementationKinds = (packs: readonly Pick<NeoPack, 'workKinds'
   );
 
 export async function readNeoImplementations(
-  packs: readonly Pick<NeoPack, 'workKinds' | 'shippedTodos'>[]
+  packs: readonly Pick<NeoPack, 'workKinds' | 'shippedTodos'>[],
+  todos: readonly Pick<NeoTodo, 'id'>[]
 ): Promise<ReadonlySet<string>> {
-  const shipped = await Promise.all(packs.map((pack) => pack.shippedTodos?.() ?? []));
+  const ids = todos.map(({ id }) => id);
+  const shipped = await Promise.all(packs.map((pack) => pack.shippedTodos?.(ids) ?? []));
   return new Set([...neoImplementationKinds(packs), ...shipped.flat().map((id) => `todo:${id}`)]);
 }
 
