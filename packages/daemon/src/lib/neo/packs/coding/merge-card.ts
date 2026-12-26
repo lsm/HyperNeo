@@ -96,11 +96,16 @@ function requestsRevision(reply: string) {
   const words = reply.trim();
   if (/[?\uff1f]/u.test(words)) return false;
   const english =
-    /^(?:please[,\s]+)?(?:first[,\s]+)?(?:change|fix|revise|update|replace|remove|add|adjust|rename|redesign|rework|correct)\s+(?:(?:the|this|that|these|those|a|an|our|your)\s+\S|it\b)/iu;
+    /^(?:please[,\s]+)?(?:first[,\s]+)?(?:change|fix|revise|update|replace|remove|add|adjust|rename|redesign|rework|correct)\s+(\S+)/iu;
+  const object = english.exec(words)?.[1];
+  if (object)
+    return !/^(?:is|was|has|had|will|would|can|could|should|does|did|looks|sounds|seems|works|worked|passed|failed|landed|merged|done|ready|complete|completed|already|still|now|approved)\b/iu.test(
+      object
+    );
   const chinese =
     /^(?:(?:\u8bf7|\u8acb)\s*(?:\u5148)?|\u5148|(?=\u628a)|(?=(?:\u6539|\u6362|\u63db)\u4e00\u4e0b))\s*(?:\u628a[^,\uff0c\u3002\n]+)?(?:\u6539|\u6362|\u63db|\u4fee|\u8c03\u6574|\u8abf\u6574|\u66f4\u65b0|\u5220\u9664|\u522a\u9664|\u6dfb\u52a0)\s*\S/u;
   const completed = /^[^,\uff0c\u3002!;\uff01\uff1b\n]*\u4e86/u;
-  return english.test(words) || (chinese.test(words) && !completed.test(words));
+  return chinese.test(words) && !completed.test(words);
 }
 
 function matchApproval(identity: MergeConfirmation, question: NeoQuestion) {

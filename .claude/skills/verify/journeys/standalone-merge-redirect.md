@@ -8,7 +8,7 @@ bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/questi
 
 The isolated daemon checks a synthetic PR through a GitHub stub. Changing the
 head and sweeping retires the old card without a press. On a new card, the
-human replies through RPC asking to change the icon first. The fixture marks
+human replies through RPC asking to fix CI before merging. The fixture marks
 the reply consumed and supplies its ID to the Neo MCP turn.
 
 Check that status questions, praise, negative instructions and Chinese reports of completed edits
