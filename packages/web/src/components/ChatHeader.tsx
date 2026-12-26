@@ -29,7 +29,6 @@ export interface ChatHeaderProps {
   readonly?: boolean;
   titleOverride?: string;
   onBack?: () => void;
-  onReturnToParent?: () => void;
   displayMode?: ChatDisplayMode;
   onDisplayModeChange?: (mode: ChatDisplayMode) => void;
 }
@@ -49,12 +48,10 @@ export function ChatHeader({
   readonly = false,
   titleOverride,
   onBack,
-  onReturnToParent,
   displayMode,
   onDisplayModeChange,
 }: ChatHeaderProps) {
   const folder = session?.worktree?.worktreePath ?? session?.workspacePath;
-  const returnedAt = session?.metadata.clone?.returnedAt;
   const isChild = !!session?.parentSessionId && !session.id.startsWith('neo:');
   const isClone = isChild && !session?.metadata.movedUnderParent;
   const [moving, setMoving] = useState(false);
@@ -154,43 +151,7 @@ export function ChatHeader({
               {folder}
             </span>
           )}
-          {isClone && returnedAt && (
-            <span
-              class="flex-shrink-0 text-[11px] text-fg-faint"
-              data-testid="chat-header-returned"
-              title={`Returned ${returnedAt}`}
-            >
-              ✓ returned
-            </span>
-          )}
         </div>
-
-        {isClone && onReturnToParent && !readonly && session?.status === 'active' && (
-          <button
-            type="button"
-            onClick={onReturnToParent}
-            aria-label="Return to parent"
-            title="Return to parent"
-            class="inline-flex min-h-8 min-w-8 flex-shrink-0 items-center justify-center rounded-md px-2 py-1 text-xs text-fg-muted transition-colors hover:bg-fill-strong hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
-            data-testid="chat-header-return-to-parent"
-          >
-            <svg
-              class="h-4 w-4 sm:hidden"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              aria-hidden="true"
-            >
-              <path
-                d="m9 5-5 5 5 5M4 10h10a6 6 0 0 1 6 6v3"
-                stroke-width={1.75}
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-            </svg>
-            <span class="hidden sm:inline">Return to parent</span>
-          </button>
-        )}
 
         <ChatHeaderMenu
           features={features}

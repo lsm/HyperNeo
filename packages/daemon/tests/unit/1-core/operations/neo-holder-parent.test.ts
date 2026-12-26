@@ -4,10 +4,6 @@ import type { MessageHub, Session } from '@hyperneo/shared';
 import { createNeoService } from '../../helpers/neo-service.ts';
 import { neoPrompt } from '../../../../src/lib/neo/prompt.ts';
 import {
-  type ReturnSessionCloneDependencies,
-  loadClone,
-} from '../../../../src/lib/session/clone-return-operation.ts';
-import {
   InternalEventBus,
   type DaemonInternalEventMap,
 } from '../../../../src/lib/internal-event-bus.ts';
@@ -72,31 +68,5 @@ describe('Neo ordinary sessions', () => {
       },
     });
     expect(db.getSession(root)?.config.maxTurns).toBe(32);
-  });
-
-  test('cannot use the clone return path into Neo', () => {
-    const holder = { id: 'neo:holder', parentSessionId: 'neo:root' } as Session;
-    const result = loadClone(
-      { sessionId: holder.id } as never,
-      {
-        getSession: () => holder,
-      } as unknown as ReturnSessionCloneDependencies
-    );
-    expect(result).toMatchObject({ reason: { reason: 'not_a_clone' } });
-  });
-
-  test('a chat moved under another is not a clone that can return', () => {
-    const moved = {
-      id: 'moved',
-      parentSessionId: 'parent',
-      metadata: { movedUnderParent: true },
-    } as unknown as Session;
-    const result = loadClone(
-      { sessionId: moved.id } as never,
-      {
-        getSession: () => moved,
-      } as unknown as ReturnSessionCloneDependencies
-    );
-    expect(result).toMatchObject({ reason: { reason: 'not_a_clone' } });
   });
 });

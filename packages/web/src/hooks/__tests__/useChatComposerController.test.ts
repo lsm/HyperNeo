@@ -31,8 +31,6 @@ describe('useChatComposerController', () => {
         agentState: { status: 'processing', messageId: 'm', phase: 'streaming' } as never,
         messages: [],
         isProcessing: true,
-        coordinatorMode: false,
-        setCoordinatorMode: vi.fn(),
         sandboxEnabled: false,
         setSandboxEnabled: vi.fn(),
       })

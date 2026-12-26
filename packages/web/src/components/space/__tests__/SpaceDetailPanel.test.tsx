@@ -368,7 +368,7 @@ describe('SpaceDetailPanel', () => {
     expect(screen.getByTestId('space-detail-agent-row').getAttribute('aria-current')).toBe('page');
   });
 
-  it('nests clones under their agent, marks returned ones, and opens them on click', () => {
+  it('nests clones under their agent and opens them on click', () => {
     const onNavigate = vi.fn();
     mockAgentsSignal.value = [
       { id: 'a1', handle: 'lead', displayName: 'Lead', status: 'active', sessionId: 'sess-a1' },
@@ -383,7 +383,6 @@ describe('SpaceDetailPanel', () => {
         messageCount: 2,
         lastActiveAt: 3,
         parentSessionId: 'sess-a1',
-        returnedAt: '2026-09-24T00:00:00.000Z',
       },
       {
         id: 'clone-2',
@@ -391,7 +390,6 @@ describe('SpaceDetailPanel', () => {
         status: 'active',
         lastActiveAt: 4,
         parentSessionId: 'sess-a1',
-        returnedAt: null,
       },
       { id: 'stray', title: 'Stray', status: 'active', lastActiveAt: 9, parentSessionId: 'gone' },
     ];
@@ -406,7 +404,6 @@ describe('SpaceDetailPanel', () => {
     expect(within(rows[0]).queryByRole('img', { name: 'Clone conversation' })).toBeNull();
     expect(within(rows[1]).getByRole('img', { name: 'Error' })).toBeTruthy();
     expect(within(rows[1]).getByLabelText('2 unread messages')).toBeTruthy();
-    expect(within(rows[1]).getByLabelText('Returned')).toBeTruthy();
     expect(rows[0].getAttribute('aria-current')).toBe('page');
     expect(screen.getByTestId('space-detail-agent').getAttribute('data-active')).toBe('true');
     expect(screen.queryByText('Stray')).toBeNull();
