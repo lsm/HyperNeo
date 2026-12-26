@@ -95,6 +95,15 @@ const voiceStreamResume = (superpipe({})('voice-stream-resume') as PipelineAPI)
   owner: string
 ) => OwnedVoiceStream | string;
 
+function refuseWhileUpdating(): void {
+  if (restartReservation.remaining())
+    throw new MessageHubHandlerError('Daemon updating; retry shortly', 'DAEMON_UPDATING');
+}
+
+function callerId(context: CallContext | undefined): string {
+  return context?.clientId ?? context?.sessionId ?? 'global';
+}
+
 function deleteVoiceStream(id: string): void {
   clearTimeout(voiceStreams.get(id)?.disconnectTimer);
   voiceStreams.delete(id);
@@ -168,12 +177,11 @@ export function registerVoiceHandlers(
     { controller: AbortController; finished: Promise<void> }
   >();
   const transcriptionKey = (id: string, context: CallContext | undefined) =>
-    JSON.stringify([context?.clientId ?? context?.sessionId ?? 'global', id]);
+    JSON.stringify([callerId(context), id]);
   messageHub.onRequest<VoiceTranscribeRequest, VoiceTranscribeResponse>(
     'voice.transcribe',
     async (data, context) => {
-      if (restartReservation.remaining())
-        throw new MessageHubHandlerError('Daemon updating; retry shortly', 'DAEMON_UPDATING');
+      refuseWhileUpdating();
       if (data?.transcriptionId && data.recordingId)
         throw new Error(
           'Use either recordingId for durable retries or transcriptionId for cancellation'
@@ -221,12 +229,11 @@ export function registerVoiceHandlers(
   messageHub.onRequest<{ encoding?: string; sampleRate?: number; language?: string }>(
     'voice.stream.start',
     async (data, context) => {
-      if (restartReservation.remaining())
-        throw new MessageHubHandlerError('Daemon updating; retry shortly', 'DAEMON_UPDATING');
+      refuseWhileUpdating();
       const encoding = data?.encoding ?? 'pcm16';
       if (!['pcm16', 'opus'].includes(encoding) || (data?.sampleRate ?? 16_000) !== 16_000)
         throw new Error('Voice streams take pcm16 or opus audio at 16000 Hz');
-      const clientId = context?.clientId ?? context?.sessionId ?? 'global';
+      const clientId = callerId(context);
       const owner = ownerOf(clientId);
       expireIdleVoiceStreams(Date.now());
       const replaces = (owned: OwnedVoiceStream) =>
@@ -317,7 +324,7 @@ export function registerVoiceHandlers(
 
   messageHub.onRequest<{ streamId: string }>('voice.stream.resume', (data, context) => {
     expireIdleVoiceStreams(Date.now());
-    const clientId = context?.clientId ?? context?.sessionId ?? 'global';
+    const clientId = callerId(context);
     const owned = voiceStreamResume(
       data?.streamId ? voiceStreams.get(data.streamId) : undefined,
       ownerOf(clientId)
@@ -392,7 +399,7 @@ export function registerVoiceHandlers(
 
   messageHub.onRequest<{ streamId: string }>('voice.stream.cancel', async (data, context) => {
     const owned = data?.streamId ? voiceStreams.get(data.streamId) : undefined;
-    const clientId = context?.clientId ?? context?.sessionId ?? 'global';
+    const clientId = callerId(context);
     if (
       owned &&
       (owned.clientId === clientId ||
@@ -425,9 +432,11 @@ export function registerVoiceHandlers(
   });
 
   messageHub.onRequest('voice.testConnection', async (_data, context) => {
-    if (restartReservation.remaining())
-      throw new MessageHubHandlerError('Daemon updating; retry shortly', 'DAEMON_UPDATING');
-    const request = createTestConnectionRequest();
+    refuseWhileUpdating();
+    const request: VoiceTranscribeRequest = {
+      audioBase64: createSilentWav().toString('base64'),
+      mimeType: 'audio/wav',
+    };
     activeTranscriptions.count++;
     try {
       return await transcribeViaPipeline(settingsManager, credentialManager, request, context);
@@ -440,11 +449,7 @@ export function registerVoiceHandlers(
 function ownedStream(streamId: string | undefined, context: CallContext | undefined): VoiceStream {
   const owned = streamId ? voiceStreams.get(streamId) : undefined;
   const now = Date.now();
-  if (
-    !owned ||
-    owned.clientId !== (context?.clientId ?? context?.sessionId ?? 'global') ||
-    voiceStreamExpired(owned, now)
-  )
+  if (!owned || owned.clientId !== callerId(context) || voiceStreamExpired(owned, now))
     throw new Error('Unknown voice stream');
   owned.touchedAt = now;
   return owned.stream;
@@ -475,37 +480,21 @@ async function transcribeViaPipeline(
   throw new Error(outcome.action === 'denied' ? outcome.message : outcome.error);
 }
 
-function createTestConnectionRequest(): VoiceTranscribeRequest {
-  return {
-    audioBase64: Buffer.from(createSilentWav()).toString('base64'),
-    mimeType: 'audio/wav',
-  };
-}
-
-function createSilentWav(): Uint8Array {
+function createSilentWav(): Buffer {
   const sampleRate = 16_000;
-  const samples = sampleRate / 10;
-  const dataSize = samples * 2;
-  const buffer = new ArrayBuffer(44 + dataSize);
-  const view = new DataView(buffer);
-  writeAscii(view, 0, 'RIFF');
-  view.setUint32(4, 36 + dataSize, true);
-  writeAscii(view, 8, 'WAVE');
-  writeAscii(view, 12, 'fmt ');
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, 1, true);
-  view.setUint32(24, sampleRate, true);
-  view.setUint32(28, sampleRate * 2, true);
-  view.setUint16(32, 2, true);
-  view.setUint16(34, 16, true);
-  writeAscii(view, 36, 'data');
-  view.setUint32(40, dataSize, true);
-  return new Uint8Array(buffer);
-}
-
-function writeAscii(view: DataView, offset: number, value: string): void {
-  for (let index = 0; index < value.length; index++) {
-    view.setUint8(offset + index, value.charCodeAt(index));
-  }
+  const dataSize = (sampleRate / 10) * 2;
+  const wav = Buffer.alloc(44 + dataSize);
+  wav.write('RIFF', 0);
+  wav.writeUInt32LE(36 + dataSize, 4);
+  wav.write('WAVEfmt ', 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(sampleRate, 24);
+  wav.writeUInt32LE(sampleRate * 2, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write('data', 36);
+  wav.writeUInt32LE(dataSize, 40);
+  return wav;
 }
