@@ -7,6 +7,7 @@ import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createHttpWsServer } from '../../../packages/daemon/src/lib/runtime-server/index.ts';
 import { createWebSocketHandlers } from '../../../packages/daemon/src/routes/setup-websocket.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { OpenRouterProvider } from '../../../packages/daemon/src/lib/providers/openrouter-provider.ts';
 import { getProviderRegistry } from '../../../packages/daemon/src/lib/providers/registry.ts';
 import { recordClassifiedProviderFailure } from '../../../packages/daemon/src/lib/providers/provider-failure-store.ts';
 import type { Provider } from '../../../packages/shared/src/provider/index.ts';
@@ -117,6 +118,24 @@ const fixtures: Fixture[] = [
     status: 'Transient Outage did not answer',
   },
   {
+    providerId: 'openrouter',
+    displayName: 'OpenRouter',
+    authType: 'api_key',
+    available: true,
+    state: 'refused',
+    status: 'OPENROUTER_API_KEY was rejected by OpenRouter. Check the key value and account credits.',
+  },
+  {
+    providerId: 'login-required',
+    displayName: 'Login Required',
+    authType: 'oauth',
+    healthStatus: 'unhealthy',
+    available: false,
+    auth: { isAuthenticated: false, method: 'oauth' },
+    state: 'needs_sign_in',
+    status: 'Not signed in',
+  },
+  {
     providerId: 'failed-check',
     displayName: 'Failed Check',
     authType: 'api_key',
@@ -181,9 +200,15 @@ try {
       1000 + index
     );
   }
+  raw.run("UPDATE providers SET needs_login_at = 123 WHERE provider_id = 'login-required'");
   const registry = getProviderRegistry();
+  const router = new OpenRouterProvider({}, async () => new Response(null, { status: 403 }));
+  router.setCredentials({ type: 'api_key', apiKey: 'sk-or-proof-secret' });
+  assert.deepEqual(await router.getModels(), []);
+  registry.unregister(router.id);
+  registry.register(router);
   for (const fixture of fixtures) {
-    if (fixture.providerId === 'switched-off') continue;
+    if (fixture.providerId === 'switched-off' || fixture.providerId === router.id) continue;
     registry.register({
       id: fixture.providerId,
       displayName: fixture.displayName,
@@ -274,14 +299,17 @@ try {
       'providers.list',
       options
     );
-    assert(!JSON.stringify(reply).includes('sk-proof-secret'), 'providers.list leaked a key');
+    assert(!JSON.stringify(reply).includes('proof-secret'), 'providers.list leaked a key');
     assert(!JSON.stringify(reply).includes('authStatus'), 'providers.list leaked auth status');
     const states = Object.fromEntries(reply.providers.map((row) => [row.providerId, row.state]));
-    for (const fixture of fixtures) assert.equal(states[fixture.providerId], fixture.state);
+    assert.deepEqual(
+      fixtures.map((f) => [f.providerId, states[f.providerId]]),
+      fixtures.map((f) => [f.providerId, f.state])
+    );
     observed.push({ options, states });
   }
   const authReply = await call('auth.providers', {});
-  assert(!JSON.stringify(authReply).includes('sk-proof-secret'), 'auth.providers leaked a key');
+  assert(!JSON.stringify(authReply).includes('proof-secret'), 'auth.providers leaked a key');
 
   const pairing = await call<{ ok: boolean; code: string }>('operation.invoke', {
     name: 'device.pair.create',

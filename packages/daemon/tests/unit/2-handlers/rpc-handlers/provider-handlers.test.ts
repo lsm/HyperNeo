@@ -258,6 +258,7 @@ describe('Provider RPC handlers', () => {
         ['key-refused', 'api_key', true, 'refused'],
         ['signin-refused', 'oauth', true, 'needs_sign_in'],
         ['outage', 'api_key', true, 'unreachable'],
+        ['login-required', 'oauth', true, 'needs_sign_in'],
         ['failed-check', 'api_key', true, 'unreachable'],
       ] as const;
       for (const [id, authType, available] of cases) {
@@ -269,6 +270,9 @@ describe('Provider RPC handlers', () => {
           isEnabled: id !== 'disabled',
         });
         if (id === 'disabled') continue;
+        if (id === 'login-required') {
+          repo.updateProvider(record.id, { healthStatus: 'unhealthy', needsLoginAt: 123 });
+        }
         if (id === 'failed-check') repo.updateProvider(record.id, { healthStatus: 'unhealthy' });
         if (id.endsWith('-refused') || id === 'outage') {
           recordClassifiedProviderFailure(id, {
