@@ -97,7 +97,7 @@ try{
   healthy=true;await hub.request('message.send',{sessionId,content:'Corrected synthetic valid request'});
   await until(async()=>(await rows()).sdkMessages.some(row=>row.type==='result'&&row.is_error===false&&row.result==='Recovered synthetic reply'),'corrected request did not recover without reset');
   await until(async()=>(await read()).metadata.queryFailureEpisode?.failures===0,'corrected request did not clear the episode');assert.equal((await read()).metadata.queryFailureEpisode?.id,prior.id);assert.equal(attempts.length,2);evidence.correctedWithoutReset=true;
- }else if(phase==='consumed-provider'){
+ }else if(phase==='consumed-provider'){process.env.HYPERNEO_PROVIDER_RETRY_BASE_DELAY_MS='0';
   const state=()=>app.sessionManager.getSession(sessionId)!.stateManager.getState().status;
   await until(()=>attempts.length===4&&state()==='rate_limit_cooldown','retried prompt never reached the retry queries');
   assert.equal((await read()).metadata.queryFailureEpisode?.failures,0);evidence.attempts=[...attempts];evidence.retriesReceivedPrompt=true;
