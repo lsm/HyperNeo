@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import { neoStartPlace } from '../../../../src/lib/neo/start-place.ts';
 import { createNeoTodoRunner } from '../../../../src/lib/neo/todo-runner.ts';
 import type { WorkRef } from '../../../../src/lib/drivers/types.ts';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
@@ -189,6 +190,20 @@ describe('neo.todo.retarget', () => {
     expect(
       h.calls.filter((call) => call.name === 'work.start').map((call) => call.input)
     ).toMatchObject([{ ...target, place: h.target.place }]);
+  });
+
+  test('the replacement can still start in the automatically selected remote Home', async () => {
+    const h = setup();
+    const place = { machine: 'remote', daemon: 'paired', name: 'Home' };
+    h.sessions.create('todo', { ...h.target, place }, true);
+    const routing = { automatic: true, line: { daemon: place.daemon } };
+    h.store.updateTodo(h.store.getTodo('todo')!, { named: { routing } }, 2);
+    expect((await h.boot().retarget('todo', old, target)).ok).toBe(true);
+    const admit = neoStartPlace({ db: h.db, machine: 'local', policy: () => 'shared-home' });
+    const input = { ...target, place, todoId: 'todo', title: 'Work', message: 'Continue' };
+    expect(await admit(input, { source: 'internal', role: 'neo', sessionId: 'neo' })).toEqual({
+      value: input,
+    });
   });
 
   test('a refused move leaves the original target intact', async () => {

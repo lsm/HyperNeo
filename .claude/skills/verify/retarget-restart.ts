@@ -85,8 +85,8 @@ for (const phase of ['request', 'recovery']) {
         todoSessions.create(id,{verb:'start',adapter:'hyperneo',provider:'opencode',model:'deepseek',effort:'high',place});
         todoSessions.recordRef(id,fromRef,6);
         todos.updateTodo(step,{state:'doing',startedAt:6},6);
-        for (const messageUuid of ['held','ordinary']) app.jobQueue.enqueue({queue:'message_delivery',payload:{sessionId:session,messageUuid},runAt:Date.now()+86400000});
-        app.jobQueue.enqueue({queue:'mailbox',payload:{to:{kind:'session',sessionId:session},messageUuid:'restart-recovery:held'},runAt:Date.now()+86400000});
+        for (const messageUuid of ['held','ordinary','restart-recovery:later']) app.jobQueue.enqueue({queue:'message_delivery',payload:{sessionId:session,messageUuid},runAt:Date.now()+86400000});
+        app.jobQueue.enqueue({queue:'mailbox',payload:{to:{kind:'session',sessionId:session},messageUuid:'restart-recovery:later'},runAt:Date.now()+86400000});
         if (id === 'request') {
           const invalid = await call('neo.todo.retarget',{todoId:id,fromRef,target:{...target,provider:'other'}});
           assert.equal(invalid.ok,false);

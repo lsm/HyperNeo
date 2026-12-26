@@ -1240,7 +1240,7 @@ describe('hyperneo adapter start and stop', () => {
       `UPDATE sessions SET processing_state = '{"status":"interrupted","reason":"restart","messageId":"m1"}' WHERE id = 'idle'`
     );
     db.exec(`INSERT INTO job_queue (queue, status, payload) VALUES ('mailbox','processing',
-      '{"to":{"sessionId":"idle"},"messageUuid":"restart-recovery:m1"}')`);
+      '{"to":{"sessionId":"idle"},"messageUuid":"restart-recovery:later"}')`);
     expect(await adapter().stop?.({ adapter: 'hyperneo', id: 'idle' }, from)).toEqual({
       ok: true,
       value: { stopped: false },
