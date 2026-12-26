@@ -206,6 +206,7 @@ For web and desktop colors, check [Accent Color](journeys/accent-color.md).
   the refusing stub and network isolation.
 
 For a worker cut off by restart, check [moving a signed step](journeys/retarget-restart.md).
+For a move with a long delivery history, check [the write lock](journeys/todo-move-lock.md).
 
 For automatic worker starts, check [Codex catalog fallback](journeys/codex-catalog-fallback.md), [model limits](journeys/automatic-model-limits.md), [attached daemons](journeys/attached-todo-routing.md), [provider defaults](journeys/provider-routing-defaults.md) and [harder work](journeys/harder-todo-start.md).
 

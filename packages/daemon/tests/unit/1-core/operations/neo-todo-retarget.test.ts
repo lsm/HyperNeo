@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { neoStartPlace } from '../../../../src/lib/neo/start-place.ts';
 import { createNeoTodoRunner } from '../../../../src/lib/neo/todo-runner.ts';
 import type { WorkRef } from '../../../../src/lib/drivers/types.ts';
@@ -176,6 +176,33 @@ describe('neo.todo.retarget', () => {
     model: 'replacement',
     effort: 'medium',
   };
+
+  test('a move looks up pending deliveries by worker and respects the daemon', async () => {
+    const h = setup();
+    await h.sessions.inputs.accept(
+      null,
+      'neo',
+      { verb: 'send', ref: { ...old, daemon: 'other' } },
+      'Pending',
+      Date.now()
+    );
+    const prepare = spyOn(h.db, 'prepare');
+    const result = await gatewayFor(h.db).call(neoTodoMoveWrites, 'claim', 'todo', old, 1);
+    const sql = prepare.mock.calls
+      .map(([text]) => text)
+      .find((text) => text.includes('FROM work_delivery_inputs'))!;
+    prepare.mockRestore();
+    expect(result).toMatchObject({ move: { fromRef: old } });
+    const plan = h.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(
+      ...sql
+        .split('?')
+        .slice(1)
+        .map(() => null)
+    ) as { detail: string }[];
+    expect(plan.map((row) => row.detail).join(' ')).toContain(
+      'SEARCH work_delivery_inputs USING INDEX idx_work_delivery_inputs_target_ref'
+    );
+  });
 
   test.each([false, true])('starts at the requested target after recovery=%s', async (recover) => {
     const h = setup();
