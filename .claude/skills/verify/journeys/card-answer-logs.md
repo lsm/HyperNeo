@@ -15,5 +15,5 @@ jq -c 'select(.message == "neo.question.answer.reply") | .metadata' "$RUN/data/d
 
 Expect exactly three records in order, with reply/accepted, reply/rejected
 and unknown/error as the cardKind/outcome pairs. Each elapsedMs measures
-request dispatch through reply send. Only those three fields and the logger's
+request dispatch through reply send. Only those three fields, the [stage timings](card-answer-stages.md) and the logger's
 argTypes belong in metadata. Check that no card content or identifiers appear.
