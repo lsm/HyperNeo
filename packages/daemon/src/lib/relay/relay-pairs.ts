@@ -9,7 +9,7 @@ import {
   readRelayPin,
   saveRelayPeerCertificate,
 } from '../../storage/repositories/relay-qr-repository.ts';
-import { Logger } from '../logger.ts';
+import { emitStructuredLogEvent, Logger } from '../logger.ts';
 import { onDeviceRevoked } from '../pairing/upgrade-auth.ts';
 import { type RelayEndpointOptions, startRelayEndpoint } from './relay-endpoint.ts';
 import { createRelayTunnel, type RelayFlow, type RelayTunnelHandlers } from './relay-phone.ts';
@@ -75,7 +75,7 @@ function openPhone(options: PhoneOptions) {
   const { routes, pair, staticSeed, attach, current, saveCertificate, onStream } = options;
   const id = peerOf(pair.record);
   let stopped = false;
-  let end = () => {};
+  let end = (_reason: string) => {};
   let session: RelaySession;
 
   function open() {
@@ -94,7 +94,7 @@ function openPhone(options: PhoneOptions) {
       onData: (chunk) => phone.receive(Buffer.from(chunk)),
       onRestart() {
         if (ended) return;
-        phone.detach();
+        phone.detach('stream_generation_changed');
         phone = connect();
         onStream();
       },
@@ -105,15 +105,19 @@ function openPhone(options: PhoneOptions) {
     function connect() {
       let attached = true;
       let unacknowledged = 0;
+      let lastAcknowledgment: number | undefined;
       let overdue: ReturnType<typeof setTimeout> | undefined;
       const close = () => {
-        if (attached) void reopen();
+        if (attached) void reopen('tunnel_closed');
+      };
+      const timeout = () => {
+        if (attached) void reopen('acknowledgment_timeout');
       };
       const settled = (length: number) => {
         if (!attached) return;
         unacknowledged -= length;
         clearTimeout(overdue);
-        overdue = unacknowledged ? setTimeout(close, ACKNOWLEDGE_MS) : undefined;
+        overdue = unacknowledged ? setTimeout(timeout, ACKNOWLEDGE_MS) : undefined;
       };
       const peer = attach(id, {
         current,
@@ -121,14 +125,34 @@ function openPhone(options: PhoneOptions) {
         canWrite: () => unacknowledged <= WINDOW_BYTES,
         send(frame) {
           unacknowledged += frame.length;
-          overdue ??= setTimeout(close, ACKNOWLEDGE_MS);
-          const settle = () => settled(frame.length);
-          return link.send(frame).then(settle, settle);
+          overdue ??= setTimeout(timeout, ACKNOWLEDGE_MS);
+          return link.send(frame).then(
+            () => {
+              lastAcknowledgment = performance.now();
+              settled(frame.length);
+            },
+            () => settled(frame.length)
+          );
         },
       });
       return {
         receive: peer.receive,
-        detach() {
+        detach(reason: string) {
+          if (!attached) return;
+          emitStructuredLogEvent({
+            level: 'info',
+            source: 'logger',
+            module: 'hyperneo:daemon:relay-pairs',
+            args: ['Relay phone detached'],
+            metadata: {
+              reason,
+              lastAcknowledgmentAgeMs:
+                lastAcknowledgment === undefined
+                  ? null
+                  : Math.round(performance.now() - lastAcknowledgment),
+              acknowledgmentTimeoutMs: ACKNOWLEDGE_MS,
+            },
+          });
           attached = false;
           clearTimeout(overdue);
           peer.close();
@@ -137,16 +161,16 @@ function openPhone(options: PhoneOptions) {
     }
 
     phone = connect();
-    end = () => {
+    end = (reason) => {
       if (ended) return;
       ended = true;
-      phone.detach();
+      phone.detach(reason);
       link.close();
     };
   }
 
-  async function reopen() {
-    end();
+  async function reopen(reason: string) {
+    end(reason);
     const pinned = await current().catch(() => true);
     if (pinned && !stopped) open();
   }
@@ -163,7 +187,7 @@ function openPhone(options: PhoneOptions) {
       })(),
     close() {
       stopped = true;
-      end();
+      end('stopped');
     },
   };
 }
