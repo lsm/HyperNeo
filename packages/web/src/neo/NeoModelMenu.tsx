@@ -46,12 +46,17 @@ export function NeoModelMenu({
   onThinking: (level: Thinking) => void;
   onClose: () => void;
   onReload?: () => void;
-  align?: 'left' | 'right' | 'trigger';
+  align?: 'left' | 'right' | 'trigger' | 'drawer';
   children?: ComponentChildren;
   summary?: { model: string; client: string };
   roles?: string[];
 }) {
-  const position = { left: '-left-10 sm:left-0', right: 'right-0', trigger: 'left-0' }[align];
+  const position = {
+    drawer: 'top-full left-0 w-full',
+    left: 'bottom-full -left-10 sm:left-0',
+    right: 'bottom-full right-0',
+    trigger: 'bottom-full left-0',
+  }[align];
   const [query, setQuery] = useState('');
   const [section, setSection] = useState<'Settings' | 'Model' | 'Client'>('Settings');
   const back = useRef<HTMLButtonElement>(null);
@@ -83,7 +88,7 @@ export function NeoModelMenu({
       id={id}
       role="group"
       aria-label={summary ? 'Model, client and thinking settings' : 'Model and thinking settings'}
-      class={`neo-arrive absolute bottom-full ${position} z-30 mb-3 flex w-[360px] ${align === 'right' ? 'max-w-[calc(100vw-96px)] sm:max-w-[calc(100vw-64px)]' : 'max-w-[calc(100vw-64px)]'} flex-col overflow-hidden rounded-2xl border border-line-strong bg-surface-raised shadow-xl ${summary && section === 'Model' ? 'new-chat-model-search' : ''}`}
+      class={`neo-arrive absolute ${position} z-30 mb-3 flex ${align === 'drawer' ? '' : align === 'right' ? 'w-[360px] max-w-[calc(100vw-96px)] sm:max-w-[calc(100vw-64px)]' : 'w-[360px] max-w-[calc(100vw-64px)]'} flex-col overflow-hidden rounded-2xl border border-line-strong bg-surface-raised shadow-xl ${summary && section === 'Model' ? 'new-chat-model-search' : ''}`}
       style={{
         maxHeight:
           align === 'trigger'

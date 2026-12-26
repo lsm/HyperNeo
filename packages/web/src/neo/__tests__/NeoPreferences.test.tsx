@@ -67,6 +67,43 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('Neo preferences', () => {
+  it('opens the Neo picker from the drawer and saves the selected fallback', async () => {
+    const store = makeStore();
+    alignOnSave(store);
+    const onSaved = vi.fn();
+    render(
+      <NeoPreferences
+        drawer
+        sessionId="neo:root"
+        store={store}
+        onError={vi.fn()}
+        onSaved={onSaved}
+        preference={{
+          model: 'sonnet',
+          provider: 'anthropic',
+          thinkingLevel: 'high',
+          saved: true,
+          fallbacks: [{ model: 'haiku', provider: 'anthropic', thinkingLevel: 'low' }],
+        }}
+      />
+    );
+    const row = screen.getByRole('button', { name: 'Neo’s model Sonnet' });
+    fireEvent.click(row);
+    const menu = screen.getByRole('group', { name: 'Model and thinking settings' });
+    expect(row.getAttribute('aria-controls')).toBe(menu.id);
+    expect(screen.getByRole('slider', { name: 'Thinking' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Haiku · Anthropic' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(api.request).toHaveBeenCalledWith('operation.invoke', {
+      name: 'neo.preferences.set',
+      input: { model: 'haiku', provider: 'anthropic', thinkingLevel: 'low' },
+    });
+    expect(screen.getByRole('button', { name: 'Neo’s model Haiku' })).toBe(row);
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    expect(row.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(row);
+  });
+
   it('labels medium as Medium on the model pill', () => {
     const thinkingLevel = 'medium';
     render(

@@ -151,6 +151,8 @@ For opening a workflow worker's session, check [Space on and off](journeys/workf
 
 For the task message table and its triggers, check [task rows](journeys/task-rows-space-owned.md).
 
+For Neo’s model in the drawer, check [the chat picker and next reply](journeys/drawer-neo-model.md).
+
 For provider keys in Neo’s drawer, check [key entry and reconnect](journeys/drawer-provider-keys.md).
 
 For checked provider saves, verify [both save calls](journeys/provider-key-save.md).
