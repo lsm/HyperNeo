@@ -394,6 +394,135 @@ describe('Provider RPC handlers', () => {
     });
   });
 
+  describe('checked provider saves', () => {
+    const params = {
+      providerId: 'anthropic',
+      displayName: 'Claude',
+      kind: 'built_in',
+      authType: 'none',
+    } as const;
+    const credentials = { apiKey: 'candidate' };
+
+    for (const keyCheck of ['refused', 'unknown'] as const) {
+      it(`leaves no provider or credential when creation returns ${keyCheck}`, async () => {
+        const handlers = setup();
+        const check = mock(async () => keyCheck);
+        getProviderRegistry().checkKey = check;
+        const reply = await handlers.get('providers.create')!(
+          { params, credentials, checkKey: true },
+          {}
+        );
+        expect(reply).toEqual({ success: false, keyCheck });
+        expect(check).toHaveBeenCalledWith({
+          providerId: 'anthropic',
+          apiKey: 'candidate',
+          region: undefined,
+        });
+        expect(repo.countProviders()).toBe(0);
+        expect(creds.storeApiKey).not.toHaveBeenCalled();
+        expect(eventBus.publish).not.toHaveBeenCalled();
+      });
+
+      it(`keeps the provider and original key when replacement returns ${keyCheck}`, async () => {
+        const handlers = setup();
+        const record = repo.createProvider({ ...params, authType: 'api_key' });
+        await creds.storeApiKey(record.providerId, 'original');
+        getProviderRegistry().checkKey = mock(async () => keyCheck);
+        const reply = await handlers.get('providers.update')!(
+          {
+            id: record.id,
+            params: { displayName: 'Changed', isEnabled: false },
+            credentials,
+            checkKey: true,
+          },
+          {}
+        );
+        expect(reply).toEqual({ success: false, keyCheck });
+        expect(repo.getProvider(record.id)).toEqual(record);
+        expect(creds.storeApiKey).toHaveBeenCalledTimes(1);
+        expect(await creds.getCredentials(record.providerId)).toMatchObject({ apiKey: 'original' });
+        expect(eventBus.publish).not.toHaveBeenCalled();
+      });
+    }
+
+    it('uses the selected Kimi region, retaining it for a key-only replacement', async () => {
+      const handlers = setup();
+      const check = mock(async () => 'accepted' as const);
+      getProviderRegistry().checkKey = check;
+      const created = await handlers.get('providers.create')!(
+        {
+          params: { ...params, providerId: 'kimi', configJson: '{"region":"global"}' },
+          credentials,
+          checkKey: true,
+        },
+        {}
+      );
+      expect(created).toMatchObject({
+        success: true,
+        keyCheck: 'accepted',
+        provider: { authType: 'api_key' },
+      });
+      expect(check).toHaveBeenCalledWith({
+        providerId: 'kimi',
+        apiKey: 'candidate',
+        region: 'global',
+      });
+      const id = repo.getProviderByProviderId('kimi')!.id;
+      for (const region of ['global', 'china']) {
+        const apiKey = 'replacement-' + region;
+        const reply = await handlers.get('providers.update')!(
+          {
+            id,
+            params: region === 'global' ? {} : { configJson: JSON.stringify({ region }) },
+            credentials: { apiKey },
+            checkKey: true,
+          },
+          {}
+        );
+        expect(reply).toMatchObject({ success: true, keyCheck: 'accepted' });
+        expect(check).toHaveBeenLastCalledWith({ providerId: 'kimi', apiKey, region });
+        expect(await creds.getCredentials('kimi')).toMatchObject({ apiKey });
+      }
+    });
+
+    it('cannot fall back to an unchecked save without a typed key', async () => {
+      const handlers = setup();
+      for (const credentials of [undefined, { apiKey: '  ' }, { oauthAccessToken: 'token' }]) {
+        expect(
+          await handlers.get('providers.create')!({ params, credentials, checkKey: true }, {})
+        ).toEqual({ success: false, keyCheck: 'unknown' });
+      }
+      expect(repo.countProviders()).toBe(0);
+      expect(creds.storeOAuthTokens).not.toHaveBeenCalled();
+    });
+
+    it('keeps both full settings saves unchecked', async () => {
+      const handlers = setup();
+      const check = mock(async () => 'refused' as const);
+      getProviderRegistry().checkKey = check;
+      const created = await handlers.get('providers.create')!(
+        {
+          params: { ...params, authType: 'api_key' },
+          credentials,
+        },
+        {}
+      );
+      const record = repo.getProviderByProviderId('anthropic')!;
+      expect(created).toEqual({ success: true, provider: record });
+      const updated = await handlers.get('providers.update')!(
+        {
+          id: record.id,
+          params: {},
+          credentials: { apiKey: 'unchecked' },
+        },
+        {}
+      );
+      expect(updated).toEqual({ success: true, provider: repo.getProvider(record.id) });
+      expect(check).not.toHaveBeenCalled();
+      expect(creds.storeApiKey).toHaveBeenCalledWith('anthropic', 'unchecked');
+    });
+  });
+
   describe('providers.create', () => {
     it('creates a provider and stores credentials', async () => {
       const handlers = setup();

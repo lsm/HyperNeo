@@ -16,8 +16,7 @@ gets its own timeout signal.
 Provider records and auth status must stay unchanged.
 
 After two reads through Settings' model list RPC, the daemon has a warm cache.
-The helper calls the internal registry check directly because there is no save
-option yet. Only the replacement key receives a 403. For each of the five
+The helper calls the internal registry check directly to isolate it from the save calls. Only the replacement key receives a 403. For each of the five
 providers in the journey, inspect `provider-model-discovery.json` for a refused
 verdict. A normal read still shows the cached model. A forced read sends the
 original key and shows the same model. The helper intercepts provider traffic.

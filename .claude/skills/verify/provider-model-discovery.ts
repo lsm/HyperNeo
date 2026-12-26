@@ -6,6 +6,9 @@ import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { getProviderRegistry } from '../../../packages/daemon/src/lib/providers/registry.ts';
 
+import { ProviderCredentialManager } from '../../../packages/daemon/src/lib/credentials/provider-credential-manager.ts';
+import { getProviderFailure, recordClassifiedProviderFailure } from '../../../packages/daemon/src/lib/providers/provider-failure-store.ts';
+
 const run = resolve(process.argv.at(-1)!);
 const key = 'synthetic-list-key';
 const proxy = 'https://proxy.test/v1';
@@ -109,6 +112,7 @@ try {
 
   const results: Record<string, unknown> = {};
   await checkTypedKeys(call);
+  await checkSaves(call, ProviderCredentialManager.create(app.db.getDatabase(), {}));
   for (const [sortOrder, { providerId, url, model }] of providers.entries()) {
     listedModel = model;
     requests = [];
@@ -225,4 +229,57 @@ async function checkTypedKeys(call: (method: string, data: unknown) => Promise<u
     JSON.stringify({ results, observed }, null, 2)
   );
   console.log(JSON.stringify({ passed: true, providers: Object.keys(results), requests: observed.length }));
+}
+
+async function checkSaves(
+  call: (method: string, data: unknown) => Promise<unknown>,
+  manager: ProviderCredentialManager
+) {
+  const providerId = 'openrouter';
+  const params = { providerId, displayName: 'OpenRouter', kind: 'built_in', authType: 'api_key' };
+  const list = () => call('providers.list', {});
+  const stored = () => manager.getCredentials(providerId);
+  const results = [];
+  successBody = { data: { limit: null } };
+  let id: string | undefined;
+  for (const method of ['providers.create', 'providers.update']) {
+    if (id) {
+      recordClassifiedProviderFailure(providerId, { errorKind: 'credential', message: 'fixture refusal' });
+    }
+    const before = await list();
+    const failure = getProviderFailure(providerId);
+    const original = await stored();
+    assert.equal(original?.type, id ? 'api_key' : undefined);
+    for (const scenario of ['refused401', 'refused403', 'timeout', 'error500', 'accepted'] as const) {
+      mode = scenario;
+      const count = observed.length;
+      const reply = await call(method, {
+        id, params: id ? { displayName: 'Replacement' } : params,
+        checkKey: true, credentials: { apiKey: typedKey },
+      }) as { success: boolean; keyCheck: string; provider?: { id: string } };
+      assert.deepEqual(observed.slice(count), ['https://openrouter.ai/api/v1/key']);
+      assert(!JSON.stringify(reply).includes(typedKey));
+      if (scenario === 'accepted') {
+        assert(reply.success && reply.provider);
+        assert.equal(reply.keyCheck, 'accepted');
+        id = reply.provider.id;
+        assert.deepEqual(await stored(), { type: 'api_key', apiKey: typedKey });
+        assert.equal(getProviderFailure(providerId), undefined);
+      } else {
+        assert.deepEqual(reply, { success: false, keyCheck: scenario.startsWith('refused') ? 'refused' : 'unknown' });
+        assert.deepEqual(await list(), before);
+        assert.deepEqual(await stored(), original);
+        assert.deepEqual(getProviderFailure(providerId), failure);
+      }
+      results.push({ method, scenario, keyCheck: reply.keyCheck });
+    }
+    if (method === 'providers.create') {
+      const count = observed.length;
+      const saved = await call('providers.update', { id, params: {}, credentials: { apiKey: key } });
+      assert.equal(observed.length, count);
+      assert.equal('keyCheck' in (saved as object), false);
+      assert.deepEqual(await stored(), { type: 'api_key', apiKey: key });
+    }
+  }
+  writeFileSync(join(run, 'evidence/provider-key-save.json'), JSON.stringify(results, null, 2));
 }
