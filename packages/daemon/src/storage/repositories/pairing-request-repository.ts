@@ -105,6 +105,15 @@ const grantLaterDevice = (superpipe({})('device.setup.later.grant') as PipelineA
   )
   .end('granted') as (db: Database, draft: LaterDraft) => LaterGrant | null;
 
+type PendingApproval = {
+  requestId: string;
+  name: string | null;
+  phoneKey: string;
+  bindNonce: string;
+  expiresAt: number;
+};
+type PendingJoin = { requestId: string; browser: string; address: string; expiresAt: number };
+
 export class PairingRequestRepository {
   constructor(private readonly db: Database) {}
 
@@ -293,16 +302,7 @@ export class PairingRequestRepository {
     })();
   }
 
-  pendingForApproval(
-    now: number,
-    after: string | null = null
-  ): {
-    requestId: string;
-    name: string | null;
-    phoneKey: string;
-    bindNonce: string;
-    expiresAt: number;
-  }[] {
+  pendingForApproval(now: number, after: string | null = null): PendingApproval[] {
     return this.db
       .prepare(
         `SELECT id AS requestId, name, phone_key AS phoneKey, bind_nonce AS bindNonce,
@@ -314,13 +314,7 @@ export class PairingRequestRepository {
            AND (? IS NULL OR (created_at, id) > (SELECT created_at, id FROM pairing_requests WHERE id = ?))
          ORDER BY created_at ASC, id ASC`
       )
-      .all(now, after, after) as {
-      requestId: string;
-      name: string | null;
-      phoneKey: string;
-      bindNonce: string;
-      expiresAt: number;
-    }[];
+      .all(now, after, after) as PendingApproval[];
   }
 
   cancelOpenRequests(now: number): void {
@@ -454,12 +448,7 @@ export class PairingRequestRepository {
     })();
   }
 
-  pendingJoins(now: number): {
-    requestId: string;
-    browser: string;
-    address: string;
-    expiresAt: number;
-  }[] {
+  pendingJoins(now: number): PendingJoin[] {
     return this.db
       .prepare(
         `SELECT id AS requestId, name AS browser, client_address AS address,
@@ -470,7 +459,7 @@ export class PairingRequestRepository {
            AND created_at > COALESCE((SELECT MAX(reset_at) FROM human_device_resets), 0)
          ORDER BY created_at ASC`
       )
-      .all(now) as { requestId: string; browser: string; address: string; expiresAt: number }[];
+      .all(now) as PendingJoin[];
   }
 
   joinRow(id: string): PairingRequestRow | null {

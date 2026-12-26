@@ -102,6 +102,20 @@ export {
   extractSdkUuid,
 } from './sdk-message-admission.ts';
 
+export type ChatMessagePage = {
+  messages: Array<
+    ChatMessage & {
+      timestamp: number;
+      origin?: MessageOrigin;
+      deliveryStatus?: MessageDeliveryStatus;
+    }
+  >;
+  hasMore: boolean;
+};
+export type UserMessageId = { dbId: string; uuid: string | undefined; timestamp: number };
+export type DeletedPendingMessage = { dbId: string; uuid: string; status: 'deferred' | 'enqueued' };
+export type UserMessageSummary = { uuid: string; timestamp: number; content: string };
+
 type UserStatusMessage = SDKUserMessage & { dbId: string; timestamp: number };
 
 const USER_STATUS_MESSAGE_SQL = `message_type = 'user'
@@ -1041,16 +1055,7 @@ export class SDKMessageRepository {
     beforeRowid?: number,
     sinceRowid?: number,
     project?: SDKMessageProjection
-  ): {
-    messages: Array<
-      ChatMessage & {
-        timestamp: number;
-        origin?: MessageOrigin;
-        deliveryStatus?: MessageDeliveryStatus;
-      }
-    >;
-    hasMore: boolean;
-  } {
+  ): ChatMessagePage {
     return this._getSDKMessagesImpl(
       sessionId,
       limit ?? 100,
@@ -1111,16 +1116,7 @@ export class SDKMessageRepository {
     beforeRowid?: number,
     sinceRowid?: number,
     project?: SDKMessageProjection
-  ): {
-    messages: Array<
-      ChatMessage & {
-        timestamp: number;
-        origin?: MessageOrigin;
-        deliveryStatus?: MessageDeliveryStatus;
-      }
-    >;
-    hasMore: boolean;
-  } {
+  ): ChatMessagePage {
     let query = `SELECT id, rowid AS body_seq, timestamp, send_status, origin, rowid AS rowid FROM sdk_messages
       WHERE session_id = ?
         AND parent_tool_use_id IS NULL
@@ -1393,11 +1389,7 @@ export class SDKMessageRepository {
         'body_selection.timestamp DESC, body_selection.body_seq DESC'
       )
     );
-    const row = stmt.get(sessionId) as {
-      id: string;
-      sdk_message: string;
-      timestamp: string;
-    } | null;
+    const row = stmt.get(sessionId) as SubagentMessageRow | null;
     return row ? inflatePersistedMessage(row) : null;
   }
 
@@ -1672,18 +1664,11 @@ export class SDKMessageRepository {
   }
 
   private readOneMessage(sql: string, params: string[]) {
-    const row = this.db.prepare(sql).get(...params) as {
-      id: string;
-      sdk_message: string;
-      timestamp: string;
-    } | null;
+    const row = this.db.prepare(sql).get(...params) as SubagentMessageRow | null;
     return row ? inflatePersistedMessage(row) : null;
   }
 
-  getUserMessageIdsByStatus(
-    sessionId: string,
-    status: SendStatus
-  ): Array<{ dbId: string; uuid: string | undefined; timestamp: number }> {
+  getUserMessageIdsByStatus(sessionId: string, status: SendStatus): UserMessageId[] {
     const rows = this.db
       .prepare(
         `SELECT id, sdk_uuid, timestamp FROM sdk_messages
@@ -1832,7 +1817,7 @@ export class SDKMessageRepository {
     sessionId: string,
     messageId: string,
     expectedStatus?: 'deferred' | 'enqueued'
-  ): { dbId: string; uuid: string; status: 'deferred' | 'enqueued' } | null {
+  ): DeletedPendingMessage | null {
     const row = this.db
       .prepare(
         hydrateSdkMessageBodies(`SELECT id, rowid AS body_seq, send_status
@@ -1881,7 +1866,7 @@ export class SDKMessageRepository {
     };
   }
 
-  getUserMessages(sessionId: string): Array<{ uuid: string; timestamp: number; content: string }> {
+  getUserMessages(sessionId: string): UserMessageSummary[] {
     const stmt = this.db.prepare(
       hydrateSdkMessageBodies(
         `SELECT rowid AS body_seq, timestamp FROM sdk_messages
