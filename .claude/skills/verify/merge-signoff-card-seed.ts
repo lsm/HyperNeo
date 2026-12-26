@@ -94,7 +94,17 @@ try {
   console.log('Model-only changes: sign-off allowed without screenshots.');
   const grouped = extra.map(path => `[Before](${root}/${path})`).concat(body).join('\n');
   assert.equal(await request(grouped), true);
-  const [legacy] = store.listQuestions(ask.id).filter(q => q.state === 'open');
+  const active = () => store.listQuestions(ask.id).find(q => q.state === 'open')!;
+  const original = active();
+  assert.equal(await request(grouped + '\nUpdated description'), true);
+  assert.equal(active().id, original.id);
+  assert.equal(await request(body), true);
+  assert.equal(store.getQuestion(original.id)?.state, 'retired');
+  assert.equal(active().artifacts?.length, 2);
+  assert.equal(await request(''), 'screenshots');
+  assert.equal(active(), undefined);
+  assert.equal(await request(grouped), true);
+  const legacy = active();
   assert.equal(legacy.artifacts?.length, 6);
   assert.equal(legacy.artifacts?.at(-1)?.title, 'After — new.png');
   console.log('Six Before links followed by After: 6 previews including After.');
