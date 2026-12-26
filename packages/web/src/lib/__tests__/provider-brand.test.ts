@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import {
   PROVIDER_BRAND_COLORS,
   getProviderBrandColor,
@@ -6,9 +6,19 @@ import {
   providerLogoColor,
   shortenModelName,
 } from '../provider-brand';
-import { resolvedTheme } from '../theme';
+import { palette, resolvedTheme } from '../theme';
 
 describe('provider-brand', () => {
+  beforeEach(() => {
+    palette.value = 'apricot';
+  });
+
+  it('draws every provider in grey under the black & white palette', () => {
+    palette.value = 'mono';
+    expect(providerLogoColor('anthropic')).toBe('var(--fg-muted)');
+    expect(providerPillStyle('kimi').borderColor).toContain('var(--fg-muted)');
+  });
+
   describe('getProviderBrandColor', () => {
     it('returns the brand color for every known provider', () => {
       expect(getProviderBrandColor('anthropic')).toBe('#D97757');

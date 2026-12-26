@@ -15,6 +15,12 @@
 			// not load it, so the boot listener keeps handling changes here.
 			(function () {
 				var media = window.matchMedia("(prefers-color-scheme: dark)");
+				try {
+					document.documentElement.dataset.palette =
+						localStorage.getItem("palette") === "apricot" ? "apricot" : "mono";
+				} catch (e) {
+					document.documentElement.dataset.palette = "mono";
+				}
 				var explicit = null;
 				try {
 					var stored = localStorage.getItem("theme");

@@ -1,4 +1,4 @@
-import { resolvedTheme } from './theme';
+import { palette, resolvedTheme } from './theme';
 
 export const PROVIDER_BRAND_COLORS: Record<string, string> = {
   anthropic: '#D97757',
@@ -48,12 +48,14 @@ export function providerPillStyle(provider: string | undefined | null): {
 }
 
 export function providerLogoColor(provider: string | undefined | null): string {
+  if (palette.value === 'mono') return 'var(--fg-muted)';
   const light = resolvedTheme.value === 'light';
   const brand = light ? getProviderBrandColorLight(provider) : getProviderBrandColor(provider);
   return light ? brand : `color-mix(in srgb, ${brand} 80%, #ffffff 20%)`;
 }
 
 function lightBrand(provider: string | undefined | null): string {
+  if (palette.value === 'mono') return 'var(--fg-muted)';
   return resolvedTheme.value === 'light'
     ? getProviderBrandColorLight(provider)
     : getProviderBrandColor(provider);

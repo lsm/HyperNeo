@@ -1,0 +1,194 @@
+/*
+ * Black & white palette: greys only, in light and dark. It is the default;
+ * data-palette="apricot" keeps the colours in styles.css and neo.css.
+ */
+html[data-palette="mono"] {
+  --mono-ink: light-dark(#1a1a1a, #ededed);
+  --mono-mid: light-dark(#595959, #b3b3b3);
+  --mono-soft: light-dark(#666666, #989898);
+  --mono-rule: light-dark(#bdbdbd, #545454);
+}
+
+html[data-palette="mono"],
+html[data-palette="mono"] .neo-shell,
+html[data-palette="mono"] .settings-theme {
+  --neo-shell-bg: light-dark(#f3f3f3, #141414);
+  --bg: light-dark(#f3f3f3, #141414);
+  --surface: light-dark(#ffffff, #1e1e1e);
+  --surface-overlay: light-dark(#f8f8f8, #242424);
+  --surface-raised: light-dark(#ffffff, #242424);
+  --fg: var(--mono-ink);
+  --fg-soft: var(--mono-ink);
+  --fg-muted: var(--mono-mid);
+  --fg-faint: var(--mono-soft);
+  --line: light-dark(#dedede, #353535);
+  --line-strong: var(--mono-rule);
+  --scrollbar-thumb: var(--mono-rule);
+  --control-fill: light-dark(#e9e9e9, #2e2e2e);
+  --neo-composer-glass: light-dark(#ffffff, #282828);
+  --fill-strong: light-dark(#e4e4e4, #2e2e2e);
+  --accent: var(--mono-ink);
+  --accent-hover: var(--mono-ink);
+  --accent-soft: var(--mono-ink);
+  --accent-fg: light-dark(#ffffff, #141414);
+  --neo-send: var(--mono-ink);
+  --neo-send-fg: light-dark(#ffffff, #141414);
+  --recording-waveform: var(--mono-ink);
+  --danger: var(--mono-ink);
+  --danger-soft: var(--mono-ink);
+  --on-danger: light-dark(#ffffff, #141414);
+  --recording-control-fg: light-dark(#ffffff, #141414);
+  --warning: var(--mono-ink);
+  --warning-soft: var(--mono-ink);
+  --on-warning: light-dark(#ffffff, #141414);
+  --success: var(--mono-mid);
+  --success-soft: var(--mono-mid);
+  --on-success: light-dark(#ffffff, #141414);
+  --info: var(--mono-mid);
+  --info-soft: var(--mono-mid);
+  --cat-indigo: var(--mono-mid);
+  --cat-violet: var(--mono-mid);
+  --cat-purple: var(--mono-mid);
+  --cat-cyan: var(--mono-mid);
+  --cat-rose: var(--mono-mid);
+  --cat-pink: var(--mono-mid);
+  --cat-teal: var(--mono-mid);
+  --neo-drawer-bg: light-dark(#ebebeb, #1a1a1a);
+  --neo-markdown-strong: var(--mono-ink);
+  --neo-markdown-inline-code: var(--mono-ink);
+  --neo-markdown-link: var(--mono-ink);
+  --neo-markdown-quote: var(--mono-mid);
+  --neo-markdown-quote-border: var(--mono-rule);
+  --neo-markdown-quote-background: transparent;
+  --neo-tool-think: var(--mono-mid);
+  --neo-tool-read: var(--mono-mid);
+  --neo-tool-edit: var(--mono-mid);
+  --neo-tool-search: var(--mono-mid);
+  --neo-tool-shell: var(--mono-mid);
+  --neo-tool-agent: var(--mono-mid);
+  --neo-tool-fetch: var(--mono-mid);
+  --neo-tool-web-search: var(--mono-mid);
+  --neo-tool-todo: var(--mono-mid);
+  --neo-tool-ask: var(--mono-mid);
+  --neo-tool-plan: var(--mono-mid);
+  --neo-tool-mcp: var(--mono-mid);
+  --neo-teal: var(--mono-mid);
+  --neo-plum: var(--mono-mid);
+  --neo-desktop-control: var(--mono-ink);
+  --neo-user-accent: var(--mono-mid);
+  --neo-user-background: light-dark(#e4e4e4, #2f2f2f);
+  --neo-user-border: light-dark(#d2d2d2, #434343);
+  --neo-user-heading: var(--mono-ink);
+  --neo-assistant-heading: var(--mono-ink);
+  --neo-assistant-code-background: light-dark(#f0f0f0, #2a2a2a);
+  --neo-user-code-background: light-dark(#f0f0f0, #242424);
+  --neo-assistant-table-background: light-dark(#f0f0f0, #282828);
+  --neo-user-table-background: light-dark(#d9d9d9, #383838);
+  --color-app-content: light-dark(#fafafa, #161616);
+  --color-app-sidebar: light-dark(#efefef, #1c1c1c);
+  --sidebar-row-fg: var(--mono-ink);
+  --sidebar-row-muted: var(--mono-mid);
+  --sidebar-row-faint: var(--mono-soft);
+  --sidebar-row-hover: light-dark(#e6e6e6, #282828);
+  --sidebar-row-selected: light-dark(#dcdcdc, #333333);
+  --sidebar-tone-info: var(--mono-mid);
+  --sidebar-tone-progress: var(--mono-mid);
+  --sidebar-tone-success: var(--mono-mid);
+  --sidebar-tone-special: var(--mono-mid);
+  --sidebar-tone-danger: var(--danger);
+  --glass-gradient-1: none;
+  --glass-gradient-2: none;
+  --glass-gradient-3: none;
+  --glass-vignette: none;
+  --glass-modal-gradient: none;
+  --glass-accent: var(--mono-ink);
+  --glass-accent-hover: var(--mono-ink);
+  --glass-accent-fg: light-dark(#ffffff, #141414);
+  --glass-accent-shadow: none;
+  --glass-accent-ring: var(--mono-ink);
+  --glass-selected-line: var(--mono-ink);
+  --glass-selected-gradient: linear-gradient(
+    light-dark(#ffffff, #282828),
+    light-dark(#ffffff, #282828)
+  );
+  --prose-fg: var(--mono-ink);
+  --prose-heading: var(--mono-ink);
+  --prose-code-fg: var(--mono-ink);
+  --prose-link: var(--mono-ink);
+  --prose-link-hover: var(--mono-mid);
+  --prose-quote-fg: var(--mono-mid);
+  --hljs-fg: var(--mono-ink);
+  --hljs-comment: var(--mono-soft);
+  --hljs-keyword: var(--mono-ink);
+  --hljs-number: var(--mono-mid);
+  --hljs-string: var(--mono-mid);
+  --hljs-title: var(--mono-ink);
+  --hljs-type: var(--mono-ink);
+  --hljs-tag: var(--mono-ink);
+  --hljs-regexp: var(--mono-mid);
+  --hljs-symbol: var(--mono-mid);
+  --hljs-builtin: var(--mono-ink);
+  --hljs-meta: var(--mono-mid);
+  --focus-ring: var(--mono-ink);
+  --hljs-deletion-fg: var(--mono-mid);
+  --hljs-deletion-bg: light-dark(#e4e4e4, #2f2f2f);
+  --hljs-addition-fg: var(--mono-ink);
+  --hljs-addition-bg: light-dark(#f3f3f3, #242424);
+}
+
+html[data-palette="mono"] .hljs-keyword,
+html[data-palette="mono"] .text-danger {
+  font-weight: 600;
+}
+
+html[data-palette="mono"] :is(.prose, .neo-markdown) a {
+  text-decoration: underline;
+  text-decoration-color: var(--mono-rule);
+  text-underline-offset: 3px;
+}
+
+html[data-palette="mono"] [data-choice-option] {
+  border-color: var(--mono-rule);
+}
+
+html[data-palette="mono"] [data-choice-number].rounded-full {
+  background: var(--control-fill);
+  color: var(--mono-ink);
+}
+
+html[data-palette="mono"] [data-ask-question] {
+  background: color-mix(in srgb, var(--mono-ink) 5%, transparent);
+}
+
+html[data-palette="mono"] [data-ask-question] .neo-question-time > span:first-child {
+  color: var(--mono-ink);
+  font-weight: 600;
+}
+
+/* Topic colours are inline styles. */
+html[data-palette="mono"] [data-topic-swatch] {
+  color: var(--mono-mid) !important;
+  border-color: var(--mono-rule) !important;
+}
+
+/* Your message in a workspace chat: grey, so black stays for the main action. */
+html[data-palette="mono"] div.bg-accent.rounded-\[20px\] {
+  --accent-fg: var(--mono-ink);
+  background: light-dark(#e4e4e4, #2f2f2f);
+}
+
+html[data-palette="mono"] .settings-theme .st-tab-on:is(:hover, :not(:hover)) {
+  background: var(--control-fill);
+}
+
+html[data-palette="mono"]
+  .settings-theme
+  :is(.st-chip-accent, .st-chip-ok, .st-chip-warn, .st-group-danger) {
+  border-color: var(--mono-rule);
+  background: var(--control-fill);
+}
+
+/* The thinking bulb draws its own yellows. */
+html[data-palette="mono"] [data-thinking-level] {
+  filter: grayscale(1);
+}

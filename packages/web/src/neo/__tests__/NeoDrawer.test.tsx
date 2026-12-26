@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NeoDrawer } from '../NeoDrawer.tsx';
-import { setTheme, themeSetting, resolveTheme } from '../../lib/theme.ts';
+import { palette, setPalette, setTheme, themeSetting, resolveTheme } from '../../lib/theme.ts';
 import { applyLanguage, locale } from '../../lib/i18n/index.ts';
 
 const { invoke, hub } = vi.hoisted(() => ({ invoke: vi.fn(), hub: {} }));
@@ -319,6 +319,17 @@ describe('NeoDrawer', () => {
     expect(select.value).toBe('dark');
     expect(themeSetting.value).toBe('dark');
     expect(document.documentElement.dataset.theme).toBe('dark');
+  });
+
+  it('switches between the two palettes', () => {
+    drawer('disconnected');
+    const select = screen.getByRole('combobox', { name: 'Colors' }) as HTMLSelectElement;
+    expect(select.value).toBe('mono');
+    changeTheme(select, 'apricot');
+    expect(palette.value).toBe('apricot');
+    expect(document.documentElement.dataset.palette).toBe('apricot');
+    act(() => setPalette('mono'));
+    expect(select.value).toBe('mono');
   });
 
   it('localizes the theme selector without changing stored theme values', () => {

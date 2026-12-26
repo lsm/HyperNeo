@@ -89,6 +89,27 @@ describe('theme', () => {
     expect(document.documentElement.dataset.theme).toBe('light');
   });
 
+  it('defaults to black & white and keeps a stored apricot palette', async () => {
+    stubMatchMedia(true);
+    const first = await importTheme();
+    expect(first.palette.value).toBe('mono');
+    expect(document.documentElement.dataset.palette).toBe('mono');
+    first.setPalette('apricot');
+    expect(document.documentElement.dataset.palette).toBe('apricot');
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    const reloaded = await importTheme();
+    expect(reloaded.palette.value).toBe('apricot');
+  });
+
+  it('follows a palette chosen in another tab', async () => {
+    stubMatchMedia(true);
+    const theme = await importTheme();
+    localStorage.setItem('palette', 'apricot');
+    window.dispatchEvent(new StorageEvent('storage', { key: 'palette', newValue: 'apricot' }));
+    expect(theme.palette.value).toBe('apricot');
+    expect(document.documentElement.dataset.palette).toBe('apricot');
+  });
+
   it('ignores OS changes under an explicit setting', async () => {
     const media = stubMatchMedia(true);
     const theme = await importTheme();
