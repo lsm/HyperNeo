@@ -2,7 +2,7 @@
 
 Use the shared metadata-only isolation setup. No provider, model, browser or real
 GitHub is needed. The helper owns a daemon on port 0, invokes its actual scheduled
-driver-refresh job and reads each ask through the real WebSocket RPC door.
+driver-refresh and pack-sweep jobs and reads each ask through the real WebSocket RPC door.
 
 ```sh
 bash .claude/skills/verify/proof-run.sh \
@@ -12,8 +12,9 @@ bash .claude/skills/verify/proof-run.sh \
 The refusing GitHub stub permits only synthetic PR views and issue-state queries.
 Merged PR and completed issue checks must finish doing todos even when a coding
 assignment has no delivery receipt. They must also finish todos held by an old
-human card or worker block. The old todo card retires with its answer still null;
-an open PR stays blocked with its human card open, and removed work stays removed.
+human card or worker block. The refresh leaves the old todo card open; the next
+pack sweep sees the passed check and retires it with its answer still null.
+An open PR stays blocked with its human card open, and removed work stays removed.
 Full worker reports survive, and another scheduled refresh does not change the
 completed rows. This proves automatic completion and public RPC state, not visual
 layout, real deployments, or live GitHub state.
@@ -31,20 +32,18 @@ merged PR owned by the same todo. An owned open replacement must keep it waiting
 unrelated extra PRs remain optional. Named checks can complete while a worker
 turn is still incomplete: the required PR facts, not turn completion, decide.
 
-Pass `plan` to exercise declared plans with no dependent steps. A plan added
-with `deliveryScope: 'design'` is design-only: its merged PR must finish the todo
-through the scheduled refresh, retain its plan type in the ask read, and let the
-ask settle through `neo.matter.settle`. A plan with the default implementation
-scope also finishes on its merged PR, but `neo.matter.settle` done must be refused
-with `successor_missing`. Once a step lists the plan in `after`, settle waits on
-that step (`todos_unfinished`) and succeeds after it finishes. A plan recorded
-before delivery scope existed (null scope) reads as implementation and is
-refused the same way. `neo.todo.edit deliveryScope: 'design'` is always refused
+Pass `plan` to exercise plans with no dependent steps. Every merged plan PR
+finishes its todo through the scheduled refresh and retains its plan type in the
+ask read, but `neo.matter.settle` done is refused with `successor_missing`,
+whether the plan's delivery scope is design, implementation, or null (recorded
+before scope existed, so read as implementation). Once an implementation step
+lists the plan in `after`, settle waits on that step (`todos_unfinished`) and
+succeeds after it finishes. `neo.todo.edit deliveryScope: 'design'` is refused
 with `design_scope_human`. A `neo.question.ask designScope: true` card gets
 daemon wording naming the plan, whatever text Neo sent; Neo cannot retire it,
-and the human's press sets design scope. After tightening back to
-implementation, the old card cannot be pressed again and a fresh press is
-needed before the ask settles.
+and the human's press sets design scope. That limits sign-off only: the matter
+still needs the build. After tightening back to implementation, the old card
+cannot be pressed again and a fresh press is needed.
 
 A synthetic legacy pack is installed at the test daemon's pack seam and returns
 both done and an explicit failure. The scheduled refresh must preserve failure
