@@ -80,7 +80,7 @@ export function ArtifactCards({
   if (!artifacts?.length) return null;
   const photos = images.flatMap(({ artifactId, title }) => {
     const src = entries.get(artifactId)?.url;
-    return src ? [{ src, label: title }] : [];
+    return src ? [{ pageId: artifactId, src, label: title }] : [];
   });
   const rows = artifacts.filter(
     (item) => 'type' in item || item.kind !== 'image' || !entries.get(item.artifactId)?.url

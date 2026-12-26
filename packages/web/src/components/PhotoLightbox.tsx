@@ -10,6 +10,7 @@ export const ATTACHMENT_LIGHTBOX_TEST_ID = 'attachment-lightbox';
 
 export type GalleryPhoto = {
   label: string;
+  pageId?: string;
   kind?: 'image' | 'video';
   source?: string;
 } & ({ src: string } | { load: (signal: AbortSignal) => Promise<Blob | string> });
@@ -76,11 +77,24 @@ export function PhotoLightbox({
 } & GalleryProps) {
   const dialog = useRef<HTMLDivElement>(null);
   const touch = useRef<Touch | undefined>(undefined);
-  const gallery = useRef(photos).current;
+  const initial = useRef(photos).current;
+  const gallery = initial?.[0]?.pageId ? photos : initial;
   const count = gallery?.length ?? 1;
-  const [index, setIndex] = useState(galleryStep(startIndex, count, 0));
+  const [selection, setSelection] = useState({
+    index: startIndex,
+    id: gallery?.[startIndex]?.pageId,
+  });
+  const position = (current: typeof selection) => {
+    const found = current.id && gallery?.findIndex((item) => item.pageId === current.id);
+    return typeof found === 'number' && found >= 0 ? found : galleryStep(current.index, count, 0);
+  };
+  const index = position(selection);
   const [more, setMore] = useState(false);
-  const move = (step: number) => setIndex((i) => galleryStep(i, count, step));
+  const move = (step: number) =>
+    setSelection((current) => {
+      const next = galleryStep(position(current), count, step);
+      return { index: next, id: gallery?.[next]?.pageId };
+    });
   const photo = gallery?.[index] ?? { src, label };
   useEffect(() => {
     dialog.current?.focus();
@@ -106,7 +120,7 @@ export function PhotoLightbox({
     };
     document.addEventListener('keydown', onKey, { capture: true });
     return () => document.removeEventListener('keydown', onKey, { capture: true });
-  }, [onClose, count]);
+  }, [onClose, count, gallery]);
   return (
     <Portal into="body">
       <div
@@ -249,7 +263,7 @@ export function PhotoThumbnail({
       </button>
       {open && (
         <PhotoLightbox
-          photos={photos && photos.length > 1 ? photos : undefined}
+          photos={photos && (photos.length > 1 || photos[0]?.pageId) ? photos : undefined}
           showLabels={showLabels}
           startIndex={startIndex}
           src={fullSrc ?? src}

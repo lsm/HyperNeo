@@ -95,8 +95,11 @@ it('keeps the gallery open through reconnect without recreating loaded URLs', as
 it('loads only added images and releases only removed images', async () => {
   const { rerender, unmount } = render(<ArtifactCards artifacts={[before]} />);
   const first = await screen.findByAltText('Before');
+  fireEvent.click(first);
   rerender(<ArtifactCards artifacts={[after, before]} />);
   await screen.findByAltText('After');
+  expect(screen.getByRole('dialog', { name: 'Before' }).textContent).toContain('2 / 2');
+  fireEvent.keyDown(document, { key: 'Escape' });
   expect(screen.getByAltText('Before')).toBe(first);
   expect(URL.createObjectURL).toHaveBeenCalledTimes(2);
   expect(URL.revokeObjectURL).not.toHaveBeenCalled();
