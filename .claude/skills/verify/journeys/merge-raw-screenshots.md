@@ -4,6 +4,12 @@ Build web and launch an isolated daemon as in the verify skill. Run
 `node .claude/skills/verify/merge-signoff-card-web.mjs "$VERIFY_PORT" "$RUN"`
 with Playwright on NODE_PATH. Use only the synthetic GitHub stub.
 
+On upgrade, the first sweep retires open daemon Merge cards without a
+comparison marker, including non-UI cards. They predate screenshot checks.
+The daemon reissues eligible approvals once it checks the PR again. Non-UI
+cards return as text, and UI cards wait for both previews. Answered non-UI
+cards keep their approval.
+
 Swift views, Android UI source and Android layouts must leave zero cards with no image, one image or an
 unavailable second blob. The last case must report a capture failure, distinct
 from missing links. Repeat the seed with a final `enterprise` argument to check

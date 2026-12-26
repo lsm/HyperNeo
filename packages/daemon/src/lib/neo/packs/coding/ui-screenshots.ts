@@ -33,7 +33,7 @@ function androidUi(path: string) {
 
 const sourceFiles = z.record(
   z.string(),
-  z.object({ text: z.string(), isTruncated: z.literal(false) })
+  z.object({ text: z.string().nullable(), isTruncated: z.boolean() }).nullable()
 );
 const sourceResponse = z.object({ data: z.object({ repository: sourceFiles }) });
 
@@ -79,7 +79,8 @@ export async function hasComposeUi(
     const { repository } = sourceResponse.parse(result.data).data;
     for (const [i] of batch.entries()) {
       const file = repository['f' + i];
-      if (!file) throw new Error('Incomplete Kotlin source response');
+      if (file === undefined) throw new Error('Incomplete Kotlin source response');
+      if (!file || file.isTruncated || file.text === null) return true;
       if (/@(?:androidx\.compose\.runtime\.)?Composable\b/.test(file.text)) return true;
     }
   }
@@ -201,7 +202,11 @@ export async function checkUiCard(
     if (hasScreenshotLink(pr.body)) return null;
     let nodes = pr.files ?? [];
     let files = nodes.map((file) => file.path);
-    if (pr.changedFiles !== undefined && new Set(files).size !== pr.changedFiles) {
+    if (
+      pr.changedFiles !== undefined &&
+      (new Set(files).size !== pr.changedFiles ||
+        nodes.some((file) => file.path.endsWith('.kt') && !file.changeType))
+    ) {
       const pages = await read(codingPrFileArgs(target), 'graphql');
       if (!pages.ok) throw Object.assign(new Error(pages.error), pages);
       const data = CodingPrFilePages.parse(pages.data);
