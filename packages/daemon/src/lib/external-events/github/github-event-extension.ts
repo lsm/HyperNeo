@@ -1919,6 +1919,60 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
     }
   }
 
+  private async pollRequest(
+    fetchPage: typeof fetch,
+    url: string,
+    headers: Record<string, string>,
+    observe: (rateLimit: GitHubRateLimitInfo) => void,
+    label: string,
+    unreadStatus?: number
+  ): Promise<GitHubPollReply> {
+    let response: Response;
+    try {
+      response = await fetchPage(url, {
+        headers,
+        signal: AbortSignal.timeout(GITHUB_POLL_REQUEST_TIMEOUT_MS),
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'network request failed';
+      return { kind: 'failed', status: null, message };
+    }
+    const rateLimit = parseRateLimitHeaders(response);
+    observe(rateLimit);
+    if (rateLimit.limited) {
+      if (response.status === 429 && rateLimit.remaining > 0 && !rateLimit.retryAfter) {
+        this.applyRateLimit({
+          ...rateLimit,
+          resetAt: Date.now() + RATE_LIMIT_MIN_BACKOFF_MS,
+          limited: true,
+          retryAfter: true,
+        });
+      } else {
+        this.applyRateLimit(rateLimit);
+      }
+      return { kind: 'limited' };
+    }
+    if (response.status === 304) return { kind: 'unchanged', response, rateLimit };
+    if (!response.ok) {
+      const errorText = response.status === unreadStatus ? '' : await response.text();
+      if ((response.status === 403 || response.status === 429) && isRateLimitError(errorText)) {
+        const secondaryDelayMs = rateLimit.retryAfter
+          ? rateLimit.resetAt - Date.now()
+          : RATE_LIMIT_MIN_BACKOFF_MS;
+        this.applyRateLimit({
+          ...rateLimit,
+          resetAt: Date.now() + secondaryDelayMs,
+          limited: true,
+          retryAfter: true,
+        });
+        return { kind: 'limited' };
+      }
+      const message = errorText.trim().slice(0, 160) || `${label}HTTP ${response.status}`;
+      return { kind: 'failed', status: response.status, message };
+    }
+    return { kind: 'ok', response, rateLimit };
+  }
+
   private async pollWatchedRepoCore(
     watched: GitHubWatchedRepo,
     fetchImpl: typeof fetch,
@@ -1988,6 +2042,9 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
     let reactionPolledAt: number | null = null;
     let reactionsFullyPolled = true;
     let pullsFetchedResumedPage = false;
+    const observeRateLimit = (rateLimit: GitHubRateLimitInfo): void => {
+      latestRateLimit = mergeRateLimitInfo(latestRateLimit, rateLimit);
+    };
 
     const credentials = await this.resolveTokenOrFail();
     const token = credentials.token;
@@ -2061,59 +2118,20 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
       if (page === 1 && etags[endpoint.key] && !pullsNeedsSeed) {
         headers['If-None-Match'] = etags[endpoint.key];
       }
-      let response: Response;
-      try {
-        response = await fetchPage(url, {
-          headers,
-          signal: AbortSignal.timeout(GITHUB_POLL_REQUEST_TIMEOUT_MS),
-        });
-      } catch (err) {
-        if (!pollErrorMessage) {
-          pollErrorMessage = err instanceof Error ? err.message : 'network request failed';
-        }
-        partialScan = true;
-        continue;
-      }
-      const rateLimit = parseRateLimitHeaders(response);
-      latestRateLimit = mergeRateLimitInfo(latestRateLimit, rateLimit);
-      if (rateLimit.limited) {
-        if (response.status === 429 && rateLimit.remaining > 0 && !rateLimit.retryAfter) {
-          this.applyRateLimit({
-            ...rateLimit,
-            resetAt: Date.now() + RATE_LIMIT_MIN_BACKOFF_MS,
-            limited: true,
-            retryAfter: true,
-          });
-        } else {
-          this.applyRateLimit(rateLimit);
-        }
+      const reply = await this.pollRequest(fetchPage, url, headers, observeRateLimit, '');
+      if (reply.kind === 'limited') {
         partialScan = true;
         break;
       }
-      if (response.status === 304) {
-        accessible = true;
-        this.pollCycleAccessible = true;
+      if (reply.kind === 'failed') {
+        pollErrorMessage ||= reply.message;
+        partialScan = true;
         continue;
       }
-      if (!response.ok) {
-        const errorText = await response.text();
-        if ((response.status === 403 || response.status === 429) && isRateLimitError(errorText)) {
-          const secondaryDelayMs = rateLimit.retryAfter
-            ? rateLimit.resetAt - Date.now()
-            : RATE_LIMIT_MIN_BACKOFF_MS;
-          this.applyRateLimit({
-            ...rateLimit,
-            resetAt: Date.now() + secondaryDelayMs,
-            limited: true,
-            retryAfter: true,
-          });
-          partialScan = true;
-          break;
-        }
-        if (!pollErrorMessage) {
-          pollErrorMessage = errorText.trim().slice(0, 160) || `HTTP ${response.status}`;
-        }
-        partialScan = true;
+      const { response, rateLimit } = reply;
+      if (reply.kind === 'unchanged') {
+        accessible = true;
+        this.pollCycleAccessible = true;
         continue;
       }
       accessible = true;
@@ -2319,84 +2337,33 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
             if (checkRunEtags[checkRunEtagKey]) {
               checkRunHeaders['If-None-Match'] = checkRunEtags[checkRunEtagKey];
             }
-            let response: Response;
-            try {
-              response = await fetchPage(
-                `${GITHUB_API_BASE}/repos/${checkRunRepoPath}/commits/${encodeURIComponent(headSha)}/check-runs?${query.toString()}`,
-                {
-                  headers: checkRunHeaders,
-                  signal: AbortSignal.timeout(GITHUB_POLL_REQUEST_TIMEOUT_MS),
-                }
-              );
-            } catch (err) {
-              if (!pollErrorMessage) {
-                pollErrorMessage = err instanceof Error ? err.message : 'network request failed';
-              }
-              partialScan = true;
-              headSucceeded = false;
-              break;
-            }
-            const rateLimit = parseRateLimitHeaders(response);
-            latestRateLimit = mergeRateLimitInfo(latestRateLimit, rateLimit);
-            if (rateLimit.limited) {
-              if (response.status === 429 && rateLimit.remaining > 0 && !rateLimit.retryAfter) {
-                this.applyRateLimit({
-                  ...rateLimit,
-                  resetAt: Date.now() + RATE_LIMIT_MIN_BACKOFF_MS,
-                  limited: true,
-                  retryAfter: true,
-                });
-              } else {
-                this.applyRateLimit(rateLimit);
-              }
+            const reply = await this.pollRequest(
+              fetchPage,
+              `${GITHUB_API_BASE}/repos/${checkRunRepoPath}/commits/${encodeURIComponent(headSha)}/check-runs?${query.toString()}`,
+              checkRunHeaders,
+              observeRateLimit,
+              'check-runs '
+            );
+            if (reply.kind === 'limited') {
               partialScan = true;
               checkRunRateLimited = true;
               headSucceeded = false;
               break;
             }
-            if (response.status === 304) {
-              const lastPage = Number(checkRunEtags[`${headRef}:${checkRunRepoPath}:last-page`]);
-              if (page >= lastPage) break;
-              page++;
-              continue;
-            }
-            if (!response.ok) {
-              const errorText = await response.text();
-              if (
-                (response.status === 403 || response.status === 429) &&
-                isRateLimitError(errorText)
-              ) {
-                const secondaryDelayMs = rateLimit.retryAfter
-                  ? rateLimit.resetAt - Date.now()
-                  : RATE_LIMIT_MIN_BACKOFF_MS;
-                this.applyRateLimit({
-                  ...rateLimit,
-                  resetAt: Date.now() + secondaryDelayMs,
-                  limited: true,
-                  retryAfter: true,
-                });
-                partialScan = true;
-                checkRunRateLimited = true;
-                headSucceeded = false;
-                break;
-              }
-              if (response.status === 403) {
+            if (reply.kind === 'failed') {
+              if (reply.status === 403) {
                 if (checkRunRepoPath !== watchedBaseRepoPath) {
                   clearCheckRunEtagsForHead(checkRunEtags, headRef);
-                  if (!pollErrorMessage) {
-                    pollErrorMessage = 'fork check-runs inaccessible (HTTP 403)';
-                  }
+                  pollErrorMessage ||= 'fork check-runs inaccessible (HTTP 403)';
                   headSucceeded = false;
                   break;
                 }
                 checkRunPermissionDenied = true;
-                if (!pollErrorMessage) {
-                  pollErrorMessage = 'check-runs permission denied (HTTP 403)';
-                }
+                pollErrorMessage ||= 'check-runs permission denied (HTTP 403)';
                 headSucceeded = false;
                 break;
               }
-              if (response.status === 404 || response.status === 422) {
+              if (reply.status === 404 || reply.status === 422) {
                 if (checkRunRepoPath === headRepoPath) {
                   for (const prNumber of prNumbers) {
                     delete recentPullRequestHeadShas[prNumber];
@@ -2408,12 +2375,17 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
                 }
                 break;
               }
-              if (!pollErrorMessage) {
-                pollErrorMessage =
-                  errorText.trim().slice(0, 160) || `check-runs HTTP ${response.status}`;
-              }
+              pollErrorMessage ||= reply.message;
+              if (reply.status === null) partialScan = true;
               headSucceeded = false;
               break;
+            }
+            const { response, rateLimit } = reply;
+            if (reply.kind === 'unchanged') {
+              const lastPage = Number(checkRunEtags[`${headRef}:${checkRunRepoPath}:last-page`]);
+              if (page >= lastPage) break;
+              page++;
+              continue;
             }
             const rows = rowsFromPollingPayload(await response.json(), checkRunEndpointKey);
             for (const row of rows) {
@@ -2551,69 +2523,29 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
       const mergeHeaders = gitHubPollingHeaders(token);
       if (!discoverClosure && mergeConflictEtags[prNumber])
         mergeHeaders['If-None-Match'] = mergeConflictEtags[prNumber];
-      let mergeResponse: Response;
-      try {
-        mergeResponse = await fetchPage(`${base}/pulls/${prNumber}`, {
-          headers: mergeHeaders,
-          signal: AbortSignal.timeout(GITHUB_POLL_REQUEST_TIMEOUT_MS),
-        });
-      } catch (err) {
-        if (!pollErrorMessage) {
-          pollErrorMessage = err instanceof Error ? err.message : 'network request failed';
-        }
-        partialScan = true;
-        continue;
-      }
-      const mergeRateLimit = parseRateLimitHeaders(mergeResponse);
-      latestRateLimit = mergeRateLimitInfo(latestRateLimit, mergeRateLimit);
-      if (mergeResponse.status === 304) continue;
-      if (mergeRateLimit.limited) {
-        if (
-          mergeResponse.status === 429 &&
-          mergeRateLimit.remaining > 0 &&
-          !mergeRateLimit.retryAfter
-        ) {
-          this.applyRateLimit({
-            ...mergeRateLimit,
-            resetAt: Date.now() + RATE_LIMIT_MIN_BACKOFF_MS,
-            limited: true,
-            retryAfter: true,
-          });
-        } else {
-          this.applyRateLimit(mergeRateLimit);
-        }
+      const reply = await this.pollRequest(
+        fetchPage,
+        `${base}/pulls/${prNumber}`,
+        mergeHeaders,
+        observeRateLimit,
+        'pull request detail ',
+        404
+      );
+      if (reply.kind === 'unchanged') continue;
+      if (reply.kind === 'limited') {
         partialScan = true;
         break;
       }
-      if (mergeResponse.status === 404) {
-        missingPullRequests.add(prNumber);
-        continue;
-      }
-      if (!mergeResponse.ok) {
-        const errorText = await mergeResponse.text();
-        if (
-          (mergeResponse.status === 403 || mergeResponse.status === 429) &&
-          isRateLimitError(errorText)
-        ) {
-          const secondaryDelayMs = mergeRateLimit.retryAfter
-            ? mergeRateLimit.resetAt - Date.now()
-            : RATE_LIMIT_MIN_BACKOFF_MS;
-          this.applyRateLimit({
-            ...mergeRateLimit,
-            resetAt: Date.now() + secondaryDelayMs,
-            limited: true,
-            retryAfter: true,
-          });
-          partialScan = true;
-          break;
+      if (reply.kind === 'failed') {
+        if (reply.status === 404) {
+          missingPullRequests.add(prNumber);
+          continue;
         }
-        if (!pollErrorMessage) {
-          pollErrorMessage =
-            errorText.trim().slice(0, 160) || `pull request detail HTTP ${mergeResponse.status}`;
-        }
+        pollErrorMessage ||= reply.message;
         partialScan = true;
         continue;
       }
+      const { response: mergeResponse, rateLimit: mergeRateLimit } = reply;
       const mergeEtag = mergeResponse.headers.get('ETag');
       if (mergeEtag) mergeConflictEtags[prNumber] = mergeEtag;
       const pullDetail = asPollingObject(await mergeResponse.json());
@@ -2691,71 +2623,27 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
           reviewHeaders['If-None-Match'] = reviewEtags[prNumber];
         }
         if (reviewPage > 1) reviewQuery.set('page', String(reviewPage));
-        let reviewResponse: Response;
-        try {
-          reviewResponse = await fetchPage(
-            `${base}/pulls/${prNumber}/reviews?${reviewQuery.toString()}`,
-            {
-              headers: reviewHeaders,
-              signal: AbortSignal.timeout(GITHUB_POLL_REQUEST_TIMEOUT_MS),
-            }
-          );
-        } catch (err) {
-          if (!pollErrorMessage) {
-            pollErrorMessage = err instanceof Error ? err.message : 'network request failed';
-          }
+        const reply = await this.pollRequest(
+          fetchPage,
+          `${base}/pulls/${prNumber}/reviews?${reviewQuery.toString()}`,
+          reviewHeaders,
+          observeRateLimit,
+          'reviews '
+        );
+        if (reply.kind === 'limited') {
           partialScan = true;
           break;
         }
-        const reviewRateLimit = parseRateLimitHeaders(reviewResponse);
-        latestRateLimit = mergeRateLimitInfo(latestRateLimit, reviewRateLimit);
-        if (reviewResponse.status === 304) {
+        if (reply.kind === 'failed') {
+          pollErrorMessage ||= reply.message;
+          partialScan = true;
+          break;
+        }
+        const { response: reviewResponse, rateLimit: reviewRateLimit } = reply;
+        if (reply.kind === 'unchanged') {
           reviewScanComplete = true;
           reviewScanSinglePage = true;
           reviewPendingEtag = reviewEtags[prNumber] ?? reviewResponse.headers.get('ETag');
-          break;
-        }
-        if (reviewRateLimit.limited) {
-          if (
-            reviewResponse.status === 429 &&
-            reviewRateLimit.remaining > 0 &&
-            !reviewRateLimit.retryAfter
-          ) {
-            this.applyRateLimit({
-              ...reviewRateLimit,
-              resetAt: Date.now() + RATE_LIMIT_MIN_BACKOFF_MS,
-              limited: true,
-              retryAfter: true,
-            });
-          } else {
-            this.applyRateLimit(reviewRateLimit);
-          }
-          partialScan = true;
-          break;
-        }
-        if (!reviewResponse.ok) {
-          const errorText = await reviewResponse.text();
-          if (
-            (reviewResponse.status === 403 || reviewResponse.status === 429) &&
-            isRateLimitError(errorText)
-          ) {
-            const secondaryDelayMs = reviewRateLimit.retryAfter
-              ? reviewRateLimit.resetAt - Date.now()
-              : RATE_LIMIT_MIN_BACKOFF_MS;
-            this.applyRateLimit({
-              ...reviewRateLimit,
-              resetAt: Date.now() + secondaryDelayMs,
-              limited: true,
-              retryAfter: true,
-            });
-            partialScan = true;
-            break;
-          }
-          if (!pollErrorMessage) {
-            pollErrorMessage =
-              errorText.trim().slice(0, 160) || `reviews HTTP ${reviewResponse.status}`;
-          }
-          partialScan = true;
           break;
         }
         if (reviewPage === 1) {
@@ -2825,68 +2713,29 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
       const query = new URLSearchParams({ per_page: '100' });
       const reactionHeaders = gitHubPollingHeaders(token);
       if (reactionEtags[prNumber]) reactionHeaders['If-None-Match'] = reactionEtags[prNumber];
-      let response: Response;
-      try {
-        response = await fetchPage(`${base}/issues/${prNumber}/reactions?${query.toString()}`, {
-          headers: reactionHeaders,
-          signal: AbortSignal.timeout(GITHUB_POLL_REQUEST_TIMEOUT_MS),
-        });
-      } catch (err) {
-        if (!pollErrorMessage) {
-          pollErrorMessage = err instanceof Error ? err.message : 'network request failed';
-        }
-        reactionsFullyPolled = false;
-        partialScan = true;
-        continue;
-      }
-      const reactionRateLimit = parseRateLimitHeaders(response);
-      latestRateLimit = mergeRateLimitInfo(latestRateLimit, reactionRateLimit);
-      if (response.status === 304) {
+      const reply = await this.pollRequest(
+        fetchPage,
+        `${base}/issues/${prNumber}/reactions?${query.toString()}`,
+        reactionHeaders,
+        observeRateLimit,
+        'reactions '
+      );
+      if (reply.kind === 'unchanged') {
         reactionPolledAt = Date.now();
         continue;
       }
-      if (reactionRateLimit.limited) {
-        if (
-          response.status === 429 &&
-          reactionRateLimit.remaining > 0 &&
-          !reactionRateLimit.retryAfter
-        ) {
-          this.applyRateLimit({
-            ...reactionRateLimit,
-            resetAt: Date.now() + RATE_LIMIT_MIN_BACKOFF_MS,
-            limited: true,
-            retryAfter: true,
-          });
-        } else {
-          this.applyRateLimit(reactionRateLimit);
-        }
+      if (reply.kind === 'limited') {
         reactionsFullyPolled = false;
         partialScan = true;
         break;
       }
-      if (!response.ok) {
-        const errorText = await response.text();
-        if ((response.status === 403 || response.status === 429) && isRateLimitError(errorText)) {
-          const secondaryDelayMs = reactionRateLimit.retryAfter
-            ? reactionRateLimit.resetAt - Date.now()
-            : RATE_LIMIT_MIN_BACKOFF_MS;
-          this.applyRateLimit({
-            ...reactionRateLimit,
-            resetAt: Date.now() + secondaryDelayMs,
-            limited: true,
-            retryAfter: true,
-          });
-          reactionsFullyPolled = false;
-          partialScan = true;
-          break;
-        }
-        if (!pollErrorMessage) {
-          pollErrorMessage = errorText.trim().slice(0, 160) || `reactions HTTP ${response.status}`;
-        }
+      if (reply.kind === 'failed') {
+        pollErrorMessage ||= reply.message;
         reactionsFullyPolled = false;
         partialScan = true;
         continue;
       }
+      const { response, rateLimit: reactionRateLimit } = reply;
       reactionPolledAt = Date.now();
       const reactions = (await response.json()) as unknown[];
       const reactionEtag = response.headers.get('ETag');
@@ -3044,6 +2893,11 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
     return count;
   }
 }
+
+type GitHubPollReply =
+  | { kind: 'ok' | 'unchanged'; response: Response; rateLimit: GitHubRateLimitInfo }
+  | { kind: 'limited' }
+  | { kind: 'failed'; status: number | null; message: string };
 
 function sessionRepoWatchFailure(owner: string, repo: string, error: unknown): string {
   const status = error instanceof GitHubApiError ? error.status : null;
