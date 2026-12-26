@@ -1,3 +1,4 @@
+import { RECOGNIZED_OAUTH_ERRORS } from './oauth-errors.js';
 import type {
   Provider,
   ProviderCredentials,
@@ -35,18 +36,6 @@ export function backgroundRefreshAllowed(clock: ProviderRefreshClock, now: numbe
   if (clock.lastOutcome === 'definitive') return false;
   return clock.lastOutcome !== 'transient' || now >= clock.nextRefreshAt;
 }
-
-const RECOGNIZED_OAUTH_ERRORS = new Set([
-  'invalid_request',
-  'invalid_client',
-  'invalid_grant',
-  'unauthorized_client',
-  'unsupported_grant_type',
-  'invalid_scope',
-  'access_denied',
-  'server_error',
-  'temporarily_unavailable',
-]);
 
 function loggedOAuthError(result: TokenRefreshResult): string {
   if (typeof result === 'string') return 'none';

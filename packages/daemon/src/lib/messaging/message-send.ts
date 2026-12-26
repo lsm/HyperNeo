@@ -290,6 +290,10 @@ export type AgentTargetResolver = (
 const rejectAgentTargets: AgentTargetResolver = () =>
   Promise.resolve({ reason: 'Agent addressing is not available here' });
 
+function rejectSend(reason: string) {
+  return { reason: { kind: 'rejected' as const, reason } };
+}
+
 export async function resolveMessageTarget(
   request: SendRequest,
   resolveAgent: AgentTargetResolver
@@ -299,7 +303,7 @@ export async function resolveMessageTarget(
   const resolved = await resolveAgent(agent);
   return 'value' in resolved
     ? { value: { ...rest, sessionId: resolved.value } }
-    : { reason: { kind: 'rejected', reason: resolved.reason } };
+    : rejectSend(resolved.reason);
 }
 
 const rejectUnattachedDaemon: RemoteSendForwarder = (target) =>
@@ -316,12 +320,7 @@ export function forwardRemoteMessage(
     input.handoff &&
     (input.handoff.files.length || Buffer.byteLength(input.handoff.text) > 4096)
   )
-    return Promise.resolve({
-      reason: {
-        kind: 'rejected',
-        reason: 'unavailable: remote artifact transfer is not supported',
-      },
-    });
+    return Promise.resolve(rejectSend('unavailable: remote artifact transfer is not supported'));
   return target === null
     ? Promise.resolve({ value: input })
     : forwardRemote(target, input, origin).then((reason) => ({ reason }));
@@ -332,15 +331,9 @@ export function requireTargetSession(
   sessionStatus: SessionStatusRead
 ): { value: SendInput } | { reason: SendResult } {
   const status = sessionStatus(input.sessionId);
-  if (status === null)
-    return { reason: { kind: 'rejected', reason: `Unknown session: ${input.sessionId}` } };
+  if (status === null) return rejectSend(`Unknown session: ${input.sessionId}`);
   return sessionUnavailable(status)
-    ? {
-        reason: {
-          kind: 'rejected',
-          reason: `Session ${input.sessionId} is ${status} and cannot receive messages`,
-        },
-      }
+    ? rejectSend(`Session ${input.sessionId} is ${status} and cannot receive messages`)
     : { value: input };
 }
 
@@ -352,13 +345,9 @@ export async function requireNeoProjectTarget(
   if (caller.role !== 'neo' || caller.source !== 'mcp') return { value: input };
   return (await inNeoProject(input.sessionId))
     ? { value: input }
-    : {
-        reason: {
-          kind: 'rejected',
-          reason:
-            'work_send_required: Neo reaches a session outside its project with work.send and a todoId or notice:true',
-        },
-      };
+    : rejectSend(
+        'work_send_required: Neo reaches a session outside its project with work.send and a todoId or notice:true'
+      );
 }
 
 export const NEO_REPORT_KIND_REQUIRED =
@@ -370,7 +359,7 @@ export function requireNeoReportKind(
   isNeo: (sessionId: string) => boolean
 ): { value: SendInput } | { reason: SendResult } {
   return sessionSender(origin) !== null && !input.kind && !input.check && isNeo(input.sessionId)
-    ? { reason: { kind: 'rejected', reason: NEO_REPORT_KIND_REQUIRED } }
+    ? rejectSend(NEO_REPORT_KIND_REQUIRED)
     : { value: input };
 }
 
@@ -379,7 +368,7 @@ function admitOperationMessage(
   caller: OperationCaller
 ): { value: SendRequest } | { reason: SendResult } {
   return caller.source === 'mcp' && input.message.inputKind === 'human'
-    ? { reason: { kind: 'rejected', reason: 'MCP callers cannot claim human input provenance' } }
+    ? rejectSend('MCP callers cannot claim human input provenance')
     : { value: input };
 }
 
@@ -403,7 +392,7 @@ export function admitSessionSend(
 ): { value: SendInput } | { reason: SendResult } {
   if (sessionSender(origin) === null) return { value: input };
   const refused = limit.admit(origin, input.sessionId, sentText(input));
-  return refused === null ? { value: input } : { reason: { kind: 'rejected', reason: refused } };
+  return refused === null ? { value: input } : rejectSend(refused);
 }
 
 export function releaseUnsentSend(
@@ -454,7 +443,7 @@ function replaySend(
     const receipt = retry ? jobs.submissionReceipt<SendResult>(retry.key, retry.fingerprint) : null;
     return receipt ? { reason: receipt } : { value: input };
   } catch (error) {
-    return { reason: { kind: 'rejected', reason: String(error) } };
+    return rejectSend(String(error));
   }
 }
 

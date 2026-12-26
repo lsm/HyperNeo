@@ -11,7 +11,7 @@ import {
   validWindow,
   zone,
 } from './google-calendar-operations.ts';
-import { readCursor, writeCursor } from './outlook-mail-operations.ts';
+import { outlookRead, readCursor, writeCursor } from './outlook-mail-operations.ts';
 import type { createConnectionLifecycle } from './lifecycle.ts';
 
 type Service = ReturnType<typeof createConnectionLifecycle>;
@@ -179,13 +179,7 @@ export function createOutlookCalendarOperations(service: () => Promise<Service>)
       policy,
       inputSchema,
       resultSchema: calendarResult(calendarItem, eventItem, {}),
-      execute: async (input, caller) => {
-        try {
-          return await list(input, caller);
-        } catch {
-          return denied('invalid_response');
-        }
-      },
+      execute: (input, caller) => outlookRead(() => list(input, caller)),
     }),
   ];
 }

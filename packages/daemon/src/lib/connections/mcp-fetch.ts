@@ -1,3 +1,4 @@
+import { RECOGNIZED_OAUTH_ERRORS } from '../credentials/oauth-errors.ts';
 import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js';
 
 export type McpOAuthPreset = {
@@ -31,15 +32,7 @@ const slackErrors: Record<string, [number, string]> = {
 };
 
 const oauthErrors = new Set([
-  'invalid_request',
-  'invalid_client',
-  'invalid_grant',
-  'unauthorized_client',
-  'unsupported_grant_type',
-  'invalid_scope',
-  'access_denied',
-  'server_error',
-  'temporarily_unavailable',
+  ...RECOGNIZED_OAUTH_ERRORS,
   'invalid_client_metadata',
   'invalid_redirect_uri',
   'invalid_token',

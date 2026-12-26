@@ -76,15 +76,17 @@ function zeroUsage() {
 
 function assistantMessage(
   state: OxapTranslatorState,
-  pending: PendingMessage
+  eventId: string,
+  id: string,
+  content: SDKAssistantMessage['message']['content']
 ): SDKAssistantMessage {
   return {
     type: 'assistant',
-    uuid: eventUuid(state.sessionId, pending.id),
+    uuid: eventUuid(state.sessionId, eventId),
     session_id: state.sessionId,
     parent_tool_use_id: null,
     message: {
-      id: pending.key === null ? pending.id : `${pending.key}:${pending.segment}`,
+      id,
       type: 'message',
       role: 'assistant',
       model: state.model ?? '',
@@ -95,7 +97,7 @@ function assistantMessage(
       stop_reason: null,
       stop_sequence: null,
       usage: zeroUsage(),
-      content: pending.content,
+      content,
     },
   };
 }
@@ -165,38 +167,10 @@ function usageFor(event: OxapTranslatorEvent) {
   };
 }
 
-function toolUse(
-  state: OxapTranslatorState,
-  event: OxapTranslatorEvent,
-  id: string
-): SDKAssistantMessage {
-  return {
-    type: 'assistant',
-    uuid: eventUuid(state.sessionId, `${event.id}:tool-use`),
-    session_id: state.sessionId,
-    parent_tool_use_id: null,
-    message: {
-      id: event.id,
-      type: 'message',
-      role: 'assistant',
-      model: state.model ?? '',
-      container: null,
-      context_management: null,
-      diagnostics: null,
-      stop_details: null,
-      stop_reason: null,
-      stop_sequence: null,
-      usage: zeroUsage(),
-      content: [
-        {
-          type: 'tool_use',
-          id,
-          name: typeof event.payload.name === 'string' ? event.payload.name : 'unknown',
-          input: Object.hasOwn(event.payload, 'arguments_json') ? event.payload.arguments_json : {},
-        },
-      ],
-    },
-  };
+function pendingMessages(state: OxapTranslatorState) {
+  return state.pending.map(({ id, key, segment, content }) =>
+    assistantMessage(state, id, key === null ? id : `${key}:${segment}`, content)
+  );
 }
 
 function toolResult(
@@ -235,7 +209,17 @@ function translateTool(state: OxapTranslatorState, event: OxapTranslatorEvent): 
   );
   if (!begins && !ends) return { state, messages: [] };
   const messages: SDKMessage[] = [];
-  if (!prior) messages.push(toolUse(state, event, id));
+  if (!prior)
+    messages.push(
+      assistantMessage(state, `${event.id}:tool-use`, event.id, [
+        {
+          type: 'tool_use',
+          id,
+          name: typeof event.payload.name === 'string' ? event.payload.name : 'unknown',
+          input: Object.hasOwn(event.payload, 'arguments_json') ? event.payload.arguments_json : {},
+        },
+      ])
+    );
   if (ends) messages.push(toolResult(state, event, id));
   const tools = [...state.tools.filter((tool) => tool.id !== id), { id, settled: ends }];
   return { state: { ...state, tools }, messages };
@@ -335,7 +319,7 @@ export function translateOxapEvent(
   if (event.type === 'stream.flush') {
     return {
       state: { ...state, pending: [] },
-      messages: state.pending.map((message) => assistantMessage(state, message)),
+      messages: pendingMessages(state),
     };
   }
   if (event.type.startsWith('action.call.')) {
@@ -343,10 +327,7 @@ export function translateOxapEvent(
     if (!tool.messages.length) return tool;
     return {
       state: { ...tool.state, pending: [] },
-      messages: [
-        ...state.pending.map((message) => assistantMessage(state, message)),
-        ...tool.messages,
-      ],
+      messages: [...pendingMessages(state), ...tool.messages],
     };
   }
   if (['run.completed', 'run.failed', 'run.cancelled'].includes(event.type)) {
@@ -375,10 +356,7 @@ export function translateOxapEvent(
       };
     return {
       state: { ...completed, terminal: true, pending: [] },
-      messages: [
-        ...state.pending.map((message) => assistantMessage(completed, message)),
-        terminalMessage(completed, event),
-      ],
+      messages: [...pendingMessages(completed), terminalMessage(completed, event)],
     };
   }
   return { state, messages: [] };
