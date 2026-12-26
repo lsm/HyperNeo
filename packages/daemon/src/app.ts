@@ -161,6 +161,7 @@ import { sameCredentialIdentity } from './lib/credentials/credential-identity.js
 import { stripPersistedDiscovery } from './lib/providers/discovery-refresh-pipeline.js';
 import { syncAllProviders } from './lib/providers/provider-sync.js';
 import { AnthropicProvider } from './lib/providers/anthropic-provider.ts';
+import { AnthropicToCodexBridgeProvider } from './lib/providers/anthropic-to-codex-bridge-provider.ts';
 import {
   clearProviderFailureRecords,
   subscribeProviderFailureChanges,
@@ -1917,6 +1918,9 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         await Promise.allSettled(
           providerRegistry.getAll().flatMap((p) => (p.shutdown ? [p.shutdown()] : []))
         );
+        for (const provider of providerRegistry.getAll()) {
+          if (provider instanceof AnthropicToCodexBridgeProvider) provider.stopAllBridgeServers();
+        }
 
         stopEventLoopLagLog();
         unsubscribeStructuredLogs();
