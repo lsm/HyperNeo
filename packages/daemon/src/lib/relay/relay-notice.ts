@@ -19,7 +19,7 @@ const x25519PublicPrefix = Buffer.from('302a300506032b656e032100', 'hex');
 type Delivery = { status: number; body: Buffer };
 const keyInfo = Buffer.from('hyperneo/relay-v0/notification\0');
 const noticeTextLimit = 200;
-type Reply = Pick<NeoPublication, 'conversationId' | 'shortText' | 'fullText'>;
+type Reply = Pick<NeoPublication, 'conversationId' | 'publicationId' | 'shortText' | 'fullText'>;
 
 export function createRelayReplySender(
   db: DbGateway,
@@ -33,13 +33,15 @@ export function createRelayReplySender(
     .pipe(() => db.run(readRelayNoticeRecipients, host), 'reply', 'recipients')
     .pipe(
       async (
-        { conversationId, shortText, fullText }: Reply,
+        { conversationId, publicationId, shortText, fullText }: Reply,
         recipients: ReturnType<typeof readRelayNoticeRecipients.run>
       ) => {
         const text = [...markdownPlainText(shortText ?? fullText)]
           .slice(0, noticeTextLimit)
           .join('');
-        const notice = Buffer.from(JSON.stringify({ kind: 'neo.reply', conversationId, text }));
+        const notice = Buffer.from(
+          JSON.stringify({ kind: 'neo.reply', conversationId, publicationId, text })
+        );
         const deliveries = recipients.map(async ({ credential, peerId, peerKey }) => {
           const peer = Buffer.from(peerId, 'hex');
           const pair = Buffer.concat([Buffer.from(credential, 'hex'), endpoint, peer]);

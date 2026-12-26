@@ -14,8 +14,8 @@ replies through Neo's operation right after the phone connects and after it
 closes its session. The first must reach the phone's open session and leave
 nothing at the core. The second must wait at the core for the phone to collect.
 Decrypt that notice with the
-phone's paired key and check the conversation ID and the reply text, without
-Markdown. The envelope must not contain that text in clear. The local core has no APNs
+phone's paired key and check the conversation ID, the reply's publication ID and
+the reply text, without Markdown. The envelope must not contain that text in clear. The local core has no APNs
 sender, so the phone collects the notices itself.
 
 For the release gate, follow the iOS relay reply push journey with a locked

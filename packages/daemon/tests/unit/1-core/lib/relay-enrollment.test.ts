@@ -250,7 +250,11 @@ describe('relayEnrollmentFor', () => {
     await writeFile(join(data, 'relay-endpoint.json'), 'broken');
     const enrollment = relayEnrollmentFor((await createStore()).db)!;
     await expect(
-      enrollment.sendReply({ conversationId: 'conversation', fullText: 'Done.' })
+      enrollment.sendReply({
+        conversationId: 'conversation',
+        publicationId: 'reply',
+        fullText: 'Done.',
+      })
     ).resolves.toBeUndefined();
     await vi.waitFor(async () =>
       expect(await enrollment.status()).toEqual({
@@ -259,7 +263,11 @@ describe('relayEnrollmentFor', () => {
       })
     );
     await expect(
-      enrollment.sendReply({ conversationId: 'conversation', fullText: 'Done.' })
+      enrollment.sendReply({
+        conversationId: 'conversation',
+        publicationId: 'reply',
+        fullText: 'Done.',
+      })
     ).resolves.toBeUndefined();
   });
 
