@@ -68,7 +68,6 @@ const EXPECTED_ENV_BY_FAMILY: Record<string, string[]> = {
     'HYPERNEO_WORKSPACE_ROOT',
     'COPILOT_CLI_PATH',
     'CODEX_CLI_PATH',
-    'HYPERNEO_CLAUDE_DESKTOP_MODS_CONNECTION_FILE',
   ],
   logging: ['HYPERNEO_LOG_FILE', 'LOG_LEVEL', 'LOG_FILTER'],
   models: [
@@ -94,7 +93,6 @@ const EXPECTED_ENV_BY_FAMILY: Record<string, string[]> = {
     'HYPERNEO_WORKFLOW_CONNECTORS',
     'HYPERNEO_PAIRING_V2',
     'HYPERNEO_SPACE',
-    'HYPERNEO_CLAUDE_DESKTOP_MODS',
     'HYPERNEO_USE_DEV_PROXY',
     'HYPERNEO_LAG_PROFILE',
     'HYPERNEO_NATIVE_LAG_PROFILE',
@@ -129,7 +127,6 @@ const EXPECTED_RESTART_KEYS = [
   'workspaceRoot',
   'copilotCliPath',
   'codexCliPath',
-  'claudeDesktopModsConnectionFile',
   'logFile',
   'logLevel',
   'logFilter',
@@ -151,7 +148,6 @@ const EXPECTED_RESTART_KEYS = [
   'sdkStartupMaxHoldMs',
   'pairingV2',
   'space',
-  'claudeDesktopMods',
   'useDevProxy',
   'lagProfile',
   'nativeLagProfile',
@@ -178,13 +174,13 @@ describe('DAEMON_CONFIG_KEY_CATALOG', () => {
       spaceEvents: 4,
       startup: 11,
       server: 7,
-      paths: 7,
+      paths: 6,
       logging: 3,
       models: 7,
       providers: 8,
-      flags: 8,
+      flags: 7,
     });
-    expect(DAEMON_CONFIG_KEY_CATALOG).toHaveLength(73);
+    expect(DAEMON_CONFIG_KEY_CATALOG).toHaveLength(71);
   });
 
   it('has globally unique keys and legacy env names', () => {
@@ -239,7 +235,6 @@ describe('DEFAULT_DAEMON_CONFIG', () => {
     expect(DEFAULT_DAEMON_CONFIG.flags).toEqual({
       pairingV2: false,
       space: false,
-      claudeDesktopMods: false,
       useDevProxy: false,
       lagProfile: false,
       nativeLagProfile: false,

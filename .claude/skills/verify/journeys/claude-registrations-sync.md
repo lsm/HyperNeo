@@ -1,7 +1,6 @@
 # A Claude registration change syncs its adapters at once
 
-The daemon watches `~/.claude/sessions`. Any change there, and any Claude
-Desktop mods exchange, queues a sync of `claude-code` and `claude-desktop` a
+The daemon watches `~/.claude/sessions`. Any change there queues a sync of `claude-code` and `claude-desktop` a
 second later (one pending run per adapter), so a session that stops outside
 HyperNeo reads `stopped` in `work_sessions` within about two seconds instead
 of up to 60.

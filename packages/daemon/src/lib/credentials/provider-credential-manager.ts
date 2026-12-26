@@ -164,19 +164,6 @@ export class ProviderCredentialManager {
     );
   }
 
-  async migrateFromEnv(providerId: string): Promise<boolean> {
-    const apiKey = this.getEnvValue(PROVIDER_ENV_KEYS[providerId]);
-    if (apiKey) {
-      await this.storeApiKey(providerId, apiKey);
-      return true;
-    }
-
-    const accessToken = this.getEnvValue(PROVIDER_ENV_OAUTH_KEYS[providerId]);
-    if (!accessToken) return false;
-    await this.storeOAuthTokens(providerId, { type: 'oauth', accessToken });
-    return true;
-  }
-
   async listCredentialProviderIds(): Promise<string[]> {
     const services = await this.store.listServices('neokai.provider.');
     return services.map((service) => service.replace(/^neokai\.provider\./, ''));
