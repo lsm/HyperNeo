@@ -1678,6 +1678,27 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertEqual(entry, 'call launch_app ' + json.dumps({'bundle_id': canonical}))
         print(f'launch_approved=1 other_app_refused=1 canonical_bundle_id={canonical}')
 
+    def test_waiting_window_read_resumes_when_the_holder_todo_ends(self):
+        pid = finder()
+        target = {'pid': pid, 'window_id': owned_window(pid)}
+        self.call('fixture-admit', tool='get_window_state', arguments=target)
+        first = self.dispatch('get_window_state', target, workDir=str(self.work))['result']
+        self.assertTrue(first['dispatched'], first)
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        other = self.work / 'other'
+        other.mkdir()
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            waiting = pool.submit(self.dispatch, 'get_window_state', target,
+                                  worker='worker-b', workDir=str(other))
+            time.sleep(0.5)
+            self.assertFalse(waiting.done())
+            ended = self.call('endTodos', None, ended=['todo-worker-a'], todos=['todo-worker-b'])
+            self.assertEqual(ended['result']['ended'], 1, ended)
+            reply = waiting.result(timeout=10)['result']
+        self.assertTrue(reply['dispatched'], reply)
+        self.pids.append(json.loads((self.lifecycle('worker-b') / 'driver.json').read_text())['pid'])
+        print('held_window=waited holder_todo_ended=dispatched')
+
     @single_slot
     def test_second_worker_waits_for_a_held_window_until_the_holder_stops(self):
         pid = finder()

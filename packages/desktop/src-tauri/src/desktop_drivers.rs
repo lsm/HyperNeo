@@ -1073,7 +1073,7 @@ impl Drivers {
                             if Call::stopped(&call) {
                                 return Ok(Some(stopped()));
                             }
-                            let taken = self.leases.lock().unwrap().acquire(
+                            let taken = self.current_leases().acquire(
                                 &worker_id,
                                 todo,
                                 todos,
@@ -1751,6 +1751,15 @@ impl Drivers {
         }))
     }
 
+    /// A window wait can outlive its snapshot of active todos. Keep in-flight
+    /// leases until their worker settles, even after the daemon ends the todo.
+    fn current_leases(&self) -> std::sync::MutexGuard<'_, leases::Leases> {
+        let ended = self.ended.lock().unwrap();
+        let mut leases = self.leases.lock().unwrap();
+        leases.retain_slots(|_, todo| !ended.contains(todo));
+        leases
+    }
+
     /// Opens a named Chrome window by Apple Event and records its tab for closeEnded.
     fn open_tab(&self, directory: &Path, request: &Request, pid: i32, instance: &Value, url: Option<&str>) -> Value {
         let todo = request.todo.as_deref().unwrap_or_default();
@@ -2363,6 +2372,32 @@ for index, line in enumerate(sys.stdin):
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         false
+    }
+
+    #[tokio::test]
+    async fn a_window_wait_observes_an_ended_holder_only_after_its_input_settles() {
+        let directory = tempfile::tempdir().unwrap();
+        let drivers = locked_use_drivers(&directory, None);
+        let window = leases::Target { instance: json!({"pid": 9}), window: 1 };
+        let snapshot = vec!["first".to_owned(), "second".to_owned()];
+        let take = |worker: &str, todo: &str| {
+            drivers.current_leases().acquire(worker, todo, &snapshot, &window, |_| true)
+        };
+        for busy in [true, false] {
+            drivers.end_todos(&[], &snapshot).unwrap();
+            take("a", "first").unwrap();
+            if !busy {
+                drivers.leases.lock().unwrap().settle("a");
+            }
+            assert_eq!(take("b", "second"), Err("a".into()));
+            drivers.end_todos(&snapshot[..1], &snapshot[1..]).unwrap();
+            if busy {
+                assert_eq!(take("b", "second"), Err("a".into()));
+                drivers.leases.lock().unwrap().settle("a");
+            }
+            take("b", "second").unwrap();
+            drivers.leases.lock().unwrap().release("b");
+        }
     }
 
     #[tokio::test]
