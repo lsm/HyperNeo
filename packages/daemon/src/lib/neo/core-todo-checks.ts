@@ -1,4 +1,5 @@
-import { stat } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { open, stat } from 'node:fs/promises';
 import { isAbsolute, relative, sep } from 'node:path';
 import type { NeoQuestion, NeoTodo, NeoTodoCheck } from '@hyperneo/shared/types/neo-ask';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -17,6 +18,16 @@ import type {
 } from './pack-contract.ts';
 
 const Text = z.string().trim().min(1);
+const EvidencePath = Text.refine(isAbsolute, 'Use an absolute file path');
+const FileVerdict = z.strictObject({
+  path: EvidencePath,
+  requiredLine: z
+    .string()
+    .max(512)
+    .refine((line) => line.trim().length > 0 && !/[\r\n]/.test(line)),
+  modifiedAfter: z.iso.datetime({ offset: true }),
+});
+const MAX_VERDICT_BYTES = 1024 * 1024;
 const Check = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('worker_response'), params: z.strictObject({}) }),
   z.object({ kind: z.literal('human_confirmed'), params: z.strictObject({ questionId: Text }) }),
@@ -24,7 +35,8 @@ const Check = z.discriminatedUnion('kind', [
     kind: z.literal('evidence'),
     params: z.union([
       z.strictObject({ artifact: Text }),
-      z.strictObject({ path: Text.refine(isAbsolute, 'Use an absolute file path') }),
+      z.strictObject({ path: EvidencePath }),
+      FileVerdict,
       z.strictObject({ url: Text.url().regex(/^https:\/\//) }),
     ]),
   }),
@@ -61,6 +73,10 @@ function sentence(check: CoreCheck): string {
   if (check.kind === 'worker_response') return 'The worker returns a response.';
   if (check.kind === 'human_confirmed') return `The human answers card ${check.params.questionId}.`;
   if ('artifact' in check.params) return `Registered artifact ${check.params.artifact} exists.`;
+  if ('requiredLine' in check.params) {
+    const { path, requiredLine, modifiedAfter } = check.params;
+    return `File ${path} was modified after ${modifiedAfter} and its last nonblank line is ${JSON.stringify(requiredLine)}.`;
+  }
   return 'url' in check.params
     ? `Link ${check.params.url} exists.`
     : `File ${check.params.path} exists.`;
@@ -73,7 +89,7 @@ function doneWhen(rule: NeoTodoCheck) {
 
 type CheckDraft = Pick<NeoTodo, 'check'> & { id?: string };
 const invalid =
-  'invalid_core_check: use human_confirmed {questionId}, evidence {path: absolute file path} or evidence {url: https link} (on edit omit the check to keep the current one).';
+  'invalid_core_check: use human_confirmed {questionId}, evidence {path: absolute file path}, evidence {path, requiredLine, modifiedAfter: ISO timestamp} or evidence {url: https link} (on edit omit the check to keep the current one).';
 const admit = (superpipe({})('neo.todo.core-admission') as PipelineAPI)
   .input(['draft', 'peers'])
   .pipe(
@@ -145,6 +161,42 @@ export const coreTodoPolicy = {
     admit(draft, peers).refusal,
 };
 
+async function matchesFileVerdict({
+  path,
+  requiredLine,
+  modifiedAfter,
+}: z.infer<typeof FileVerdict>) {
+  try {
+    const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK);
+    try {
+      const before = await file.stat();
+      if (
+        !before.isFile() ||
+        before.size > MAX_VERDICT_BYTES ||
+        before.mtimeMs <= Date.parse(modifiedAfter)
+      )
+        return false;
+      const buffer = Buffer.alloc(before.size + 1);
+      const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
+      const after = await file.stat();
+      return (
+        bytesRead === before.size &&
+        after.size === before.size &&
+        after.mtimeMs === before.mtimeMs &&
+        after.ctimeMs === before.ctimeMs &&
+        new TextDecoder('utf-8', { fatal: true })
+          .decode(buffer.subarray(0, bytesRead))
+          .split(/\r?\n/)
+          .findLast((line) => line.trim().length > 0) === requiredLine
+      );
+    } finally {
+      await file.close();
+    }
+  } catch {
+    return false;
+  }
+}
+
 export function createCoreTodoPack(db: Database, linkExists: NeoLinkExists): NeoPack {
   const store = new NeoAskTodoRepository(db);
   const artifacts = new ArtifactFileReadRepository(db);
@@ -177,6 +229,7 @@ export function createCoreTodoPack(db: Database, linkExists: NeoLinkExists): Neo
           : artifact.context_id === scope.id)
       );
     }
+    if ('requiredLine' in check.params) return matchesFileVerdict(check.params);
     return stat(check.params.path).then(
       (file) => file.isFile(),
       () => false

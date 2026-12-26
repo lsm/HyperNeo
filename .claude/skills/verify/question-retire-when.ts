@@ -1,6 +1,6 @@
 process.env.HYPERNEO_SPACE ??= 'on';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
@@ -79,7 +79,41 @@ try {
     headers: { authorization: `Bearer ${await readLocalCredential()}` },
   } as unknown as string[]);
   await new Promise<void>((done, fail) => { ws!.onopen = () => done(); ws!.onerror = () => fail(new Error('WebSocket open failed')); });
-  if (process.argv.includes('--pending-approval')) {
+  if (process.argv.includes('--file-verdict')) {
+    const path = check.params.path;
+    const requiredLine = 'Verdict: PASS';
+    const cutoff = new Date(at - 60_000);
+    const stale = new Date(at - 120_000);
+    const put = (text: string, modified: Date) => {
+      writeFileSync(path, text);
+      utimesSync(path, modified, modified);
+    };
+    put('Verdict: FAIL\n', stale);
+    const opened = await rpc('neo.question.ask', {
+      askId: 'ask', kind: 'reply', text: 'What should we do if the current run fails?',
+      retireWhen: { ...check, params: { path, requiredLine, modifiedAfter: cutoff.toISOString() } },
+    });
+    assert(opened.ok && opened.question, JSON.stringify(opened));
+    const questionId = opened.question.id;
+    const observe = async (expected: 'open' | 'retired') => {
+      await service!.sweepPacks();
+      const receipt = await rpc('neo.question.get', { questionId });
+      assert.equal(receipt.question?.state, expected);
+      assert.equal(receipt.question?.answer, null);
+      return receipt.question;
+    };
+    await observe('open');
+    put(`${requiredLine}\n`, stale);
+    await observe('open');
+    put(`Verdict: FAIL\nExpected ${requiredLine}\n`, new Date(at));
+    await observe('open');
+    put(`${requiredLine}\nVerdict: FAIL\n`, new Date(at));
+    await observe('open');
+    put(`Run complete\r\n${requiredLine}\r\n\r\n`, new Date(at));
+    const retired = await observe('retired');
+    assert(retired?.retiredReason?.includes(requiredLine), retired?.retiredReason ?? 'No retirement evidence');
+    console.log('PASS: four stale or failed verdicts kept the card open; one current PASS retired it without an answer.');
+  } else if (process.argv.includes('--pending-approval')) {
     const todo = store.updateTodo(waiting, { state: 'doing', startedAt: at + 3 }, at + 3);
     const card = store.askQuestion('approval', 'ask', {
       text: 'Pay now', kind: 'choice', options: ['Approve', "Don't approve"],
