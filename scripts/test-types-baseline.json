@@ -227,7 +227,6 @@
     "packages/daemon/tests/unit/1-core/providers/provider-key-bridge.test.ts": 1,
     "packages/daemon/tests/unit/1-core/providers/provider-registry.test.ts": 63,
     "packages/daemon/tests/unit/1-core/schedule/schedule-service.test.ts": 1,
-    "packages/daemon/tests/unit/1-core/session/clone-cascade.test.ts": 3,
     "packages/daemon/tests/unit/1-core/session/create-session-config.test.ts": 11,
     "packages/daemon/tests/unit/1-core/session/message-persistence.test.ts": 2,
     "packages/daemon/tests/unit/1-core/session/projected-session-reader.test.ts": 1,
