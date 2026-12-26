@@ -48,7 +48,7 @@ describe('NeoPreferences', () => {
       thinkingLevel: 'off' as const,
       saved: true,
     };
-    render(
+    const view = render(
       <NeoPreferences
         sessionId="neo:root"
         store={store}
@@ -57,6 +57,16 @@ describe('NeoPreferences', () => {
       />
     );
     await waitFor(() => expect(pill().title).toBe('Sonnet · Thinking: Off'));
+
+    view.rerender(
+      <NeoPreferences
+        sessionId="neo:root"
+        store={store}
+        onError={vi.fn()}
+        preference={{ ...preference, model: 'haiku', thinkingLevel: 'medium' }}
+      />
+    );
+    await waitFor(() => expect(pill().title).toBe('Haiku · Thinking: Medium'));
 
     daemon.model = 'haiku';
     sessionInfo.value = {
