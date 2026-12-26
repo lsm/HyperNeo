@@ -92,6 +92,8 @@ For question removal, follow [Remove an open question](journeys/remove-open-ques
 For disabled inbox choices, check [card refresh feedback](journeys/inbox-card-refresh.md).
 For a refused card action, check [question refusal feedback](journeys/question-refusal-feedback.md).
 
+For Copilot discovery on slow storage, check [worker ownership reads](journeys/copilot-ownership-reads.md).
+
 For the project list, check [workspace folders and sessions](journeys/project-list-worker.md).
 For workspace identity writes, check [identity persistence](journeys/nightly-identity-writes.md).
 
