@@ -40,6 +40,7 @@ type AddInput = z.infer<typeof NeoTodoDraftSchema> & {
   input?: string;
   topic?: string;
   sourcePlan?: string | null;
+  goal?: string | false;
   desktopApps?: string[];
   rankingId?: string;
   routingWarning?: string;
@@ -238,13 +239,14 @@ export function wireNeoTodoAdd(
         if (input.input || caller.source === 'internal') return { value: null };
         if (caller.role !== 'neo' || !caller.sessionId)
           return { reason: { ok: false, reason: NEO_INPUT_REQUIRED } };
-        const { askId, title, after, desktopApps } = input;
+        const { askId, title, after, desktopApps, goal } = input;
         return planNeoTodoDestination(store, {
           sessionId: caller.sessionId,
           title,
           askId,
           after: after.map(String),
           desktopApps,
+          goal,
         });
       },
       ['outcome', 'caller'],
@@ -277,6 +279,7 @@ export function wireNeoTodoAdd(
                 ? placement.planned.matterId
                 : (opened?.id ?? input.askId),
             statesSourcePlan: true,
+            goal: input.input ? input.goal : undefined,
           },
           input.title
         ),

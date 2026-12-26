@@ -749,8 +749,8 @@ export class NeoMatterRepository {
   ): NeoAsk {
     this.db
       .prepare(
-        `INSERT INTO neo_matters (id, project_id, parent_id, session_id, origin_message_id, title, topic, request, created_at, updated_at, desktop_apps, source_plan)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO neo_matters (id, project_id, parent_id, session_id, origin_message_id, title, topic, request, created_at, updated_at, desktop_apps, source_plan, done_when)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         matter.id,
@@ -764,7 +764,8 @@ export class NeoMatterRepository {
         matter.createdAt,
         matter.createdAt,
         matter.desktopApps ? JSON.stringify(mergeMatterDesktopApps([], matter.desktopApps)) : null,
-        matter.sourcePlan ?? null
+        matter.sourcePlan ?? null,
+        matter.doneWhen ?? null
       );
     this.changed();
     return this.getMatter(matter.id)!;

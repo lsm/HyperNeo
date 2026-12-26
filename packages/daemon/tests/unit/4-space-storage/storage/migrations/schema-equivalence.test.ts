@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { Database } from '../../../../../src/storage/sqlite-compat.ts';
+import { runMigration608 } from '../../../../../src/storage/schema/m608-neo-proposal-done-when.ts';
 import {
   configureMessageSearchFts,
   createTables,
@@ -142,6 +143,7 @@ describe('database schema equivalence', () => {
     const fresh = new Database(':memory:');
     try {
       release.exec(fixture(name));
+      runMigration608(release);
       const expected = fullSchema(release);
       for (const db of [fresh, upgraded]) db.exec('PRAGMA foreign_keys = ON');
       upgraded.exec(fixture(name));
@@ -218,6 +220,7 @@ describe('database schema equivalence', () => {
     const later = new Database(':memory:');
     try {
       release.exec(fixture('v0.77.0-space.sql'));
+      runMigration608(release);
       later.exec(fixture('v0.77.0.sql'));
       migrate(later);
       expect(fullSchema(later)).toEqual(fullSchema(release));

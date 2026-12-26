@@ -58,6 +58,7 @@ import {
   type NeoInputBinding,
   type NeoInputReads,
 } from './input-matter.ts';
+import { NeoGoal } from './matter-goal.ts';
 import { ArtifactRefSchema } from '../artifacts/file-contracts.ts';
 import { readCardArtifactFacts, unverifiedCardArtifact } from './card-artifact-admission.ts';
 import { PublicHandoffReference } from '../handoffs/outbox.ts';
@@ -560,6 +561,7 @@ const Asked = {
   input: Text.optional().describe(
     'The id on the `<human-message>` tag this question serves. A question on an unbound message stands alone unless the draft needs a matter.'
   ),
+  goal: NeoGoal,
   sourcePlan: Text.max(300)
     .nullable()
     .optional()

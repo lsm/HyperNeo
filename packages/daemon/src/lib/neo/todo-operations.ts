@@ -17,6 +17,7 @@ import type {
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import { MediaFields } from './card-media.ts';
+import { NeoGoal } from './matter-goal.ts';
 import { NeoTopicPick } from './matter-topic.ts';
 import type {
   NeoAskTodoRepository,
@@ -182,6 +183,7 @@ const Add = TodoDraft.extend({
     .describe(
       'Required when input opens a new ask: a link or artifact for a plan written elsewhere that this ask carries out, or null when there is none. Leave it out when the ask exists.'
     ),
+  goal: NeoGoal,
   rankingId: Text.optional().describe(
     'The rankingId neo.model.rank returned for this step, so the daemon records which ranking the start followed.'
   ),

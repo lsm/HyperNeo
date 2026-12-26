@@ -53,7 +53,7 @@ function setup() {
   const call = async (name: string, input: unknown, caller = as('neo-a')) =>
     (await ops[name].execute(ops[name].inputSchema.parse(input), caller)) as Receipt;
   const open = (title: string, request: string, caller?: OperationCaller) =>
-    call('neo.matter.propose', { title, sourcePlan: null, request }, caller);
+    call('neo.matter.propose', { title, sourcePlan: null, goal: false, request }, caller);
   return { db, store, call, open };
 }
 
@@ -193,7 +193,12 @@ describe('neo.matter.propose', () => {
     const { call, store } = setup();
     const both = await Promise.all(
       ['Review the fix', 'Deploy the fix'].map((title) =>
-        call('neo.matter.propose', { title, sourcePlan: null, request: `Handle ${pull}` })
+        call('neo.matter.propose', {
+          title,
+          sourcePlan: null,
+          goal: false,
+          request: `Handle ${pull}`,
+        })
       )
     );
     const [opened] = store.standaloneQuestions();

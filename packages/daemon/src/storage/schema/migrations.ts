@@ -3,6 +3,7 @@ import baselineSchema from './baseline-v077.json' with { type: 'json' };
 import { applyExtensionBaselines, extensionMigration, runExtensionRepairs } from './extensions.ts';
 import { migrationAppliedAt, NEO_PLAN_SIGNOFF_ROLLOUT } from './migration-marker-time.ts';
 import { BASELINE_MIGRATION } from './upgrade-floor.ts';
+import { runMigration608 } from './m608-neo-proposal-done-when.ts';
 
 export function runMigrations(db: BunDatabase, createBackup: () => void): void {
   ensureMigrationMarkersTable(db);
@@ -31,6 +32,7 @@ export function runMigrations(db: BunDatabase, createBackup: () => void): void {
   runExtensionRepairs(db);
 
   spaceStep('space_migration_566');
+  run(migrationMarkerKey(608), () => runMigration608(db));
   run(NEO_PLAN_SIGNOFF_ROLLOUT, () => undefined);
 }
 

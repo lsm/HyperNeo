@@ -57,6 +57,7 @@ import {
 import type { WorkRef } from '../drivers/types.ts';
 import type { LanguageSetting } from '@hyperneo/shared/types/settings';
 import { NeoTopicFrom, NeoTopicPick } from './matter-topic.ts';
+import { NeoGoal, NEO_GOAL_REQUIRED, NEO_GOAL_UNUSED } from './matter-goal.ts';
 
 type Rejection = { ok: false; reason: string };
 type Gate<T> = { value: T } | { reason: Rejection };
@@ -80,6 +81,7 @@ const Open = z.object({
       'Required. A link (at most 300 characters) for a plan written elsewhere that this ask carries out, or null when there is none. The card shows it and counts it toward its 400 characters. With a source plan, the first todo is a plan todo whose evidence is that plan, and every other todo lists it in after.'
     ),
   todos: z.array(NeoTodoDraftSchema).max(20).default([]),
+  goal: NeoGoal,
   desktopApps: DesktopAppsSchema.optional().describe(
     'Bundle ids of the apps on this Mac the work will drive. The card lists their names; after yes, each todo you add may claim some of them in its own desktopApps.'
   ),
@@ -377,6 +379,8 @@ export function createNeoMatterRecordOperations(
             ok: false,
             reason: `source_plan_fixed: this ask's source plan is ${current.sourcePlan ?? 'null'}. Pass that value again.`,
           };
+        if (current && !input.replaces && typeof input.goal === 'string')
+          return { ok: false, reason: NEO_GOAL_UNUSED };
         if (current && !input.replaces && (input.desktopApps || input.desktopSites))
           return desktopAppRefusal;
         const resolved = input.desktopApps
@@ -399,6 +403,8 @@ export function createNeoMatterRecordOperations(
           desktop && desktopAppNames(desktop.value)
         );
         if (!current || input.replaces) {
+          if (input.goal === undefined) return { ok: false, reason: NEO_GOAL_REQUIRED };
+          const doneWhen = input.goal || null;
           const card = requireHumanCard(
             { text: input.request, kind: 'yesno' },
             settlement.language?.()
@@ -428,6 +434,10 @@ export function createNeoMatterRecordOperations(
             const same = pending.find((item) => item.title === input.title);
             if (same && same.sourcePlan !== input.sourcePlan)
               return refuseProposal(`source_plan_fixed: retry with ${same.sourcePlan ?? 'null'}.`);
+            if (same && (same.doneWhen ?? null) !== doneWhen)
+              return refuseProposal(
+                `goal_fixed: retry with ${same.doneWhen ? JSON.stringify(same.doneWhen) : 'false'}, or pass replaces to change the card.`
+              );
             if (
               same &&
               (desktop || same.desktopApps?.some((app) => app.sites)) &&
@@ -466,6 +476,7 @@ export function createNeoMatterRecordOperations(
                 topic: input.topic ?? null,
                 request: input.request,
                 sourcePlan: input.sourcePlan,
+                doneWhen,
                 ...(desktop
                   ? { desktopApps: desktop.value.map((app) => ({ ...app, seen: 'all' })) }
                   : {}),

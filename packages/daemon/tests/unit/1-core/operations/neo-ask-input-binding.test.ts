@@ -75,6 +75,7 @@ function setup() {
         retireWhen: pendingTodoCheck,
         kind: 'reply',
         text: 'Which button?',
+        goal: false,
         ...input,
       }),
       owner
@@ -99,6 +100,7 @@ function setup() {
     (await addOp.execute(
       addOp.inputSchema.parse({
         ...todoWork,
+        goal: false,
         title: 'Fix the two Open buttons',
         instruction: 'Fix both buttons.',
         check: { pack: 'core', kind: 'human_confirmed', params: { questionId: 'q' } },

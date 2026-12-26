@@ -4,8 +4,8 @@ import { NEO_ROOT_PROMPT } from '@hyperneo/prompts';
 import { neoPrompt } from '../../../../src/lib/neo/prompt.ts';
 
 describe('Neo goal guidance', () => {
-  test('sets doneWhen for a goal and leaves later steps to a fresh copy', () => {
-    for (const text of ['set neo.matter.doneWhen', 'A fresh copy of you decides later steps'])
+  test('opens a goal with its done-when and leaves later steps to a fresh copy', () => {
+    for (const text of ['open the matter with goal', 'A fresh copy of you decides later steps'])
       expect(NEO_ROOT_PROMPT).toContain(text);
     for (const stale of ['goal.session.create', 'neo.home.save', 'mandate'])
       expect(NEO_ROOT_PROMPT).not.toContain(stale);
