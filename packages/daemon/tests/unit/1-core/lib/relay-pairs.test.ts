@@ -1,5 +1,6 @@
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
+import { subscribeToStructuredLogs } from '@hyperneo/shared/logger';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { announceDeviceRevoked } from '../../../../src/lib/pairing/upgrade-auth.ts';
 import { startRelayPairs } from '../../../../src/lib/relay/relay-pairs.ts';
@@ -431,7 +432,21 @@ describe('startRelayPairs', () => {
     const pairs = await connected(startRelayPairs(options()));
     const { session } = await signedIn(pairs);
     session.onData(encodeTunnelMessage(3, 'half a message').subarray(0, 9));
+    const events: { message: string; metadata?: Record<string, unknown> }[] = [];
+    const unsubscribe = subscribeToStructuredLogs((event) => {
+      if (event.module === 'hyperneo:daemon:relay-pairs') events.push(event);
+    });
     session.onRestart();
+    unsubscribe();
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        message: 'Relay phone detached',
+        metadata: expect.objectContaining({
+          reason: 'stream_restarted',
+          lastAcknowledgmentAgeMs: null,
+        }),
+      })
+    );
     expect(hub.close).toHaveBeenCalledTimes(1);
     say(session, 2, '"good"');
     await vi.waitFor(() => expect(hub.open).toHaveBeenCalledTimes(2));
@@ -478,6 +493,10 @@ describe('startRelayPairs', () => {
     const pairs = await connected(startRelayPairs(options()));
     const quiet = await signedIn(pairs);
     const other = await signedIn(pairs);
+    const events: { message: string; metadata?: Record<string, unknown> }[] = [];
+    const unsubscribe = subscribeToStructuredLogs((event) => {
+      if (event.module === 'hyperneo:daemon:relay-pairs') events.push(event);
+    });
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     for (const { session } of [quiet, other]) session.sent[0].acknowledge();
     await vi.advanceTimersByTimeAsync(0);
@@ -499,6 +518,16 @@ describe('startRelayPairs', () => {
     await vi.advanceTimersByTimeAsync(10_000);
     expect(quiet.session.closed).toBe(true);
     expect(other.session.closed).toBe(false);
+    unsubscribe();
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        message: 'Relay phone detached',
+        metadata: expect.objectContaining({
+          reason: 'acknowledgment_timeout',
+          lastAcknowledgmentAgeMs: expect.any(Number),
+        }),
+      })
+    );
   });
 
   it('keeps only the 8 newest invitations waiting', async () => {
