@@ -521,12 +521,18 @@ export async function setupRPCHandlers(
       stagedDirectory,
       (handler) =>
         deps.jobProcessor.register(NEO_ANSWER_JOB, handler, {
-          onDead: (job) =>
+          onDead: (job) => {
             log.warn('Card answer follow-up failed', {
               questionId: job.payload.questionId,
               jobId: job.id,
               error: job.error,
-            }),
+            });
+            try {
+              neoService.todos.notifyFailedApproval(job);
+            } catch (error) {
+              log.warn('Could not queue approval failure notice', error);
+            }
+          },
         })
     ),
     ...createVoiceTestOperations(deps.settingsManager, providerCredentialManager),
