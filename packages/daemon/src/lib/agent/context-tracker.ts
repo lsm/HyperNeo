@@ -4,8 +4,6 @@ export { autoCompactReserveTokens, reserveBasedThreshold } from '@hyperneo/share
 
 const DEFAULT_COMPACTION_COOLDOWN_MS = 60_000;
 
-export const COMPACTION_THRESHOLD = 0.85;
-
 export class ContextTracker {
   private currentContextInfo: ContextInfo | null = null;
 
@@ -36,41 +34,6 @@ export class ContextTracker {
   }
 
   setModel(_model: string): void {}
-
-  shouldCompact(actualContextWindow: number, cooldownMs = DEFAULT_COMPACTION_COOLDOWN_MS): boolean {
-    const info = this.currentContextInfo;
-    if (!info || actualContextWindow <= 0) {
-      return false;
-    }
-
-    const threshold = Math.floor(actualContextWindow * COMPACTION_THRESHOLD);
-    if (info.totalUsed < threshold) {
-      return false;
-    }
-
-    if (Date.now() - this.lastCompactionTriggerAt < cooldownMs) {
-      return false;
-    }
-
-    return true;
-  }
-
-  shouldCompactAt(threshold: number, cooldownMs = DEFAULT_COMPACTION_COOLDOWN_MS): boolean {
-    const info = this.currentContextInfo;
-    if (!info || !Number.isFinite(threshold) || threshold <= 0) {
-      return false;
-    }
-
-    if (info.totalUsed < threshold) {
-      return false;
-    }
-
-    if (Date.now() - this.lastCompactionTriggerAt < cooldownMs) {
-      return false;
-    }
-
-    return true;
-  }
 
   markCompactionTriggered(budgetKey?: number): void {
     this.lastCompactionTriggerAt = Date.now();

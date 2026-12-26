@@ -381,21 +381,8 @@ export class WebSocketServerTransport implements IMessageTransport {
     return this.router.getClientCount();
   }
 
-  getClient(clientId: string): unknown {
-    return this.router.getClientById(clientId);
-  }
-
-  async broadcastToSession(sessionId: string, message: HubMessage): Promise<void> {
-    const sessionMessage = { ...message, sessionId };
-    await this.send(sessionMessage);
-  }
-
   getRouter(): MessageHubRouter {
     return this.router;
-  }
-
-  canClientAccept(clientId: string): boolean {
-    return this.getClientQueueSize(clientId) < this.maxQueueSize;
   }
 
   getClientQueueSize(clientId: string): number {

@@ -25,7 +25,7 @@ source authorization and safety are repeated on every read.
 
 Run live-file-read and file-reference-cards real-RPC tests, current-file client and
 preview suites, NeoComposerDraftRecovery, draft reload/retry, old public asks and
-verbatim rendering, and neo-question-confirmation exact path/SHA cases. Old saved
+verbatim rendering. Old saved
 preview drafts retain their exact context; only new live questions use ordinary
 text. A stale approved hash must not become approval of current content. Confirm
 artifact row/blob counts stay unchanged during the new interaction. Record owner

@@ -416,10 +416,6 @@ export class FileIndex {
     this.cache.delete(path);
   }
 
-  invalidateAll(): void {
-    this.cache.clear();
-  }
-
   isReady(): boolean {
     return this.ready;
   }

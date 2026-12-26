@@ -38,7 +38,6 @@ function buildFileIndex(entries: FileIndexEntry[] = []): FileIndex {
     init: async () => {},
     dispose: () => {},
     invalidate: () => {},
-    invalidateAll: () => {},
     size: () => entries.length,
   } as unknown as FileIndex;
 }

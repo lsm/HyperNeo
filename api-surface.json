@@ -29516,326 +29516,6 @@
     {
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "anyOf": [
-          {
-            "additionalProperties": false,
-            "properties": {
-              "askId": {
-                "minLength": 1,
-                "type": "string"
-              }
-            },
-            "required": [
-              "askId"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "questionId": {
-                "minLength": 1,
-                "type": "string"
-              }
-            },
-            "required": [
-              "questionId"
-            ],
-            "type": "object"
-          }
-        ]
-      },
-      "name": "neo.home.github",
-      "resultSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "anyOf": [
-          {
-            "additionalProperties": false,
-            "properties": {
-              "ok": {
-                "const": false,
-                "type": "boolean"
-              },
-              "reason": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "ok",
-              "reason"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "ok": {
-                "const": true,
-                "type": "boolean"
-              },
-              "questionId": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "repository": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "status": {
-                "enum": [
-                  "local",
-                  "proposed",
-                  "created"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "ok",
-              "status",
-              "questionId",
-              "repository"
-            ],
-            "type": "object"
-          }
-        ]
-      }
-    },
-    {
-      "inputSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "properties": {
-          "remoteUrl": {
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "name": "neo.home.init",
-      "resultSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "anyOf": [
-          {
-            "additionalProperties": false,
-            "properties": {
-              "ok": {
-                "const": false,
-                "type": "boolean"
-              },
-              "reason": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "ok",
-              "reason"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "ok": {
-                "const": true,
-                "type": "boolean"
-              },
-              "path": {
-                "type": "string"
-              },
-              "projects": {
-                "items": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "homePath": {
-                      "type": "string"
-                    },
-                    "id": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "homePath"
-                  ],
-                  "type": "object"
-                },
-                "type": "array"
-              }
-            },
-            "required": [
-              "ok",
-              "path",
-              "projects"
-            ],
-            "type": "object"
-          }
-        ]
-      }
-    },
-    {
-      "inputSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "properties": {
-          "includeRemote": {
-            "type": "boolean"
-          },
-          "path": {
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "path"
-        ],
-        "type": "object"
-      },
-      "name": "neo.home.read",
-      "resultSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "anyOf": [
-          {
-            "additionalProperties": false,
-            "properties": {
-              "ok": {
-                "const": false,
-                "type": "boolean"
-              },
-              "questionId": {
-                "type": "string"
-              },
-              "reason": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "ok",
-              "reason"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "content": {
-                "type": "string"
-              },
-              "ok": {
-                "const": true,
-                "type": "boolean"
-              },
-              "path": {
-                "type": "string"
-              },
-              "remoteUrl": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "sha256": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "ok",
-              "path",
-              "content",
-              "sha256"
-            ],
-            "type": "object"
-          }
-        ]
-      }
-    },
-    {
-      "inputSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "properties": {
-          "conflictQuestionId": {
-            "description": "The answered revision-bound conflict choice; separate from protected-file questionId.",
-            "minLength": 1,
-            "type": "string"
-          },
-          "content": {
-            "type": "string"
-          },
-          "message": {
-            "maxLength": 2000,
-            "minLength": 1,
-            "type": "string"
-          },
-          "path": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "questionId": {
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "path",
-          "content",
-          "message"
-        ],
-        "type": "object"
-      },
-      "name": "neo.home.save",
-      "resultSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "anyOf": [
-          {
-            "additionalProperties": false,
-            "properties": {
-              "ok": {
-                "const": false,
-                "type": "boolean"
-              },
-              "questionId": {
-                "type": "string"
-              },
-              "reason": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "ok",
-              "reason"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "commit": {
-                "type": "string"
-              },
-              "ok": {
-                "const": true,
-                "type": "boolean"
-              },
-              "path": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "ok",
-              "path",
-              "commit"
-            ],
-            "type": "object"
-          }
-        ]
-      }
-    },
-    {
-      "inputSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
           "limit": {
             "default": 20,
@@ -32482,13 +32162,9 @@
                                 "additionalProperties": false,
                                 "properties": {
                                   "path": {
-                                    "minLength": 1,
                                     "type": "string"
                                   },
                                   "sha256": {
-                                    "maxLength": 64,
-                                    "minLength": 64,
-                                    "pattern": "^[a-f0-9]+$",
                                     "type": "string"
                                   }
                                 },
@@ -37042,13 +36718,9 @@
                               "additionalProperties": false,
                               "properties": {
                                 "path": {
-                                  "minLength": 1,
                                   "type": "string"
                                 },
                                 "sha256": {
-                                  "maxLength": 64,
-                                  "minLength": 64,
-                                  "pattern": "^[a-f0-9]+$",
                                   "type": "string"
                                 }
                               },
@@ -42929,13 +42601,9 @@
                           "additionalProperties": false,
                           "properties": {
                             "path": {
-                              "minLength": 1,
                               "type": "string"
                             },
                             "sha256": {
-                              "maxLength": 64,
-                              "minLength": 64,
-                              "pattern": "^[a-f0-9]+$",
                               "type": "string"
                             }
                           },
@@ -44470,13 +44138,9 @@
                                 "additionalProperties": false,
                                 "properties": {
                                   "path": {
-                                    "minLength": 1,
                                     "type": "string"
                                   },
                                   "sha256": {
-                                    "maxLength": 64,
-                                    "minLength": 64,
-                                    "pattern": "^[a-f0-9]+$",
                                     "type": "string"
                                   }
                                 },
@@ -49925,13 +49589,9 @@
                             "additionalProperties": false,
                             "properties": {
                               "path": {
-                                "minLength": 1,
                                 "type": "string"
                               },
                               "sha256": {
-                                "maxLength": 64,
-                                "minLength": 64,
-                                "pattern": "^[a-f0-9]+$",
                                 "type": "string"
                               }
                             },
@@ -51161,13 +50821,9 @@
                             "additionalProperties": false,
                             "properties": {
                               "path": {
-                                "minLength": 1,
                                 "type": "string"
                               },
                               "sha256": {
-                                "maxLength": 64,
-                                "minLength": 64,
-                                "pattern": "^[a-f0-9]+$",
                                 "type": "string"
                               }
                             },
@@ -51861,25 +51517,6 @@
                     "description": "Require a button answer on a choice card.",
                     "type": "boolean"
                   },
-                  "confirm": {
-                    "properties": {
-                      "path": {
-                        "minLength": 1,
-                        "type": "string"
-                      },
-                      "sha256": {
-                        "maxLength": 64,
-                        "minLength": 64,
-                        "pattern": "^[a-f0-9]+$",
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "path",
-                      "sha256"
-                    ],
-                    "type": "object"
-                  },
                   "designScope": {
                     "const": true,
                     "description": "Ask the human whether sign-off for the plan todoId covers only its design. The daemon supplies the card text and option. The matter still requires implementation.",
@@ -52221,25 +51858,6 @@
                     "const": true,
                     "description": "Require a button answer on a choice card.",
                     "type": "boolean"
-                  },
-                  "confirm": {
-                    "properties": {
-                      "path": {
-                        "minLength": 1,
-                        "type": "string"
-                      },
-                      "sha256": {
-                        "maxLength": 64,
-                        "minLength": 64,
-                        "pattern": "^[a-f0-9]+$",
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "path",
-                      "sha256"
-                    ],
-                    "type": "object"
                   },
                   "document": {
                     "description": "Full detail shown apart from the short card text.",
@@ -53216,13 +52834,9 @@
                         "additionalProperties": false,
                         "properties": {
                           "path": {
-                            "minLength": 1,
                             "type": "string"
                           },
                           "sha256": {
-                            "maxLength": 64,
-                            "minLength": 64,
-                            "pattern": "^[a-f0-9]+$",
                             "type": "string"
                           }
                         },
@@ -54111,13 +53725,9 @@
                         "additionalProperties": false,
                         "properties": {
                           "path": {
-                            "minLength": 1,
                             "type": "string"
                           },
                           "sha256": {
-                            "maxLength": 64,
-                            "minLength": 64,
-                            "pattern": "^[a-f0-9]+$",
                             "type": "string"
                           }
                         },
@@ -55265,13 +54875,9 @@
                             "additionalProperties": false,
                             "properties": {
                               "path": {
-                                "minLength": 1,
                                 "type": "string"
                               },
                               "sha256": {
-                                "maxLength": 64,
-                                "minLength": 64,
-                                "pattern": "^[a-f0-9]+$",
                                 "type": "string"
                               }
                             },
@@ -56501,13 +56107,9 @@
                             "additionalProperties": false,
                             "properties": {
                               "path": {
-                                "minLength": 1,
                                 "type": "string"
                               },
                               "sha256": {
-                                "maxLength": 64,
-                                "minLength": 64,
-                                "pattern": "^[a-f0-9]+$",
                                 "type": "string"
                               }
                             },
@@ -57953,13 +57555,9 @@
                             "additionalProperties": false,
                             "properties": {
                               "path": {
-                                "minLength": 1,
                                 "type": "string"
                               },
                               "sha256": {
-                                "maxLength": 64,
-                                "minLength": 64,
-                                "pattern": "^[a-f0-9]+$",
                                 "type": "string"
                               }
                             },
@@ -59189,13 +58787,9 @@
                             "additionalProperties": false,
                             "properties": {
                               "path": {
-                                "minLength": 1,
                                 "type": "string"
                               },
                               "sha256": {
-                                "maxLength": 64,
-                                "minLength": 64,
-                                "pattern": "^[a-f0-9]+$",
                                 "type": "string"
                               }
                             },
@@ -62575,13 +62169,9 @@
                           "additionalProperties": false,
                           "properties": {
                             "path": {
-                              "minLength": 1,
                               "type": "string"
                             },
                             "sha256": {
-                              "maxLength": 64,
-                              "minLength": 64,
-                              "pattern": "^[a-f0-9]+$",
                               "type": "string"
                             }
                           },
@@ -64116,13 +63706,9 @@
                                 "additionalProperties": false,
                                 "properties": {
                                   "path": {
-                                    "minLength": 1,
                                     "type": "string"
                                   },
                                   "sha256": {
-                                    "maxLength": 64,
-                                    "minLength": 64,
-                                    "pattern": "^[a-f0-9]+$",
                                     "type": "string"
                                   }
                                 },

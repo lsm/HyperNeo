@@ -207,21 +207,6 @@ export class MessageQueue {
     return this.cancelInternalCompactionEntries(false, false);
   }
 
-  revokeDeliveredCompaction(messageId: string): boolean {
-    if (!this.internalCompactionIdsAwaitingBoundary.delete(messageId)) return false;
-    this.internalCompactionsAwaitingBoundary = Math.max(
-      0,
-      this.internalCompactionsAwaitingBoundary - 1
-    );
-    const markerIndex = this.outstandingCompactionBoundaries.findIndex(
-      (entry) => entry.kind === 'daemon' && entry.id === messageId
-    );
-    if (markerIndex !== -1) {
-      this.outstandingCompactionBoundaries.splice(markerIndex, 1);
-    }
-    return true;
-  }
-
   private cancelInternalCompactionEntries(interrupted: boolean, includeYielded: boolean): number {
     let cancelled = 0;
     const settle = (message: QueuedMessage) => {

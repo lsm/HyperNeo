@@ -196,12 +196,6 @@
   "packages/daemon/src/lib/neo/packs/coding/health-state.ts": {
     "db": 6
   },
-  "packages/daemon/src/lib/neo/packs/coding/home/github-proposal.ts": {
-    "db": 2
-  },
-  "packages/daemon/src/lib/neo/packs/coding/home/github.ts": {
-    "db": 10
-  },
   "packages/daemon/src/lib/neo/packs/coding/merge-facts.ts": {
     "db": 6
   },
@@ -507,7 +501,7 @@
     "db": 2
   },
   "packages/daemon/src/storage/repositories/neo-repository.ts": {
-    "db": 68
+    "db": 66
   },
   "packages/daemon/src/storage/repositories/neo-rule-answer.ts": {
     "db": 6
@@ -580,9 +574,6 @@
   },
   "packages/daemon/src/storage/repositories/skill-repository.ts": {
     "db": 8
-  },
-  "packages/space/src/storage/space-workflow-definition-version-repository.ts": {
-    "db": 4
   },
   "packages/daemon/src/storage/repositories/tool-default-transition.ts": {
     "db": 2
@@ -791,6 +782,9 @@
   },
   "packages/space/src/storage/space-task-repository.ts": {
     "db": 126
+  },
+  "packages/space/src/storage/space-workflow-definition-version-repository.ts": {
+    "db": 4
   },
   "packages/space/src/storage/space-workflow-event-subscription-repository.ts": {
     "db": 14

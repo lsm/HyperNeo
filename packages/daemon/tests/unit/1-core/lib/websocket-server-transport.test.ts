@@ -447,23 +447,6 @@ describe('WebSocketServerTransport', () => {
     });
   });
 
-  describe('getClient', () => {
-    it('should return client from router', () => {
-      const mockWs = createMockWebSocket();
-      const clientId = transport.registerClient(mockWs, 'session-1');
-
-      const client = transport.getClient(clientId);
-
-      expect(client).toBeDefined();
-    });
-
-    it('should return undefined for unknown client', () => {
-      const client = transport.getClient('unknown-client');
-
-      expect(client).toBeUndefined();
-    });
-  });
-
   describe('getRouter', () => {
     it('should return the router instance', () => {
       expect(transport.getRouter()).toBe(mockRouter);
@@ -482,19 +465,6 @@ describe('WebSocketServerTransport', () => {
     it('should not throw for unknown client', () => {
       transport.updateClientActivity('unknown-client');
       expect(true).toBe(true);
-    });
-  });
-
-  describe('canClientAccept (backpressure)', () => {
-    it('should return true when queue is not full', () => {
-      const mockWs = createMockWebSocket();
-      const clientId = transport.registerClient(mockWs, 'session-1');
-
-      expect(transport.canClientAccept(clientId)).toBe(true);
-    });
-
-    it('should return true for unknown client', () => {
-      expect(transport.canClientAccept('unknown-client')).toBe(true);
     });
   });
 
@@ -534,26 +504,6 @@ describe('WebSocketServerTransport', () => {
       await transport.close();
 
       expect(handler).toHaveBeenCalledWith('disconnected', undefined);
-    });
-  });
-
-  describe('broadcastToSession', () => {
-    it('should add sessionId to message and send', async () => {
-      const message: HubMessage = {
-        type: 'EVENT',
-        method: 'test.event',
-        id: 'test-id',
-        sessionId: 'test-session',
-        data: { data: 'test' },
-      };
-
-      await transport.broadcastToSession('session-123', message);
-
-      expect(mockRouter.broadcast).toHaveBeenCalledWith(
-        expect.objectContaining({
-          sessionId: 'session-123',
-        })
-      );
     });
   });
 

@@ -21,24 +21,6 @@ describe('FileManager (Unit)', () => {
     await rm(testWorkspace, { recursive: true, force: true });
   });
 
-  describe('constructor', () => {
-    it('should create FileManager with workspace path', () => {
-      const fm = new FileManager('/test/workspace');
-      expect(fm.getWorkspacePath()).toBe('/test/workspace');
-    });
-
-    it('should normalize workspace path', () => {
-      const fm = new FileManager('/test/workspace/');
-      expect(fm.getWorkspacePath()).toBe('/test/workspace/');
-    });
-  });
-
-  describe('getWorkspacePath', () => {
-    it('should return the workspace path', () => {
-      expect(fileManager.getWorkspacePath()).toBe(testWorkspace);
-    });
-  });
-
   describe('path traversal protection', () => {
     beforeEach(async () => {
       await writeFile(join(testWorkspace, 'test.txt'), 'content');

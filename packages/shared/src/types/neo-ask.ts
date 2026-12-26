@@ -283,14 +283,6 @@ export interface NeoQuestionAction {
   outcome?: NeoQuestionActionOutcome;
 }
 
-export type NeoHomeConflictSubject = {
-  local: string;
-  remote: string;
-  paths: string[];
-  diverged: boolean;
-  excerpt: string;
-};
-
 export type NeoPackCardSubject = { params: Record<string, string> };
 
 export type NeoBilingualText = { en: string; zh: string };
@@ -303,12 +295,7 @@ export type NeoQuestion = NeoQuestionOwner & {
   media?: MediaDisplay['media'];
   display?: MediaDisplay['display'];
   answerProvenance?: NeoAnswerProvenance;
-  subject?:
-    | NeoPlanSubject
-    | NeoHomeConflictSubject
-    | NeoPackCardSubject
-    | NeoSettingCardSubject
-    | NeoDesktopSiteSubject;
+  subject?: NeoPlanSubject | NeoPackCardSubject | NeoSettingCardSubject | NeoDesktopSiteSubject;
   readonly artifacts?: readonly (ArtifactRef | PublicHandoffReference)[];
   retireWhen?: NeoTodoCheck;
   sourceSession?: NeoQuestionSource;

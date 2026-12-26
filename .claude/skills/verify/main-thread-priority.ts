@@ -15,10 +15,11 @@ const { spawnInWorker, spawnProcess } = await import(
 );
 const { createDaemonApp } = await import('../../../packages/daemon/src/app.ts');
 const { getConfig } = await import('../../../packages/daemon/src/config.ts');
-const mainThread = () => {
+const threads = () => {
   const { stdout } = Bun.spawnSync(['/bin/ps', '-M', '-p', String(process.pid)]);
-  return Number.parseInt(stdout.toString().split('\n')[1].trim().split(/\s+/)[5], 10);
+  return stdout.toString().match(/\b\d+[TFR]\b/g) ?? [];
 };
+const mainThread = () => Number.parseInt(threads()[0], 10);
 const started = async (spawn: typeof spawnProcess) => {
   const child = spawn(['/bin/sh', '-c', 'ps -o pri= -p $$'], { stdout: 'pipe' });
   return Number((await new Response(child.stdout as ReadableStream).text()).trim());
@@ -39,12 +40,18 @@ try {
   const evidence = {
     before,
     mainThread: mainThread(),
+    fixedThreads: threads().filter((priority) => !priority.endsWith('T')),
     startedDirectly: await started(spawnProcess),
     startedFromWorker: await started(spawnInWorker),
   };
   console.log(JSON.stringify(evidence));
   writeFileSync(join(run, 'evidence/main-thread-priority.json'), JSON.stringify(evidence, null, 2));
   assert.ok(evidence.mainThread > before, `The main thread stayed at ${evidence.mainThread}`);
+  assert.deepEqual(
+    evidence.fixedThreads,
+    [`${evidence.mainThread}R`],
+    'Only the main thread must keep a fixed priority'
+  );
   assert.equal(evidence.startedDirectly, before);
   assert.equal(evidence.startedFromWorker, before);
 } finally {

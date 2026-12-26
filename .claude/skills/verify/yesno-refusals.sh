@@ -5,9 +5,7 @@
 #   .claude/skills/verify/yesno-refusals.sh <port>
 #
 # Runs, each on its own fresh isolated daemon: rule and setting cards
-# (system-cards-apply-or-keep.ts), confirmed home saves (neo-home-confirmed-save.ts
-# after) and the home-repository card (neo-home-github.ts legacy, then verify
-# for its apply option). Each run's evidence and daemon/mock logs are copied to
+# (system-cards-apply-or-keep.ts). Each run's evidence and daemon/mock logs are copied to
 # ${VERIFY_EVIDENCE:-$TMPDIR/hyperneo-verify-evidence}/yesno-refusals/<helper>-<mode>/.
 # A run whose helper, evidence copy or daemon stop fails is kept and its path printed.
 set -uo pipefail
@@ -68,8 +66,5 @@ journey() {
   [ "$code" = 0 ] || status=1
 }
 journey system-cards-apply-or-keep.ts
-journey neo-home-confirmed-save.ts after
-journey neo-home-github.ts legacy
-journey neo-home-github.ts verify
 echo "evidence: $out"
 exit $status
