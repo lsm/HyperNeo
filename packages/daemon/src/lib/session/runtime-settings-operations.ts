@@ -1,3 +1,4 @@
+import { isDeepSeekHarness } from '@hyperneo/shared/types/oxap-harnesses';
 import { parseThinking } from '@hyperneo/shared/thinking';
 import type { Provider, Session, Thinking } from '@hyperneo/shared';
 import { PROVIDER_THINKING_MODES } from '@hyperneo/shared';
@@ -34,7 +35,7 @@ export async function setSessionThinkingLevel(
   requestedLevel: string = thinkingLevel
 ) {
   const { id, config } = agent.getSessionData();
-  const oxap = config.harness === 'oxap-codex';
+  const oxap = config.harness === 'oxap-codex' || isDeepSeekHarness(config.harness);
   const error = thinkingRefusal(
     config.harness,
     oxap ? requestedLevel : thinkingLevel,
@@ -65,7 +66,10 @@ export async function setSessionThinkingLevel(
           error: 'The chat state changed. Try changing the thinking level again.',
         };
       default:
-        return { success: false as const, error: 'Could not change the Codex thinking level.' };
+        return {
+          success: false as const,
+          error: result?.reason || 'Could not change the thinking level.',
+        };
     }
   }
   await sessions.updateSession(id, { config: { ...config, thinkingLevel } });

@@ -1,3 +1,4 @@
+import { deepSeekThinking, usesDeepSeekThinking } from '@hyperneo/shared/types/oxap-harnesses';
 import {
   fitThinking,
   parseThinking,
@@ -348,9 +349,12 @@ export const DISABLE_THINKING_ENV = 'CLAUDE_CODE_DISABLE_THINKING';
 
 export function offEffort(
   providerId: string | undefined,
-  effortLevels: readonly ThinkingEffort[]
+  effortLevels: readonly ThinkingEffort[],
+  model?: string
 ): ThinkingEffort | undefined {
-  return providerId === 'anthropic' || isCustomEndpointProviderId(providerId ?? '')
+  return providerId === 'anthropic' ||
+    usesDeepSeekThinking('sdk', providerId, model) ||
+    isCustomEndpointProviderId(providerId ?? '')
     ? undefined
     : effortLevels[0];
 }
@@ -855,11 +859,15 @@ export class QueryOptionsBuilder {
             : undefined;
       }
     } catch {}
-    const thinkingLevel = this.getEffectiveThinkingLevel();
+    const selected = this.getEffectiveThinkingLevel();
+    const selectedModel = this.ctx.session.config.model;
+    const thinkingLevel = usesDeepSeekThinking('sdk', providerId, selectedModel)
+      ? deepSeekThinking(selected)
+      : selected;
     let effort =
       thinkingModes === 'granular' && effortLevels?.length
         ? thinkingLevel === 'off'
-          ? (defaultEffort ?? offEffort(providerId, effortLevels))
+          ? (defaultEffort ?? offEffort(providerId, effortLevels, selectedModel))
           : (fitThinking(
               thinkingLevel,
               supportedThinking({ provider: providerId, publishedEfforts: effortLevels }),
@@ -871,7 +879,6 @@ export class QueryOptionsBuilder {
         ? { type: 'adaptive' }
         : this.thinkingLevelToThinkingConfig(thinkingLevel, thinkingModes);
 
-    const selectedModel = this.ctx.session.config.model;
     if (providerId === 'kimi' && selectedModel) {
       const routed = kimiRoutedModel ?? selectedModel;
       const primaryIsK2 = KimiProvider.isKimiK2Point7Model(routed);

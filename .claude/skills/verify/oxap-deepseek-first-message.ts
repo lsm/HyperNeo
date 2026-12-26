@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { chmodSync, copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
+import { rankAvailableLines } from '../../../packages/daemon/src/lib/neo/plan-check.ts';
+import { DeepSeekProvider } from '../../../packages/daemon/src/lib/providers/deepseek-provider.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { checkOxapBinary } from '../../../packages/daemon/src/lib/oxap/oxap-binary.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
@@ -209,11 +211,23 @@ async function verify() {
   const withImage = mode === 'image' || mode === 'flash-web';
   const model = go ? 'deepseek-v4.1-flash' : flash ? 'deepseek-v4-flash' : 'deepseek-v4-pro';
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4NEAAAAASUVORK5CYII=';
+  let thinkingLevel = go ? 'high' : 'off';
+  if (mode === 'first' || mode === 'flash') {
+    const effort = mode === 'first' ? 'max' : 'low';
+    const route = { provider: providerId, model, effort };
+    const pack = { id: 'route', describe: 'route', instructions: () => null, routeLines: () => [route] };
+    const models = DeepSeekProvider.MODELS.filter(row => row.id === model);
+    const { ranked } = await rankAvailableLines('plan-check', models, [pack], null, null);
+    const { fallback } = await rankAvailableLines('plan-check', models, [], model, null);
+    assert.equal(fallback?.effort, 'high');
+    assert.deepEqual(ranked[0].line, route);
+    thinkingLevel = ranked[0].line.effort!;
+  }
   const create = () => hub.request<{ sessionId: string }>('session.create', {
     workspacePath: workspace,
     title: 'Synthetic DeepSeek first message',
     ...(go ? { harness } : {}),
-    config: { provider: providerId, model, thinkingLevel: 'off' },
+    config: { provider: providerId, model, thinkingLevel },
   });
   if (mode === 'routed' || mode === 'routed-with-key') {
     const createSdk = () => hub.request<{ sessionId: string }>('session.create', {
@@ -241,7 +255,19 @@ async function verify() {
     console.log(JSON.stringify(evidence));
     return;
   }
-  const { sessionId } = await create();
+  const inherited = mode === 'recovery';
+  if (inherited) {
+    await app.settingsManager.updateGlobalSettingsAsync({ thinkingLevel: 'medium' });
+    thinkingLevel = 'medium';
+  }
+  const sessionId = inherited
+    ? await app.sessionManager.createSession({ workspacePath: workspace, title: 'Inherited effort', config: { provider: providerId, model } })
+    : (await create()).sessionId;
+  assert.equal(app.db.getSession(sessionId)?.config.thinkingLevel, thinkingLevel);
+  const { settings } = await hub.request<{ settings: { thinkingOptions: { value: string }[] } }>('operation.invoke', {
+    name: 'session.runtimeSettings.read', input: { sessionId },
+  });
+  assert.deepEqual(settings.thinkingOptions.map(option => option.value), ['off', 'low', 'high', 'max']);
   if (mode === 'first-open-retry') {
     assert(!app.db.getSession(sessionId)?.sdkSessionId);
     await app.db.saveUserMessage(sessionId, {
@@ -478,7 +504,13 @@ async function verify() {
     evidence.endpoint = 'https://opencode.ai/zen/go/v1';
     evidence.openCodeKeyIsolated = true;
   }
-  Object.assign(evidence, { opened: 1, firstMessageReplies: replies.length, modelSwitch, pass: true });
+  await assert.rejects(hub.request('session.thinking.set', {
+    sessionId, level: thinkingLevel === 'max' ? 'low' : 'max',
+  }), /Start a new DeepSeek chat to change the thinking level/);
+  assert.equal(app.db.getSession(sessionId)?.config.thinkingLevel, thinkingLevel);
+  const nativeEfforts = readFileSync(join(workspace, 'verify-efforts'), 'utf8').trim().split('\n');
+  assert.deepEqual([...new Set(nativeEfforts)], [inherited ? 'high' : thinkingLevel]);
+  Object.assign(evidence, { nativeEfforts, opened: 1, firstMessageReplies: replies.length, modelSwitch, pass: true });
   console.log(JSON.stringify(evidence));
 }
 try {
