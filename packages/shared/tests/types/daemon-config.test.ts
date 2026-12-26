@@ -179,7 +179,7 @@ describe('DAEMON_CONFIG_KEY_CATALOG', () => {
       providers: 8,
       flags: 7,
     });
-    expect(DAEMON_CONFIG_KEY_CATALOG).toHaveLength(71);
+    expect(DAEMON_CONFIG_KEY_CATALOG).toHaveLength(70);
   });
 
   it('has globally unique keys and legacy env names', () => {
