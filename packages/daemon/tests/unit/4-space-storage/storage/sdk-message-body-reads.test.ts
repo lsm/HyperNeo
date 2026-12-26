@@ -1,3 +1,4 @@
+import { listUserMessagesByUuidPrefix } from '../../../../../space/src/storage/space-sdk-message-reads.ts';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { SDKMessage } from '@hyperneo/shared/sdk';
 import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository';
@@ -104,7 +105,7 @@ function reads() {
     typeTail: repo.getLatestSDKMessagesByType('s', 'system', 'task_progress', 1),
     last: repo.getLastSDKMessage('s'),
     status: repo.getUserMessagesByStatus('s', 'consumed', 1, 'desc'),
-    prefix: repo.listUserMessagesByUuidPrefix('s', 'human'),
+    prefix: listUserMessagesByUuidPrefix(db, 's', 'human'),
     statusUuid: repo.getMessageByStatusAndUuid('s', 'consumed', 'human'),
     statusId: repo.getMessageByStatusAndDbId('s', 'consumed', human),
     users: repo.getUserMessages('s'),

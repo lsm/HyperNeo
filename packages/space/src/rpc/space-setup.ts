@@ -613,7 +613,6 @@ async function setupSpaceServices(
       nodeExecutionRepo,
     },
     scheduleService,
-    commandBus: deps.commandBus,
     externalEventStore: deps.externalEventStore,
     externalEventService: deps.externalEventService,
     replyRoutingRegistry,
@@ -1186,25 +1185,6 @@ function setupSpaceTaskAgents(
     evolutionScopeService,
     externalEventStore: deps.externalEventStore,
     artifactProfile,
-  });
-
-  deps.commandBus.register('agent.message.inject', async (command) => {
-    if (!taskAgentManager) {
-      return { ok: false, error: 'TaskAgentManager unavailable' };
-    }
-    try {
-      await taskAgentManager.injectSubSessionMessage(
-        command.sessionId,
-        command.message,
-        true,
-        undefined,
-        command.deliveryMode ?? 'immediate',
-        'system'
-      );
-      return { ok: true };
-    } catch (err) {
-      return { ok: false, error: err };
-    }
   });
 
   const directTaskExecutionRepo = new DirectTaskExecutionRepository(deps.db.getDatabase());

@@ -3375,7 +3375,7 @@ describe('Session RPC Handlers — session.create universal-read operations inje
     expect(fixture.mergeRuntimeMcpServers).not.toHaveBeenCalled();
   });
 
-  it('refuses to create a session inside a Space', async () => {
+  it('refuses to create a session inside a scope', async () => {
     const fixture = makeSessionFixture({});
     await setupWith(fixture.sessionManager, {});
 
@@ -3383,7 +3383,7 @@ describe('Session RPC Handlers — session.create universal-read operations inje
     expect(handler).toBeDefined();
     await expect(
       handler!({ workspacePath: '/tmp/hyperneo-ws', spaceId: 'space-1' }, {})
-    ).rejects.toThrow('no longer created inside a Space');
+    ).rejects.toThrow('cannot create a session inside a scope');
 
     expect(fixture.sessionManager.createSession).not.toHaveBeenCalled();
   });

@@ -1,3 +1,7 @@
+import {
+  listUserMessagesByUuidPrefix,
+  hasConsumedTaskInputForSession,
+} from '../../../../../space/src/storage/space-sdk-message-reads.ts';
 import { runMigration418 } from '../../../../src/storage/schema/m418-sdk-message-bodies';
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import type { HyperNeoActionMessage } from '@hyperneo/shared';
@@ -646,7 +650,7 @@ describe('SDKMessageRepository', () => {
     }
 
     it('requires consumed_seq for matching task input evidence', () => {
-      expect(repository.hasConsumedTaskInputForSession('session-1', 'task-1')).toBe(false);
+      expect(hasConsumedTaskInputForSession(db, 'session-1', 'task-1')).toBe(false);
 
       for (const status of ['deferred', 'enqueued', 'submitted', 'failed']) {
         insertTaskInput(`${status}-input`, 'session-1', 'task-1', {
@@ -655,14 +659,14 @@ describe('SDKMessageRepository', () => {
         });
       }
 
-      expect(repository.hasConsumedTaskInputForSession('session-1', 'task-1')).toBe(false);
+      expect(hasConsumedTaskInputForSession(db, 'session-1', 'task-1')).toBe(false);
 
       insertTaskInput('consumed-input', 'session-1', 'task-1', {
         consumedSeq: 7,
         inputKind: 'task',
       });
 
-      expect(repository.hasConsumedTaskInputForSession('session-1', 'task-1')).toBe(true);
+      expect(hasConsumedTaskInputForSession(db, 'session-1', 'task-1')).toBe(true);
     });
 
     it('isolates evidence by session, task, and structural input kind', () => {
@@ -671,8 +675,8 @@ describe('SDKMessageRepository', () => {
         inputKind: 'task',
         text: 'unrelated body',
       });
-      expect(repository.hasConsumedTaskInputForSession('session-2', 'task-1')).toBe(false);
-      expect(repository.hasConsumedTaskInputForSession('session-1', 'task-2')).toBe(false);
+      expect(hasConsumedTaskInputForSession(db, 'session-2', 'task-1')).toBe(false);
+      expect(hasConsumedTaskInputForSession(db, 'session-1', 'task-2')).toBe(false);
 
       insertTaskInput('rendered-match', 'session-3', 'task-3', {
         consumedSeq: 2,
@@ -685,9 +689,9 @@ describe('SDKMessageRepository', () => {
         inputKind: 'system',
       });
 
-      expect(repository.hasConsumedTaskInputForSession('session-1', 'task-1')).toBe(true);
-      expect(repository.hasConsumedTaskInputForSession('session-3', 'task-3')).toBe(false);
-      expect(repository.hasConsumedTaskInputForSession('session-4', 'task-4')).toBe(false);
+      expect(hasConsumedTaskInputForSession(db, 'session-1', 'task-1')).toBe(true);
+      expect(hasConsumedTaskInputForSession(db, 'session-3', 'task-3')).toBe(false);
+      expect(hasConsumedTaskInputForSession(db, 'session-4', 'task-4')).toBe(false);
     });
 
     it('accepts legacy synthetic task inputs only when inputKind is absent', () => {
@@ -697,8 +701,8 @@ describe('SDKMessageRepository', () => {
         inputKind: 'system',
       });
 
-      expect(repository.hasConsumedTaskInputForSession('session-1', 'task-1')).toBe(true);
-      expect(repository.hasConsumedTaskInputForSession('session-2', 'task-1')).toBe(false);
+      expect(hasConsumedTaskInputForSession(db, 'session-1', 'task-1')).toBe(true);
+      expect(hasConsumedTaskInputForSession(db, 'session-2', 'task-1')).toBe(false);
     });
   });
 
@@ -4520,7 +4524,7 @@ describe('SDKMessageRepository', () => {
         'digest-other'
       );
 
-      const messages = repository.listUserMessagesByUuidPrefix('prefix-session', 'digest-');
+      const messages = listUserMessagesByUuidPrefix(db, 'prefix-session', 'digest-');
 
       expect(messages).toHaveLength(105);
       expect(messages.map((message) => message.uuid)).toEqual(

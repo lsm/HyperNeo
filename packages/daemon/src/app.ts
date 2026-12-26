@@ -87,17 +87,13 @@ import {
   type DaemonInternalEventMap,
   type InternalEventBus,
 } from './lib/internal-event-bus.ts';
-import {
-  createInternalCommandBus,
-  type DaemonCommandMap,
-  type InternalCommandBus,
-} from './lib/internal-command-bus.ts';
 import { clearCacheAndNotifyProvidersChanged } from './lib/rpc-handlers/auth-handlers.ts';
 import { CLAUDE_DESKTOP_SESSIONS } from './lib/rpc-handlers/family-operations/drivers.ts';
 import { emitChanged } from './lib/rpc-handlers/app-mcp-handlers.ts';
 import { setupRPCHandlers } from './lib/rpc-handlers/index.ts';
 import { DaemonExtensions, type ExtensionServices } from './lib/extensions/contract.ts';
 import { registerSchemaExtension } from './storage/schema/extensions.ts';
+import { contributeOperationNotes } from './lib/operations/catalog.ts';
 import { contributeDefaultOperations } from './lib/operations/database-catalog.ts';
 import { connectedDeviceReads } from './storage/repositories/connected-device-read.ts';
 import { applyProviderModelAllowlistsToEnv } from './lib/rpc-handlers/settings-handlers.ts';
@@ -432,7 +428,6 @@ export interface DaemonAppContext extends ExtensionServices {
   stateManager: StateProjectionService;
   transport: WebSocketServerTransport;
   internalEventBus: InternalEventBus<DaemonInternalEventMap>;
-  commandBus: InternalCommandBus<DaemonCommandMap>;
   extensionManager: ExternalEventExtensionManager;
   reactiveDb: ReturnType<typeof createReactiveDatabase>;
   liveQueries: LiveQueryEngine;
@@ -561,6 +556,8 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       extensions.register(extension);
       if (extension.defaultOperations)
         contributeDefaultOperations(extension.id, extension.defaultOperations);
+      if (extension.operationNotes)
+        contributeOperationNotes(extension.id, extension.operationNotes);
     }
     flushLogEvidence = () => extensions.flushLogs();
     const unsubscribeEarlyStructuredLogs = subscribeToStructuredLogs((event) => {
@@ -793,8 +790,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       },
     };
     const unsubscribeStructuredLogs = unsubscribeEarlyStructuredLogs;
-
-    const commandBus = createInternalCommandBus<DaemonCommandMap>();
 
     seedDefaultMcpEntries(db);
 
@@ -1214,7 +1209,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       settingsManager,
       config,
       internalEventBus,
-      commandBus,
       db,
       externalEventExtensionManager: extensionManager,
       externalEventExtensionConfigStore: extensionConfigStore,
@@ -1977,7 +1971,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       stateManager,
       transport,
       internalEventBus,
-      commandBus,
       extensionManager,
       reactiveDb,
       liveQueries,

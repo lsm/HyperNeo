@@ -1,8 +1,6 @@
+import type { WorkflowDeliveryRecord } from '../external-events/delivery-types.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import type {
-  ExternalEventDeliveryRecord,
-  ExternalEventRecord,
-} from '../../../daemon/src/lib/external-events/types.ts';
+import type { ExternalEventRecord } from '../../../daemon/src/lib/external-events/types.ts';
 
 export interface RequeueWorkflowDeliveryTarget {
   workflowRunId: string;
@@ -14,7 +12,7 @@ export interface RequeueWorkflowDeliveryTarget {
 export interface RequeuePendingDeliveryDeps {
   isDeliveryInFlight: (deliveryKey: string) => boolean;
   isDeliveryExpired: (createdAt: number, now: number) => boolean;
-  failDeliveryTerminal: (delivery: ExternalEventDeliveryRecord, reason: string) => void;
+  failDeliveryTerminal: (delivery: WorkflowDeliveryRecord, reason: string) => void;
   isTargetSpacePaused: (workflowRunId: string) => boolean;
   isTargetStillSubscribed: (target: RequeueWorkflowDeliveryTarget, topic: string) => boolean;
   resolveTargetSession: (target: RequeueWorkflowDeliveryTarget) => string | undefined;
@@ -33,7 +31,7 @@ export type RequeuePendingDeliveryOutcome =
   | { action: 'schedule'; sessionId: string };
 
 export interface RequeuePendingDeliveryCtx {
-  delivery: ExternalEventDeliveryRecord;
+  delivery: WorkflowDeliveryRecord;
   eventRecord: ExternalEventRecord;
   deps: RequeuePendingDeliveryDeps;
   target?: RequeueWorkflowDeliveryTarget;
@@ -123,7 +121,7 @@ const run = (
 
 export function runRequeuePendingDelivery(
   deps: RequeuePendingDeliveryDeps,
-  input: { delivery: ExternalEventDeliveryRecord; eventRecord: ExternalEventRecord }
+  input: { delivery: WorkflowDeliveryRecord; eventRecord: ExternalEventRecord }
 ): RequeuePendingDeliveryOutcome {
   const ctx = run({ ...input, deps });
   return ctx.outcome ?? { action: 'skip', reason: 'session_unavailable' };

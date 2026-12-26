@@ -98,7 +98,7 @@ function unenforced(config: Partial<SessionConfig>): boolean {
 
 export function codexSessionRefusal(
   config: Partial<SessionConfig>,
-  space: boolean,
+  scoped: boolean,
   neoRoot: boolean,
   runtimeGuards = false
 ): string | undefined {
@@ -114,10 +114,10 @@ export function codexSessionRefusal(
       (!Array.isArray(config.toolGuards) || config.toolGuards.length > 0)) ||
     runtimeGuards ||
     (config.workerOperations !== undefined && config.workerOperations !== false) ||
-    space ||
+    scoped ||
     neoRoot
   ) {
-    return 'Codex is not supported for sessions requiring tool guards, worker operations, Space, or Neo.';
+    return 'Codex is not supported for sessions requiring tool guards, worker operations, a scope, or Neo.';
   }
   if (unenforced(config)) return UNENFORCED_RESTRICTION;
   return undefined;

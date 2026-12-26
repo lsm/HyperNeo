@@ -9,6 +9,7 @@ import type { AgentSession } from '../agent/agent-session.ts';
 import type { BuiltinCommandSkill } from '../builtins.ts';
 import type { BridgeMapping } from '../client-event-bridge.ts';
 import type { ExternalEventPublisher } from '../external-events/external-event-service.ts';
+import { registerEventSources } from '../external-events/topic-validator.ts';
 import type { ExternalEventReads } from '../external-events/types.ts';
 import type {
   GitHubDelivery,
@@ -98,6 +99,7 @@ export interface SessionHooks {
 export interface ExtensionExternalEvents {
   readonly store: ExternalEventReads;
   readonly service: ExternalEventPublisher;
+  readonly sources: readonly string[];
   subscribedTopics(scopeId: string): string[];
 }
 
@@ -168,6 +170,7 @@ export class DaemonExtensions {
 
   register(extension: DaemonExtension): void {
     extension.schema?.(this.db);
+    registerEventSources(extension.externalEvents?.sources ?? []);
     this.loaded.push(extension);
   }
 
@@ -178,17 +181,6 @@ export class DaemonExtensions {
 
   operations(context: FamilyOperationContext): OperationDefinition[] {
     return this.loaded.flatMap((extension) => extension.operations?.(context) ?? []);
-  }
-
-  describe(operations: readonly OperationDefinition[]): OperationDefinition[] {
-    return operations.map((operation) => {
-      const notes = this.loaded.flatMap(
-        (extension) => extension.operationNotes?.[operation.name] ?? []
-      );
-      return notes.length
-        ? { ...operation, description: [operation.description, ...notes].join('\n') }
-        : operation;
-    });
   }
 
   completedJobMaxAgesMs(): Record<string, number> {

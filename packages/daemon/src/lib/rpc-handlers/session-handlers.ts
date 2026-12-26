@@ -53,7 +53,7 @@ import type { StagedImages } from './attachment-upload-route.ts';
 import { assertSessionUsable } from '../session/session-usable.ts';
 import type { SessionHooks } from '../extensions/contract.ts';
 import type { SessionManager } from '../session-manager.ts';
-import type { EnsureSessionOutcome, SessionTarget } from '../session-resolution/target.ts';
+import type { EnsureSessionOutcome, SessionTargetSession } from '../session-resolution/target.ts';
 import type { SessionToolPreferenceWriter } from '../tools/write-session-tool-preferences.ts';
 
 const log = new Logger('session-handlers');
@@ -122,7 +122,7 @@ function pendingMessageTarget(data: unknown): { sessionId: string; messageDbId: 
 
 export interface SessionHandlerDeps {
   writeToolPreferences?: SessionToolPreferenceWriter;
-  ensureSession(target: SessionTarget): Promise<EnsureSessionOutcome>;
+  ensureSession(target: SessionTargetSession): Promise<EnsureSessionOutcome>;
   resolveClones?: ResolveClones;
   listClones?: (parentId: string) => Session[];
   permanentSessionOwner?: (sessionId: string) => { id: string; displayName: string } | null;
@@ -194,9 +194,7 @@ export function setupSessionHandlers(
   messageHub.onRequest('session.create', async (data) => {
     const req = data as CreateSessionRequest & { spaceId?: unknown };
     if (req.spaceId !== undefined) {
-      throw new Error(
-        'Sessions are no longer created inside a Space; talk to one of its agents instead'
-      );
+      throw new Error('session.create cannot create a session inside a scope; omit spaceId');
     }
     if (
       req.worktreeMode !== undefined &&

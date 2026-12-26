@@ -20,10 +20,8 @@ import {
   WORKER_SESSION_POLL_INTERVAL_MS,
   WORKER_SESSION_WAIT_CAP_MS,
 } from '../../../../../space/src/session-resolution/ensure-worker-session';
-import type {
-  EnsureSessionOutcome,
-  SessionTargetWorker,
-} from '../../../../src/lib/session-resolution/target';
+import type { EnsureSessionOutcome } from '../../../../src/lib/session-resolution/target';
+import type { SessionTargetWorker } from '../../../../../space/src/session-resolution/target';
 
 const SPACE_ID = 'space-1';
 const TASK_ID = 'task-1';

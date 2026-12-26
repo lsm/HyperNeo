@@ -1,3 +1,7 @@
+import {
+  updateWebhookStatus,
+  updateSharedAutoHook,
+} from '../../../../../space/src/github/webhooks/webhook-repo-store';
 import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
 import { setupSpaceGitHubHandlers } from '../../../../../space/src/rpc/space-github-handlers';
 import { InProcessTransport, MessageHub } from '@hyperneo/shared';
@@ -13,10 +17,10 @@ import {
   mapEventType,
   normalizeGitHubMergeConflict,
   normalizeGitHubPollingRow,
-  normalizeGitHubWebhook,
   type NormalizedGitHubEvent,
   toExternalEvent,
 } from '../../../../src/lib/external-events/github/github-normalizer';
+import { normalizeGitHubWebhook } from '../../../../../space/src/github/webhooks/webhook-events';
 import type {
   ExternalEventExtensionConfigStore,
   ExternalEventExtensionContext,
@@ -2097,7 +2101,7 @@ describe('GitHubEventExtension', () => {
       });
       await new Promise((r) => setTimeout(r, 10));
       const repo = extension.repo.getWatchedRepo('space-1', 'acme', 'widgets')!;
-      extension.repo.updateWebhookStatus(repo.id, {
+      updateWebhookStatus(extension.db, repo.id, {
         lastError: 'webhook update uncertain: timeout',
       });
       resolveGet();
@@ -2355,7 +2359,7 @@ describe('GitHubEventExtension', () => {
       webhookSecret: 'secret-0',
       webhookUrl: 'https://example.com/webhook/github/space',
     });
-    extension.repo.updateWebhookStatus(seeded.id, {
+    updateWebhookStatus(extension.db, seeded.id, {
       active: false,
       lastError: 'GitHub webhook is missing events: pull_request_review_thread, status',
     });
@@ -2466,7 +2470,7 @@ describe('GitHubEventExtension', () => {
       fetchImpl: (async (url: string | URL | Request, init?: RequestInit) => {
         const u = typeof url === 'string' || url instanceof URL ? String(url) : url.url;
         if (/\/hooks\/1$/.test(u) && (!init?.method || init.method === 'GET')) {
-          extension.repo.updateSharedAutoHook({
+          updateSharedAutoHook(extension.db, {
             owner: 'acme',
             repo: 'widgets',
             previousWebhookRemoteId: 1,
@@ -2603,7 +2607,7 @@ describe('GitHubEventExtension', () => {
         webhookSecret: `secret-${remoteId}`,
         webhookUrl: 'https://example.com/webhook/github/space',
       });
-      extension.repo.updateWebhookStatus(row.id, {
+      updateWebhookStatus(extension.db, row.id, {
         active: false,
         lastError: 'webhook update uncertain: timeout',
       });
@@ -2634,7 +2638,7 @@ describe('GitHubEventExtension', () => {
       fetchImpl: (async (url: string | URL | Request, init?: RequestInit) => {
         const u = typeof url === 'string' || url instanceof URL ? String(url) : url.url;
         if (/\/hooks\/1$/.test(u) && (!init?.method || init.method === 'GET')) {
-          extension.repo.updateSharedAutoHook({
+          updateSharedAutoHook(extension.db, {
             owner: 'acme',
             repo: 'widgets',
             previousWebhookRemoteId: 1,
@@ -2805,7 +2809,7 @@ describe('GitHubEventExtension', () => {
       webhookSecret: 'secret-0',
       webhookUrl: 'https://example.com/webhook/github/space',
     });
-    extension.repo.updateWebhookStatus(row.id, {
+    updateWebhookStatus(extension.db, row.id, {
       active: false,
       lastError: 'webhook update uncertain: timeout',
     });
