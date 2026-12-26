@@ -27,11 +27,11 @@ export async function readDesktopBinding(worker: string) {
           return null;
       }
       if (
-        !desktopRecordMissing(join(directory, 'stopped')) ||
-        !desktopRecordMissing(join(directory, 'starting'))
+        !(await desktopRecordMissing(join(directory, 'stopped'))) ||
+        !(await desktopRecordMissing(join(directory, 'starting')))
       )
         return null;
-      const record = readDesktopDriverRecord(directory);
+      const record = await readDesktopDriverRecord(directory);
       return {
         todo_id: todo.id,
         worker_id: worker,

@@ -1,6 +1,5 @@
 import { jobEnqueueWrites } from '../../storage/repositories/job-enqueue-writes.ts';
-import { existsSync, realpathSync } from 'node:fs';
-import { lstat, readdir, realpath, rm, statfs } from 'node:fs/promises';
+import { access, lstat, readdir, realpath, rm, statfs } from 'node:fs/promises';
 import {
   exclusiveWorkerRoot,
   isExclusiveWorkerPath,
@@ -43,7 +42,12 @@ import { releaseWorkCleanup } from './release.ts';
 const DAY = 24 * 60 * 60 * 1000;
 const SWEEP_INTERVAL_MS = 60 * 60 * 1000;
 const caller = { source: 'internal', role: 'neo', principal: NEO_TODO_RELEASE_PRINCIPAL } as const;
-const canonical = (path: string) => (existsSync(path) ? realpathSync(path) : path);
+const canonical = (path: string) => realpath(path).catch(() => path);
+const exists = (path: string) =>
+  access(path).then(
+    () => true,
+    () => false
+  );
 const readDisk = (data: string) => statfs(data);
 const presence = (path: string) =>
   lstat(path).then(
@@ -184,42 +188,43 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       const bound = fresh ? await db.gateway.call(workCleanupReads, 'liveBindings') : [];
       if (bound.some(({ ref }) => !ref))
         return { owner: 'unreadable', inUse: false, unsaved: false };
-      const owners = fresh
-        ? (
-            await resolveOwners(
-              [
-                ...(await readOwners(
-                  matched.map(({ ref }) => ref),
-                  folder,
-                  matched.some(({ owner }) => owner.kind === 'finished_worker')
-                    ? await readFinished()
-                    : finished
-                )),
-                ...bound.flatMap(({ ref, todoId, state }) =>
-                  ref
-                    ? [
-                        {
-                          ref,
-                          todoId,
-                          path: null,
-                          repo: null,
-                          owner: { kind: 'todo' as const, state, boundToLiveTodo: true },
-                        },
-                      ]
-                    : []
-                ),
-              ],
-              new Map()
-            )
-          ).filter(
-            (row) =>
-              row.path === folder ||
-              !row.readable ||
-              (isLive(row) &&
-                row.path !== null &&
-                insideFolder(canonical(folder), canonical(row.path)))
+      const resolved = fresh
+        ? await resolveOwners(
+            [
+              ...(await readOwners(
+                matched.map(({ ref }) => ref),
+                folder,
+                matched.some(({ owner }) => owner.kind === 'finished_worker')
+                  ? await readFinished()
+                  : finished
+              )),
+              ...bound.flatMap(({ ref, todoId, state }) =>
+                ref
+                  ? [
+                      {
+                        ref,
+                        todoId,
+                        path: null,
+                        repo: null,
+                        owner: { kind: 'todo' as const, state, boundToLiveTodo: true },
+                      },
+                    ]
+                  : []
+              ),
+            ],
+            new Map()
           )
         : matched;
+      const target = await canonical(folder);
+      const near = await Promise.all(
+        resolved.map(
+          async (row) =>
+            row.path === folder ||
+            !row.readable ||
+            (isLive(row) && row.path !== null && insideFolder(target, await canonical(row.path)))
+        )
+      );
+      const owners = resolved.filter((_, index) => near[index]);
       read.add(folder);
       const row = owners.find(isLive) ?? owners[0];
       if (!row) return { owner: null, inUse: false, unsaved: false };
@@ -230,14 +235,14 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       );
       if (!row.readable) return { owner: 'unreadable', inUse: false, unsaved: false };
       const facts = { owner: row.owner, inUse: false, unsaved: false };
-      if ('keep' in planWorkRelease(facts, Date.now()) || !existsSync(folder)) return facts;
+      if ('keep' in planWorkRelease(facts, Date.now()) || !(await exists(folder))) return facts;
       if (row.ref.adapter === 'hyperneo' && isExclusiveWorkerPath(folder)) {
         const claim = await db.gateway.call(
           workStartedSessionReads,
           'exclusiveWorkspace',
           row.ref.id
         );
-        if (claim?.folder === canonical(folder)) return facts;
+        if (claim?.folder === (await canonical(folder))) return facts;
       }
       return { ...facts, inUse: await folderInUse(folder).catch(() => 'unreadable' as const) };
     };
@@ -273,11 +278,13 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
           ...(await Promise.all(roots.map(list)))
             .flat()
             .filter((folder) => !exclusive.includes(folder)),
-          ...owned
-            .filter(
-              ({ owner, path }) => owner.kind === 'finished_worker' && path && existsSync(path)
+          ...(
+            await Promise.all(
+              owned.map(async ({ owner, path }) =>
+                owner.kind === 'finished_worker' && path && (await exists(path)) ? [path] : []
+              )
             )
-            .flatMap(({ path }) => (path ? [path] : [])),
+          ).flat(),
         ];
         for (const path of [
           ...folders,
