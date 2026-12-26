@@ -66,7 +66,7 @@ Have the worker inspect the app before taking another action.
 
 Run todos that need the same window or its dialogs one at a time. In the
 same matter, put the previous todo's ID in the next todo's after list.
-Across matters, wait for the current todo to finish before dispatching the
+Across matters, wait for the current todo to finish before starting the
 next one. Independent windows can run in parallel.
 
 By default, four workers can share this Mac. HyperNeo Desktop reads
