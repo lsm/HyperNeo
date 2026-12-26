@@ -186,7 +186,7 @@ export async function readExpandedWorktreeHistory(
   own: string,
   head: string,
   includeRefs = false,
-  desktop = false,
+  desktop: boolean | 'retained' = false,
   archiveLocked = false
 ) {
   const files = ['HEAD', 'ORIG_HEAD', 'COMMIT_EDITMSG', 'commondir', 'gitdir', 'index'];
@@ -202,13 +202,11 @@ export async function readExpandedWorktreeHistory(
   )
     return null;
   const editMessage = join(own, 'COMMIT_EDITMSG');
-  if (existsSync(editMessage)) {
+  const savedMessage = existsSync(editMessage) ? readFileSync(editMessage) : undefined;
+  if (desktop !== 'retained' && savedMessage) {
     const commit = await git.raw(['cat-file', 'commit', head]);
     const messageAt = commit.indexOf('\n\n');
-    if (
-      messageAt < 0 ||
-      !readFileSync(editMessage).equals(Buffer.from(commit.slice(messageAt + 2)))
-    )
+    if (messageAt < 0 || !savedMessage.equals(Buffer.from(commit.slice(messageAt + 2))))
       return null;
   }
   const paths = await git.raw(['ls-files', '-v', '-z']);
@@ -252,6 +250,19 @@ export async function readExpandedWorktreeHistory(
     const commit = readFileSync(original, 'utf8').trim();
     if (!oid.safeParse(commit).success) return null;
     history.add(commit);
+  }
+  if (desktop === 'retained' && savedMessage) {
+    const messages = await git.raw([
+      'log',
+      '--no-walk=unsorted',
+      '--format=format:%B',
+      '--encoding=none',
+      '-z',
+      ...history,
+      '--',
+    ]);
+    if (!messages.split('\0').some((message) => savedMessage.equals(Buffer.from(message))))
+      return null;
   }
   return history;
 }

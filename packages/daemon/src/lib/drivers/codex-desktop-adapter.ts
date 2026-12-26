@@ -2280,6 +2280,7 @@ async function archiveCodexThread(
 ): Promise<Result<WorkArchived>> {
   const { id, folder, archived } = detail.thread;
   const readReviews = admitRelated ? deps.readApprovalReviews : undefined;
+  const reviews = archived ? await readReviews?.() : undefined;
   const archive = async (
     server?: CodexAppServer
   ): Promise<Result<WorktreeArchiveLock | undefined>> => {
@@ -2306,7 +2307,7 @@ async function archiveCodexThread(
     if (server && admitRelated && readReviews) {
       const refused = await archiveCodexApprovalReviews(
         server,
-        await readReviews(),
+        reviews ?? (await readReviews()),
         id,
         admitRelated
       );
@@ -2316,11 +2317,21 @@ async function archiveCodexThread(
   };
   const appServer = () => deps.appServer().catch(() => deps.bootstrapServer());
   const nativeArchive =
-    !archived || readReviews ? await withCodexAppServer({ appServer }, archive) : await archive();
+    !archived || reviews?.length
+      ? await withCodexAppServer({ appServer }, archive)
+      : await archive();
   if (!nativeArchive.ok) return nativeArchive;
+  const confirmRetainedArchive =
+    archived && nativeArchive.value?.existing
+      ? async () => {
+          const current = await (deps.readThread ?? readCodexThread)(deps.statePath, id);
+          return !!current?.thread.archived && current.thread.folder === folder;
+        }
+      : undefined;
   const worktree = await cleanupOwnedWorktree(folder, [deps.worktreesDir], {
     protection,
     archiveLock: nativeArchive.value,
+    confirmRetainedArchive,
   });
   return { ok: true, value: { archived: !archived, ...(worktree ? { worktree } : {}) } };
 }

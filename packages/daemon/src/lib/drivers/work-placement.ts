@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
-import { lstat, readdir, readFile, readlink, realpath } from 'node:fs/promises';
+import { lstat, readdir, readFile, readlink, realpath, unlink, writeFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -110,6 +110,7 @@ export const WORKTREE_REFERENCED = 'An open session or card references the workt
 export const WORKTREE_MARKED = 'Previously marked as kept unsaved work; kept.';
 const WORKTREE_OUTSIDE_ROOT = 'The worktree is outside its managed root; kept.';
 const WORKTREE_EXCLUSIVITY_UNPROVEN = 'Exclusive ownership could not be established; kept.';
+const WORKTREE_LOCKED = 'The worktree is locked; kept.';
 type CleanupFacts = {
   dirty: boolean;
   pushed: boolean;
@@ -327,7 +328,7 @@ const inside = (root: string, directory: string) => {
   return path !== '' && path !== '..' && !path.startsWith(`..${sep}`) && !isAbsolute(path);
 };
 
-export type WorktreeArchiveLock = { file: string; identity: string };
+export type WorktreeArchiveLock = { file: string; identity: string; existing: boolean };
 
 function absentPath(error: NodeJS.ErrnoException): undefined {
   if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
@@ -384,6 +385,7 @@ export async function withCodexArchiveWorktree<T>(
     ]);
   const attempt = async () => {
     let lock = await readWorktreeLock(file);
+    const existing = !!lock;
     let created = false;
     if (!lock) {
       const acquired = await changeLock('lock', '--reason', CODEX_ARCHIVE_LOCK).then(
@@ -397,9 +399,12 @@ export async function withCodexArchiveWorktree<T>(
     }
     let retained = false;
     try {
-      return await archive(lock.ours ? { file, identity: lock.identity } : undefined, () => {
-        retained = true;
-      });
+      return await archive(
+        lock.ours ? { file, identity: lock.identity, existing } : undefined,
+        () => {
+          retained = true;
+        }
+      );
     } finally {
       if (created && !retained) {
         const current = await readWorktreeLock(file);
@@ -417,7 +422,11 @@ export async function withCodexArchiveWorktree<T>(
   }
 }
 
-async function remoteContainsHead(git: GitReader, remote: string, head: string): Promise<boolean> {
+async function remoteContainsCommits(
+  git: GitReader,
+  remote: string,
+  commits: string[]
+): Promise<boolean> {
   const refs = (
     await git.raw(['ls-remote', '--', remote, 'refs/heads/*', 'refs/tags/*', 'refs/pull/*/head'])
   )
@@ -425,26 +434,30 @@ async function remoteContainsHead(git: GitReader, remote: string, head: string):
     .split('\n')
     .map((line) => line.split('\t'));
   const advertised = new Set(refs.map(([oid]) => oid).filter(Boolean));
-  if (advertised.has(head)) return true;
   if (!advertised.size) return false;
 
-  const contained = await git.raw([
-    'for-each-ref',
-    '--contains',
-    head,
-    '--format=%(objectname) %(*objectname)',
-  ]);
-  if (contained.split(/\s+/).some((oid) => advertised.has(oid))) return true;
+  const unchecked = commits.filter((commit) => !advertised.has(commit));
+  if (!unchecked.length) return true;
+  const commitIds = new Set((await git.raw(['rev-list', '--no-walk', ...unchecked])).split(/\s+/));
+  if (unchecked.some((oid) => !commitIds.has(oid))) return false;
+
+  const localRefs = await git.raw(['for-each-ref', '--format=%(objectname) %(*objectname)']);
+  const known = [...new Set([...localRefs.split(/\s+/), ...commits])].filter((oid) =>
+    advertised.has(oid)
+  );
+  const allReachable = async (tips: string[]) =>
+    !(await git.raw(['rev-list', '--max-count=1', ...unchecked, '--not', ...tips])).trim();
+  if (known.length && (await allReachable(known))) return true;
 
   const tips = [
     ...new Set(refs.flatMap(([oid, ref]) => (ref?.startsWith('refs/heads/') ? [oid] : []))),
   ];
   if (!tips.length) return false;
   await fetchVerificationTips(git, remote, tips);
-  return (await git.raw(['rev-list', '--count', head, '--not', ...tips])).trim() === '0';
+  return allReachable([...new Set([...known, ...tips])]);
 }
 
-async function headIsPushed(directory: string, head: string): Promise<boolean> {
+async function commitsArePushed(directory: string, ...commits: string[]): Promise<boolean> {
   const git = remoteVerificationGit(directory);
   const remotes = (await git.raw(['remote'])).trim().split('\n').filter(Boolean);
   if (!remotes.length) throw new Error('No Git remote is configured.');
@@ -452,7 +465,7 @@ async function headIsPushed(directory: string, head: string): Promise<boolean> {
   let failure: { error: unknown } | undefined;
   for (const remote of remotes) {
     try {
-      if (await remoteContainsHead(git, remote, head)) return true;
+      if (await remoteContainsCommits(git, remote, commits)) return true;
     } catch (error) {
       failure ??= { error };
     }
@@ -518,21 +531,48 @@ export async function prunePublishedWorkerHistory(project: string): Promise<bool
 type DesktopCheckout = { checkout: string; recordHistory?: (repository: string) => Promise<void> };
 export type WorktreeProtection = (
   directory: string,
-  project?: string
+  project?: string,
+  recheckKept?: boolean
 ) => Promise<string | DesktopCheckout | undefined>;
 type ExclusiveWorkspace = { folder: string; identity: string };
 type CleanupOptions = {
   protection?: WorktreeProtection;
   exclusive?: ExclusiveWorkspace;
   archiveLock?: WorktreeArchiveLock;
+  confirmRetainedArchive?: () => Promise<boolean>;
 };
-type VerifiedCleanupFacts = CleanupFacts & { remove?: () => Promise<Cleanup> };
+type RetainedRemoval = {
+  archiveLock: WorktreeArchiveLock;
+  directory: string;
+  sameDirectories(): boolean;
+  remove(): Promise<Cleanup>;
+};
+type VerifiedCleanupFacts = CleanupFacts & { remove?: () => Promise<Cleanup | RetainedRemoval> };
 
 const kept = (directory: string, reason: string): Cleanup => ({
   directory,
   removed: false,
   reason,
 });
+
+async function removeVerifiedWorktree(outcome: Cleanup | RetainedRemoval): Promise<Cleanup> {
+  if (!('archiveLock' in outcome)) return outcome;
+  const { file, identity } = outcome.archiveLock;
+  const lock = await readWorktreeLock(file);
+  if (!lock?.ours || lock.identity !== identity || !outcome.sameDirectories())
+    return kept(outcome.directory, WORKTREE_LOCKED);
+  await unlink(file);
+  try {
+    return await outcome.remove();
+  } catch (error) {
+    if (outcome.sameDirectories()) {
+      await writeFile(file, `${CODEX_ARCHIVE_LOCK}\n`, { flag: 'wx' }).catch((failure) => {
+        if (failure.code !== 'EEXIST') throw failure;
+      });
+    }
+    throw error;
+  }
+}
 
 function directoryIdentity(path: string): string | undefined {
   const stat = lstatSync(path, { bigint: true, throwIfNoEntry: false });
@@ -547,8 +587,8 @@ async function readExclusiveCleanup(
   own: string,
   claim: ExclusiveWorkspace | DesktopCheckout,
   protection: WorktreeProtection,
-  project?: string,
-  archiveLock?: WorktreeArchiveLock
+  project: string | undefined,
+  { archiveLock, confirmRetainedArchive }: CleanupOptions
 ): Promise<{ value: VerifiedCleanupFacts } | { reason: Cleanup }> {
   const exclusiveRoot = exclusiveWorkerRoot();
   const insideExclusiveRoot =
@@ -559,10 +599,11 @@ async function readExclusiveCleanup(
   const adminIdentity = directoryIdentity(own);
   const checkoutLink = join(canonical, '.git');
   const adminLink = join(own, 'gitdir');
+  const sameDirectories = () =>
+    directoryIdentity(directory) === identity && directoryIdentity(own) === adminIdentity;
   const matchesIdentity = () =>
     !!identity &&
-    directoryIdentity(directory) === identity &&
-    directoryIdentity(own) === adminIdentity &&
+    sameDirectories() &&
     lstatSync(checkoutLink).isFile() &&
     lstatSync(adminLink).isFile() &&
     realpathSync(readFileSync(adminLink, 'utf8').trim()) === checkoutLink;
@@ -581,19 +622,34 @@ async function readExclusiveCleanup(
   const lockFile = join(own, 'locked');
   const matchesArchiveLock = (lock: NonNullable<Awaited<ReturnType<typeof readWorktreeLock>>>) =>
     lock.ours && archiveLock?.file === lockFile && archiveLock.identity === lock.identity;
-  const lockedReason = 'The worktree is locked; kept.';
   const initialLock = desktop ? await readWorktreeLock(lockFile) : undefined;
   if (initialLock && !matchesArchiveLock(initialLock))
-    return { reason: kept(directory, lockedReason) };
+    return { reason: kept(directory, WORKTREE_LOCKED) };
+  if (confirmRetainedArchive && !initialLock) return { reason: kept(directory, WORKTREE_LOCKED) };
+  if (confirmRetainedArchive && (await lstat(join(common, 'info', 'grafts')).catch(absentPath)))
+    return { reason: kept(directory, WORKTREE_UNSAVED[1]) };
   if (await inUse()) return { reason: kept(directory, WORKTREE_IN_USE) };
   if (await workerWorktreeHasSubmodules(canonical))
     return { reason: kept(directory, WORKTREE_SUBMODULES) };
   const head = (await git.raw(['rev-parse', 'HEAD'])).trim();
-  const status = await linkedCleanupStatus(canonical);
+  const hasSafeStatus = async () => {
+    const status = await linkedCleanupStatus(canonical);
+    return (
+      (!confirmRetainedArchive || !status.split('\0').some((entry) => entry.startsWith('?? '))) &&
+      (await readGeneratedPaths(git, canonical, status, true)) !== null
+    );
+  };
   const readHistory = () =>
-    readExpandedWorktreeHistory(git, own, head, true, desktop, !!initialLock);
+    readExpandedWorktreeHistory(
+      git,
+      own,
+      head,
+      true,
+      confirmRetainedArchive ? 'retained' : desktop,
+      !!initialLock
+    );
   const hasOnlyFiles = () => hasOnlyWorktreeFiles(canonical, true);
-  if (!(await readGeneratedPaths(git, canonical, status, true)) || !(await hasOnlyFiles()))
+  if (!(await hasSafeStatus()) || !(await hasOnlyFiles()))
     return { reason: kept(directory, WORKTREE_UNSAVED[0]) };
   const history = await readHistory();
   if (!history) return { reason: kept(directory, WORKTREE_UNSAVED[0]) };
@@ -607,13 +663,18 @@ async function readExclusiveCleanup(
   const sameBranch = (current: typeof branch) =>
     !!current && current.tip === branch?.tip && !hasNewHistory(current.commits);
 
-  const published = desktop
-    ? await headIsPushed(canonical, head)
-    : await headIsPushed(canonical, head).catch(() => false);
+  const published =
+    !!confirmRetainedArchive ||
+    (await commitsArePushed(canonical, head).catch((error: unknown) => {
+      if (desktop) throw error;
+      return false;
+    }));
   if (desktop && !published) return { reason: kept(directory, WORKTREE_UNSAVED[1]) };
   const historyType = desktop ? 'object' : 'commit';
   const pinOwner = desktop ? `desktop-${workerWorkKey(canonical)}` : basename(canonical);
-  const pins = [...history].filter((oid) => !published || oid !== head || branch?.commits.has(oid));
+  const pins = confirmRetainedArchive
+    ? []
+    : [...history].filter((oid) => !published || oid !== head || branch?.commits.has(oid));
   try {
     for (const oid of pins) {
       if ((await git.raw(['rev-parse', '--verify', `${oid}^{${historyType}}`])).trim() !== oid)
@@ -631,15 +692,16 @@ async function readExclusiveCleanup(
       otherCloneState: false,
       inUse: false,
       remove: async () => {
-        if (desktop && !(await headIsPushed(canonical, head)))
+        const commits = confirmRetainedArchive ? [...history] : [head];
+        if (desktop && !(await commitsArePushed(canonical, ...commits)))
           return kept(directory, WORKTREE_UNSAVED[1]);
         if (await inUse()) return kept(directory, WORKTREE_IN_USE);
-        const protectedReason = await protection(directory, project);
+        const protectedReason = await protection(directory, project, !!confirmRetainedArchive);
         if (typeof protectedReason === 'string') return kept(directory, protectedReason);
         if (
           !(await hasOnlyFiles()) ||
           (await git.raw(['rev-parse', 'HEAD'])).trim() !== head ||
-          !(await readGeneratedPaths(git, canonical, await linkedCleanupStatus(canonical), true))
+          !(await hasSafeStatus())
         )
           return kept(directory, WORKTREE_UNSAVED[0]);
         const currentHistory = await readHistory();
@@ -649,35 +711,35 @@ async function readExclusiveCleanup(
           (branch && !sameBranch(await readWorkerBranchHistory(git, common, branchRef, canonical)))
         )
           return kept(directory, WORKTREE_UNSAVED[1]);
+        if (confirmRetainedArchive && !(await confirmRetainedArchive()))
+          return kept(directory, WORKTREE_REFERENCED);
         if (!matchesIdentity()) return kept(directory, WORKTREE_EXCLUSIVITY_UNPROVEN);
+        const repoGit = gitReader(common, { timeoutMs: null });
+        const remove = async (...flags: string[]): Promise<Cleanup> => {
+          await repoGit.raw(['worktree', 'remove', ...flags, '--', canonical]);
+          log.info('Removed worker worktree', {
+            directory: canonical,
+            reason: desktop
+              ? 'verified published Desktop worktree'
+              : 'verified released exclusive workspace',
+          });
+          if (branch) {
+            try {
+              if (sameBranch(await readWorkerBranchHistory(repoGit, common, branchRef)))
+                await repoGit.raw(['update-ref', '--no-deref', '-d', branchRef, branch.tip]);
+            } catch (error) {
+              log.warn(`Kept worker branch ${branchRef}:`, error);
+            }
+          }
+          await releaseRemovedWorkerFolders(directory);
+          return { directory, removed: true };
+        };
+        if (confirmRetainedArchive && archiveLock)
+          return { archiveLock, directory, sameDirectories, remove };
         const lock = desktop ? await readWorktreeLock(lockFile) : undefined;
         if (lock?.identity !== initialLock?.identity || (lock && !matchesArchiveLock(lock)))
-          return kept(directory, lockedReason);
-        const repoGit = gitReader(common, { timeoutMs: null });
-        await repoGit.raw([
-          'worktree',
-          'remove',
-          '--force',
-          ...(lock ? ['--force'] : []),
-          '--',
-          canonical,
-        ]);
-        log.info('Removed worker worktree', {
-          directory: canonical,
-          reason: desktop
-            ? 'verified published Desktop worktree'
-            : 'verified released exclusive workspace',
-        });
-        if (branch) {
-          try {
-            if (sameBranch(await readWorkerBranchHistory(repoGit, common, branchRef)))
-              await repoGit.raw(['update-ref', '--no-deref', '-d', branchRef, branch.tip]);
-          } catch (error) {
-            log.warn(`Kept worker branch ${branchRef}:`, error);
-          }
-        }
-        await releaseRemovedWorkerFolders(directory);
-        return { directory, removed: true };
+          return kept(directory, WORKTREE_LOCKED);
+        return remove('--force', ...(lock ? ['--force'] : []));
       },
     },
   };
@@ -713,7 +775,11 @@ async function readCleanupFacts(
     ? (await readFile(join(own, 'hyperneo-source-checkout'), 'utf8')).trim()
     : undefined;
   const project = cloneSource ?? (basename(common) === '.git' ? dirname(common) : undefined);
-  const protectedReason = await options.protection?.(directory, project);
+  const protectedReason = await options.protection?.(
+    directory,
+    project,
+    !!options.confirmRetainedArchive
+  );
   if (typeof protectedReason === 'string') return { reason: kept(directory, protectedReason) };
   const claim = options.exclusive ?? protectedReason;
   if (claim && options.protection && !clone)
@@ -726,7 +792,7 @@ async function readCleanupFacts(
       claim,
       options.protection,
       project,
-      options.archiveLock
+      options
     );
   const head = (await git.raw(['rev-parse', 'HEAD'])).trim();
   const branch = (await git.raw(['branch', '--show-current'])).trim();
@@ -748,7 +814,7 @@ async function readCleanupFacts(
             '--glob=refs/hyperneo-check/*',
           ])
           .then((count) => count.trim() === '0')
-      : headIsPushed(canonical, head),
+      : commitsArePushed(canonical, head),
     workerWorktreeHasSubmodules(canonical),
     clone ? git.raw(['stash', 'list']) : '',
     clone ? git.raw(['worktree', 'list', '--porcelain']) : '',
@@ -804,6 +870,7 @@ const runOwnedWorktreeCleanup = (superpipe({})('worker-worktree-cleanup') as Pip
     ['outcome', 'directory'],
     'outcome'
   )
+  .pipe(removeVerifiedWorktree, 'outcome', 'outcome')
   .endAsync('outcome') as (
   directory: string,
   roots: readonly string[],

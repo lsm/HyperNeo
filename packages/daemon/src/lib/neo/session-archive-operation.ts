@@ -236,8 +236,8 @@ async function archiveSession(
     const result = await route.local(
       ref,
       admit,
-      async (directory, project) =>
-        (await protect(directory, project)) ??
+      async (directory, project, recheckKept) =>
+        (await protect(directory, project, recheckKept)) ??
         (checkout
           ? ((await checkOpenWorktreeSessions(directory, ref, await deps.freshAdapters())) ?? {
               checkout,

@@ -1,4 +1,4 @@
-import { workerWorkLocations } from '../../../packages/daemon/src/lib/work-locations.ts';
+import { workerWorkEnvironment, workerWorkLocations } from '../../../packages/daemon/src/lib/work-locations.ts';
 import { prepareWorkerOutputs } from '../../../packages/daemon/src/lib/work-cleanup/output-ownership.ts';
 import { releaseWorkerOutputs } from '../../../packages/daemon/src/lib/work-cleanup/outputs.ts';
 import assert from 'node:assert/strict';
@@ -585,6 +585,28 @@ try {
     closeSync(descriptor);
   }
 
+  mkdirSync(join(recovered, '.claude'));
+  writeFileSync(join(recovered, '.claude/settings.local.json'), JSON.stringify({ env: workerWorkEnvironment(recovered) }));
+  process.env.VERIFY_REAL_GIT = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+  process.env.VERIFY_REFUSE_REMOVAL = recovered;
+  const gitWrapper = join(run, 'bin/git');
+  writeFileSync(gitWrapper, [
+    '#!/bin/sh',
+    'if [ "$1 $2 $3" = "worktree remove --" ] && [ "$4" = "$VERIFY_REFUSE_REMOVAL" ]; then',
+    '  echo "synthetic worktree remove refusal" >&2; exit 74',
+    'fi',
+    'exec "$VERIFY_REAL_GIT" "$@"',
+  ].join('\n'), { mode: 0o755 });
+  try {
+    const refused = await runtime.execute({}, caller);
+    sweepEvidence.retainedRemovalRefused = refused;
+    assert(JSON.stringify(refused).includes('synthetic worktree remove refusal'), JSON.stringify(refused));
+    assert(worktreeEntry(recovered).includes(lock));
+  } finally {
+    rmSync(gitWrapper);
+    delete process.env.VERIFY_REAL_GIT;
+    delete process.env.VERIFY_REFUSE_REMOVAL;
+  }
   const after = await runtime.execute({}, caller);
   sweepEvidence.retainedRecheck = after;
   assert(!existsSync(recovered), JSON.stringify(after));

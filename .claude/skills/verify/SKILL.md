@@ -156,6 +156,7 @@ For explicit Remote Control starting a stopped helper through a running Desktop 
 For archive choosing a saved helper whose folder is gone, check [the folderless helper check](journeys/claude-archive-folderless-helper.md).
 
 For Codex archive with retained checkouts or missing Git metadata, check [the worktree retention journey](journeys/codex-archive-retention.md).
+For retrying retained Codex worktrees on a later sweep, check [retained worktree cleanup](journeys/retained-codex-worktree-sweep.md).
 
 For keeping that starter alive past Desktop's idle stop, check [the keep-alive run](journeys/claude-starter-keepalive-30min.md).
 
