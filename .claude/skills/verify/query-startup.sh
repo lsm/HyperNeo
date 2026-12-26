@@ -13,7 +13,8 @@ for turn in 1 2; do
   rpc rpc:message.send "{\"sessionId\":\"$SESSION\",\"content\":\"hello $turn\"}" >/dev/null
   for _ in $(seq 1 90); do [ "$(count result)" -ge "$turn" ] && break; sleep 1; done
   echo "turn $turn: results=$(count result) replies=$(count assistant)"
-  [ "$(count result)" -ge "$turn" ] && [ "$(count assistant)" -ge "$turn" ]
+  [ "$(count result)" -ge "$turn" ] && [ "$(count assistant)" -ge "$turn" ] ||
+    { echo "FAIL: turn $turn produced no reply"; exit 1; }
 done
 if grep -E "SDK startup (timeout|liveness)" "$RUN/daemon.log"; then echo "FAIL: startup watchdog fired"; exit 1; fi
 echo "PASS: two turns started, watchdog stayed quiet"
