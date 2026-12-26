@@ -69,6 +69,10 @@ try {
     assert.equal(store.listQuestions(ask.id).length, 0);
   }
   writeFileSync(run + '/recovered', '');
+  for (const headers of ['After | After', 'Before | Before', 'Home | Settings']) {
+    assert.equal(await request(body.replace('Before | After', headers)), 'screenshots');
+    assert.equal(store.listQuestions(ask.id).length, 0);
+  }
   assert.equal(await request(body), true);
   const [card] = store.listQuestions(ask.id);
   assert.deepEqual(card.artifacts?.map(file => file.title), ['Before — old.png', 'After — new.png']);

@@ -258,13 +258,36 @@ describe('asking the human to sign a merge', () => {
             byteLength: 100,
           }))
         ),
-      ask: () => gateway.call(codingMergeSignoffWrites, 'ask', url(7), facts, policy),
+      ask: (body?: string) =>
+        gateway.call(
+          codingMergeSignoffWrites,
+          'ask',
+          url(7),
+          body ? { ...facts, files: ['Panel.tsx'], body } : facts,
+          policy
+        ),
       close: async () => {
         await gateway.close();
         f.db.close();
       },
     };
   }
+
+  test('requires both comparison labels before capturing UI previews', async () => {
+    const f = asking();
+    f.todo('match', 'open', [pr(7)]);
+    const root = `https://github.com/acme/app/raw/${head}`;
+    const pair = (left: string, right: string) =>
+      `![${left}](${root}/one.png) ![${right}](${root}/two.png)`;
+    try {
+      expect(await f.ask(pair('After', 'After'))).toBe('screenshots');
+      expect(await f.ask(pair('Home', 'Settings'))).toBe('screenshots');
+      expect(await f.ask(pair('Before', 'After'))).toMatchObject({ askId: 'open' });
+      expect(f.store.listQuestions('open')).toHaveLength(0);
+    } finally {
+      await f.close();
+    }
+  });
 
   test('opens one card and keeps waiting on it', async () => {
     const f = asking();
