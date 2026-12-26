@@ -1,9 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import {
-  DAEMON_CONFIG_KEY_CATALOG,
-  DEFAULT_DAEMON_CONFIG,
-  type DaemonBehaviorConfig,
-} from '@hyperneo/shared';
+import { DAEMON_CONFIG_KEY_CATALOG } from '@hyperneo/shared';
 import {
   type ConfigNotices,
   envOverlay,
