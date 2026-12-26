@@ -8228,13 +8228,13 @@ describe('QueryRunner', () => {
         }
       );
 
-      mockSession.workspacePath = undefined;
+      mockSession.workspacePath = null;
 
       const ctx = createContext();
       runner = new QueryRunner(ctx);
       const savedTimeout = process.env.HYPERNEO_SDK_START_INACTIVITY_TIMEOUT_MS;
       process.env.HYPERNEO_SDK_START_INACTIVITY_TIMEOUT_MS = '1000';
-      jest.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      jest.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] } as never);
       try {
         runner.start();
         for (let i = 0; i < 500 && !settle; i++)
