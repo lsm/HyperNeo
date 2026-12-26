@@ -531,7 +531,7 @@ describe('Provider RPC handlers', () => {
           },
           {}
         );
-        expect(reply).toMatchObject({ success: false, keyCheck: 'unknown' });
+        expect(reply).toEqual({ success: false, keyCheck: 'unknown', configChanged: true });
       }
       expect(check).not.toHaveBeenCalled();
       expect(creds.storeApiKey).not.toHaveBeenCalled();

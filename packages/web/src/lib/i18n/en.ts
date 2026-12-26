@@ -72,6 +72,7 @@ export const en = {
   'providers.rejected': 'The provider refused this key. It was not saved.',
   'providers.unknown': 'Could not check this key. It was not saved.',
   'providers.removeError': 'Could not remove provider.',
+  'providers.changed': 'Provider settings changed. Reopen Settings and try again.',
   'providers.failed': 'Could not confirm the change. Check the connection and provider status.',
   'drawer.title': 'Settings',
   'drawer.close': 'Close settings',

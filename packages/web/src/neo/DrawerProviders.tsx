@@ -18,7 +18,7 @@ import type { ConnectionState } from '../lib/state.ts';
 const presets = BUILT_IN_PROVIDERS.filter((p) => p.authType === 'api_key');
 type Entry = BuiltInProviderPreset | EnrichedProvider;
 type Candidate = Parameters<ProviderConnectFormProps['onConnect']>[0];
-type Reply = { success: boolean; keyCheck?: string };
+type Reply = { success: boolean; keyCheck?: string; configChanged?: boolean };
 type Link = NonNullable<ReturnType<typeof connectionManager.getKeyConnection>>;
 const name = (p: Entry) => (p.providerId === 'anthropic' ? 'Claude' : p.displayName);
 
@@ -37,7 +37,11 @@ function sendKey(link: Link, entry: Entry, { apiKey, region }: Candidate) {
   const { providerId, displayName } = entry;
   const save =
     'id' in entry
-      ? { id: entry.id, params }
+      ? {
+          id: entry.id,
+          params,
+          expectedConfigJson: region ? (entry.configJson ?? null) : undefined,
+        }
       : { params: { ...params, providerId, displayName, kind: 'built_in' } };
   const request = link.hub.request<Reply>(
     'id' in entry ? 'providers.update' : 'providers.create',
@@ -60,12 +64,14 @@ const saveKey = (superpipe({})('drawer-provider-key-save') as PipelineAPI)
   .input(['link', 'entry', 'candidate'])
   .pipe(sendKey, ['link', 'entry', 'candidate'], 'reply')
   .pipe(
-    ({ success, keyCheck }: Reply) =>
+    ({ success, keyCheck, configChanged }: Reply) =>
       success && keyCheck === 'accepted'
         ? ''
-        : keyCheck === 'refused'
-          ? t('providers.rejected')
-          : t('providers.unknown'),
+        : configChanged
+          ? t('providers.changed')
+          : keyCheck === 'refused'
+            ? t('providers.rejected')
+            : t('providers.unknown'),
     'reply',
     'error'
   )

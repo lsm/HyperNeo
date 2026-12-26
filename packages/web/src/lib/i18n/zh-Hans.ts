@@ -72,6 +72,7 @@ export const zhHans: Record<keyof typeof en, string> = {
   'providers.rejected': en['providers.rejected'],
   'providers.unknown': en['providers.unknown'],
   'providers.removeError': en['providers.removeError'],
+  'providers.changed': en['providers.changed'],
   'providers.failed': en['providers.failed'],
   'drawer.title': '设置',
   'drawer.close': '关闭设置',

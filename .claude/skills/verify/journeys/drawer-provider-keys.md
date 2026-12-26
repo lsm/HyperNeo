@@ -27,3 +27,10 @@ Capture the settings row, list, region, refusal and plain-network warning.
 For slow saves, delay delivery of each accepted create and update reply by
 11 seconds in the browser. Both saves should return to the list with **Ready**.
 Count exactly two checked requests. Keep the daemon probe timeout unchanged.
+
+For a stale Kimi replacement, open an existing China account, select Global
+and hold back `providers.changed` in that tab. Change the model selection in
+the other tab. Submit the replacement in the first. Expect a settings change
+warning and verify that the provider still has China and the new model.
+Close and reopen Settings. Select Global and submit again. Expect Global
+with the same model.
