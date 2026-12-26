@@ -20,9 +20,16 @@ const Result = z.union([
 ]);
 type Fix = z.infer<typeof Position>;
 type Gateway = Database['gateway'];
-type Entry = { position: Fix | null; timestampMs: number; timer: ReturnType<typeof setTimeout> };
+type Entry = {
+  position: Fix | null;
+  timestampMs: number;
+  receivedAt: number;
+  expiresAt: number;
+  timer: ReturnType<typeof setTimeout>;
+};
 const devices = new WeakMap<Gateway, Map<string, Entry>>();
 const lifetime = 5 * 60_000;
+const clockSkew = 60_000;
 
 function share(
   gateway: Gateway,
@@ -34,16 +41,19 @@ function share(
   const now = Date.now();
   if (
     position &&
-    (position.timestampMs > now ||
+    (position.timestampMs > now + clockSkew ||
       position.timestampMs <= now - lifetime ||
       position.timestampMs <= (previous?.timestampMs ?? 0))
   )
     return { accepted: false, reason: 'stale' };
   clearTimeout(previous?.timer);
-  const timestampMs = position?.timestampMs ?? now;
-  const timer = setTimeout(() => current.delete(id), timestampMs + lifetime - now);
+  const timestampMs =
+    position?.timestampMs ??
+    (previous ? previous.timestampMs + Math.max(0, now - previous.receivedAt) : now - clockSkew);
+  const expiresAt = position ? Math.min(now, timestampMs) + lifetime : now + lifetime + clockSkew;
+  const timer = setTimeout(() => current.delete(id), expiresAt - now);
   timer.unref();
-  current.set(id, { position, timestampMs, timer });
+  current.set(id, { position, timestampMs, receivedAt: now, expiresAt, timer });
   devices.set(gateway, current);
   return { accepted: true };
 }
@@ -98,12 +108,12 @@ export async function currentLocation(gateway: Gateway): Promise<string | null> 
     const active = await gateway.call(pairingStateReads, 'isActiveDevice', id);
     if (current.get(id) !== entry) continue;
     const { latitude, longitude, accuracyMeters, timestampMs } = entry.position;
-    if (!active || timestampMs + lifetime <= Date.now()) {
+    if (!active || entry.expiresAt <= Date.now()) {
       clearTimeout(entry.timer);
       current.delete(id);
       continue;
     }
-    return `Private location for this human turn only: latitude ${latitude}, longitude ${longitude}, accuracy ${accuracyMeters} m, captured ${new Date(timestampMs).toISOString()}.`;
+    return `Private location for this human turn only: latitude ${latitude}, longitude ${longitude}, accuracy ${accuracyMeters} m, captured ${new Date(timestampMs).toISOString()}. Respect accuracy. Never save or quote coordinates or pass location to workers, peers or logs.`;
   }
   return null;
 }

@@ -11,7 +11,7 @@ For direct card replies, record clear answers with neo.question.recordReply. But
 
 `<already-said>` shows what the human received. Do not repeat it; reply only with new information or corrections. Their words are in `<human-message>` and quoted cards in `<reference>`. An earlier work_on="false" reply answered the input; work_on="true" only acknowledged it.
 
-For “near me” in text or speech, use only the private location supplied on this human turn. Respect its accuracy. If missing, ask for the area. Never save it, quote coordinates, or pass location to workers, peers, or logs.
+For “near me”, use only this turn’s private location. If absent, ask where.
 
 Coordination questions are yours; answer by message, never human cards.
 
