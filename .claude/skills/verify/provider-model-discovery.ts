@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { getProviderRegistry } from '../../../packages/daemon/src/lib/providers/registry.ts';
 
 const run = resolve(process.argv.at(-1)!);
 const key = 'synthetic-list-key';
@@ -27,8 +28,19 @@ globalThis.fetch = Object.assign(
   async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : String(input);
     if (['127.0.0.1', 'localhost'].includes(new URL(url).hostname)) return loopbackFetch(input, init);
-    if (!url.endsWith('/models')) return new Response('not found', { status: 404 });
     const headers = new Headers(init?.headers);
+    if (url === 'https://api.anthropic.com/v1/models') {
+      switch (headers.get('x-api-key')) {
+        case 'candidate': return Response.json({ data: [{ id: 'example' }] });
+        case 'replacement': return new Response(null, { status: 401 });
+        default: return new Response(null, { status: 503 });
+      }
+    }
+    if (headers.get('authorization') === 'Bearer replacement') {
+      requests.push({ url, keySent: true });
+      return new Response(null, { status: 403 });
+    }
+    if (!url.endsWith('/models')) return new Response('not found', { status: 404 });
     requests.push({ url, keySent: headers.get('authorization') === `Bearer ${key}` });
     return Response.json({ data: [{ id: listedModel }] });
   },
@@ -72,6 +84,12 @@ try {
     });
 
   const results: Record<string, unknown> = {};
+  const claude = [];
+  for (const apiKey of ['candidate', 'replacement', 'unavailable']) {
+    claude.push(await getProviderRegistry().checkKey({ providerId: 'anthropic', apiKey }));
+  }
+  assert.deepEqual(claude, ['accepted', 'refused', 'unknown']);
+  results.anthropic = claude;
   for (const [sortOrder, { providerId, url, model }] of providers.entries()) {
     listedModel = model;
     requests = [];
@@ -96,6 +114,11 @@ try {
     };
     const first = await seen();
     const again = await seen();
+    const verdict = await getProviderRegistry().checkKey({ providerId, apiKey: 'replacement' });
+    assert.equal(verdict, 'refused');
+    assert.equal(requests.length, 1);
+    requests = [];
+    assert.deepEqual(await seen(), again);
     const forced = await seen({ force: true });
     const custom = await seen({ baseUrl: proxy });
     const customAgain = await seen({ baseUrl: proxy });
@@ -106,7 +129,7 @@ try {
     const expected = { models: [model], sent: usesProxy ? [{ url: `${proxy}/models`, keySent: true }] : [] };
     assert.deepEqual(custom, expected);
     assert.deepEqual(customAgain, expected);
-    results[providerId] = { withoutKey, first, again, forced, custom, customAgain };
+    results[providerId] = { withoutKey, first, again, verdict, forced, custom, customAgain };
   }
   writeFileSync(join(run, 'evidence/provider-model-discovery.json'), JSON.stringify(results, null, 2));
   console.log(JSON.stringify({ passed: true, providers: Object.keys(results) }));

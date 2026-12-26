@@ -105,6 +105,11 @@ export async function resolveAvailableQueryProvider(
 }
 
 export class ProviderRegistry {
+  async checkKey(candidate: import('./provider-key-check.ts').KeyCandidate) {
+    const { checkProviderKey } = await import('./provider-key-check.ts');
+    return checkProviderKey(candidate);
+  }
+
   private providers = new Map<ProviderId, Provider>();
   private curatedModels = new Map<ProviderId, CuratedModel[]>();
 
