@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { HandoffReference } from '../lib/handoffs/outbox.ts';
-import { schemaTableExists } from './schema/extensions.ts';
+import { extensionMessageTaskTable } from './schema/extensions.ts';
 import {
   isMessageSearchIndexEligible,
   MESSAGE_SEARCH_TERMINAL_SESSION_TTL_MS,
@@ -47,9 +47,9 @@ interface Row {
   timestamp: string;
   sdk_message: string;
 }
-function workTurnScope(spaceTasks: boolean): string {
-  const taskFilter = spaceTasks
-    ? `AND NOT EXISTS (SELECT 1 FROM space_tasks st WHERE st.id=sdk_messages.task_id
+function workTurnScope(tasks: string | undefined): string {
+  const taskFilter = tasks
+    ? `AND NOT EXISTS (SELECT 1 FROM ${tasks} st WHERE st.id=sdk_messages.task_id
     AND (st.status='archived' OR (st.status IN (${TERMINAL_SPACE_TASK_STATUSES.map((status) => `'${status}'`).join(',')})
       AND COALESCE(st.completed_at,st.updated_at)<?)))`
     : '';
@@ -100,8 +100,8 @@ export function readWorkTurnPage(
     .get(sessionId) as MessageSearchEligibilityRow | undefined;
   if (!session) return readWorkTurns(db, sessionId, around, before, after);
   if (!isMessageSearchIndexEligible(session, now)) return null;
-  const spaceTasks = schemaTableExists(db, 'space_tasks');
-  const scope = workTurnScope(spaceTasks);
+  const tasks = extensionMessageTaskTable(db);
+  const scope = workTurnScope(tasks);
   const select = (
     condition: string,
     args: (number | string)[],
@@ -118,7 +118,7 @@ export function readWorkTurnPage(
       )
       .all(
         sessionId,
-        ...(spaceTasks ? [now - MESSAGE_SEARCH_TERMINAL_SESSION_TTL_MS] : []),
+        ...(tasks ? [now - MESSAGE_SEARCH_TERMINAL_SESSION_TTL_MS] : []),
         window?.afterSeq ?? 0,
         window?.throughSeq ?? Number.MAX_SAFE_INTEGER,
         ...args,

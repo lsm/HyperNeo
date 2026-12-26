@@ -168,7 +168,7 @@ function readVectors(db: BunDatabase, ids: readonly number[]): Array<[number, He
 
 export function vectorWorkChats(
   db: BunDatabase,
-  tables: { sessions: boolean; spaceTasks: boolean },
+  tables: { sessions: boolean; tasks?: string },
   vector: Float32Array,
   model: string,
   limit: number,
@@ -214,7 +214,7 @@ export function rankVectorTurns(
 
 function readVisibleTurns(
   db: BunDatabase,
-  tables: { sessions: boolean; spaceTasks: boolean },
+  tables: { sessions: boolean; tasks?: string },
   turns: readonly { id: number }[]
 ): VectorTurnRow[] {
   const policy = messageSearchPolicy(tables);
@@ -312,7 +312,7 @@ function splitsPair(text: string, at: number): boolean {
 
 function keywordWorkChats(
   db: BunDatabase,
-  tables: { sessions: boolean; spaceTasks: boolean },
+  tables: { sessions: boolean; tasks?: string },
   query: string,
   limit: number,
   kinds: readonly WorkChatKind[]
@@ -421,7 +421,7 @@ function keywordWorkChats(
 
 export function searchWorkChats(
   db: BunDatabase,
-  tables: { sessions: boolean; spaceTasks: boolean },
+  tables: { sessions: boolean; tasks?: string },
   query: string,
   limit: number,
   semantic?: { vector: Float32Array; model: string },

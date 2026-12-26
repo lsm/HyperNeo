@@ -9,19 +9,19 @@ bun run check:space-use
 bun run test:space-use
 ```
 
-The first command must exit zero and print how many files are left that import
-`packages/space` and that name a Space table. The second runs the same CLI in
-disposable Git repositories and checks the table list against the schema that
-only Space creates.
+The first command must exit zero and print zero files that import
+`packages/space` and zero that name a Space table. The second runs the same CLI in
+disposable folders and checks the table list against the schema that only Space
+creates.
 
 For a full-source proof, add a disposable `.ts` file beneath
 `packages/daemon/src` that imports from `../../space/src/` and queries
 `space_tasks`. `bun run check:space-use` must exit one and name the file twice.
-Add the file to `scripts/space-use-baseline.json` and rerun: it must still exit
-one with `may only shrink`. Restore both and rerun for exit zero.
+Delete it and rerun for exit zero.
 
-After moving Space use out of a listed file, run
-`bun run check:space-use --update` and commit the shorter list.
+There is no list of tolerated files. Only `space-module-loader.ts` may import
+Space. A query that needs a Space table takes it from the extension:
+`SchemaExtension` in `packages/daemon/src/storage/schema/extensions.ts`.
 
 Matching is lexical over every file under `packages/daemon/src`. `spaces` counts
 only as a quoted name or after an SQL keyword.

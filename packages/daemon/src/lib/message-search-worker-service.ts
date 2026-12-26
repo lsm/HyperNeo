@@ -1,4 +1,5 @@
 import { runtimeWorkerUrl } from './runtime-worker-url.ts';
+import { extensionWorkerEnv } from './space-module-loader.ts';
 import { generateUUID } from '@hyperneo/shared';
 import type { MessageSearchParams, MessageSearchResponse } from '../storage/message-search.ts';
 
@@ -41,7 +42,8 @@ export class MessageSearchWorkerService {
       ).toString(),
       {
         type: 'module',
-      }
+        env: { ...process.env, ...extensionWorkerEnv() },
+      } as WorkerOptions
     );
 
     return new Promise<MessageSearchResponse>((resolve) => {

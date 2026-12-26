@@ -13,8 +13,6 @@ export interface SessionStatusFacts {
   readonly terminalTask: boolean;
 }
 
-export const TERMINAL_TASK_SESSION_ARCHIVE_STATUSES = ['done', 'cancelled', 'archived'] as const;
-
 export function refuseSessionStatusWrite(
   next: SessionStatus,
   readStatus: SessionStatus | null,

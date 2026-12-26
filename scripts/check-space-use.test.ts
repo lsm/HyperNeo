@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SPACE_SCHEMA } from '../packages/space/src/storage/schema/space-schema';
@@ -13,9 +13,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-const baselinePath = 'scripts/space-use-baseline.json';
 const loader = 'packages/daemon/src/lib/space-module-loader.ts';
-const old = 'packages/daemon/src/old.ts';
 const fresh = 'packages/daemon/src/new.ts';
 const importsSpace = "import type { A } from '../../space/src/a.ts';";
 const namesTable = "db.prepare('SELECT id FROM space_tasks');";
@@ -28,31 +26,18 @@ function fixture() {
     mkdirSync(join(file, '..'), { recursive: true });
     writeFileSync(file, text);
   };
-  const git = (...args: string[]) => {
-    expect(Bun.spawnSync(['git', ...args], { cwd: root }).exitCode).toBe(0);
-  };
-  const list = (imports: string[], tables: string[]) =>
-    put(baselinePath, JSON.stringify({ imports, tables }));
-  git('init', '-q');
-  git('config', 'user.email', 'fixture@example.invalid');
-  git('config', 'user.name', 'Fixture');
-  put(old, `${importsSpace}\n${namesTable}`);
   put(loader, "await import('../../../space/src/daemon-module.ts');");
-  list([old], [old]);
-  git('add', '.');
-  git('commit', '-qm', 'baseline');
-  const run = (...args: string[]) => {
+  const run = () => {
     const result = Bun.spawnSync(
-      [process.execPath, join(import.meta.dir, 'check-space-use.ts'), root, 'HEAD', ...args],
+      [process.execPath, join(import.meta.dir, 'check-space-use.ts'), root],
       { stdout: 'pipe', stderr: 'pipe' }
     );
     return { code: result.exitCode, output: result.stdout.toString() + result.stderr.toString() };
   };
-  const baseline = () => JSON.parse(readFileSync(join(root, baselinePath), 'utf8'));
-  return { put, list, run, baseline };
+  return { put, run };
 }
 
-test('the listed uses and the loader pass', () => {
+test('the loader passes', () => {
   expect(fixture().run().code).toBe(0);
 });
 
@@ -82,23 +67,6 @@ test('the loader may import Space but not name its tables', () => {
   const result = f.run();
   expect(result.output).toContain(`${loader} names a Space table`);
   expect(result.code).toBe(1);
-});
-
-test('a list cannot grow, even with --update', () => {
-  const f = fixture();
-  f.put(fresh, namesTable);
-  f.list([old], [fresh, old]);
-  const result = f.run('--update');
-  expect(result.output).toContain('may only shrink');
-  expect(result.code).toBe(1);
-});
-
-test('a cleaned file must leave the list', () => {
-  const f = fixture();
-  f.put(old, namesTable);
-  expect(f.run().output).toContain(`${old} no longer imports packages/space`);
-  expect(f.run('--update').code).toBe(0);
-  expect(f.baseline()).toEqual({ imports: [], tables: [old] });
 });
 
 test('every table only Space creates is checked for', () => {

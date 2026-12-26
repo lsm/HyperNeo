@@ -99,13 +99,13 @@ export function buildShortSearchPattern(query: string): string | null {
   return `%${literal.replace(/[\\%_]/g, '\\$&')}%`;
 }
 
-export function messageSearchPolicy(tables: { sessions: boolean; spaceTasks: boolean }): {
+export function messageSearchPolicy(tables: { sessions: boolean; tasks?: string }): {
   joins: string;
   where: string;
 } {
   const joins = [
     tables.sessions ? 'LEFT JOIN sessions s ON s.id = msc.session_id' : '',
-    tables.spaceTasks ? 'LEFT JOIN space_tasks st ON st.id = msc.task_id' : '',
+    tables.tasks ? `LEFT JOIN ${tables.tasks} st ON st.id = msc.task_id` : '',
   ].join('\n');
   const sessionPolicy = tables.sessions
     ? `AND COALESCE(s.status, '') != 'archived'
@@ -114,7 +114,7 @@ export function messageSearchPolicy(tables: { sessions: boolean; spaceTasks: boo
 					AND strftime('%s', s.last_active_at) < strftime('%s', 'now', '-30 days')
 				)`
     : '';
-  const taskPolicy = tables.spaceTasks
+  const taskPolicy = tables.tasks
     ? `AND COALESCE(st.status, '') != 'archived'
 				AND NOT (
 					COALESCE(st.status, '') IN ('done', 'cancelled', 'completed')
