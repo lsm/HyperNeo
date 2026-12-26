@@ -660,27 +660,8 @@ export class Database {
   commitTransaction?(): void;
   abortTransaction?(): void;
 
-  async deleteMessagesAfter(sessionId: string, afterTimestamp: number): Promise<number> {
-    return this.writeSDKMessage('deleteMessagesAfter', sessionId, afterTimestamp);
-  }
-
-  async deleteMessagesAtAndAfter(sessionId: string, atTimestamp: number): Promise<number> {
-    return this.writeSDKMessage('deleteMessagesAtAndAfter', sessionId, atTimestamp);
-  }
-
   getUserMessages(sessionId: string): Array<{ uuid: string; timestamp: number; content: string }> {
     return this.sdkMessageRepo.getUserMessages(sessionId);
-  }
-
-  getUserMessageByUuid(
-    sessionId: string,
-    uuid: string
-  ): { uuid: string; timestamp: number; content: string } | undefined {
-    return this.sdkMessageRepo.getUserMessageByUuid(sessionId, uuid);
-  }
-
-  countMessagesAfter(sessionId: string, afterTimestamp: number): number {
-    return this.sdkMessageRepo.countMessagesAfter(sessionId, afterTimestamp);
   }
 
   async saveHyperNeoActionMessage(

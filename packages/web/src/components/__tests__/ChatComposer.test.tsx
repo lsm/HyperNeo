@@ -27,7 +27,6 @@ function baseProps(overrides: Partial<ChatComposerProps> = {}): ChatComposerProp
     features: {
       coordinator: false,
       worktree: false,
-      rewind: false,
       archive: false,
       sessionInfo: false,
     },

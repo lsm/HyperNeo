@@ -51,10 +51,6 @@ interface Writes {
   deletePendingUserMessage(
     ...args: Parameters<SDKMessageRepository['deletePendingUserMessage']>
   ): unknown;
-  deleteMessagesAfter(...args: Parameters<SDKMessageRepository['deleteMessagesAfter']>): unknown;
-  deleteMessagesAtAndAfter(
-    ...args: Parameters<SDKMessageRepository['deleteMessagesAtAndAfter']>
-  ): unknown;
 }
 
 async function writeConversation(writes: Writes): Promise<void> {
@@ -65,8 +61,6 @@ async function writeConversation(writes: Writes): Promise<void> {
   await writes.updateMessageTimestamp(consumed, 5_000);
   const pending = await writes.saveUserMessage(SESSION_ID, userMessage('user-2'), 'enqueued');
   await writes.deletePendingUserMessage(SESSION_ID, pending);
-  await writes.deleteMessagesAfter(SESSION_ID, 4_000);
-  await writes.deleteMessagesAtAndAfter(SESSION_ID, 0);
 }
 
 async function changesThroughProxy(): Promise<TableChange[]> {
@@ -85,10 +79,6 @@ async function changesThroughProxy(): Promise<TableChange[]> {
       repository!.write('updateMessageTimestamp', ...args),
     deletePendingUserMessage: async (...args: Parameters<Writes['deletePendingUserMessage']>) =>
       repository!.write('deletePendingUserMessage', ...args),
-    deleteMessagesAfter: async (...args: Parameters<Writes['deleteMessagesAfter']>) =>
-      repository!.write('deleteMessagesAfter', ...args),
-    deleteMessagesAtAndAfter: async (...args: Parameters<Writes['deleteMessagesAtAndAfter']>) =>
-      repository!.write('deleteMessagesAtAndAfter', ...args),
   };
   const reactiveDb = createReactiveDatabase(facade as never);
   const gateway = new DbGateway(':memory:', db);
@@ -117,10 +107,6 @@ async function changesThroughGateway(): Promise<TableChange[]> {
       gateway.call(sdkMessageWrites, 'updateMessageTimestamp', ...args),
     deletePendingUserMessage: (...args) =>
       gateway.call(sdkMessageWrites, 'deletePendingUserMessage', ...args),
-    deleteMessagesAfter: (...args) =>
-      gateway.call(sdkMessageWrites, 'deleteMessagesAfter', ...args),
-    deleteMessagesAtAndAfter: (...args) =>
-      gateway.call(sdkMessageWrites, 'deleteMessagesAtAndAfter', ...args),
   });
   return changes;
 }

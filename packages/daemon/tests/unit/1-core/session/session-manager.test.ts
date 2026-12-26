@@ -65,10 +65,6 @@ describe('SessionManager', () => {
       getUserMessages: mock(() => []),
       getSDKMessages: mock(() => ({ messages: [], hasMore: false })),
       getSDKMessageCount: mock(() => 0),
-      deleteMessagesAfter: mock(() => 0),
-      deleteMessagesAtAndAfter: mock(() => 0),
-      getUserMessageByUuid: mock(() => undefined),
-      countMessagesAfter: mock(() => 0),
       updateMessage: mock(() => {}),
       saveUserMessage: mock(() => {}),
       getGoalRepo: mock(() => ({
@@ -2149,8 +2145,6 @@ describe('SessionManager', () => {
       expect(freshSession!.getSessionData().sdkSessionId).toBe('sdk-session-123');
       expect(mockDb.createSession).not.toHaveBeenCalled();
       expect(mockDb.deleteSession).not.toHaveBeenCalled();
-      expect(mockDb.deleteMessagesAfter).not.toHaveBeenCalled();
-      expect(mockDb.deleteMessagesAtAndAfter).not.toHaveBeenCalled();
       expect(cleanupSpy).toHaveBeenCalled();
       expect(mockInternalEventBus.publish).toHaveBeenCalledWith('session.errorClear', {
         sessionId: 'test-id',

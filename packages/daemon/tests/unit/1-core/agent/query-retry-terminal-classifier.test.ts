@@ -34,7 +34,6 @@ function signal(overrides: Partial<QueryRetryErrorSignal> = {}): QueryRetryError
     errorName: undefined,
     isStartupTimeout: false,
     isConversationNotFound: false,
-    isMessageNotFound: false,
     isTransientConnectionError: false,
     isRetryableProviderError: false,
     isRateLimit: false,

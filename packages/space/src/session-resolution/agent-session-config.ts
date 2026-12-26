@@ -11,7 +11,6 @@ import {
 import { deriveWorkerDisallowedTools } from '../../../daemon/src/lib/tools/tool-policy.ts';
 
 const LONG_TERM_AGENT_SESSION_FEATURES = {
-  rewind: false,
   worktree: false,
   coordinator: false,
   archive: false,

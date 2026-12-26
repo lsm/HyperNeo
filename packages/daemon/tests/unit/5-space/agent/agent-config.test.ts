@@ -130,7 +130,6 @@ describe('PRESET_AGENT_TOOLS', () => {
 describe('SUB_SESSION_FEATURES', () => {
   it('disables all UI features for sub-session agents', () => {
     expect(SUB_SESSION_FEATURES).toEqual({
-      rewind: false,
       worktree: false,
       coordinator: false,
       archive: false,

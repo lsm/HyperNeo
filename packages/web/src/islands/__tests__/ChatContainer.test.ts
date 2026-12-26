@@ -430,11 +430,6 @@ describe('ChatContainer session-scoped recovery', () => {
     expect(block).toContain('isRecovering');
   });
 
-  it('disables rewind controls while recovering', () => {
-    expect(source).toMatch(/onRewind=\{isRecovering \? undefined : handleRewindClick\}/);
-    expect(source).toMatch(/if \(store\.isRecovering\.value\)[\s\S]*?Please wait/);
-  });
-
   it('hides the active question prompt while recovering', () => {
     expect(source).toMatch(/pendingQuestion=\{isRecovering \? null : pendingQuestion\}/);
   });

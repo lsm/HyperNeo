@@ -80,7 +80,7 @@ describe('admitCreateSessionConfig', () => {
       agents: {
         restricted: { description: 'd', prompt: 'p', disallowedTools: ['Bash'] },
       },
-      features: { rewind: false },
+      features: { worktree: false },
     });
 
     expect(admitted.disallowedTools).toEqual(['Bash', 'Write']);
@@ -93,7 +93,7 @@ describe('admitCreateSessionConfig', () => {
     });
     expect(admitted.agent).toBe('restricted');
     expect(admitted.agents?.restricted?.disallowedTools).toEqual(['Bash']);
-    expect(admitted.features).toEqual({ rewind: false });
+    expect(admitted.features).toEqual({ worktree: false });
   });
 
   it('leaves derived fields to the lifecycle instead of carrying them', () => {
@@ -537,7 +537,7 @@ describe('SessionLifecycle.create', () => {
         allowedTools: ['Bash(git status)'],
         agent: 'scoped',
         agents: { scoped: { description: 'd', prompt: 'p' } },
-        features: { rewind: false, worktree: false },
+        features: { worktree: false },
       },
     });
 
@@ -551,7 +551,7 @@ describe('SessionLifecycle.create', () => {
     expect(stored.allowedTools).toEqual(['Bash(git status)']);
     expect(stored.agent).toBe('scoped');
     expect(stored.agents).toEqual({ scoped: { description: 'd', prompt: 'p' } });
-    expect(stored.features).toEqual({ rewind: false, worktree: false });
+    expect(stored.features).toEqual({ worktree: false });
   });
 
   it('still derives model, sandbox and settingSources rather than carrying them blindly', async () => {

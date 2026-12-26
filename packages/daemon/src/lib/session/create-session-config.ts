@@ -50,7 +50,6 @@ export const CREATE_SESSION_CONFIG_FIELD_POLICY: Record<
   betas: 'carried',
   additionalDirectories: 'carried',
   includePartialMessages: 'carried',
-  enableFileCheckpointing: 'carried',
   queryMode: 'carried',
   chatDisplayMode: 'carried',
   operationTools: 'carried',

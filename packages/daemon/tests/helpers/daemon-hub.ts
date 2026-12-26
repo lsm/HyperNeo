@@ -10,8 +10,6 @@ import type {
   AgentProcessingState,
   ApiConnectionState,
   PendingUserQuestion,
-  RewindMode,
-  RewindResult,
 } from '@hyperneo/shared';
 import type { SDKMessage } from '@hyperneo/shared/sdk';
 import type { Room, RoomGoal, RuntimeState } from '@hyperneo/shared/types/neo';

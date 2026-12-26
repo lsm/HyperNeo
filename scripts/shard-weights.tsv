@@ -6,8 +6,6 @@
 40793	packages/daemon/tests/online/features/auto-title.test.ts
 31201	packages/daemon/tests/online/features/message-delivery-mode-queue.test.ts
 34487	packages/daemon/tests/online/features/message-persistence.test.ts
-95399	packages/daemon/tests/online/rewind/rewind-feature.test.ts
-64039	packages/daemon/tests/online/rewind/selective-rewind.test.ts
 14236	packages/daemon/tests/online/rpc/rpc-agent-handlers.test.ts
 5159	packages/daemon/tests/online/rpc/rpc-draft-handlers.test.ts
 2342	packages/daemon/tests/online/rpc/rpc-interrupt-handlers.test.ts
@@ -16,7 +14,6 @@
 5315	packages/daemon/tests/online/rpc/rpc-model-handlers.test.ts
 3473	packages/daemon/tests/online/rpc/rpc-model-switching.test.ts
 18740	packages/daemon/tests/online/rpc/rpc-remove-output.test.ts
-21854	packages/daemon/tests/online/rpc/rpc-rewind-handlers.test.ts
 28452	packages/daemon/tests/online/rpc/rpc-session-filtering.test.ts
 68159	packages/daemon/tests/online/rpc/rpc-session-handlers-extended.test.ts
 27547	packages/daemon/tests/online/rpc/rpc-session-workflow.test.ts
@@ -94,7 +91,6 @@
 10	packages/daemon/tests/unit/1-core/agent/repeated-tool-error-gates.test.ts
 20	packages/daemon/tests/unit/1-core/agent/repeated-tool-error-guardrail.test.ts
 2316	packages/daemon/tests/unit/1-core/agent/retired-session-provider.test.ts
-53	packages/daemon/tests/unit/1-core/agent/rewind-handler.test.ts
 219	packages/daemon/tests/unit/1-core/agent/runtime-settings-commit-owner.test.ts
 553	packages/daemon/tests/unit/1-core/agent/runtime-settings-commit.test.ts
 47	packages/daemon/tests/unit/1-core/agent/sdk-cli-resolver.test.ts
@@ -450,7 +446,6 @@
 8	packages/daemon/tests/unit/2-handlers/rpc/mcp-handlers.test.ts
 19	packages/daemon/tests/unit/2-handlers/rpc/message-handlers.test.ts
 15	packages/daemon/tests/unit/2-handlers/rpc/question-handlers.test.ts
-19	packages/daemon/tests/unit/2-handlers/rpc/rewind-handlers.test.ts
 17	packages/daemon/tests/unit/2-handlers/rpc/settings-handlers-custom-endpoints.test.ts
 31	packages/daemon/tests/unit/2-handlers/rpc/settings-handlers.test.ts
 288	packages/daemon/tests/unit/2-handlers/rpc/space-mcp-handlers.test.ts

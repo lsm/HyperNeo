@@ -24,10 +24,6 @@ import type {
   Provider,
   QuestionDraftResponse,
   RateLimitHoldReason,
-  RewindMode,
-  RewindPreview,
-  RewindResult,
-  SelectiveRewindResult,
   Session,
   SessionConfig,
   SessionContext,
@@ -311,7 +307,6 @@ import { QueryRunner, type QueryRunnerContext, type TrackedAgentProcess } from '
 import type { ReceivedHumanInputsSource } from './question-input-origin.ts';
 import { RateLimitWatchdog } from './rate-limit-watchdog.ts';
 import { selectStaleSubmittedDeliveries } from './reconciler-sweep.ts';
-import { RewindHandler, type RewindHandlerContext, type RewindPoint } from './rewind-handler.ts';
 import {
   boundedDeliveryGate,
   resultNetworkOutage,
@@ -337,7 +332,6 @@ import {
 
 export class AgentSession
   implements
-    RewindHandlerContext,
     InterruptHandlerContext,
     SDKRuntimeConfigContext,
     QueryModeHandlerContext,
@@ -532,8 +526,6 @@ export class AgentSession
   readonly queryModeHandler: QueryModeHandler;
   private slashCommandManager: SlashCommandManager;
 
-  private rewindHandler: RewindHandler;
-
   private sessionConfigHandler: SessionConfigHandler;
 
   private rateLimitWatchdog: RateLimitWatchdog;
@@ -608,7 +600,6 @@ export class AgentSession
   private forceKillTimers = new Map<number, ReturnType<typeof setTimeout>>();
 
   private _isCleaningUp = false;
-  private pendingResumeSessionAt: string | undefined;
 
   private desktopBudget: DesktopContextBudget = { noticed: false, gated: false };
   private contextBudgetReevaluationQueue: Promise<void> = Promise.resolve();
@@ -762,8 +753,6 @@ export class AgentSession
     this.queryModeHandler = new QueryModeHandler(this);
 
     this.slashCommandManager = new SlashCommandManager(this);
-
-    this.rewindHandler = new RewindHandler(this);
 
     this.sessionConfigHandler = new SessionConfigHandler(this);
 
@@ -2489,40 +2478,6 @@ export class AgentSession
 
   async validateSdkTranscript(): Promise<SDKTranscriptCheck> {
     return await this.lifecycleManager.validateSdkTranscript();
-  }
-
-  getRewindPoints(): RewindPoint[] {
-    return this.rewindHandler.getRewindPoints();
-  }
-
-  previewRewind(checkpointId: string): Promise<RewindPreview> {
-    return this.rewindHandler.previewRewind(checkpointId);
-  }
-
-  executeRewind(checkpointId: string, mode: RewindMode): Promise<RewindResult> {
-    return this.rewindHandler.executeRewind(checkpointId, mode);
-  }
-
-  executeSelectiveRewind(messageIds: string[], mode?: RewindMode): Promise<SelectiveRewindResult> {
-    return this.rewindHandler.executeSelectiveRewind(messageIds, mode);
-  }
-
-  setPendingResumeSessionAt(messageUuid: string): void {
-    this.pendingResumeSessionAt = messageUuid;
-  }
-
-  peekPendingResumeSessionAt(): string | undefined {
-    return this.pendingResumeSessionAt;
-  }
-
-  clearPendingResumeSessionAt(): void {
-    this.pendingResumeSessionAt = undefined;
-  }
-
-  consumePendingResumeSessionAt(): string | undefined {
-    const value = this.pendingResumeSessionAt;
-    this.pendingResumeSessionAt = undefined;
-    return value;
   }
 
   async reevaluateContextBudgetAfterModelSwitch(opts?: {

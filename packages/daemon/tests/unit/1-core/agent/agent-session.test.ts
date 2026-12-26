@@ -10,8 +10,6 @@ import type {
   MessageHub,
   ModelInfo,
   Provider,
-  RewindMode,
-  SelectiveRewindResult,
   Session,
   SessionConfig,
 } from '@hyperneo/shared';
@@ -323,10 +321,6 @@ describe('AgentSession', () => {
         updateSession: mock(() => {}),
         getUserMessages: mock(() => []),
         getSDKMessages: mock(() => ({ messages: [], hasMore: false })),
-        deleteMessagesAfter: mock(() => 0),
-        deleteMessagesAtAndAfter: mock(() => 0),
-        getUserMessageByUuid: mock(() => undefined),
-        countMessagesAfter: mock(() => 0),
         updateMessage: mock(() => {}),
         getSDKMessageCount: mock(() => 0),
         getUserMessagesByStatus: mock(() => ({ messages: [], total: 0 })),
@@ -635,10 +629,6 @@ describe('AgentSession', () => {
         updateSession: mock(() => {}),
         getUserMessages: mock(() => []),
         getSDKMessages: mock(() => ({ messages: [], hasMore: false })),
-        deleteMessagesAfter: mock(() => 0),
-        deleteMessagesAtAndAfter: mock(() => 0),
-        getUserMessageByUuid: mock(() => undefined),
-        countMessagesAfter: mock(() => 0),
         updateMessage: mock(() => {}),
         getSDKMessageCount: mock(() => 0),
         getUserMessagesByStatus: mock(() => ({ messages: [], total: 0 })),
@@ -815,10 +805,6 @@ describe('AgentSession', () => {
         updateSession: mock(() => {}),
         getUserMessages: mock(() => []),
         getSDKMessages: mock(() => ({ messages: [], hasMore: false })),
-        deleteMessagesAfter: mock(() => 0),
-        deleteMessagesAtAndAfter: mock(() => 0),
-        getUserMessageByUuid: mock(() => undefined),
-        countMessagesAfter: mock(() => 0),
         updateMessage: mock(() => {}),
         getSDKMessageCount: mock(() => 0),
         getUserMessagesByStatus: mock(() => ({ messages: [], total: 0 })),
@@ -1105,10 +1091,6 @@ describe('AgentSession', () => {
         updateSession: mock(() => {}),
         getUserMessages: mock(() => []),
         getSDKMessages: mock(() => ({ messages: [], hasMore: false })),
-        deleteMessagesAfter: mock(() => 0),
-        deleteMessagesAtAndAfter: mock(() => 0),
-        getUserMessageByUuid: mock(() => undefined),
-        countMessagesAfter: mock(() => 0),
         updateMessage: mock(() => {}),
         getUserMessagesByStatus: mock(() => ({ messages: [], total: 0 })),
         updateMessageTimestamp: mock(() => {}),
@@ -1180,7 +1162,6 @@ describe('AgentSession', () => {
         getDeliveryContent: mock(() => ({ content: typed, sendStatus: 'enqueued' })),
         hasTerminalResultAfter: mock(() => true),
         hasDeliveryTurnEnd: mock(() => false),
-        clearDeliveryTurnEnd: mock(() => {}),
         getErrorTerminalResultSubtypeAfter: mock(() => null),
         recordDeliveryTurnEnd: mock(() => {}),
         markDeliveryConsumedByUuids: mock(() => []),
@@ -1244,7 +1225,6 @@ describe('AgentSession', () => {
         getDeliveryContent: mock(() => ({ content: 'x', sendStatus: 'consumed' })),
         hasTerminalResultAfter: mock(() => false),
         hasDeliveryTurnEnd: mock(() => false),
-        clearDeliveryTurnEnd: mock(() => {}),
         getErrorTerminalResultSubtypeAfter: mock(() => null),
         recordDeliveryTurnEnd: mock(() => {}),
       }));
@@ -1274,7 +1254,6 @@ describe('AgentSession', () => {
         getDeliveryContent: mock(() => ({ content: 'x', sendStatus: 'consumed' })),
         hasTerminalResultAfter: mock(() => false),
         hasDeliveryTurnEnd: mock(() => false),
-        clearDeliveryTurnEnd: mock(() => {}),
         getErrorTerminalResultSubtypeAfter: mock(() => null),
         recordDeliveryTurnEnd: mock(() => {}),
         markDeliveryRetryableByUuid: retrySpy,
@@ -1312,7 +1291,6 @@ describe('AgentSession', () => {
         getDeliveryContent: mock(() => ({ content: 'x', sendStatus: 'consumed' })),
         hasTerminalResultAfter: mock(() => false),
         hasDeliveryTurnEnd: mock(() => false),
-        clearDeliveryTurnEnd: mock(() => {}),
         getErrorTerminalResultSubtypeAfter: mock(() => null),
         recordDeliveryTurnEnd: mock(() => {}),
         markDeliveryRetryableByUuid: retrySpy,
@@ -1880,7 +1858,6 @@ describe('AgentSession', () => {
         getDeliveryContent: mock(() => ({ content: 'x', sendStatus })),
         hasTerminalResultAfter: mock(() => resultLanded),
         hasDeliveryTurnEnd: mock(() => false),
-        clearDeliveryTurnEnd: mock(() => {}),
         getErrorTerminalResultSubtypeAfter: mock(() => null),
         recordDeliveryTurnEnd: mock(() => {}),
         markDeliveryConsumedByUuids: mock(() => {
@@ -1925,7 +1902,6 @@ describe('AgentSession', () => {
         getDeliveryContent: mock(() => ({ content: 'x', sendStatus })),
         hasTerminalResultAfter: mock(() => resultLanded),
         hasDeliveryTurnEnd: mock(() => false),
-        clearDeliveryTurnEnd: mock(() => {}),
         getErrorTerminalResultSubtypeAfter: mock(() => null),
         recordDeliveryTurnEnd: mock(() => {}),
         markDeliveryConsumedByUuids: mock(() => {
@@ -3032,48 +3008,6 @@ describe('AgentSession', () => {
       expect(updateMetadataSpy).toHaveBeenCalledWith({ title: 'New Title' });
     });
 
-    it('getRewindPoints should delegate to rewindHandler', () => {
-      const mockPoints = [{ id: 'cp1', messageId: 'msg1', timestamp: Date.now() }];
-      const getRewindPointsSpy = mock(() => mockPoints);
-      // biome-ignore lint: test mock access
-      (agentSession as unknown as Record<string, unknown>).rewindHandler = {
-        getRewindPoints: getRewindPointsSpy,
-      };
-
-      const result = agentSession.getRewindPoints();
-
-      expect(getRewindPointsSpy).toHaveBeenCalled();
-      expect(result).toEqual(mockPoints);
-    });
-
-    it('previewRewind should delegate to rewindHandler', async () => {
-      const mockPreview = { messagesToDelete: [], filesToRevert: [] };
-      const previewRewindSpy = mock(async () => mockPreview);
-      // biome-ignore lint: test mock access
-      (agentSession as unknown as Record<string, unknown>).rewindHandler = {
-        previewRewind: previewRewindSpy,
-      };
-
-      const result = await agentSession.previewRewind('cp-123');
-
-      expect(previewRewindSpy).toHaveBeenCalledWith('cp-123');
-      expect(result).toEqual(mockPreview);
-    });
-
-    it('executeRewind should delegate to rewindHandler', async () => {
-      const mockResult = { success: true, messagesDeleted: 5, filesReverted: [] };
-      const executeRewindSpy = mock(async () => mockResult);
-      // biome-ignore lint: test mock access
-      (agentSession as unknown as Record<string, unknown>).rewindHandler = {
-        executeRewind: executeRewindSpy,
-      };
-
-      const result = await agentSession.executeRewind('cp-456', 'conversation');
-
-      expect(executeRewindSpy).toHaveBeenCalledWith('cp-456', 'conversation');
-      expect(result).toEqual(mockResult);
-    });
-
     it('setMaxThinkingTokens should delegate to sdkRuntimeConfig', async () => {
       const mockResult = { success: true };
       const setMaxThinkingTokensSpy = mock(async () => mockResult);
@@ -3226,141 +3160,6 @@ describe('AgentSession', () => {
 
       agentSession.setCleaningUp(false);
       expect(agentSession.isCleaningUp()).toBe(false);
-    });
-  });
-
-  describe('executeSelectiveRewind', () => {
-    let mockSession: Session;
-    let mockDb: Database;
-    let mockMessageHub: MessageHub;
-    let mockInternalEventBus: InternalEventBus<any>;
-    let mockGetApiKey: () => Promise<string | null>;
-    let agentSession: AgentSession;
-
-    beforeEach(() => {
-      mockSession = {
-        id: 'test-session-id',
-        title: 'Test Session',
-        workspacePath: '/test/workspace',
-        createdAt: new Date().toISOString(),
-        lastActiveAt: new Date().toISOString(),
-        status: 'active',
-        config: {
-          model: 'claude-sonnet-4-20250514',
-          maxTokens: 8192,
-          temperature: 1.0,
-        },
-        metadata: {
-          messageCount: 0,
-          totalTokens: 0,
-          inputTokens: 0,
-          outputTokens: 0,
-          totalCost: 0,
-          toolCallCount: 0,
-        },
-      } as Session;
-
-      mockDb = {
-        writeSDKMessage: writeThroughRepo,
-        getSession: mock(() => mockSession),
-        updateSession: mock(() => {}),
-        getUserMessages: mock(() => []),
-        getSDKMessages: mock(() => ({ messages: [], hasMore: false })),
-        deleteMessagesAfter: mock(() => 0),
-        deleteMessagesAtAndAfter: mock(() => 0),
-        getUserMessageByUuid: mock(() => undefined),
-        countMessagesAfter: mock(() => 0),
-        updateMessage: mock(() => {}),
-        getUserMessagesByStatus: mock(() => ({ messages: [], total: 0 })),
-      } as unknown as Database;
-
-      mockMessageHub = {
-        sendMessage: mock(() => {}),
-      } as unknown as MessageHub;
-
-      mockInternalEventBus = {
-        publish: mock(async () => {}),
-        publishAsync: mock(() => {}),
-        subscribe: mock((_: string, __: Function, ___: object) => () => {}),
-      } as unknown as InternalEventBus<any>;
-
-      mockGetApiKey = mock(async () => 'test-api-key');
-
-      agentSession = new AgentSession(
-        mockSession,
-        mockDb,
-        mockMessageHub,
-        mockInternalEventBus,
-        mockGetApiKey
-      );
-    });
-
-    it('should delegate to rewindHandler.executeSelectiveRewind with messageIds and mode', async () => {
-      const messageIds = ['msg-1', 'msg-2'];
-      const mode: RewindMode = 'both';
-      const expectedResult: SelectiveRewindResult = {
-        success: true,
-        messagesDeleted: 2,
-        filesReverted: ['file1.ts', 'file2.ts'],
-        rewindCase: 'sdk-native',
-      };
-
-      const executeSelectiveRewindSpy = mock(() => Promise.resolve(expectedResult));
-      // biome-ignore lint: test mock access
-      (agentSession as unknown as Record<string, unknown>).rewindHandler = {
-        executeSelectiveRewind: executeSelectiveRewindSpy,
-      };
-
-      const result = await agentSession.executeSelectiveRewind(messageIds, mode);
-
-      expect(executeSelectiveRewindSpy).toHaveBeenCalledTimes(1);
-      expect(executeSelectiveRewindSpy).toHaveBeenCalledWith(messageIds, mode);
-      expect(result).toEqual(expectedResult);
-    });
-
-    it('should delegate to rewindHandler.executeSelectiveRewind without mode parameter', async () => {
-      const messageIds = ['msg-1', 'msg-2'];
-      const expectedResult: SelectiveRewindResult = {
-        success: true,
-        messagesDeleted: 2,
-        filesReverted: ['file1.ts'],
-        rewindCase: 'diff-based',
-      };
-
-      const executeSelectiveRewindSpy = mock(() => Promise.resolve(expectedResult));
-      // biome-ignore lint: test mock access
-      (agentSession as unknown as Record<string, unknown>).rewindHandler = {
-        executeSelectiveRewind: executeSelectiveRewindSpy,
-      };
-
-      const result = await agentSession.executeSelectiveRewind(messageIds);
-
-      expect(executeSelectiveRewindSpy).toHaveBeenCalledTimes(1);
-      expect(executeSelectiveRewindSpy).toHaveBeenCalledWith(messageIds, undefined);
-      expect(result).toEqual(expectedResult);
-    });
-
-    it('should handle different rewind modes', async () => {
-      const messageIds = ['msg-1'];
-      const modes: RewindMode[] = ['files', 'conversation', 'both'];
-
-      for (const mode of modes) {
-        const expectedResult: SelectiveRewindResult = {
-          success: true,
-          messagesDeleted: 1,
-          filesReverted: [],
-        };
-
-        const executeSelectiveRewindSpy = mock(() => Promise.resolve(expectedResult));
-        // biome-ignore lint: test mock access
-        (agentSession as unknown as Record<string, unknown>).rewindHandler = {
-          executeSelectiveRewind: executeSelectiveRewindSpy,
-        };
-
-        await agentSession.executeSelectiveRewind(messageIds, mode);
-
-        expect(executeSelectiveRewindSpy).toHaveBeenCalledWith(messageIds, mode);
-      }
     });
   });
 
@@ -5937,10 +5736,6 @@ describe('AgentSession', () => {
         getUserMessages: mock(() => []),
         getUserMessagesByStatus: mock(() => ({ messages: [], total: 0 })),
         getSDKMessages: mock(() => ({ messages: [], hasMore: false })),
-        deleteMessagesAfter: mock(() => 0),
-        deleteMessagesAtAndAfter: mock(() => 0),
-        getUserMessageByUuid: mock(() => undefined),
-        countMessagesAfter: mock(() => 0),
         updateMessage: mock(() => {}),
       } as unknown as Database;
 
@@ -5991,10 +5786,6 @@ describe('AgentSession', () => {
         getUserMessages: mock(() => []),
         getUserMessagesByStatus: mock(() => ({ messages: [], total: 0 })),
         getSDKMessages: mock(() => ({ messages: [], hasMore: false })),
-        deleteMessagesAfter: mock(() => 0),
-        deleteMessagesAtAndAfter: mock(() => 0),
-        getUserMessageByUuid: mock(() => undefined),
-        countMessagesAfter: mock(() => 0),
         updateMessage: mock(() => {}),
       } as unknown as Database;
 

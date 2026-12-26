@@ -114,7 +114,6 @@ per-method breakdown follows the table. Every other namespace takes one verdict.
 | `providers` | 8 | Stays outside | Provider rows plus keychain writes, OAuth token storage and live provider probes. |
 | `auth` | 6 | Stays outside | OAuth login, callback submission, refresh and logout against the keychain. |
 | `customEndpoints` | 5 | Stays outside | Global settings-file writes plus outbound model-list fetches carrying the caller's API key. |
-| `rewind` | 4 | Stays outside | Checkpoint preview and revert over an in-process session's ledger and its worktree files — a human undo affordance on a session someone is watching. |
 | `git` | 3 | Stays outside | Branch, status and diff reads for the UI's diff viewer; an agent already sits in the worktree with its own tools. (Contrast `spaceWorkflowRun`, where the caller is outside the worktree being read.) |
 | `state` | 3 | Stays outside | Transport, not capability. `state.global.snapshot`, `state.session` and `state.sdkMessages` are the request half of a push channel: `StateChannel` (`packages/web/src/lib/state-channel.ts:32`) fetches a baseline over `hub.request` and then takes deltas over `hub.onEvent` on the same channel name. Every payload they return is already reachable through `session.get`, `session.list` and `session.messages.list`. |
 | `question` | 3 | Stays outside | Resolves a live session's pending `AskUser` tool-use id — the human half of a human-in-the-loop prompt. Agent-to-agent answering goes through task messaging instead. |
@@ -232,8 +231,6 @@ Four calls could reasonably go the other way, and would change the denominator b
 - **`question` (3)** — called stays-outside. A supervising agent answering a worker's
   question is a coherent autonomy feature; the handler is simply bound to a live session's
   tool-use id right now.
-- **`rewind` (4)** — called stays-outside for the same reason, and would move if rewinding a
-  stuck worker ever becomes a supervisor's job.
 
 ## References
 

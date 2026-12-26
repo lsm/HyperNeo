@@ -59,10 +59,6 @@ function createAgentSession(
     getUserMessagesByStatus: mock(() => ({ messages: [], total: 0 })),
     getSDKMessages: mock(() => ({ messages: [], hasMore: false })),
     saveSDKMessage: mock(() => true),
-    deleteMessagesAfter: mock(() => 0),
-    deleteMessagesAtAndAfter: mock(() => 0),
-    getUserMessageByUuid: mock(() => undefined),
-    countMessagesAfter: mock(() => 0),
     updateMessage: mock(() => {}),
     getSDKMessageCount: mock(() => 0),
     getConsumedUserMessagesAfterLatestInit: mock(() => []),
@@ -761,20 +757,17 @@ describe('AgentSession.clearConversationContext', () => {
     );
   });
 
-  it('keeps the NeoKai session id stable and preserves message history', async () => {
+  it('keeps the NeoKai session id stable', async () => {
     const originalId = 'stable-neokai-session';
     const session = createAgentSession({
       id: originalId,
       sdkSessionId: 'sdk-1',
     } as Partial<Session>);
     stubClearExternals(session);
-    const db = session.db as unknown as Record<string, ReturnType<typeof mock>>;
 
     await session.clearConversationContext();
 
     expect(session.session.id).toBe(originalId);
-    expect(db.deleteMessagesAfter).not.toHaveBeenCalled();
-    expect(db.deleteMessagesAtAndAfter).not.toHaveBeenCalled();
   });
 
   it('holds the context-clear boundary through unconfirmed-clear recovery', async () => {

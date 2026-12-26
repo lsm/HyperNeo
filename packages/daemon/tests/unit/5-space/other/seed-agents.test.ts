@@ -72,7 +72,6 @@ describe('PRESET_AGENT_TOOLS export', () => {
 describe('SUB_SESSION_FEATURES export', () => {
   it('has exactly the expected feature flags', () => {
     expect(SUB_SESSION_FEATURES).toEqual({
-      rewind: false,
       worktree: false,
       coordinator: false,
       archive: false,

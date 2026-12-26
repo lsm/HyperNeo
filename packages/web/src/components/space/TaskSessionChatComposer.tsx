@@ -188,7 +188,6 @@ export function TaskSessionChatComposer({
         features={{
           coordinator: false,
           worktree: false,
-          rewind: false,
           archive: false,
           sessionInfo: false,
         }}

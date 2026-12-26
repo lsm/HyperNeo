@@ -46,7 +46,6 @@ type DeliveryTranscriptEvent =
   | { op: 'db:markRetryable'; sessionId: string; uuid: string; dbId: string | null }
   | { op: 'db:markFailed'; sessionId: string; uuid: string; dbId: string | null }
   | { op: 'db:recordTurnEnd'; sessionId: string; uuid: string }
-  | { op: 'db:clearTurnEnd'; sessionId: string; uuid: string }
   | { op: 'job:requeue'; jobId: string; runAt: number; claimToken: string | null }
   | { op: 'job:requeueParked'; jobId: string; runAt: number; claimToken: string | null }
   | { op: 'job:isClaimCurrent'; jobId: string; result: boolean; claimToken: string | null }
@@ -123,7 +122,6 @@ function instrumentDeliveryTranscript(
     markDeliveryRetryableByUuid: sdkRepo.markDeliveryRetryableByUuid.bind(sdkRepo),
     markDeliveryFailedByUuid: sdkRepo.markDeliveryFailedByUuid.bind(sdkRepo),
     recordDeliveryTurnEnd: sdkRepo.recordDeliveryTurnEnd.bind(sdkRepo),
-    clearDeliveryTurnEnd: sdkRepo.clearDeliveryTurnEnd.bind(sdkRepo),
   };
 
   sdkRepo.markDeliveryConsumedByUuid = (sessionId: string, uuid: string): string | null => {
@@ -158,10 +156,6 @@ function instrumentDeliveryTranscript(
   ): void => {
     sdkOriginals.recordDeliveryTurnEnd(sessionId, messageUuid, endedAt);
     transcript.push({ op: 'db:recordTurnEnd', sessionId, uuid: messageUuid });
-  };
-  sdkRepo.clearDeliveryTurnEnd = (sessionId: string, messageUuid: string): void => {
-    sdkOriginals.clearDeliveryTurnEnd(sessionId, messageUuid);
-    transcript.push({ op: 'db:clearTurnEnd', sessionId, uuid: messageUuid });
   };
 
   const originalWrite = db.writeSDKMessage.bind(db);
@@ -312,7 +306,6 @@ function instrumentDeliveryTranscript(
       sdkRepo.markDeliveryRetryableByUuid = sdkOriginals.markDeliveryRetryableByUuid;
       sdkRepo.markDeliveryFailedByUuid = sdkOriginals.markDeliveryFailedByUuid;
       sdkRepo.recordDeliveryTurnEnd = sdkOriginals.recordDeliveryTurnEnd;
-      sdkRepo.clearDeliveryTurnEnd = sdkOriginals.clearDeliveryTurnEnd;
       db.writeSDKMessage = originalWrite;
       db.updateMessageStatus = dbOriginals.updateMessageStatus;
       db.updateMessageTimestamp = dbOriginals.updateMessageTimestamp;

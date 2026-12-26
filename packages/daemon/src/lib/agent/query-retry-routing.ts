@@ -46,7 +46,6 @@ export interface QueryRetryErrorSignal {
   errorName: string | undefined;
   isStartupTimeout: boolean;
   isConversationNotFound: boolean;
-  isMessageNotFound: boolean;
   isTransientConnectionError: boolean;
   isStreamStall?: boolean;
   isRetryableProviderError: boolean;
@@ -58,7 +57,6 @@ export interface QueryRetryErrorSignal {
 
 export type QueryRetryRoute =
   | { action: 'startup_timeout_retry'; redeliver: 'consumed' | 'queue' }
-  | { action: 'message_not_found_retry' }
   | { action: 'transient_retry' }
   | { action: 'claude_auth_retry' }
   | { action: 'stream_stall_retry' }
@@ -179,7 +177,6 @@ export function resolveTerminalMessageHint(
   if (signal.isStartupTimeout) return 'startup_timeout';
   if (signal.isStreamStall) return 'stream_stall';
   if (signal.isConversationNotFound) return 'conversation_not_found';
-  if (signal.isMessageNotFound) return 'message_not_found';
   if (env.attempt >= env.maxProviderRetries && signal.isRetryableProviderError)
     return 'provider_exhausted';
   if (signal.isTransientConnectionError && env.attempt > 0) return 'transient_exhausted';
@@ -210,8 +207,6 @@ export function classifyQueryRetryRoute(input: QueryRetryRouteInput): QueryRetry
           category: ErrorCategory.AUTHENTICATION,
           messageHint: 'claude_login_failed',
         };
-  if (errorSignal.isMessageNotFound && env.attempt === 0)
-    return { action: 'message_not_found_retry' };
   if (
     errorSignal.isNetworkUnreachable &&
     !isQueryInterrupted(errorSignal, env.lifecycle) &&
@@ -479,7 +474,6 @@ function resolveFinalizer(
       };
     case 'startup_timeout_retry':
     case 'turn_ended_redeliver':
-    case 'message_not_found_retry':
     case 'transient_retry':
     case 'claude_auth_retry':
     case 'stream_stall_retry':

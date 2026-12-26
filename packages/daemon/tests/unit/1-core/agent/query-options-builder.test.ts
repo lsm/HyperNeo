@@ -2041,49 +2041,15 @@ describe('QueryOptionsBuilder', () => {
       expect(result.resume).toBe('sdk-session-123');
     });
 
-    it('should add pending one-shot resumeSessionAt via peek (not consume)', async () => {
-      mockSession.sdkSessionId = 'sdk-session-valid';
-      const peekPendingResumeSessionAt = mock(() => 'resumable-message-uuid');
-      builder = new QueryOptionsBuilder({
-        ...mockContext,
-        peekPendingResumeSessionAt,
-      });
-
-      const options = await builder.build();
-      const result = builder.addSessionStateOptions(options);
-
-      expect(result.resume).toBe('sdk-session-valid');
-      expect(result.resumeSessionAt).toBe('resumable-message-uuid');
-      expect(peekPendingResumeSessionAt).toHaveBeenCalledTimes(1);
-      expect(updateSessionSpy).not.toHaveBeenCalled();
-    });
-
-    it('should not read persisted metadata resumeSessionAt', async () => {
-      mockSession.sdkSessionId = 'sdk-session-valid';
-      (mockSession.metadata as Record<string, unknown>).resumeSessionAt = 'stale-persisted-uuid';
-
-      const options = await builder.build();
-      const result = builder.addSessionStateOptions(options);
-
-      expect(result.resume).toBe('sdk-session-valid');
-      expect(result.resumeSessionAt).toBeUndefined();
-      expect(updateSessionSpy).not.toHaveBeenCalled();
-    });
-
-    it('should not carry compact summaries while building resume options', async () => {
+    it('should resume without carrying compact summaries', async () => {
       mockSession.sdkSessionId = 'sdk-session-valid';
       mockSession.sdkOriginPath = mockSession.workspacePath;
-      const peekPendingResumeSessionAt = mock(() => undefined);
-      builder = new QueryOptionsBuilder({
-        ...mockContext,
-        peekPendingResumeSessionAt,
-      });
+      builder = new QueryOptionsBuilder(mockContext);
 
       const options = await builder.build();
       const result = builder.addSessionStateOptions(options);
 
       expect(result.resume).toBe('sdk-session-valid');
-      expect(result.resumeSessionAt).toBeUndefined();
       expect(updateSessionSpy).not.toHaveBeenCalled();
     });
 
@@ -4329,31 +4295,6 @@ describe('QueryOptionsBuilder', () => {
           'TaskStop',
         ]);
       });
-    });
-  });
-
-  describe('file checkpointing configuration', () => {
-    it('should enable file checkpointing by default', async () => {
-      const options = await builder.build();
-      expect(options.enableFileCheckpointing).toBe(true);
-    });
-
-    it('should enable file checkpointing when explicitly set to true', async () => {
-      mockSession.config.enableFileCheckpointing = true;
-      const options = await builder.build();
-      expect(options.enableFileCheckpointing).toBe(true);
-    });
-
-    it('should disable file checkpointing when explicitly set to false', async () => {
-      mockSession.config.enableFileCheckpointing = false;
-      const options = await builder.build();
-      expect(options.enableFileCheckpointing).toBe(false);
-    });
-
-    it('should include enableFileCheckpointing in debug logging', async () => {
-      mockSession.config.enableFileCheckpointing = true;
-      const options = await builder.build();
-      expect('enableFileCheckpointing' in options).toBe(true);
     });
   });
 

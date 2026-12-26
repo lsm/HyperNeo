@@ -428,8 +428,6 @@ export interface QueryRunnerContext {
 
   onMissingMemberSpaceMcpServers?: (sessionId: string, missing: string[]) => Promise<void>;
 
-  consumePendingResumeSessionAt?(): string | undefined;
-
   onRateLimitExhausted?: (
     errorMessage: string,
     lastUserMessage: { uuid: string; content: string | MessageContent[] } | null,
@@ -1720,7 +1718,6 @@ export class QueryRunner {
         }
 
         if (this.ctx.getQueryGeneration() === queryGeneration) {
-          this.ctx.consumePendingResumeSessionAt?.();
           messageQueue.stop();
         }
       } finally {
@@ -1794,7 +1791,6 @@ export class QueryRunner {
         cancelled || this.ctx.queryAbortController?.signal.aborted === true;
       const isStartupTimeout = errorMessage.includes('SDK startup timeout');
       const isConversationNotFound = errorMessage.includes('No conversation found');
-      const isMessageNotFound = errorMessage.includes('No message found');
 
       const maxProviderRetries = getMaxProviderRetries();
 
@@ -1811,7 +1807,6 @@ export class QueryRunner {
         errorName: error instanceof Error ? error.name : undefined,
         isStartupTimeout,
         isConversationNotFound,
-        isMessageNotFound,
         isTransientConnectionError,
         isStreamStall,
         isRetryableProviderError: isRetryableProviderError(errorMessage),
@@ -1918,12 +1913,6 @@ export class QueryRunner {
             'Not clearing sdkSessionId — let the user choose via sdkResumeChoice prompt.'
         );
       }
-      if (isMessageNotFound) {
-        logger.warn(
-          'No message found for one-shot resumeSessionAt; retrying without resumeSessionAt while preserving sdkSessionId.'
-        );
-      }
-
       if (
         isStartupTimeout &&
         retryAttempt === 0 &&
@@ -2026,26 +2015,6 @@ export class QueryRunner {
               : `⚠️ The model sent nothing for ${Math.round((lastStall?.silentMs ?? silenceThresholdMs) / 1000)} s. Retrying…`,
           guardAfterExit: true,
           restartQueue: true,
-        });
-      }
-
-      if (routeDecision.route.action === 'message_not_found_retry') {
-        this.ctx.consumePendingResumeSessionAt?.();
-        logger.warn('Auto-retrying query without one-shot resumeSessionAt.');
-        return await this.runRetryTeardown(queryGeneration, attemptToken, {
-          nextAttempt: 1,
-          recoveryState,
-          resetStartupState: true,
-          idleFirst: true,
-          routeGuard: {
-            expectedAction: 'message_not_found_retry',
-            retrySignal,
-            retryEnv,
-            queueRunningAtEntry,
-            abandonLabel: 'Message-not-found retry',
-          },
-          terminateProcesses: true,
-          guardAfterExit: true,
         });
       }
 
@@ -2939,14 +2908,6 @@ export class QueryRunner {
         `workspace path change, or if the ~/.claude/projects/ directory was cleaned up. ` +
         `Your message history in HyperNeo is preserved; only the AI context window is reset. ` +
         `Please resend your message — you will be asked to choose whether to start a fresh session or keep the existing context.`
-      );
-    }
-    if (messageHint === 'message_not_found') {
-      return (
-        `The AI session could not resume from the previous rewind point ` +
-        `(workspace: ${session.workspacePath ?? 'unbound'}). The Claude SDK transcript no longer ` +
-        `contains that message UUID, likely after SDK compaction. Your message history in HyperNeo ` +
-        `is preserved; only the AI context window is reset. Please resend your message.`
       );
     }
     if (messageHint === 'provider_exhausted') {

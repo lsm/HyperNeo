@@ -1,6 +1,5 @@
 import { generateUUID } from '@hyperneo/shared';
 import type {
-  RewindFilesResult,
   SDKControlGetContextUsageResponse,
   SDKMessage,
   SDKUserMessage,
@@ -394,10 +393,6 @@ export class OxapQuery implements QueryLike {
 
   async getContextUsage(): Promise<SDKControlGetContextUsageResponse> {
     return oxapContextUsage(await this.hub.state?.(this.sessionId));
-  }
-
-  rewindFiles(): Promise<RewindFilesResult> {
-    return Promise.resolve({ canRewind: false, error: 'OAP sessions do not support file rewind.' });
   }
 
   private cancelActive(): Promise<void> {

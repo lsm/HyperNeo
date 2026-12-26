@@ -22,14 +22,11 @@ const SDK_MESSAGE_WRITE_METHODS = [
   'updateMessageTimestamp',
   'transitionMessageSendStatus',
   'deletePendingUserMessage',
-  'deleteMessagesAfter',
-  'deleteMessagesAtAndAfter',
   'recomputeVisibleMessageCount',
   'normalizeDeliveryMessageForMailbox',
   'markResultRecoveryIntercepted',
   'markResultInternalCompactionTurn',
   'recordDeliveryTurnEnd',
-  'clearDeliveryTurnEnd',
   'markDeliveryFailedByUuid',
   'markDeliveryFailedByUuidInclusive',
   'markDeliveryConsumedByUuid',
@@ -71,8 +68,6 @@ const ANNOUNCED_SCOPES: Partial<
   updateMessageStatus: (db, args) => messageIdsScope(scopeDatabase(db), args[0]),
   updateMessageTimestamp: (db, args) => messageIdScope(scopeDatabase(db), args[0]),
   deletePendingUserMessage: (_db, args) => ({ sessionId: args[0] as string }),
-  deleteMessagesAfter: (_db, args) => ({ sessionId: args[0] as string }),
-  deleteMessagesAtAndAfter: (_db, args) => ({ sessionId: args[0] as string }),
 };
 
 export function sdkMessageChanges(

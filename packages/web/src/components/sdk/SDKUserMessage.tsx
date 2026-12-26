@@ -11,7 +11,6 @@ import { copyToClipboard } from '../../lib/utils.ts';
 import { Dropdown } from '../ui/Dropdown.tsx';
 import { DeliveryStateBadge } from '../ui/DeliveryStateBadge.tsx';
 import { IconButton } from '../ui/IconButton.tsx';
-import { Spinner } from '../ui/Spinner.tsx';
 import { Tooltip } from '../ui/Tooltip.tsx';
 import { ErrorOutput, hasErrorOutput } from './ErrorOutput.tsx';
 import { MentionToken, parseTextWithReferences } from './MentionToken.tsx';
@@ -186,8 +185,6 @@ interface Props {
   sessionInfo?: SystemInitMessage;
   isReplay?: boolean;
   sessionId?: string;
-  onRewind?: (uuid: string) => void;
-  rewindingMessageUuid?: string | null;
   showToolResultMessages?: boolean;
   disableDeliveryRetry?: boolean;
 }
@@ -199,8 +196,6 @@ export function SDKUserMessage({
   sessionInfo,
   isReplay,
   sessionId,
-  onRewind,
-  rewindingMessageUuid,
   showToolResultMessages = false,
   disableDeliveryRetry = false,
 }: Props) {
@@ -445,28 +440,6 @@ export function SDKUserMessage({
           deliveryRetry={message.deliveryRetry}
         />
       )}
-
-      {!isReplay &&
-        onRewind &&
-        sessionId &&
-        message.uuid &&
-        isDeliveryTerminal(message.deliveryStatus) &&
-        (rewindingMessageUuid === message.uuid ? (
-          <Spinner size="sm" color="border-warning" />
-        ) : (
-          <Tooltip content="Rewind to this message" position="left">
-            <IconButton size="md" onClick={() => onRewind(message.uuid!)} title="Rewind to here">
-              <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"
-                />
-              </svg>
-            </IconButton>
-          </Tooltip>
-        ))}
 
       {sessionInfo && !awaitingDelivery && (
         <Dropdown

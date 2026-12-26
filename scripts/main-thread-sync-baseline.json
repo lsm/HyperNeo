@@ -11,9 +11,6 @@
   "packages/daemon/src/lib/agent/npm-package-download.ts": {
     "io": 6
   },
-  "packages/daemon/src/lib/agent/rewind-handler.ts": {
-    "io": 3
-  },
   "packages/daemon/src/lib/agent/sdk-cli-resolver.ts": {
     "io": 26
   },
@@ -552,7 +549,7 @@
     "db": 6
   },
   "packages/daemon/src/storage/repositories/sdk-message-repository.ts": {
-    "db": 205
+    "db": 193
   },
   "packages/daemon/src/storage/repositories/sdk-message-status-plan.ts": {
     "db": 15
@@ -583,9 +580,6 @@
   },
   "packages/daemon/src/storage/repositories/skill-repository.ts": {
     "db": 8
-  },
-  "packages/space/src/storage/space-workflow-definition-version-repository.ts": {
-    "db": 4
   },
   "packages/daemon/src/storage/repositories/tool-default-transition.ts": {
     "db": 2
@@ -794,6 +788,9 @@
   },
   "packages/space/src/storage/space-task-repository.ts": {
     "db": 126
+  },
+  "packages/space/src/storage/space-workflow-definition-version-repository.ts": {
+    "db": 4
   },
   "packages/space/src/storage/space-workflow-event-subscription-repository.ts": {
     "db": 14
