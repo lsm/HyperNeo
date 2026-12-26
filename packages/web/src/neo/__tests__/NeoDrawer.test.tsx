@@ -4,17 +4,35 @@ import { NeoDrawer } from '../NeoDrawer.tsx';
 import { palette, setPalette, setTheme, themeSetting, resolveTheme } from '../../lib/theme.ts';
 import { applyLanguage, locale } from '../../lib/i18n/index.ts';
 
-const { invoke, hub } = vi.hoisted(() => ({ invoke: vi.fn(), hub: {} }));
+const { invoke, hub, getKeyConnection, listProviders, listProviderAuthStatus, deleteProvider } =
+  vi.hoisted(() => ({
+    invoke: vi.fn(),
+    hub: { onEvent: vi.fn(), request: vi.fn() },
+    getKeyConnection: vi.fn(),
+    listProviders: vi.fn(),
+    listProviderAuthStatus: vi.fn(),
+    deleteProvider: vi.fn(),
+  }));
 vi.mock('../../lib/connection-manager.ts', () => ({
   connectionManager: {
     getHubIfConnected: () => hub,
+    getKeyConnection,
   },
 }));
 vi.mock('../../lib/operations.ts', () => ({ invokeOperation: invoke }));
 vi.mock('../../components/DesktopControl.tsx', () => ({ DesktopControl: () => null }));
 const updateGlobalSettings = vi.hoisted(() => vi.fn());
-vi.mock('../../lib/api-helpers.ts', () => ({ updateGlobalSettings }));
+vi.mock('../../lib/api-helpers.ts', () => ({
+  updateGlobalSettings,
+  listProviders,
+  listProviderAuthStatus,
+  deleteProvider,
+}));
 beforeEach(() => {
+  hub.onEvent.mockReturnValue(() => {});
+  listProviders.mockResolvedValue({ providers: [] });
+  listProviderAuthStatus.mockResolvedValue({ providers: [] });
+  getKeyConnection.mockReturnValue({ hub, signal: new AbortController().signal });
   setTheme('system');
   locale.value = 'en';
 });
@@ -359,5 +377,127 @@ describe('NeoDrawer', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('Settings → Devices');
     expect(screen.queryByRole('textbox')).toBeNull();
     expect(screen.queryByText('Demo data (offline)')).toBeNull();
+  });
+});
+
+describe('NeoDrawer provider settings', () => {
+  const open = async () => {
+    invoke.mockResolvedValue({ ok: true, pending: [] });
+    const view = drawer();
+    fireEvent.click(await screen.findByText('AI providers'));
+    await screen.findByText('Add a provider');
+    return view;
+  };
+  const submit = () => {
+    fireEvent.input(screen.getByLabelText('API key'), { target: { value: '  candidate  ' } });
+    fireEvent.submit(screen.getByText('Save and check').closest('form')!);
+  };
+  const kimi = {
+    id: 'record',
+    providerId: 'kimi',
+    displayName: 'Kimi',
+    state: 'ready',
+    authType: 'api_key',
+    configJson: '{"region":"global","models":[]}',
+  };
+  it('lists all key choices and updates the summary from provider events', async () => {
+    await open();
+    expect(screen.getAllByText(/API key/)).toHaveLength(9);
+    expect(screen.queryByText('Ollama')).toBeNull();
+    expect(hub.onEvent).toHaveBeenCalledWith('providers.changed', expect.any(Function));
+    listProviders.mockResolvedValue({ providers: [kimi] });
+    await act(async () => {
+      await hub.onEvent.mock.calls[0][1]();
+    });
+    expect(screen.getByText(/Ready/)).toBeTruthy();
+    expect(screen.getAllByText('Kimi')).toHaveLength(1);
+    fireEvent.click(screen.getByLabelText('Back'));
+    expect(screen.getByText('Kimi')).toBeTruthy();
+  });
+  it('checks a typed key once and leaves a refusal editable', async () => {
+    await open();
+    fireEvent.click(screen.getByText('Claude'));
+    expect(screen.queryByText('Sign in with Claude')).toBeNull();
+    hub.request.mockResolvedValue({ success: false, keyCheck: 'refused' });
+    submit();
+    expect((await screen.findByRole('alert')).textContent).toContain('refused');
+    expect(hub.request).toHaveBeenCalledExactlyOnceWith('providers.create', {
+      checkKey: true,
+      credentials: { apiKey: 'candidate' },
+      params: expect.objectContaining({
+        providerId: 'anthropic',
+        kind: 'built_in',
+        authType: 'api_key',
+      }),
+    });
+    expect(screen.getByLabelText('API key')).toBeTruthy();
+  });
+  it('preserves model choices when replacing a Kimi key in another region', async () => {
+    listProviders.mockResolvedValue({ providers: [kimi] });
+    await open();
+    fireEvent.click(screen.getByText('Kimi'));
+    const select = screen.getByRole('combobox') as HTMLSelectElement;
+    expect(select.value).toBe('global');
+    changeTheme(select, 'china');
+    hub.request.mockResolvedValue({ success: false, keyCheck: 'unknown' });
+    submit();
+    expect((await screen.findByRole('alert')).textContent).toContain('Could not check');
+    expect(hub.request).toHaveBeenCalledExactlyOnceWith('providers.update', {
+      id: 'record',
+      checkKey: true,
+      credentials: { apiKey: 'candidate' },
+      params: expect.objectContaining({ configJson: '{"region":"china","models":[]}' }),
+    });
+  });
+  it('offers removal without a key field on plain network connections', async () => {
+    getKeyConnection.mockReturnValue(null);
+    listProviders.mockResolvedValue({ providers: [kimi] });
+    await open();
+    fireEvent.click(screen.getByText('Kimi'));
+    expect(screen.getByText(/HTTPS or the relay/)).toBeTruthy();
+    expect(screen.queryByLabelText('API key')).toBeNull();
+    const confirm = vi
+      .spyOn(window, 'confirm')
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true);
+    deleteProvider.mockResolvedValue({ success: true });
+    try {
+      fireEvent.click(screen.getByText('Remove Kimi'));
+      expect(deleteProvider).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByText('Remove Kimi'));
+      expect(deleteProvider).toHaveBeenCalledExactlyOnceWith('record');
+      await screen.findByText('Added');
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+  it('identifies an inherited Claude sign-in without offering removal', async () => {
+    listProviders.mockResolvedValue({
+      providers: [{ ...kimi, providerId: 'anthropic', authType: 'oauth' }],
+    });
+    listProviderAuthStatus.mockResolvedValue({
+      providers: [{ id: 'anthropic', method: 'oauth', credentialSource: 'inherited' }],
+    });
+    await open();
+    fireEvent.click(screen.getByText('Claude'));
+    expect(screen.getByText('Using your Claude Code sign-in')).toBeTruthy();
+    expect(screen.queryByText('Remove Claude')).toBeNull();
+  });
+  it('fails a pending save on socket loss and ignores its late reply', async () => {
+    const link = new AbortController();
+    getKeyConnection.mockReturnValue({ hub, signal: link.signal });
+    await open();
+    fireEvent.click(screen.getByText('OpenRouter'));
+    const pending = Promise.withResolvers<unknown>();
+    hub.request.mockReturnValue(pending.promise);
+    submit();
+    await waitFor(() => expect(hub.request).toHaveBeenCalledOnce());
+    link.abort();
+    expect((await screen.findByRole('alert')).textContent).toContain('connection');
+    await act(async () => {
+      pending.resolve({ success: true, keyCheck: 'accepted' });
+    });
+    expect(screen.getByRole('alert')).toBeTruthy();
+    expect(hub.request).toHaveBeenCalledOnce();
   });
 });
