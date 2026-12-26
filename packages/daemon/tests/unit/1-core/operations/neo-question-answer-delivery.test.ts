@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Session } from '@hyperneo/shared';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository.ts';
+import { JobQueueProcessor } from '../../../../src/storage/job-queue-processor.ts';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository.ts';
 import { expect, test } from 'bun:test';
 import {
@@ -985,7 +986,7 @@ test('a saved answer is confirmed within 200 ms while delivery is blocked', asyn
   }
 });
 
-test.each(['current', 'changed', 'unavailable'])(
+test.each(['current', 'changed', 'unavailable', 'replaced check'])(
   'a queued standalone answer survives restart and verifies the head before approval (%s)',
   async (head) => {
     const dir = mkdtempSync(join(tmpdir(), 'answer-'));
@@ -1059,6 +1060,19 @@ test.each(['current', 'changed', 'unavailable'])(
       const retry = operations(store).find((op) => op.name === 'neo.question.answer')!;
       const jobs = new JobQueueRepository(db);
       const told = vi.fn(async () => {});
+      if (head === 'replaced check') {
+        db.prepare(
+          "UPDATE neo_questions SET retire_when_json = json_set(retire_when_json, '$.params.head', 'second') WHERE id = ?"
+        ).run(card.id);
+        const processor = new JobQueueProcessor(jobs);
+        processor.register(NEO_ANSWER_JOB, (job) => run(job, told));
+        await processor.tick();
+        await processor.stop();
+        expect(jobs.listJobs({ queue: NEO_ANSWER_JOB })).toMatchObject([
+          { status: 'dead', error: expect.stringContaining('card_policy_changed') },
+        ]);
+        expect(checks).toBe(0);
+      }
       if (head === 'unavailable') {
         for (let attempt = 1; attempt <= 4; attempt++) {
           const [failed] = jobs.dequeue(NEO_ANSWER_JOB);
@@ -1067,6 +1081,8 @@ test.each(['current', 'changed', 'unavailable'])(
           expect(result?.status).toBe(attempt === 4 ? 'dead' : 'pending');
           if (attempt < 4) jobs.reschedulePending(failed.id, 0);
         }
+      }
+      if (head === 'unavailable' || head === 'replaced check') {
         expect(store.getQuestion(card.id)).toMatchObject({ state: 'open', answer: null });
         expect(told).not.toHaveBeenCalled();
         expect(
