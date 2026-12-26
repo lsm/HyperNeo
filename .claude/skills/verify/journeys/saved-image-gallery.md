@@ -14,3 +14,7 @@ titled Before and After, with report.md titled Notes between them.
    Check the same attachment list on a publication and an expanded todo.
 
 Save the list and open gallery screenshots before stopping the isolated daemon.
+
+For the decode failure case, replace Notes with a PNG truncated to its first
+24 bytes. Its dimensions still pass the header check. Verify that the gallery
+has only two pages and the truncated file retains a link that opens its preview panel.

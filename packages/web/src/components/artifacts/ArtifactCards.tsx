@@ -25,8 +25,16 @@ function useSavedImages(ids: string[]) {
         await Promise.allSettled(
           ids.map(async (id) => {
             const preview = await readArtifactPreview(hub, id, signal);
-            if (!signal.aborted && preview.state === 'ready' && preview.image)
-              loaded.set(id, URL.createObjectURL(preview.image));
+            if (signal.aborted || preview.state !== 'ready' || !preview.image) return;
+            const image = new Image();
+            const url = URL.createObjectURL(preview.image);
+            try {
+              image.src = url;
+              await image.decode();
+              if (!signal.aborted) loaded.set(id, url);
+            } finally {
+              if (!loaded.has(id)) URL.revokeObjectURL(url);
+            }
           })
         );
         if (!signal.aborted) setUrls(loaded);
