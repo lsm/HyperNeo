@@ -1,16 +1,9 @@
 import { defineRepositoryOp } from '../../../../storage/db-gateway/db-op.ts';
-import type { Database } from '../../../../storage/sqlite-compat.ts';
+import { factCommands } from './fact-reader.ts';
 import { CodingMergeFactsRepository } from './merge-facts.ts';
 
-class CodingMergeCommands {
-  constructor(private readonly db: Database) {}
-  read(...args: Parameters<CodingMergeFactsRepository['read']>) {
-    return new CodingMergeFactsRepository(this.db).read(...args);
-  }
-  observe(...args: Parameters<CodingMergeFactsRepository['observe']>) {
-    return new CodingMergeFactsRepository(this.db).observe(...args);
-  }
-}
+const CodingMergeCommands = factCommands(() => CodingMergeFactsRepository);
+
 export const codingMergeReads = defineRepositoryOp(
   'coding.merge.snapshot',
   'read',

@@ -187,6 +187,9 @@
   "packages/daemon/src/lib/neo/packs/coding/delivery-facts.ts": {
     "db": 6
   },
+  "packages/daemon/src/lib/neo/packs/coding/fact-reader.ts": {
+    "db": 4
+  },
   "packages/daemon/src/lib/neo/packs/coding/health-state.ts": {
     "db": 6
   },
@@ -215,7 +218,7 @@
     "db": 6
   },
   "packages/daemon/src/lib/neo/packs/coding/ref-facts.ts": {
-    "db": 6
+    "db": 2
   },
   "packages/daemon/src/lib/neo/packs/coding/schema/coding-tables.ts": {
     "db": 16
@@ -239,7 +242,7 @@
     "db": 8
   },
   "packages/daemon/src/lib/neo/packs/coding/work-facts.ts": {
-    "db": 6
+    "db": 2
   },
   "packages/daemon/src/lib/neo/packs/file-packs.ts": {
     "io": 2
