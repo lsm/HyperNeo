@@ -39,11 +39,15 @@ function sendKey(link: Link, entry: Entry, { apiKey, region }: Candidate) {
     'id' in entry
       ? { id: entry.id, params }
       : { params: { ...params, providerId, displayName, kind: 'built_in' } };
-  const request = link.hub.request<Reply>('id' in entry ? 'providers.update' : 'providers.create', {
-    ...save,
-    credentials: { apiKey },
-    checkKey: true,
-  });
+  const request = link.hub.request<Reply>(
+    'id' in entry ? 'providers.update' : 'providers.create',
+    {
+      ...save,
+      credentials: { apiKey },
+      checkKey: true,
+    },
+    { timeout: 35000 }
+  );
   return new Promise<Reply>((resolve, reject) => {
     const drop = () => reject(new Error('Disconnected'));
     if (link.signal.aborted) return drop();
