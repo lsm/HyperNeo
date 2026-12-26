@@ -68,8 +68,8 @@ for (const fails of [false, true]) {
     statement('warmup_total').get(1_000_000);
     const count = Math.round((1_000_000 * 500) / (performance.now() - at));
     const select = statement('shutdown_total');
-    const dispose = app.fileIndex.dispose.bind(app.fileIndex);
-    app.fileIndex.dispose = () => {
+    const dispose = app.liveQueries.dispose.bind(app.liveQueries);
+    app.liveQueries.dispose = () => {
       dispose();
       const row = select.get(count) as { shutdown_total: number };
       assert.equal(row.shutdown_total, (count * (count + 1)) / 2);

@@ -223,7 +223,6 @@ import { settleMessageDeliveryDeadLetter } from './lib/job-handlers/message-deli
 import { asMessageDeliveryPayload } from './lib/agent/message-delivery.ts';
 import { deliveryMetrics } from './lib/agent/message-delivery-metrics.ts';
 import { seedDefaultMcpEntries } from './lib/mcp/index.ts';
-import { FileIndex } from './lib/file-index.ts';
 import { Logger, installConsoleLogCapture, subscribeToStructuredLogs } from './lib/logger.ts';
 import { createStartupPhaseTimer } from './lib/startup-phase-timer.ts';
 import { StructuredLogFileSink } from './lib/structured-log-file-sink.ts';
@@ -445,7 +444,6 @@ export interface DaemonAppContext extends ExtensionServices {
   jobQueue: JobQueueRepository;
   jobProcessor: JobQueueProcessor;
   skillsManager: SkillsManager;
-  fileIndex: FileIndex;
   flushStructuredLogs: () => Promise<void>;
   armShutdownFuse: () => void;
   cleanup: () => Promise<void>;
@@ -984,9 +982,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       ).collectExternalEventPage(...args);
     startupTimer.start('github + external event setup');
 
-    const fileIndex = new FileIndex(config.workspaceRoot);
-    void fileIndex.init();
-
     const extensionEvents = extensions.externalEvents;
     const sessionExternalEventStore = new SessionExternalEventStore(db.getDatabase());
     const sessionExternalEventService = new ExternalEventService(
@@ -1252,7 +1247,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       skillsManager,
       mcpOAuthOperations: mcpOAuth.operations,
       oxapSettings,
-      fileIndex,
     });
     jobProcessor.register(NEO_FRONT_INFERENCE, rpcHandlers.frontInference);
     driverRefreshProcessor.register(NEO_DRIVER_REFRESH, rpcHandlers.driverRefresh);
@@ -1430,7 +1424,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
           .map((extension) => () => extensionManager.stopExtension(extension.sourceId)),
         () =>
           Promise.allSettled(providerRegistry.getAll().map((provider) => provider.shutdown?.())),
-        () => fileIndex.dispose(),
         () => {
           const release = startupLogCaptureCleanup;
           startupLogCaptureCleanup = null;
@@ -1935,8 +1928,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
           providerRegistry.getAll().flatMap((p) => (p.shutdown ? [p.shutdown()] : []))
         );
 
-        fileIndex.dispose();
-
         stopEventLoopLagLog();
         unsubscribeStructuredLogs();
         await flushLogEvidence();
@@ -2014,7 +2005,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       jobQueue,
       jobProcessor,
       skillsManager,
-      fileIndex,
       flushStructuredLogs: () => structuredLogSink?.flush() ?? Promise.resolve(),
       armShutdownFuse: () => eventLoopWatchdog?.armShutdownFuse(),
       cleanup,

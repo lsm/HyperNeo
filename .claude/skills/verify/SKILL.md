@@ -14,6 +14,8 @@ For standalone Mac builds, check [native embeddings and desktop health](journeys
 
 For a version bump, check [release version metadata](journeys/release-version-metadata.md).
 
+For `@` in the composer, check [no file list](journeys/composer-at-files.md).
+
 Check `bun --version` before proof jobs. Select the pinned Bun 1.5.0 binary's
 directory on PATH when the host default differs. The wrapper carries that PATH
 into its isolated child environment and CLI subprocesses.

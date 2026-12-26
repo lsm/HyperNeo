@@ -2,9 +2,6 @@ import { describe, it, expect } from 'bun:test';
 import {
   REFERENCE_PATTERN,
   type ReferenceType,
-  type ReferenceMention,
-  type ReferenceSearchResult,
-  type ResolvedReference,
   type ReferenceMetadata,
 } from '../../src/types/reference.ts';
 
@@ -12,54 +9,6 @@ describe('ReferenceType', () => {
   it('accepts all valid values', () => {
     const values: ReferenceType[] = ['file', 'folder'];
     expect(values).toHaveLength(2);
-  });
-});
-
-describe('ReferenceMention', () => {
-  it('has correct shape', () => {
-    const mention: ReferenceMention = {
-      type: 'folder',
-      id: 'src/lib',
-      displayText: 'lib',
-    };
-    expect(mention.type).toBe('folder');
-    expect(mention.id).toBe('src/lib');
-    expect(mention.displayText).toBe('lib');
-  });
-});
-
-describe('ReferenceSearchResult', () => {
-  it('accepts optional fields', () => {
-    const result: ReferenceSearchResult = {
-      type: 'file',
-      id: 'src/foo.ts',
-      displayText: 'foo.ts',
-    };
-    expect(result.shortId).toBeUndefined();
-    expect(result.subtitle).toBeUndefined();
-  });
-
-  it('includes optional fields when provided', () => {
-    const result: ReferenceSearchResult = {
-      type: 'folder',
-      id: 'src/lib',
-      shortId: 'lib',
-      displayText: 'lib',
-      subtitle: 'src/lib',
-    };
-    expect(result.shortId).toBe('lib');
-    expect(result.subtitle).toBe('src/lib');
-  });
-});
-
-describe('ResolvedReference', () => {
-  it('has polymorphic data field', () => {
-    const resolved: ResolvedReference = {
-      type: 'file',
-      id: 'src/foo.ts',
-      data: { path: 'src/foo.ts', content: 'export {}' },
-    };
-    expect(resolved.data).toBeDefined();
   });
 });
 

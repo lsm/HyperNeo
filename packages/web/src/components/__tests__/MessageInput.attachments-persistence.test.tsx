@@ -71,15 +71,6 @@ vi.mock('../../hooks', async (importOriginal) => {
       close: vi.fn(() => {}),
       handleKeyDown: vi.fn(() => false),
     }),
-    useReferenceAutocomplete: () => ({
-      showAutocomplete: false,
-      results: [],
-      selectedIndex: 0,
-      searchQuery: '',
-      handleSelect: vi.fn(() => {}),
-      close: vi.fn(() => {}),
-      handleKeyDown: vi.fn(() => false),
-    }),
     useInterrupt: () => ({
       interrupting: false,
       handleInterrupt: vi.fn(async () => {}),

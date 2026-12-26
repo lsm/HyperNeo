@@ -4,10 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { cn } from '../lib/utils.ts';
 import { isCoarsePointer } from '../neo/useCoarsePointer.ts';
 import CommandAutocomplete from './CommandAutocomplete.tsx';
-import ReferenceAutocomplete from './ReferenceAutocomplete.tsx';
 import MentionAutocomplete from './MentionAutocomplete.tsx';
-import type { ReferenceSearchResult } from '@hyperneo/shared';
-import { REFERENCE_PATTERN } from '@hyperneo/shared';
 import { VoiceDraftPreview } from './voice/VoiceDraftPreview.tsx';
 
 export interface InputTextareaProps {
@@ -24,11 +21,6 @@ export interface InputTextareaProps {
   selectedCommandIndex?: number;
   onCommandSelect?: (command: string) => void;
   onCommandClose?: () => void;
-  showReferenceAutocomplete?: boolean;
-  referenceResults?: ReferenceSearchResult[];
-  selectedReferenceIndex?: number;
-  onReferenceSelect?: (result: ReferenceSearchResult) => void;
-  onReferenceClose?: () => void;
   showAgentMentionAutocomplete?: boolean;
   agentMentionCandidates?: Array<{ id: string; name: string }>;
   selectedAgentMentionIndex?: number;
@@ -72,11 +64,6 @@ export function InputTextarea({
   selectedCommandIndex = 0,
   onCommandSelect,
   onCommandClose,
-  showReferenceAutocomplete = false,
-  referenceResults,
-  selectedReferenceIndex,
-  onReferenceSelect,
-  onReferenceClose,
   isAgentWorking = false,
   onStop,
   onQueue,
@@ -165,8 +152,6 @@ export function InputTextarea({
   const controlCount = Number(showStop || !!onSubmit) + Number(showQueue) + Number(!!voiceControl);
   const textareaRightPadding = controlCount >= 3 ? 'pr-36' : controlCount === 2 ? 'pr-24' : 'pr-14';
 
-  const refCount = [...content.matchAll(new RegExp(REFERENCE_PATTERN.source, 'g'))].length;
-
   const renderAgentStopButton = () => (
     <button
       type="button"
@@ -196,13 +181,6 @@ export function InputTextarea({
           selectedIndex={selectedAgentMentionIndex}
           onSelect={onAgentMentionSelect}
           onClose={onAgentMentionClose}
-        />
-      ) : showReferenceAutocomplete && onReferenceSelect && onReferenceClose ? (
-        <ReferenceAutocomplete
-          results={referenceResults ?? []}
-          selectedIndex={selectedReferenceIndex ?? 0}
-          onSelect={onReferenceSelect}
-          onClose={onReferenceClose}
         />
       ) : (
         showCommandAutocomplete &&
@@ -287,30 +265,6 @@ export function InputTextarea({
             )}
           >
             {charCount}/{maxChars}
-          </div>
-        )}
-
-        {!recordingBody && refCount > 0 && (
-          <div
-            class="absolute -bottom-6 left-0 flex items-center gap-1 text-xs text-fg-muted"
-            data-testid="reference-badge"
-          >
-            <svg
-              class="w-3 h-3"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              stroke-width={2}
-            >
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"
-              />
-            </svg>
-            <span>
-              {refCount} {refCount === 1 ? 'reference' : 'references'}
-            </span>
           </div>
         )}
 

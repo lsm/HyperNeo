@@ -21,5 +21,4 @@ export {
   type RegisterFileDropTarget,
 } from './useImageDropZone';
 export { useGroupMessages } from './useGroupMessages';
-export { useReferenceAutocomplete, extractActiveAtQuery } from './useReferenceAutocomplete';
 export { useClickOutside } from './useClickOutside';

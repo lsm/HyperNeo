@@ -41,7 +41,6 @@ import type { SettingsManager } from '../settings-manager.ts';
 import type { SkillsManager } from '../skills-manager.ts';
 import { WorktreeManager } from '../worktree-manager.ts';
 import { MessagePersistence } from './message-persistence.ts';
-import { ReferenceResolver } from './reference-resolver.ts';
 import { SessionCache } from './session-cache.ts';
 import type { SessionInputDraftCommitOutcome } from './session-input-draft-commit.ts';
 import {
@@ -156,13 +155,11 @@ export class SessionManager {
       createAgentSession
     );
 
-    const referenceResolver = new ReferenceResolver();
     this.messagePersistence = new MessagePersistence(
       this.sessionCache,
       db,
       internalEventBus,
       this.jobQueue,
-      referenceResolver,
       (sessionId) => this.getSessionForMessagePersistence(sessionId)
     );
 
