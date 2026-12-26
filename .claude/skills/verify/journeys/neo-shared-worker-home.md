@@ -48,8 +48,8 @@ Neo project labels. Close that temporary tab and send SIGTERM only to the
 helper PID it printed; it stops its frontend and cleans up its daemon.
 No unattended GUI test or external model/provider is part of this journey.
 
-Neo's own cwd and home-save/export root are unchanged. Worker relative saves
-use their chosen cwd; routing neo.home.save itself is outside this change.
+Neo's own cwd and export root are unchanged. Worker relative saves
+use their chosen cwd.
 Focused tests also cover refusing the home root, existing-folder overrides,
 foreign/similar paths, paginated intake, config precedence and rejected adapters.
 

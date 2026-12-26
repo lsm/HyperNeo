@@ -374,7 +374,6 @@ export function liveThinkingUpdate(
 
 export class QueryOptionsBuilder {
   private operationServer?: SdkMcpServerConfig;
-  private askUserQuestionHook?: HookCallback;
   private effectiveFallbackCaptured = false;
   private effectiveFallbackModel?: string;
   private readonly logger = new Logger('QueryOptionsBuilder');
@@ -382,10 +381,6 @@ export class QueryOptionsBuilder {
   private exaWebToolsActivation?: ExaWebToolsActivation;
 
   constructor(private ctx: QueryOptionsBuilderContext) {}
-
-  setAskUserQuestionHook(hook: HookCallback): void {
-    this.askUserQuestionHook = hook;
-  }
 
   getCurrentPermissionMode(): PermissionMode {
     return this.getPermissionMode();
@@ -585,7 +580,7 @@ export class QueryOptionsBuilder {
     if (handoffDirectory) workerSandbox?.sandbox.filesystem.allowWrite.push(handoffDirectory);
     const rootNeo = neo?.projectId === null;
     const hooks = this.buildHooks(
-      overrides?.askUserQuestionHook ?? this.askUserQuestionHook,
+      overrides?.askUserQuestionHook,
       rootNeo,
       overrides?.receivedHumanInputs
     );

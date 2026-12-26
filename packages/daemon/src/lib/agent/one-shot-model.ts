@@ -131,13 +131,6 @@ async function readAssistantStream(
   return { text: null, usage: { input: 0, output: 0 } };
 }
 
-export async function firstAssistantText(
-  messages: AsyncIterable<SDKMessage>,
-  separator = ' '
-): Promise<string | null> {
-  return (await readAssistantStream(messages, separator, false)).text;
-}
-
 async function readFirstAssistantText(
   messages: AsyncIterable<SDKMessage>,
   request: OneShotModelRequest

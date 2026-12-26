@@ -32,10 +32,7 @@ a quote and leaves the proposal pending. Tapping Apply saves the
 setting. Evidence:
 `evidence/system-cards-apply-or-keep-web.{json,png}`; look at the screenshot.
 
-The home-repository card is covered by `neo-home-github.ts` in
-[the private home proposal journey](private-github-home-proposal-h3-slice-2.md)
-with its `verify`, `chat`, `legacy` and `decline` modes. Stop the daemon with
-`stop.sh` in the same shell as launch.
+Stop the daemon with `stop.sh` in the same shell as launch.
 
 To check only that a yes on a yes/no card applies nothing, after building web run
 `.claude/skills/verify/yesno-refusals.sh <port>`. It runs the rule and setting

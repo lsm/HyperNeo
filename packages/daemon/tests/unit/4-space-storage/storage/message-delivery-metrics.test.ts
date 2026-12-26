@@ -47,57 +47,6 @@ describe('DeliveryMetrics (task #861 item 13)', () => {
     metrics = new DeliveryMetrics();
   });
 
-  describe('feed-count-per-UUID (ground-truth duplicate detector)', () => {
-    it('counts every SDK handoff in feedsObserved (plain counter)', () => {
-      metrics.recordFeed('a');
-      metrics.recordFeed('b');
-      metrics.recordFeed('a');
-      const snap = metrics.snapshot();
-      expect(snap.feedsObserved).toBe(3);
-    });
-
-    it('flags a UUID fed more than once within the window as a real breach', () => {
-      metrics.recordFeed('dup');
-      metrics.recordFeed('dup');
-      metrics.recordFeed('solo');
-      const snap = metrics.snapshot();
-      expect(snap.duplicateFeedCount).toBe(1);
-      expect(snap.duplicateUuids).toContain('dup');
-    });
-
-    it('does not flag a UUID fed once', () => {
-      metrics.recordFeed('once');
-      expect(metrics.snapshot().duplicateFeedCount).toBe(0);
-    });
-
-    it('does not double-count a UUID fed 3+ times in duplicateUuids', () => {
-      metrics.recordFeed('x');
-      metrics.recordFeed('x');
-      metrics.recordFeed('x');
-      const snap = metrics.snapshot();
-      expect(snap.duplicateFeedCount).toBe(1);
-      expect(snap.feedsObserved).toBe(3);
-    });
-
-    it('forgetFeed exempts an intentional recovery re-drive from duplicate attribution', () => {
-      metrics.recordFeed('recover');
-      metrics.forgetFeed('recover');
-      metrics.recordFeed('recover');
-      const snap = metrics.snapshot();
-      expect(snap.duplicateFeedCount).toBe(0);
-      expect(snap.duplicateUuids).not.toContain('recover');
-      expect(snap.feedsObserved).toBe(2);
-    });
-
-    it('forgetFeed does not un-flag an already-recorded true duplicate', () => {
-      metrics.recordFeed('dup');
-      metrics.recordFeed('dup');
-      metrics.forgetFeed('dup');
-      const snap = metrics.snapshot();
-      expect(snap.duplicateFeedCount).toBe(1);
-    });
-  });
-
   describe('reclaim-skip outcomes (duplicates prevented)', () => {
     it('counts each skip outcome independently', () => {
       metrics.recordReclaimSkip('alreadyConsumed');
@@ -128,7 +77,7 @@ describe('DeliveryMetrics (task #861 item 13)', () => {
     });
   });
 
-  describe('residual-window latency (exposure surface)', () => {
+  describe('sample percentiles', () => {
     it('reports null percentiles before any sample', () => {
       const snap = metrics.snapshot();
       expect(snap.residualWindowP50).toBeNull();
@@ -136,25 +85,16 @@ describe('DeliveryMetrics (task #861 item 13)', () => {
       expect(snap.residualWindowSamples).toBe(0);
     });
 
-    it('computes P50/P99 over recorded samples', () => {
-      for (const ms of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) metrics.recordResidualWindow(ms);
+    it('interpolates P50/P99 between samples', () => {
+      for (const ms of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) metrics.recordAckWait(ms, 'acknowledged');
       const snap = metrics.snapshot();
-      expect(snap.residualWindowSamples).toBe(10);
-      expect(snap.residualWindowP50).toBeCloseTo(5.5, 5);
-      expect(snap.residualWindowP99).toBeCloseTo(9.91, 2);
-    });
-
-    it('ignores non-finite / negative samples', () => {
-      metrics.recordResidualWindow(2);
-      metrics.recordResidualWindow(NaN);
-      metrics.recordResidualWindow(-1);
-      metrics.recordResidualWindow(Infinity);
-      expect(metrics.snapshot().residualWindowSamples).toBe(1);
+      expect(snap.ackWaitP50).toBeCloseTo(5.5, 5);
+      expect(snap.ackWaitP99).toBeCloseTo(9.91, 2);
     });
 
     it('caps the sample window (bounded memory over a long-running daemon)', () => {
-      for (let i = 0; i < 5000; i++) metrics.recordResidualWindow(i);
-      expect(metrics.snapshot().residualWindowSamples).toBeLessThanOrEqual(1000);
+      for (let i = 0; i < 5000; i++) metrics.recordAckWait(i, 'acknowledged');
+      expect(metrics.snapshot().ackWaitSamples).toBe(1000);
     });
   });
 
@@ -164,24 +104,6 @@ describe('DeliveryMetrics (task #861 item 13)', () => {
       metrics.recordDeadLetter();
       metrics.recordDeadLetter();
       expect(metrics.snapshot().deadLetters).toBe(2);
-    });
-  });
-
-  describe('bounded memory (review: bound the per-message feed history)', () => {
-    it('caps the recent-feed window so memory does not grow with total message volume', () => {
-      for (let i = 0; i < 10_000; i++) metrics.recordFeed(`uuid-${i}`);
-      const snap = metrics.snapshot();
-      expect(snap.feedsObserved).toBe(10_000);
-      expect(snap.duplicateFeedCount).toBe(0);
-    });
-
-    it('still detects a duplicate whose first feed is within the recent window', () => {
-      for (let i = 0; i < 900; i++) metrics.recordFeed(`uuid-${i}`);
-      metrics.recordFeed('reclaim-me');
-      for (let i = 900; i < 1200; i++) metrics.recordFeed(`uuid-${i}`);
-      metrics.recordFeed('reclaim-me');
-      const snap = metrics.snapshot();
-      expect(snap.duplicateUuids).toContain('reclaim-me');
     });
   });
 

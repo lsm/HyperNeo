@@ -4,7 +4,6 @@ import { NEO_PLAN_SIGNOFF } from './todo-follow-up.ts';
 import { NEO_PLAN_DESIGN_SCOPE } from './plan-design-scope.ts';
 import { NEO_CODEX_SETUP } from '../drivers/codex-setup-text.ts';
 import { neoDerivedId } from './derived-id.ts';
-import { NEO_HOME_CONFLICT } from './home/conflict-binding.ts';
 import type { NeoPack } from './pack-contract.ts';
 import { isHumanWorkDecision } from './proposal.ts';
 import { NEO_DESKTOP_SITE } from '../desktop/app-scope.ts';
@@ -22,7 +21,6 @@ const hasButtonOnlyBinding = (question: NeoQuestion) =>
   !!question.archive ||
   !!question.action ||
   !!question.confirm ||
-  question.cause === NEO_HOME_CONFLICT ||
   question.askId === neoDerivedId(`codex-setup:${question.id}`);
 
 export async function isNeoButtonOnlyCard(

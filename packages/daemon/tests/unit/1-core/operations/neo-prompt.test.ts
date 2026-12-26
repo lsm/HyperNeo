@@ -302,9 +302,6 @@ describe('root Neo system prompt', () => {
       'keep detail in publication details',
     ])
       expect(prompt).not.toContain(stale);
-    expect(neoToolDescription('neo.question.ask')).toContain(
-      'exact path and 64-character lowercase hash'
-    );
   });
 
   test('keeps copyable deliverables separate from normal reply limits', () => {

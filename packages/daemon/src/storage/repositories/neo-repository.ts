@@ -6,8 +6,6 @@ import { neoProjectForgetWrites, projectSessionPathsReads } from './neo-project-
 import { neoProjectCleanupWrites } from './neo-project-cleanup-writes.ts';
 import type { NeoProjectCleanup } from '../../lib/neo/project-cleanup.ts';
 import { gatewayFor } from '../db-gateway/db-gateway.ts';
-import { reserveNeoHomeProjects } from './neo-home-reservation.ts';
-import { createHash } from 'node:crypto';
 import { hostname } from 'node:os';
 import type { NeoBinding, NeoProject } from '@hyperneo/shared/types/neo-context';
 import { neoProjectMoveReason, neoProjectPath } from '@hyperneo/shared/types/neo-project-tree';
@@ -240,27 +238,6 @@ export class NeoRepository {
             .get(input.title, input.summary, input.context, now, input.id, expectedRevision);
     if (row) this.notify();
     return row as NeoProject | null;
-  }
-
-  async reserveHomeProjects(): Promise<{ id: string; homePath: string }[]> {
-    const result = await gatewayFor(this.db).call(reserveNeoHomeProjects, 'reserve');
-    if (result.changed) this.notify();
-    return result.projects;
-  }
-
-  ensureHomePath(project: NeoProject): string {
-    const slug =
-      project.title
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '')
-        .slice(0, 48) || 'project';
-    const path = `projects/${slug}-${createHash('sha256').update(project.id).digest('hex').slice(0, 12)}`;
-    const changed = this.db
-      .prepare('UPDATE neo_concerns SET home_path = ? WHERE id = ? AND home_path IS NULL')
-      .run(path, project.id);
-    if (changed.changes) this.notify();
-    return this.getProject(project.id)!.homePath!;
   }
 
   allRepositories(projectId?: string): string[] {

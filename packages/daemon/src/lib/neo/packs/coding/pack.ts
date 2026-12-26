@@ -3,7 +3,6 @@ import { codingPrKey } from './pr-key.ts';
 import { createCodingIssueTracker } from './issue-tracker.ts';
 import { codingSystemCards } from './system-cards.ts';
 import { codingPrAdriftCards } from './pr-adrift-write.ts';
-import { homeGithubProposalRead } from './home/github-proposal.ts';
 import { NeoMatterRepository } from '../../../../storage/repositories/neo-matter-repository.ts';
 import { withCodingWorkerStartBrief } from './worker-worktree-brief.ts';
 import { createCodingHumanMergeOperation } from './human-merge-operation.ts';
@@ -301,9 +300,7 @@ export function createCodingPack(deps: {
   return {
     ...CODING_PACK_BRIEF,
     systemCards: codingSystemCards,
-    buttonOnlyCard: async ({ id, cause }) =>
-      cause === CODING_MERGE_SIGNOFF ||
-      (await gatewayFor(deps.database()).run(homeGithubProposalRead, null))?.question_id === id,
+    buttonOnlyCard: async ({ cause }) => cause === CODING_MERGE_SIGNOFF,
     checkCard: (proposal) => checkUiCard(proposal, deps.readCardPr, sweepRepos),
     cardPolicy: (request) => codingMergeCardPolicy(deps.todoPrs, request),
     readMergeFacts: readCodingDaemonMergeFacts,

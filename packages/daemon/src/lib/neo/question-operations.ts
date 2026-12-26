@@ -48,7 +48,6 @@ import type {
 import { Logger } from '../logger.ts';
 import { requireLocalUser } from '../operations/caller.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
-import { isVisibleHomeProposal, requireHomePath } from './home/save.ts';
 import { TodoCheck, requireNeoOpenAsk } from './todo-operations.ts';
 import {
   neoHumanMessageRef,
@@ -522,13 +521,6 @@ const QUESTION_HELD =
 
 const Text = z.string().trim().min(1);
 
-const Confirmation = z.object({
-  path: z.string().min(1),
-  sha256: z
-    .string()
-    .length(64)
-    .regex(/^[a-f0-9]+$/),
-});
 const ArchiveRefs = z.object({ refs: z.array(WorkRefSchema).min(1).max(50) });
 const Artifacts = z
   .array(z.union([ArtifactRefSchema, PublicHandoffReference]))
@@ -570,7 +562,6 @@ const Asked = {
   replyTo: z.array(z.uuid()).max(100).optional(),
   replaces: Text.optional(),
   buttonOnly: z.literal(true).optional().describe('Require a button answer on a choice card.'),
-  confirm: Confirmation.optional(),
   archive: ArchiveRefs.optional().describe(
     'Sessions this one-option card asks the human to archive. Show every title in text; pressing the option archives them.'
   ),
@@ -630,7 +621,6 @@ type Bound = z.infer<typeof Ask> & { standalone?: StandaloneInput };
 function questionNeedsMatter(input: z.infer<typeof Ask>) {
   return (
     input.todoId ||
-    input.confirm ||
     input.archive ||
     input.sourceSession ||
     input.sourcePlan != null ||
@@ -763,7 +753,7 @@ export const NeoQuestionSchema = z.object({
   noLabel: z.string().nullable(),
   yesLabel: z.string().nullable(),
   todos: z.array(z.string()),
-  confirm: Confirmation.nullable().optional(),
+  confirm: z.object({ path: z.string(), sha256: z.string() }).nullable().optional(),
   archive: ArchiveRefs.nullable().optional(),
   action: WorkerActionBase.extend({
     plan: StepPlan.optional(),
@@ -963,7 +953,6 @@ function planStandaloneCard(input: z.infer<typeof Ask>, caller: OperationCaller)
     input.signoff ||
     input.designScope ||
     input.todos ||
-    input.confirm ||
     input.archive ||
     input.askId ||
     input.input ||
@@ -1023,7 +1012,6 @@ export function planNeoQuestion(
     if (
       signoff ||
       input.multiple ||
-      input.confirm ||
       input.retireWhen ||
       input.buttonOnly ||
       input.details ||
@@ -1032,7 +1020,7 @@ export function planNeoQuestion(
       input.replaces
     )
       return fail(
-        'design_scope_kind: a designScope card decides only the scope; leave out signoff, buttonOnly (it is button-only already), confirm, archive, replaces, retireWhen, multiple, details and recommended.'
+        'design_scope_kind: a designScope card decides only the scope; leave out signoff, buttonOnly (it is button-only already), archive, replaces, retireWhen, multiple, details and recommended.'
       );
   }
   if (input.buttonOnly && (signoff || input.kind === 'reply'))
@@ -1042,8 +1030,8 @@ export function planNeoQuestion(
   if (signoff) {
     if (!todoId || !planFacts?.plan || !todo)
       return fail('plan_required: sign-off requires a current plan.');
-    if (input.options.length !== 1 || input.multiple || input.confirm || input.retireWhen)
-      return fail('signoff_kind: use a single option without confirm or retireWhen.');
+    if (input.options.length !== 1 || input.multiple || input.retireWhen)
+      return fail('signoff_kind: use a single option without retireWhen.');
     if (planFacts.managed) return fail('plan_signoff_is_daemon_owned');
     const missing = neoPlanRefusal(planFacts, 'steps');
     if (missing) return fail(missing);
@@ -1088,15 +1076,6 @@ export function planNeoQuestion(
       : checkRecords
         ? { records: checkRecords }
         : {};
-  const confirm = input.confirm ?? null;
-  if (confirm) {
-    if (input.kind !== 'choice' || input.multiple || input.options.length !== 1)
-      return fail('confirmation_kind: only a one-option choice binds a home proposal.');
-    const path = requireHomePath(confirm);
-    if (path.reason) return fail(path.reason.reason);
-    if (!isVisibleHomeProposal(input.text, confirm))
-      return fail('confirmation_body: show the exact home path and SHA-256 in the question text.');
-  }
   const draft = planQuestionDraft(input);
   return 'reason' in draft
     ? draft
@@ -1156,7 +1135,6 @@ function planQuestionDraft(input: z.infer<typeof Ask>): Gate<NeoQuestionDraft> {
       multiple: input.kind === 'choice' && input.multiple,
       noLabel: null,
       yesLabel: null,
-      confirm: input.confirm ?? null,
       ...(input.archive ? { archive: input.archive } : {}),
     },
   };
@@ -1167,8 +1145,8 @@ export function requireArchiveProposal(
   sources: readonly (NeoQuestionSource | null)[]
 ): { reason: Rejection } | null {
   if (!input.archive) return null;
-  if (input.kind !== 'choice' || input.multiple || input.options.length !== 1 || input.confirm)
-    return fail('archive_kind: only a one-option choice without confirm archives sessions.');
+  if (input.kind !== 'choice' || input.multiple || input.options.length !== 1)
+    return fail('archive_kind: only a one-option choice archives sessions.');
   const remote = input.archive.refs.filter((ref) => ref.daemon);
   if (remote.length)
     return fail(

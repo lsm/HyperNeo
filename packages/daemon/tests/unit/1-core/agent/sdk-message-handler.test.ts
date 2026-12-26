@@ -221,8 +221,6 @@ describe('SDKMessageHandler', () => {
     mockContextTracker = {
       getContextInfo: getContextInfoSpy,
       updateWithDetailedBreakdown: updateWithDetailedBreakdownSpy,
-      shouldCompact: mock(() => false),
-      shouldCompactAt: mock(() => false),
       isCoolingDown: isCoolingDownSpy,
       markCompactionTriggered: markCompactionTriggeredSpy,
       clearCompactionCooldown: clearCompactionCooldownSpy,
@@ -6003,7 +6001,6 @@ describe('SDKMessageHandler', () => {
         mockContext.queryObject = { getContextUsage: getContextUsageSpy } as never;
         mockContext.session.config.provider = 'openrouter';
         mockContext.session.config.model = 'deepseek-v4';
-        mockContextTracker.shouldCompactAt = mock(() => true);
 
         const h = new SDKMessageHandler(mockContext);
 
@@ -6025,7 +6022,6 @@ describe('SDKMessageHandler', () => {
         await new Promise((resolve) => setTimeout(resolve, 0));
 
         expect(getContextUsageSpy).toHaveBeenCalledTimes(1);
-        expect(mockContextTracker.shouldCompactAt).not.toHaveBeenCalled();
         expect(enqueueMessageSpy).not.toHaveBeenCalledWith(COMPACT_SUMMARY_COMMAND, true, {
           durable: true,
           prepend: true,
@@ -6068,7 +6064,6 @@ describe('SDKMessageHandler', () => {
         mockContext.queryObject = { getContextUsage: getContextUsageSpy } as never;
         mockContext.session.config.provider = 'custom-provider';
         mockContext.session.config.model = 'fallback-model';
-        mockContextTracker.shouldCompactAt = mock(() => true);
 
         const h = new SDKMessageHandler(mockContext);
 
@@ -6089,7 +6084,6 @@ describe('SDKMessageHandler', () => {
         await h.handleMessage(resultMessage);
         await new Promise((resolve) => setTimeout(resolve, 0));
 
-        expect(mockContextTracker.shouldCompactAt).not.toHaveBeenCalled();
         expect(enqueueMessageSpy).not.toHaveBeenCalledWith(COMPACT_SUMMARY_COMMAND, true, {
           durable: true,
           prepend: true,
@@ -6153,7 +6147,6 @@ describe('SDKMessageHandler', () => {
         await new Promise((resolve) => setTimeout(resolve, 0));
 
         expect(getContextUsageSpy).toHaveBeenCalledTimes(1);
-        expect(mockContextTracker.shouldCompactAt).not.toHaveBeenCalled();
         expect(enqueueMessageSpy).not.toHaveBeenCalledWith(COMPACT_SUMMARY_COMMAND, true, {
           durable: true,
           prepend: true,

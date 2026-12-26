@@ -13,11 +13,7 @@ import {
   createSessionToolPreferenceWriter,
   type SessionToolPreferenceWriter,
 } from '../tools/write-session-tool-preferences.ts';
-import { createNeoHomeOperations } from '../neo/home/operations.ts';
-import { createNeoHomeGithubOperation } from '../neo/packs/coding/home/github.ts';
-import { NeoHomeRepository } from '../neo/packs/coding/home/repository.ts';
 import { moveNeoFolder, neoFolderPath } from '../neo/folder.ts';
-import { NEO_HOME_CONFLICT } from '../neo/home/conflict-binding.ts';
 import { neoRootFolderRead } from '../../storage/repositories/neo-root-folder-worker.ts';
 import { homedir } from 'node:os';
 import { SessionScheduler } from '../scheduler/session-schedules.ts';
@@ -446,9 +442,6 @@ export async function setupRPCHandlers(
   await moveNeoFolder({
     db: deps.db,
     bindingSessionId: neoService.repo.defaultBinding()?.sessionId,
-    homeConflictCardOpen: neoService.todos
-      .openQuestionChecks()
-      .some(({ question }) => question.cause === NEO_HOME_CONFLICT),
     warn: (message, error) => log.warn(message, error),
   });
   neoService.registerTurnContext();
@@ -477,14 +470,6 @@ export async function setupRPCHandlers(
   const storedRootFolder = await deps.db.gateway.run(neoRootFolderRead, null);
   const resolveNeoRootFolder = () =>
     deps.db.gateway.run(neoRootFolderRead, null).then((folder) => folder ?? neoFolderPath());
-  let cachedHome: { root: string; home: NeoHomeRepository } | undefined;
-  const neoHome = async () => {
-    const root = await resolveNeoRootFolder();
-    if (cachedHome?.root !== root) {
-      cachedHome = { root, home: new NeoHomeRepository(root, neoService.repo, neoService.todos) };
-    }
-    return cachedHome.home;
-  };
   if (deps.codexSetup) {
     deps.codexSetup.bindQuestion(
       codexSetupQuestion(neoService.todos, () => neoService.openDefault())
@@ -546,8 +531,6 @@ export async function setupRPCHandlers(
     createVoiceSetPartOperation(deps.db.gateway, (settings) =>
       publishGlobalSettings(deps.internalEventBus, settings, deps.credentialManager)
     ),
-    ...createNeoHomeOperations(neoService, neoHome),
-    createNeoHomeGithubOperation(neoService, neoHome),
     ...createSessionScheduleOperations(sessionScheduler),
     createContextHandoffOperation(
       deps.db,
