@@ -17,27 +17,42 @@ export function factRow(db: Database, { table, key }: FactTable, subject: string
   return db.prepare(`SELECT * FROM ${table} WHERE ${key}=?`).get(subject) as FactRow | null;
 }
 
+export function viewReason<R extends string>(
+  row: { reason: R | null; observed_at: number | null } | null,
+  now: number,
+  maxAgeMs: number
+): R | 'missing' | 'stale' | null {
+  if (!row) return 'missing';
+  return (
+    row.reason ?? (row.observed_at === null || now - row.observed_at >= maxAgeMs ? 'stale' : null)
+  );
+}
+
+export function unknownView<R extends string>(
+  reason: R,
+  row: { observed_at: number | null; attempted_at: number } | null | undefined
+) {
+  return {
+    status: 'unknown' as const,
+    reason,
+    observedAt: row?.observed_at ?? null,
+    attemptedAt: row?.attempted_at ?? null,
+  };
+}
+
 export function factState<V, C extends string, S extends string>(
   row: FactRow | null,
   { coverage, source }: { coverage: C; source: S; value: V | null },
   now: number,
   maxAgeMs: number
 ) {
-  const reason = !row
-    ? 'missing'
-    : (row.reason ??
-      (row.observed_at === null || now - row.observed_at >= maxAgeMs ? 'stale' : null));
+  const reason = viewReason(row, now, maxAgeMs);
   return {
     factRevision: row?.fact_revision ?? 0,
     observationRevision: row?.observation_revision ?? 0,
     coverage,
     view: reason
-      ? {
-          status: 'unknown' as const,
-          reason,
-          observedAt: row?.observed_at ?? null,
-          attemptedAt: row?.attempted_at ?? null,
-        }
+      ? unknownView(reason, row)
       : {
           status: 'known' as const,
           value: JSON.parse(row!.value_json!) as V,

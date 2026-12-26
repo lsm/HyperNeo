@@ -6,6 +6,7 @@ import { callCodingBranchDb } from './branch-facts-db.ts';
 import { codingAncestryReads, codingAncestryWrites } from './ancestry-facts-db.ts';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { runGhJson } from '../../../github/gh-lookup-helpers.ts';
+import { factRequests, sharedRequest, unknownView } from './fact-reader.ts';
 import { Logger } from '../../../logger.ts';
 import { type SpawnFn, spawnInWorker } from '../../../runtime-spawn/index.ts';
 
@@ -22,10 +23,7 @@ type Row = {
   reason: 'failed' | 'partial' | null;
 };
 const log = new Logger('NeoCodingLedger');
-const pending = new WeakMap<
-  Database,
-  Map<string, Promise<ReturnType<CodingAncestryFactsRepository['read']>>>
->();
+const ancestryRequests = factRequests<ReturnType<CodingAncestryFactsRepository['read']>>();
 
 export class CodingAncestryFactsRepository {
   constructor(private readonly db: Database) {}
@@ -59,12 +57,7 @@ export class CodingAncestryFactsRepository {
       factRevision: row?.fact_revision ?? 0,
       observationRevision: row?.observation_revision ?? 0,
       ancestry: reason
-        ? {
-            status: 'unknown' as const,
-            reason,
-            observedAt: row?.observed_at ?? null,
-            attemptedAt: row?.attempted_at ?? null,
-          }
+        ? unknownView(reason, row)
         : {
             status: 'known' as const,
             comparison: row!.status!,
@@ -76,41 +69,22 @@ export class CodingAncestryFactsRepository {
   }
 
   refresh(input: Subject, spawn: SpawnFn = spawnInWorker, now = Date.now) {
-    let active = pending.get(this.db);
-    if (!active) {
-      active = new Map();
-      pending.set(this.db, active);
-    }
     const key = `request:${JSON.stringify([input.repo.toLowerCase(), input.baseOid, input.headOid])}`;
-    const held = active.get(key);
-    if (held) return held;
-    const request = this.collectCurrent(input, active, spawn, now).finally(() =>
-      active.delete(key)
+    return sharedRequest(ancestryRequests(this.db), key, () =>
+      this.collectCurrent(input, spawn, now)
     );
-    active.set(key, request);
-    return request;
   }
 
-  private async collectCurrent(
-    input: Subject,
-    active: Map<string, Promise<ReturnType<CodingAncestryFactsRepository['read']>>>,
-    spawn: SpawnFn,
-    now: () => number
-  ) {
+  private async collectCurrent(input: Subject, spawn: SpawnFn, now: () => number) {
     const current = await callCodingBranchDb(
         () => gatewayFor(this.db).call(codingAncestryReads, 'read', input),
         'coding.ancestry.db'
       ),
       subject = current.subject;
     if (current.ancestry.status === 'known') return current;
-    const key = JSON.stringify(subject),
-      held = active.get(key);
-    if (held) return held;
-    const request = collectAncestry(this, subject, current.observationRevision, spawn, now).finally(
-      () => active.delete(key)
+    return sharedRequest(ancestryRequests(this.db), JSON.stringify(subject), () =>
+      collectAncestry(this, subject, current.observationRevision, spawn, now)
     );
-    active.set(key, request);
-    return request;
   }
 
   observe(input: Subject, observation: Observation, at: number, revision: number) {

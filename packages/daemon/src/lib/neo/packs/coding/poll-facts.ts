@@ -5,6 +5,7 @@ import { collectPollHttp } from './poll-http.ts';
 import { pollHttpMetadata, type CodingPollHttpMetadata } from './poll-http-metadata.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
+import { factRequests, sharedRequest } from './fact-reader.ts';
 import { canonicalJson } from '../../../agent/prompt-comparison.ts';
 
 type Subject = {
@@ -33,7 +34,7 @@ type Row = {
   reason: Reason | null;
 };
 
-const acquisitions = new WeakMap<Database, Map<string, Promise<Response>>>();
+const acquisitions = factRequests<Response>();
 
 function pageKey(subject: Subject): string {
   return JSON.stringify([
@@ -173,16 +174,10 @@ export class CodingPollFactsRepository {
   }
 
   private async shareResponse(key: string, request: () => Promise<Response>): Promise<Response> {
-    const active = acquisitions.get(this.db) ?? new Map<string, Promise<Response>>();
-    acquisitions.set(this.db, active);
-    let pending = active.get(key);
-    if (!pending) {
-      pending = Promise.resolve()
-        .then(request)
-        .finally(() => active.delete(key));
-      active.set(key, pending);
-    }
-    return (await pending).clone() as Response;
+    const response = await sharedRequest(acquisitions(this.db), key, () =>
+      Promise.resolve().then(request)
+    );
+    return response.clone() as Response;
   }
 
   record(
