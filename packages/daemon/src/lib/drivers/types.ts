@@ -409,6 +409,7 @@ export interface FindQuery {
 }
 
 export interface StartRequest {
+  todoId?: string;
   sessionTitle?: string;
   prepareFolder?: () => { value: string } | { reason: Rejected };
   inPlace?: boolean;

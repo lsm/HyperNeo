@@ -1,3 +1,4 @@
+import { releaseWorkerOutputs } from './outputs.ts';
 import { jobEnqueueWrites } from '../../storage/repositories/job-enqueue-writes.ts';
 import { access, lstat, readdir, realpath, rm, statfs } from 'node:fs/promises';
 import {
@@ -252,6 +253,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
     };
     return {
       list: async () => {
+        await releaseWorkerOutputs(db);
         finished = await readFinished();
         const owned = await resolveOwners(
           await readOwners(undefined, undefined, finished),

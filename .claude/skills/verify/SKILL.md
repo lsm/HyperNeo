@@ -707,7 +707,9 @@ separately from actual OS enforcement. Never disable the sandbox for these proof
 
 For automatic checkout ownership, follow [todo worker cleanup](journeys/todo-worker-checkout.md).
 
-Worker resource cleanup removes only empty work folders. The
+For disposable builds and scratch, including late writes and session reopening, follow the
+[worker output ownership journey](journeys/worker-output-ownership.md).
+Unverified work folders retain nonempty contents. The
 [archive preservation journey](journeys/worker-work-folders.md) checks actual
 archive and deletion with synthetic checkouts and runtimes.
 

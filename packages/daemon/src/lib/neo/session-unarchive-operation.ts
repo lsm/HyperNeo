@@ -1,3 +1,4 @@
+import { withWorkerStart } from '../work-cleanup/output-lease.ts';
 import { neoToolDescription } from '@hyperneo/prompts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NeoRepository } from '../../storage/repositories/neo-repository.ts';
@@ -24,7 +25,10 @@ import { isNeoConversationSession } from './publication-read-operation.ts';
 
 export const UnarchiveResultSchema = workResultSchema(WorkUnarchivedSchema);
 type Unarchived = Result<WorkUnarchived>;
-type Deps = WorkVerbDeps & { readBinding: NeoRepository['getBindingBySession'] };
+type Deps = WorkVerbDeps & {
+  invalidateArchiveProof(ref: WorkRef): Promise<void>;
+  readBinding: NeoRepository['getBindingBySession'];
+};
 type UnarchiveRoute = { daemon: string } | { local: NonNullable<WorkAdapter['unarchive']> };
 
 function admitUnarchive(ref: WorkRef, caller: OperationCaller, deps: Deps) {
@@ -49,7 +53,10 @@ async function unarchiveSession(
       remoteSessionLifecycleTimeout(ref.adapter)
     );
   try {
-    return await route.local(ref);
+    return await withWorkerStart(async () => {
+      await deps.invalidateArchiveProof(ref);
+      return route.local(ref);
+    });
   } catch (error) {
     return reject('unreachable', error instanceof Error ? error.message : String(error));
   }
