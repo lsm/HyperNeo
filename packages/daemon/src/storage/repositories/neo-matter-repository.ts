@@ -1,7 +1,11 @@
 import { neoImplementationKinds } from '../../lib/neo/todo-work.ts';
 import type { ArtifactProjection } from '@hyperneo/shared/types/artifact-file';
 import type { NeoStatusLine } from '../../lib/neo/status-codes.ts';
-import { HUMAN_QUESTION_DECLINE, neoCardPolicy } from '../../lib/neo/card-policy.ts';
+import {
+  dismissalNotice,
+  HUMAN_QUESTION_DECLINE,
+  neoCardPolicy,
+} from '../../lib/neo/card-policy.ts';
 import { openDaemonCard } from '../../lib/neo/daemon-card-write.ts';
 import {
   hasPlanSubject,
@@ -1784,14 +1788,34 @@ export class NeoMatterRepository {
 
   discardQuestion(question: NeoQuestion, reason: string, now: number): NeoQuestion | null {
     const evidence = `${HUMAN_QUESTION_DECLINE}${reason}`;
-    return this.inTransaction(() =>
-      this.retireQuestionAndNotify(
+    return this.inTransaction(() => {
+      const retired = this.retireQuestionAndNotify(
         question,
         evidence,
         now,
-        `The human declined to answer question ${question.id}. No decision was made. Leave the work unresolved.`
-      )
-    );
+        dismissalNotice(question.id)
+      );
+      if (!retired) return null;
+      this.questionAnswers.notifyDismissal(question.id);
+      for (const id of retired.todos) {
+        const todo = this.getTodo(id);
+        if (todo && todo.startedAt === null && (todo.state === 'todo' || isNeoCardWait(todo)))
+          this.commitState(
+            id,
+            {
+              state: 'blocked',
+              blockedBy: 'held',
+              hold: { heldAt: now },
+              blockedReason: evidence,
+              nextAction: 'Wait for new instructions from the human.',
+            },
+            now,
+            { state: 'no_opinion' },
+            false
+          );
+      }
+      return retired;
+    });
   }
 
   private retireQuestionAndNotify(

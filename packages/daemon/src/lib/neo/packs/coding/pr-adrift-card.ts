@@ -1,5 +1,6 @@
 import type { NeoQuestion } from '@hyperneo/shared/types/neo-ask';
 import type { NeoQuestionDraft } from '../../../../storage/repositories/neo-ask-todo-repository.ts';
+import { humanDismissed } from '../../card-policy.ts';
 import { neoDerivedId } from '../../derived-id.ts';
 import { choiceCard } from '../../human-card.ts';
 import type { NeoSystemCard, NeoSystemCardCodes, NeoSystemCards } from '../../pack-contract.ts';
@@ -49,7 +50,7 @@ export const codingPrAdriftSystemCards: NeoSystemCards = {
   [CODING_PR_ADRIFT]: { codes: codingPrAdriftCodes },
 };
 
-type Card = Pick<NeoQuestion, 'state' | 'answer' | 'answeredAt' | 'subject'>;
+type Card = Pick<NeoQuestion, 'retiredReason' | 'state' | 'answer' | 'answeredAt' | 'subject'>;
 
 export function planCodingPrAdriftCard(
   card: Card | null,
@@ -62,7 +63,7 @@ export function planCodingPrAdriftCard(
   if (adriftSince === null) return { ...keep, quiet: true, retire: card.state === 'open' };
   if (card.state === 'open') return { ...keep, quiet: true };
   const asked = card.subject && 'params' in card.subject ? card.subject.params.head : null;
-  if (card.state === 'answered' && [card.answer].flat().join() === LEAVE)
+  if (humanDismissed(card) || (card.state === 'answered' && [card.answer].flat().join() === LEAVE))
     return asked === head ? { ...keep, quiet: true } : { ...keep, adriftSince: now };
   return { ...keep, adriftSince: card.answeredAt ?? now };
 }

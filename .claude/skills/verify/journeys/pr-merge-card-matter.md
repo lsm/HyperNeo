@@ -13,8 +13,8 @@ card with a Simplified Chinese merge option on a foreign matter with no linked
 todo or tracking receipt. The public card projection
 provides the discard action, and the human answer operation refuses a legacy
 card without a bound head. Neo's normal retirement and attempted discard both
-refuse. A paired browser shows the localized Remove action on the legacy card. A second protected
-card also offers Remove and retires without an answer. Ordinary
+refuse. A paired browser shows the localized Cancel card action on the legacy card. A second protected
+card also offers Cancel card and retires without an answer. Ordinary
 choices with headless or linked PR retirement conditions still accept answers
 when the PR has no hold. With human-merge on a later label page, the operation
 refuses ordinary choices without nonApprovalPurpose and rejects merge wording

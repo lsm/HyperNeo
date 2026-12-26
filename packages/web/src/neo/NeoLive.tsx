@@ -1566,6 +1566,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
                           onOpen={openSession}
                           disabled={!connected || !!neo.busyWork}
                           onAnswer={(answer) => neo.answerQuestion(question.id, answer)}
+                          onDiscard={() => void neo.discardQuestion(question.id)}
                           onReply={replyToQuestion && (() => replyToQuestion(question))}
                         />
                       </div>

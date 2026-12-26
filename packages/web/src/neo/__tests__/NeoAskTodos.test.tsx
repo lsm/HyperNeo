@@ -195,7 +195,7 @@ describe('NeoAskTodos', () => {
     fireEvent.click(app.getByRole('button', { name: 'Ship' }));
     expect(answer).toHaveBeenCalledWith('choice', ['Ship']);
   });
-  it('shows Confirm and Cancel on a yes/no card without labels', async () => {
+  it('shows Confirm and No on a yes/no card without labels', async () => {
     locale.value = 'zh-Hans';
     const summary = entry({
       summary: { todoCount: 0, questionCount: 1, openQuestionCount: 1 },
@@ -210,7 +210,7 @@ describe('NeoAskTodos', () => {
     });
     const app = render(<NeoAskTodos entry={summary} onAnswer={answer} onLoadDetails={load} />);
     await waitFor(() => expect(app.getByRole('button', { name: '确定' })).toBeTruthy());
-    fireEvent.click(app.getByRole('button', { name: '取消' }));
+    fireEvent.click(app.getByRole('button', { name: '否' }));
     expect(answer).toHaveBeenCalledWith('propose', 'no');
   });
   it('loads every open question above todos while the summary stays collapsed', async () => {
@@ -1670,7 +1670,7 @@ describe('NeoAskTodos open cards', () => {
     const view = render(
       <QuestionBox question={protectedChoice} onAnswer={vi.fn()} onDiscard={onDiscard} />
     );
-    const remove = t('question.daemonRemove');
+    const remove = t('question.cancelCard');
     expect(view.getByRole('button', { name: 'Keep working' })).toBeDefined();
     expect(view.queryByRole('button', { name: remove })).toBeNull();
 
@@ -1684,10 +1684,10 @@ describe('NeoAskTodos open cards', () => {
     fireEvent.click(view.getByRole('button', { name: remove }));
     const dialog = view.getByRole('dialog', { name: remove });
     expect(
-      within(dialog).getByText(t('question.retired', { question: protectedChoice.text }))
+      within(dialog).getByText(t('question.cancelMessage', { question: protectedChoice.text }))
     ).toBeDefined();
     expect(onDiscard).not.toHaveBeenCalled();
-    fireEvent.click(within(dialog).getByRole('button', { name: t('question.confirm') }));
+    fireEvent.click(within(dialog).getByRole('button', { name: remove }));
     expect(onDiscard).toHaveBeenCalledOnce();
   });
 

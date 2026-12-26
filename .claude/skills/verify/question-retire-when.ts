@@ -79,7 +79,72 @@ try {
     headers: { authorization: `Bearer ${await readLocalCredential()}` },
   } as unknown as string[]);
   await new Promise<void>((done, fail) => { ws!.onopen = () => done(); ws!.onerror = () => fail(new Error('WebSocket open failed')); });
-  if (process.argv.includes('--file-verdict')) {
+  if (process.argv.includes('--cancel-cards')) {
+    const { choiceCard } = await import('../../../packages/daemon/src/lib/neo/human-card.ts');
+    const { neoRuleProposalCard } = await import('../../../packages/daemon/src/lib/neo/rule-proposal-text.ts');
+    const { neoProposalCard } = await import('../../../packages/daemon/src/lib/neo/proposal-text.ts');
+    const { neoOverdueCard } = await import('../../../packages/daemon/src/lib/neo/attention/overdue-card.ts');
+    const { codingIssueCard } = await import('../../../packages/daemon/src/lib/neo/packs/coding/issue-card.ts');
+    const { codingPrAdriftCard } = await import('../../../packages/daemon/src/lib/neo/packs/coding/pr-adrift-card.ts');
+    const url = 'https://github.com/example/project/pull/42';
+    const yesno = { kind: 'yesno', multiple: false, options: null, noLabel: null, yesLabel: null } as const;
+    const sourceSession = { adapter: 'hyperneo', id: 'worker', provider: 'Synthetic', name: 'Worker', label: 'Worker', link: null } as const;
+    const cards = {
+      choice: choiceCard('When should the report be ready?', ['Today', 'Tomorrow']),
+      multiple: { ...choiceCard('Which sections should I include?', ['Summary', 'Charts']), multiple: true },
+      reply: { ...yesno, kind: 'reply', text: 'What should the report cover?' },
+      yesno: { ...yesno, text: 'Include the appendix?' },
+      relay: { ...choiceCard('Which format should I use?', ['PDF', 'Markdown']), sourceSession },
+      approval: { ...choiceCard('Approve the release?', ['Approve']), cause: NEO_BUTTON_ONLY },
+      action: { ...choiceCard('Send the draft?', ['Send', 'Decline']), action: { kind: 'send', app: 'Mail', summary: 'Send the draft', call: { tool: 'press_key', args: { key: 'Return' } } } },
+      site: { ...choiceCard('Allow access to example.org?', ['Allow', 'Decline']), cause: 'desktop-site', subject: { app: 'Browser', site: 'example.org' } },
+      merge: { ...choiceCard('Merge the project update?', ['Merge']), cause: 'coding-merge-signoff', subject: { params: { url, reviewed: 'yes', checks: '3', head: 'abc123def456' } } },
+      signoff: { ...choiceCard('Sign off on the design?', ['Sign']), cause: 'plan-signoff' },
+      scope: { ...choiceCard('Limit sign-off to the design?', ['Stop at the design']), cause: 'plan-design-scope' },
+      rule: neoRuleProposalCard([], { add: ['Use metric units.'] }),
+      preference: { ...choiceCard('Use compact reports?', ['Apply', 'Keep current setting']), cause: 'setting-proposal' },
+      proposal: { ...yesno, ...neoProposalCard('Prepare a weekly report', null, null, null), yesLabel: 'Start', noLabel: 'Skip' },
+      desktop: { ...yesno, ...neoProposalCard('Review the agenda', null, 'Calendar', null), yesLabel: 'Start', noLabel: 'Skip' },
+      archive: { ...choiceCard('Archive the finished session?', ['Archive']), archive: { refs: [{ adapter: 'hyperneo', id: 'worker' }] } },
+      setup: { ...choiceCard('Set up Codex?', ['Set up Codex', 'Keep current setup']), cause: 'codex-setup' },
+      step: neoOverdueCard('neo_turn_overdue', waiting.id, { title: 'Prepare report', reason: 'worker' }),
+      matter: neoOverdueCard('neo_ask_turn_overdue', 'matter', { title: 'Prepare report', reason: 'ask_finished' }),
+      message: neoOverdueCard('neo_message_turn_overdue', 'message', { title: 'Review report', reason: 'message_unanswered' }),
+      issues: codingIssueCard('github.com', 'example/project', 'example/project', [{ number: 12, since: 1 }])!.draft,
+      pull: codingPrAdriftCard(url, 'Refresh report', 'a'.repeat(40)),
+    } as const;
+    const { NeoTodoSessionRepository } = await import('../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts');
+    const links = new NeoTodoSessionRepository(db);
+    await app.db.createSession({ id: sourceSession.id, title: 'Report worker', workspacePath: run, createdAt: new Date().toISOString(), lastActiveAt: new Date().toISOString(), status: 'active', config: { queryMode: 'manual' }, metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0 } });
+    const task = store.addTodo('report', 'ask', { title: 'Write report', doneWhen: 'Delivered', check: null, instruction: 'Write report', named: null }, at);
+    links.bind(task.id, sourceSession, at);
+    store.updateTodo(task, { state: 'doing', startedAt: at }, at);
+    for (const [id, draft] of Object.entries(cards)) {
+      store.askQuestion(id, 'ask', { ...draft, ...(id === 'relay' ? { todoId: task.id, todos: [task.id] } : { todos: id === 'choice' ? [waiting.id] : [] }) }, at);
+      if (id === 'relay') store.questionAnswers.bind(id, task.id, sourceSession);
+    }
+    const pair = await rpc('device.pair.create', { kind: 'human', name: 'Card browser' });
+    assert(pair.code);
+    const { verifyAnsweredCardsWeb } = await import('./answered-card-records-web.ts');
+    await verifyAnsweredCardsWeb(app, run, 'en', 'reference', pair.code, 'cancel-cards-web.mjs');
+    for (const questionId of Object.keys(cards)) {
+      const { question } = await rpc('neo.question.get', { questionId });
+      assert.equal(question?.state, 'retired', questionId);
+      assert.equal(question.answer, null);
+      assert.equal(question.answeredAt, null);
+      assert.equal(question.answeredBy, null);
+      assert.equal(question.action?.outcome, undefined);
+      assert.equal(app.db.getJobQueueRepo().listActiveByPayload('mailbox', {
+        'to.sessionId': owner, messageUuid: 'neo-question-retired:' + questionId,
+      }).length, 1);
+    }
+    assert.equal(store.getTodo(waiting.id)?.blockedBy, 'held');
+    await service.deliverQuestionAnswers();
+    await service.deliverQuestionAnswers();
+    const notices = links.inputs.list(task.id).filter(input => input.message.includes('Do not ask again'));
+    assert.equal(notices.length, 1, JSON.stringify(store.questionAnswers.list('relay')));
+    console.log('PASS: cancelled cards without answers, one notice each:', Object.keys(cards).length);
+  } else if (process.argv.includes('--file-verdict')) {
     const path = check.params.path;
     const requiredLine = 'Verdict: PASS';
     const cutoff = new Date(at - 60_000);
@@ -592,7 +657,7 @@ exit 1
     assert.deepEqual(accepted.question.answer, ['Merge']);
     assert.equal(accepted.question.retireWhen?.params.head, currentHead);
     assert.deepEqual(gate(), gateBefore);
-    console.log('PASS: the Chinese legacy card supports recovery and refuses a headless answer. Typed approval requires a head, and exact-head creation requires intent. Ordinary headless and linked choices accept answers; Web shows Remove on both cards and both retire without answers, untracked recovery reports the next step, two foreign scopes corrected, legacy, ambiguous and stale consent refused, and a later stale card retired by the sweep. Only the current exact-head answer was recorded. The merge gate still requires human sign-off.');
+    console.log('PASS: the Chinese legacy card supports recovery and refuses a headless answer. Typed approval requires a head, and exact-head creation requires intent. Ordinary headless and linked choices accept answers; Web shows Cancel card on both cards and both retire without answers, untracked recovery reports the next step, two foreign scopes corrected, legacy, ambiguous and stale consent refused, and a later stale card retired by the sweep. Only the current exact-head answer was recorded. The merge gate still requires human sign-off.');
   } else {
   const invalid = await rpc('neo.question.ask', { askId: 'ask', kind: 'reply', text: 'Missing retirement condition' });
   assert.notEqual(invalid.ok, true);
