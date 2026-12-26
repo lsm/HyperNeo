@@ -6,8 +6,9 @@ import {
   type GitHubEventExtension,
 } from '../../../daemon/src/lib/external-events/github/github-event-extension.ts';
 import type { GitHubWatchedRepo } from '../../../daemon/src/lib/external-events/github/github-repository.ts';
-import { projectGitHubWatchedRepo } from '../../../daemon/src/lib/external-events/github/github-watched-projection.ts';
 import type { ExternalEventExtensionContext } from '../../../daemon/src/lib/external-events/types.ts';
+import { buildGitHubHealthSnapshot } from '../github/health-report.ts';
+import { projectGitHubWatchedRepo } from '../github/watched-projection.ts';
 import type { GitHubWebhooks } from '../github/webhooks/github-webhooks.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
 import { gatewayFor } from '../../../daemon/src/storage/db-gateway/db-gateway.ts';
@@ -259,7 +260,7 @@ export function setupSpaceGitHubHandlers(
     }
     const params = (data ?? {}) as { spaceId?: string };
     const count = await github.runExclusivePoll(() =>
-      params.spaceId ? github.pollSpace(params.spaceId) : github.pollEnabledScopes()
+      github.pollEnabledScopes(undefined, params.spaceId || undefined)
     );
     if (Date.now() < github.rateLimitedUntil) {
       return { count, skipped: 'rate-limited' as const, retryAt: github.rateLimitedUntil };
@@ -298,7 +299,7 @@ export function setupSpaceGitHubHandlers(
     await assertRpcConfigEnabled(context, github.sourceId);
     const params = data as { spaceId?: string; lightweight?: boolean };
     if (!params.spaceId) throw new Error('spaceId is required');
-    return await github.buildHealthSnapshot(params.spaceId, {
+    return await buildGitHubHealthSnapshot(github, params.spaceId, {
       lightweight: params.lightweight === true,
     });
   });
