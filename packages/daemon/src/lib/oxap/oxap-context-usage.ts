@@ -1,11 +1,10 @@
 import type { SDKControlGetContextUsageResponse } from '@hyperneo/shared/sdk';
-import superpipe, { type PipelineAPI } from 'superpipe';
 
 function count(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 }
 
-function contextUsage(state: unknown): SDKControlGetContextUsageResponse {
+export function oxapContextUsage(state: unknown): SDKControlGetContextUsageResponse {
   const value = (state ?? {}) as { current_model_id?: unknown; context_usage?: unknown };
   const sample = (value.context_usage ?? {}) as Record<string, unknown>;
   const window = count(sample.window_tokens) || 0;
@@ -30,8 +29,3 @@ function contextUsage(state: unknown): SDKControlGetContextUsageResponse {
     apiUsage: null,
   };
 }
-
-export const oxapContextUsage = (superpipe({})('oap.context.usage') as PipelineAPI)
-  .input(['state'])
-  .pipe(contextUsage, ['state'], 'usage')
-  .end('usage') as typeof contextUsage;

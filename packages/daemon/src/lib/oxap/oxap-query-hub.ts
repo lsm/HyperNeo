@@ -282,11 +282,6 @@ function decideResubmit(
     : { kind: 'refuse' };
 }
 
-const planResubmit = (superpipe({})('oap.query.reconcileSubmit') as PipelineAPI)
-  .input(['status', 'sessionId'])
-  .pipe(decideResubmit, ['status', 'sessionId'], 'allowed')
-  .end('allowed') as typeof decideResubmit;
-
 export function createOxapQueryHub(
   client: OxapHubClient,
   model?: {
@@ -312,12 +307,12 @@ export function createOxapQueryHub(
           try {
             const status = await client.request('work.status', { session_id: sessionId });
             if (starting !== submission) throw new Error('OAP query hub submission was closed');
-            let decision = planResubmit(status, sessionId);
+            let decision = decideResubmit(status, sessionId);
             if (decision.kind === 'cancel') {
               await this.cancel(sessionId, decision.runId);
               const updated = await client.request('work.status', { session_id: sessionId });
               if (starting !== submission) throw new Error('OAP query hub submission was closed');
-              decision = planResubmit(updated, sessionId);
+              decision = decideResubmit(updated, sessionId);
             }
             if (decision.kind !== 'allow') throw new Error('unfinished or unconfirmed work');
           } catch (error) {

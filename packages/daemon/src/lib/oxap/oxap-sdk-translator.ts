@@ -5,7 +5,6 @@ import type {
   SDKResultMessage,
   SDKUserMessage,
 } from '@hyperneo/shared/sdk';
-import superpipe, { type PipelineAPI } from 'superpipe';
 
 export interface OxapTranslatorState {
   sessionId: string;
@@ -287,7 +286,10 @@ function terminalMessage(state: OxapTranslatorState, event: OxapTranslatorEvent)
   } as unknown as SDKResultMessage;
 }
 
-function translate(state: OxapTranslatorState, event: OxapTranslatorEvent): OxapTranslation {
+export function translateOxapEvent(
+  state: OxapTranslatorState,
+  event: OxapTranslatorEvent
+): OxapTranslation {
   if (state.terminal) return { state, messages: [] };
   if (event.type === 'run.started') {
     return {
@@ -381,11 +383,3 @@ function translate(state: OxapTranslatorState, event: OxapTranslatorEvent): Oxap
   }
   return { state, messages: [] };
 }
-
-export const translateOxapEvent = (superpipe({})('oap.sdk.translate') as PipelineAPI)
-  .input(['state', 'event'])
-  .pipe(translate, ['state', 'event'], 'translation')
-  .end('translation') as (
-  state: OxapTranslatorState,
-  event: OxapTranslatorEvent
-) => OxapTranslation;
