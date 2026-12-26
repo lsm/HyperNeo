@@ -45,6 +45,7 @@ import type { GoalAutomationService } from './goals/automation-service.ts';
 import type { GitHubEventExtension } from '../../daemon/src/lib/external-events/github/github-event-extension.ts';
 import type { ExternalEventService } from '../../daemon/src/lib/external-events/external-event-service.ts';
 import type { ExternalEventStore } from './external-events/external-event-store.ts';
+import { GitHubWebhooks } from './github/github-webhooks.ts';
 import { setupSpaceGitHubHandlers } from './rpc/space-github-handlers.ts';
 import { createSpaceRpc } from './rpc/space-setup.ts';
 import { createSpaceClientEvents } from './client-events.ts';
@@ -341,6 +342,7 @@ export function createSpaceDaemonExtension(host: DaemonExtensionHost): DaemonExt
     skills: SPACE_SKILLS,
     logs: createSpaceLogEvidence(host.db),
     externalEvents,
+    createGitHubWebhooks: (host) => new GitHubWebhooks(host, true),
     captureMailboxAdmission: (entry) => captureDirectMailboxAdmission(sqlite, entry),
     setup: async (deps, core) => {
       rpc = await createSpaceRpc(

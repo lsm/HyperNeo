@@ -10,6 +10,7 @@ import type { BuiltinCommandSkill } from '../builtins.ts';
 import type { BridgeMapping } from '../client-event-bridge.ts';
 import type { ExternalEventPublisher } from '../external-events/external-event-service.ts';
 import type { ExternalEventReads } from '../external-events/types.ts';
+import type { CreateGitHubWebhooks } from '../external-events/github/github-webhook-part.ts';
 import type { DaemonInternalEventMap, InternalEventBus } from '../internal-event-bus.ts';
 import type { MailboxDeliveryDeps } from '../mailbox/delivery.ts';
 import type { SessionReportHandler } from '../messaging/message-send.ts';
@@ -124,6 +125,7 @@ export interface DaemonExtension {
   skills?: readonly ExtensionSkill[];
   logs?: ExtensionLogs;
   externalEvents?: ExtensionExternalEvents;
+  createGitHubWebhooks?: CreateGitHubWebhooks;
   captureMailboxAdmission?: MailboxDeliveryDeps['captureAdmission'];
   setup?(deps: RPCHandlerDependencies, core: ExtensionCoreCalls): Promise<SessionHooks>;
   operations?(context: FamilyOperationContext): readonly OperationDefinition[];
@@ -177,6 +179,11 @@ export class DaemonExtensions {
 
   skills(): ExtensionSkill[] {
     return this.loaded.flatMap((extension) => extension.skills ?? []);
+  }
+
+  get createGitHubWebhooks(): CreateGitHubWebhooks | undefined {
+    const owner = this.loaded.find((extension) => extension.createGitHubWebhooks);
+    return owner?.createGitHubWebhooks?.bind(owner);
   }
 
   get externalEvents(): ExtensionExternalEvents | undefined {

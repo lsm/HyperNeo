@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import type { GitHubEventExtension } from '../../../../src/lib/external-events/github/github-event-extension.ts';
+import type { GitHubEventExtension } from '../../helpers/space-github-extension.ts';
 import type {
   ExternalEvent,
   ExternalEventExtensionContext,
@@ -24,9 +24,7 @@ describe('GitHub source settings with Space off', () => {
     const { ExternalEventExtensionConfigStore } = await import(
       '../../../../src/lib/external-events/extension-config-store.ts'
     );
-    const github = await import(
-      '../../../../src/lib/external-events/github/github-event-extension.ts'
-    );
+    const github = await import('../../helpers/space-github-extension.ts');
     db = new sqlite.Database(':memory:');
     runMigrations(db, () => {});
     createTables(db);
@@ -134,6 +132,16 @@ describe('GitHub source settings with Space off', () => {
     extension.repo.setFilterCurrentUser(scope, false);
     await comment('self');
     expect(published).toHaveLength(1);
+  });
+
+  test('serves no webhook route unless an extension provides the webhooks', async () => {
+    const { GitHubEventExtension: DaemonOnly } = await import(
+      '../../../../src/lib/external-events/github/github-event-extension.ts'
+    );
+    const alone = new DaemonOnly(db, 'token', { pollIntervalMs: 0 });
+    await alone.start(context);
+    expect(alone.routes).toEqual([]);
+    await alone.stop();
   });
 
   test('saves its settings and creates no Space table', async () => {

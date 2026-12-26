@@ -79,10 +79,9 @@ DbGateway.prototype.run = async function (op, input) {
 ExternalEventExtensionManager.prototype.register = function (extension) {
   if (extension.sourceId === 'github') {
     const options = (extension as unknown as { options: {
-      getPollIntervalMs: () => number; autoReconcileWebhooks: boolean;
+      getPollIntervalMs: () => number;
     } }).options;
     options.getPollIntervalMs = () => 0;
-    options.autoReconcileWebhooks = false;
   }
   return original.register.call(this, extension);
 };

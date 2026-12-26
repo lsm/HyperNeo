@@ -6,7 +6,7 @@ import { Database } from '../../../../src/storage/sqlite-compat';
 import { DbGateway, bindGateway } from '../../../../src/storage/db-gateway/db-gateway';
 import type { DbOp } from '../../../../src/storage/db-gateway/db-op';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
-import { GitHubEventExtension } from '../../../../src/lib/external-events/github/github-event-extension';
+import { GitHubEventExtension } from '../../helpers/space-github-extension';
 import { createExternalEventConfigStore } from '../../helpers/external-event-config-store';
 
 const writeName = 'github.watched.config.write';

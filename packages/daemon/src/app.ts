@@ -1121,7 +1121,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         syncReadCheckout: createNeoReadCheckoutSync((event) => attendPollingConcern(event)),
         getPollIntervalMs: () => getGitHubPollingIntervalSeconds() * 1000,
         credentialStore: credentialManager.getCredentialStore(),
-        autoReconcileWebhooks: true,
+        createWebhooks: extensions.createGitHubWebhooks,
         sessionWatchRepos: () => watchInventory.list(),
         reportPollingHealth: (repos, reached, now) =>
           reportGitHubWatchHealth(

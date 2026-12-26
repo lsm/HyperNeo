@@ -6,7 +6,7 @@ import { createTables, runMigrations } from '../../../../src/storage/schema';
 import { createSpaceGitHubTables } from '../../../../../space/src/storage/schema/space-github';
 import { ExternalEventService, type ExternalEvent } from '../../../../src/lib/external-events';
 import { ExternalEventStore } from '../../../../../space/src/external-events/external-event-store';
-import { GitHubEventExtension } from '../../../../src/lib/external-events/github';
+import { GitHubEventExtension } from '../../helpers/space-github-extension';
 import { ExternalEventExtensionConfigStore as SqliteExtensionConfigStore } from '../../../../src/lib/external-events/extension-config-store';
 import { syncGitHubPollingCapability } from '../../../../src/app';
 import {

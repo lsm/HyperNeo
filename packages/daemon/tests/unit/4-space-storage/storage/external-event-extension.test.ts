@@ -10,7 +10,7 @@ import type {
   ExternalEventExtension,
   HttpExternalEventExtension,
 } from '../../../../src/lib/external-events/types';
-import { GitHubEventExtension } from '../../../../src/lib/external-events/github';
+import { GitHubEventExtension } from '../../helpers/space-github-extension';
 import { InternalEventBus } from '../../../../src/lib/internal-event-bus';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
 import { createExternalEventConfigStore } from '../../helpers/external-event-config-store';

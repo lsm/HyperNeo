@@ -19,9 +19,8 @@ both `sessionRepo` and `spaceRepo` true, and `spaceOff` with only `sessionRepo` 
 Space registers the 15 `space.github.*` requests, so `missingOn` must be empty and
 `missingOff` must list all 15. `refusedWatch` must say there is no handler.
 
-The webhook address belongs to the daemon and must answer in both modes: `webhookOn` is 200
-with one Space, `webhookOff` is 401 because the Space's secret is no longer read, and
-`unknownPath` is 404.
+Space registers the webhook address too: `webhookOn` is 200 with one Space, and both
+`webhookOff` and `unknownPath` are 404.
 
 With Space on, polls run through `space.github.pollOnce`. With Space off, the proof lowers
 the polling interval and waits for the daemon's own timer. Real GitHub is not covered. The

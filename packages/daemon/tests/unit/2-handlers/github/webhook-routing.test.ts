@@ -7,7 +7,7 @@ import {
   routeWebhookKind,
   webhookDenialResponse,
   type WebhookDenial,
-} from '../../../../src/lib/external-events/github/webhook-routing';
+} from '../../../../../space/src/github/webhook-routing';
 
 function watched(
   overrides: { spaceId: string; owner: string; repo: string } & Partial<GitHubWatchedRepo>

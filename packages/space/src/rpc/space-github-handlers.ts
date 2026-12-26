@@ -5,6 +5,7 @@ import {
   GITHUB_CREDENTIAL_SERVICE,
   type GitHubEventExtension,
 } from '../../../daemon/src/lib/external-events/github/github-event-extension.ts';
+import type { GitHubWebhooks } from '../github/github-webhooks.ts';
 import type { GitHubWatchedRepo } from '../../../daemon/src/lib/external-events/github/github-repository.ts';
 import { projectGitHubWatchedRepo } from '../../../daemon/src/lib/external-events/github/github-watched-projection.ts';
 import type { ExternalEventExtensionContext } from '../../../daemon/src/lib/external-events/types.ts';
@@ -31,6 +32,8 @@ export function setupSpaceGitHubHandlers(
   github: GitHubEventExtension,
   context: ExternalEventExtensionContext
 ): void {
+  const webhooks = github.webhooks as GitHubWebhooks;
+
   hub.onRequest('space.github.enable', async (data) => {
     await assertRpcConfigEnabled(context, github.sourceId);
     const params = data as { spaceId: string };
@@ -109,7 +112,7 @@ export function setupSpaceGitHubHandlers(
       pollingEnabled: params.pollingEnabled,
       enabled: params.enabled,
     };
-    const watchedRepo = await github.webhooks.runExclusiveWebhookConfig(
+    const watchedRepo = await webhooks.runExclusiveWebhookConfig(
       params.owner,
       params.repo,
       async (): Promise<GitHubWatchedRepo> => {
@@ -128,7 +131,7 @@ export function setupSpaceGitHubHandlers(
           !existing.webhookAutoRegistered &&
           existing.webhookSecret !== params.webhookSecret;
         if ((replacingAutoSecret || disablingAutoWebhook) && existing?.webhookRemoteId) {
-          await github.webhooks.deleteRemoteWebhookIfUnshared(existing);
+          await webhooks.deleteRemoteWebhookIfUnshared(existing);
         }
         return gatewayFor(github.db).run(gitHubWatchedConfigWrite, {
           params: upsertParams,
@@ -175,7 +178,7 @@ export function setupSpaceGitHubHandlers(
     if (!params.spaceId || !params.owner || !params.repo) {
       throw new Error('spaceId, owner and repo are required');
     }
-    const watchedRepo = await github.webhooks.autoConfigureWebhook({
+    const watchedRepo = await webhooks.autoConfigureWebhook({
       spaceId: params.spaceId,
       owner: params.owner,
       repo: params.repo,
@@ -199,11 +202,7 @@ export function setupSpaceGitHubHandlers(
     if (!params.spaceId || !params.owner || !params.repo) {
       throw new Error('spaceId, owner and repo are required');
     }
-    const watchedRepo = await github.webhooks.checkWebhook(
-      params.spaceId,
-      params.owner,
-      params.repo
-    );
+    const watchedRepo = await webhooks.checkWebhook(params.spaceId, params.owner, params.repo);
     return { watchedRepo: sanitizeWatchedRepo(watchedRepo) };
   });
 
@@ -225,10 +224,10 @@ export function setupSpaceGitHubHandlers(
       throw new Error('spaceId, owner and repo are required');
     }
     const { spaceId, owner, repo } = params;
-    const removed = await github.webhooks.runExclusiveWebhookConfig(owner, repo, async () => {
+    const removed = await webhooks.runExclusiveWebhookConfig(owner, repo, async () => {
       const current = github.repo.getWatchedRepo(spaceId, owner, repo);
       if (current?.webhookRemoteId && current.webhookAutoRegistered) {
-        await github.webhooks.deleteRemoteWebhookIfUnshared(current);
+        await webhooks.deleteRemoteWebhookIfUnshared(current);
       }
       return github.repo.removeWatchedRepo(spaceId, owner, repo);
     });
