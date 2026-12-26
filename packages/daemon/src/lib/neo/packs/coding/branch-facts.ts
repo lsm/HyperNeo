@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { runGhJson } from '../../../github/gh-lookup-helpers.ts';
 import { spawnInWorker, type SpawnFn } from '../../../runtime-spawn/index.ts';
+import { factRequests, sharedRequest, unknownView } from './fact-reader.ts';
 import { Logger } from '../../../logger.ts';
 import { isRateLimitError } from '../../../session/rate-limit-detector.ts';
 import { NEO_WORK_PR_READ_MS } from './work-prs.ts';
@@ -24,10 +25,7 @@ type Row = {
   coverage_limit: number;
 };
 type Observation = { urls: string[] } | { reason: Reason; retryMs: number };
-const pending = new WeakMap<
-  Database,
-  Map<string, Promise<ReturnType<CodingBranchFactsRepository['read']>>>
->();
+const branchRequests = factRequests<ReturnType<CodingBranchFactsRepository['read']>>();
 
 export class CodingBranchFactsRepository {
   constructor(private readonly db: Database) {}
@@ -68,12 +66,7 @@ export class CodingBranchFactsRepository {
     return {
       ...identity,
       membership: reason
-        ? {
-            status: 'unknown' as const,
-            reason,
-            observedAt: row?.observed_at ?? null,
-            attemptedAt: row?.attempted_at ?? null,
-          }
+        ? unknownView(reason, row)
         : {
             status: 'known' as const,
             source: 'github-branch-list' as const,
@@ -99,23 +92,9 @@ export class CodingBranchFactsRepository {
     );
     const canonical = current.repo;
     if (current.membership.status === 'known' || retryAt > now()) return Promise.resolve(current);
-    let reads = pending.get(this.db);
-    if (!reads) {
-      reads = new Map();
-      pending.set(this.db, reads);
-    }
-    const key = JSON.stringify([canonical, branch]),
-      held = reads.get(key);
-    if (held) return held;
-    const request = this.collect(
-      canonical,
-      branch,
-      current.observationRevision,
-      spawn,
-      now
-    ).finally(() => reads!.delete(key));
-    reads.set(key, request);
-    return request;
+    return sharedRequest(branchRequests(this.db), JSON.stringify([canonical, branch]), () =>
+      this.collect(canonical, branch, current.observationRevision, spawn, now)
+    );
   }
 
   private async collect(

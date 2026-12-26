@@ -5,6 +5,7 @@ import { callCodingBranchDb } from './branch-facts-db.ts';
 import { codingQueryReads, codingQueryWrites } from './query-facts-db.ts';
 import { Logger } from '../../../logger.ts';
 import { spawnInWorker, type SpawnFn } from '../../../runtime-spawn/index.ts';
+import { factRequests, sharedRequest, unknownView, viewReason } from './fact-reader.ts';
 import {
   listNeoGithub,
   NeoGithubQueryItems,
@@ -22,10 +23,7 @@ type Row = {
   reason: 'failed' | null;
 };
 const log = new Logger('NeoCodingLedger');
-const pending = new WeakMap<
-  Database,
-  Map<string, Promise<ReturnType<CodingQueryFactsRepository['read']>>>
->();
+const queryRequests = factRequests<ReturnType<CodingQueryFactsRepository['read']>>();
 
 export class CodingQueryFactsRepository {
   constructor(private readonly db: Database) {}
@@ -63,10 +61,7 @@ export class CodingQueryFactsRepository {
   read(input: NeoGithubCollection, now = Date.now(), maxAgeMs = 120_000) {
     const coverage = this.coverage(input),
       row = this.row(this.subject(coverage));
-    const reason = !row
-      ? 'missing'
-      : (row.reason ??
-        (row.observed_at === null || now - row.observed_at >= maxAgeMs ? 'stale' : null));
+    const reason = viewReason(row, now, maxAgeMs);
     const value = row?.value_json
       ? (JSON.parse(row.value_json) as z.infer<typeof NeoGithubQueryItems>)
       : null;
@@ -78,12 +73,7 @@ export class CodingQueryFactsRepository {
       factRevision: row?.fact_revision ?? 0,
       observationRevision: row?.observation_revision ?? 0,
       view: reason
-        ? {
-            status: 'unknown' as const,
-            reason,
-            observedAt: row?.observed_at ?? null,
-            attemptedAt: row?.attempted_at ?? null,
-          }
+        ? unknownView(reason, row)
         : {
             status: 'known' as const,
             value: value!,
@@ -105,11 +95,6 @@ export class CodingQueryFactsRepository {
     spawn: SpawnFn = spawnInWorker,
     now = Date.now
   ): Promise<ReturnType<CodingQueryFactsRepository['read']>> {
-    let reads = pending.get(this.db);
-    if (!reads) {
-      reads = new Map();
-      pending.set(this.db, reads);
-    }
     const key = `request:${JSON.stringify([
       input.repo.toLowerCase(),
       input.kind,
@@ -120,30 +105,17 @@ export class CodingQueryFactsRepository {
       input.limit,
       input.withinHours,
     ])}`;
-    const held = reads.get(key);
-    if (held) return held;
-    const request = this.collectCurrent(input, reads, spawn, now).finally(() => reads.delete(key));
-    reads.set(key, request);
-    return request;
+    return sharedRequest(queryRequests(this.db), key, () => this.collectCurrent(input, spawn, now));
   }
 
-  private async collectCurrent(
-    input: NeoGithubCollection,
-    reads: Map<string, Promise<ReturnType<CodingQueryFactsRepository['read']>>>,
-    spawn: SpawnFn,
-    now: () => number
-  ) {
+  private async collectCurrent(input: NeoGithubCollection, spawn: SpawnFn, now: () => number) {
     const { coverage, subject, revision } = await callCodingBranchDb(
       () => gatewayFor(this.db).call(codingQueryReads, 'snapshot', input),
       'coding.query.db'
     );
-    const held = reads.get(subject);
-    if (held) return held;
-    const request = this.collect(coverage, subject, revision, spawn, now).finally(() =>
-      reads.delete(subject)
+    return sharedRequest(queryRequests(this.db), subject, () =>
+      this.collect(coverage, subject, revision, spawn, now)
     );
-    reads.set(subject, request);
-    return request;
   }
 
   private async collect(

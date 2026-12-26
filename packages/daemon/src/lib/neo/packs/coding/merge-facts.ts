@@ -6,6 +6,7 @@ import { callCodingBranchDb } from './branch-facts-db.ts';
 import { codingMergeReads, codingMergeWrites } from './merge-facts-db.ts';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { runGhJson } from '../../../github/gh-lookup-helpers.ts';
+import { factRequests, sharedRequest } from './fact-reader.ts';
 import { Logger } from '../../../logger.ts';
 import { type SpawnFn, spawnInWorker } from '../../../runtime-spawn/index.ts';
 import { NEO_WORK_PR_READ_MS } from './work-prs.ts';
@@ -18,10 +19,7 @@ const Merge = z.object({
   state: z.enum(['OPEN', 'MERGED', 'CLOSED']),
   mergeCommit: z.object({ oid: z.string().min(1) }).nullable(),
 });
-const pending = new WeakMap<
-  Database,
-  Map<string, Promise<ReturnType<CodingMergeFactsRepository['read']>>>
->();
+const mergeRequests = factRequests<ReturnType<CodingMergeFactsRepository['read']>>();
 type Row = {
   factRevision: number;
   observationRevision: number;
@@ -120,25 +118,15 @@ export class CodingMergeFactsRepository {
     now = Date.now,
     force = false
   ) {
-    let active = pending.get(this.db);
-    if (!active) {
-      active = new Map();
-      pending.set(this.db, active);
-    }
     const key = `request:${JSON.stringify([repo.toLowerCase(), number, force])}`;
-    const held = active.get(key);
-    if (held) return held;
-    const request = this.collectCurrent(repo, number, active, spawn, now, force).finally(() =>
-      active.delete(key)
+    return sharedRequest(mergeRequests(this.db), key, () =>
+      this.collectCurrent(repo, number, spawn, now, force)
     );
-    active.set(key, request);
-    return request;
   }
 
   private async collectCurrent(
     repo: string,
     number: number,
-    active: Map<string, Promise<ReturnType<CodingMergeFactsRepository['read']>>>,
     spawn: SpawnFn,
     now: () => number,
     force: boolean
@@ -146,19 +134,9 @@ export class CodingMergeFactsRepository {
     const current = await this.readCurrent(repo, number, now(), NEO_WORK_PR_READ_MS),
       canonical = current.repo;
     if (current.merge.status === 'known' && !force) return current;
-    const key = JSON.stringify([canonical, number]),
-      held = active.get(key);
-    if (held) return held;
-    const request = collectMergeFacts(
-      this,
-      canonical,
-      number,
-      current.observationRevision,
-      spawn,
-      now
-    ).finally(() => active.delete(key));
-    active.set(key, request);
-    return request;
+    return sharedRequest(mergeRequests(this.db), JSON.stringify([canonical, number]), () =>
+      collectMergeFacts(this, canonical, number, current.observationRevision, spawn, now)
+    );
   }
 
   observeCurrent(
