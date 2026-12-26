@@ -1,6 +1,6 @@
 import './lib/desktop-titlebar.ts';
 import './styles.css';
-import './lib/theme.ts';
+import { adoptInstallPalette } from './lib/theme.ts';
 import { render } from 'preact';
 import { App } from './App.tsx';
 import { BrowserJoinPage } from './components/pairing/BrowserJoinPage.tsx';
@@ -8,6 +8,7 @@ import { PairPage } from './components/pairing/PairPage.tsx';
 import { SetupPage } from './components/pairing/SetupPage.tsx';
 import { JoinApprovePage } from './components/pairing/JoinApprovePage.tsx';
 import { connectionManager } from './lib/connection-manager.ts';
+import { globalStore } from './lib/global-store.ts';
 import { commandRegistry } from './lib/command-registry.ts';
 import { SPACE_COMMANDS } from './lib/space-commands.ts';
 import { registerRouteExtension } from './lib/router.ts';
@@ -17,6 +18,7 @@ import { declareExtensionNav, loadWebExtensions } from './lib/web-extensions.ts'
 import { installDesktopExternalLinks } from './lib/external-links.ts';
 
 installDesktopExternalLinks();
+globalStore.settings.subscribe(adoptInstallPalette);
 declareExtensionNav(spaceNav);
 registerRouteExtension(spaceRoutes);
 commandRegistry.registerAll(SPACE_COMMANDS);
