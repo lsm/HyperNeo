@@ -181,6 +181,10 @@ describe('Neo compact prefix discovery', () => {
       'neo.peer.invite',
       'neo.peer.list',
       'neo.peer.remove',
+      'neo.preferences.get',
+      'neo.preferences.set',
+      'neo.project.list',
+      'neo.project.save',
     ];
     const registry = registryFor(names.map((name) => entry(name)).reverse());
     const first = (await list(registry, { prefix: 'neo' })) as {
