@@ -8,7 +8,8 @@ Swift views, Android UI source and Android layouts must leave zero cards with no
 unavailable second blob. The last case must report a capture failure, distinct
 from missing links. Repeat the seed with a final `enterprise` argument to check
 the configured host and its API response URLs. Restore the second blob at the separate asset commit.
-With both blobs readable, check that two After labels, two Before labels and
+With both blobs readable, put Before only in inline code, a backtick fence or
+a tilde fence alongside a real After link. Each must leave zero cards. Then check that two After labels, two Before labels and
 unrelated headings each leave zero cards. Restore the Before and After headings.
 Review.swift and Overview.kt alone must allow a text card.
 Leave an unrelated logo unreadable. Put six Before links ahead of the first

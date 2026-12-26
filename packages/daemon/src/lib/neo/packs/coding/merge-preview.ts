@@ -31,7 +31,19 @@ export function signoffImages(url: string, body: string, selection: 'all' | 'com
   const repo = url.split('/pull/')[0].toLowerCase();
   const images: { sha: string; path: string; label: string }[] = [];
   let headers: string[] = [];
-  const lines = body.replace(/<!--[\s\S]*?-->/g, '').split(/\r?\n/);
+  let fence = '';
+  const lines = body
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .split(/\r?\n/)
+    .map((line) => {
+      if (fence) {
+        const end = /^\s*(`{3,}|~{3,})\s*$/.exec(line)?.[1];
+        if (end?.startsWith(fence)) fence = '';
+        return '';
+      }
+      fence = /^\s*(`{3,}(?!`)(?=[^`]*$)|~{3,})/.exec(line)?.[1] ?? '';
+      return fence ? '' : line.replace(/(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)/g, ' ');
+    });
   for (const [index, line] of lines.entries()) {
     if (/^\s*\|?\s*:?-{3,}\s*\|/.test(line)) headers = lines[index - 1]?.split('|') ?? [];
     if (!line.includes('|')) headers = [];
