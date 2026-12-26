@@ -1,6 +1,7 @@
 import { missingScreenshots } from './ui-screenshots.ts';
 import { signoffSummary } from './merge-preview.ts';
 import type { NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import { humanDismissed } from '../../card-policy.ts';
 import { neoDerivedId } from '../../derived-id.ts';
 import { choiceCard } from '../../human-card.ts';
 import { type CodingDaemonMergeFacts, decideCodingDaemonMerge } from './daemon-merge-gates.ts';
@@ -22,7 +23,11 @@ export function currentMergeSignoff(
 ) {
   let id = codingMergeSignoffId(url, head);
   let card = store.getQuestion(id);
-  while (card?.cause === CODING_MERGE_SIGNOFF && card.state === 'retired') {
+  while (
+    card?.cause === CODING_MERGE_SIGNOFF &&
+    card.state === 'retired' &&
+    !humanDismissed(card)
+  ) {
     id = neoDerivedId(`${CODING_MERGE_SIGNOFF}:${id}`);
     card = store.getQuestion(id);
   }

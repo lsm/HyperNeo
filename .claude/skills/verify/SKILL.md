@@ -91,7 +91,7 @@ For long Codex turns, check [transcript read volume](journeys/codex-large-turn.m
 
 For multi-day block counts, check [the lag event archive](journeys/lag-event-archive.md).
 
-For question removal, follow [Remove an open question](journeys/remove-open-question.md).
+For card cancellation, follow [Cancel an open card](journeys/cancel-cards.md).
 
 For disabled inbox choices, check [card refresh feedback](journeys/inbox-card-refresh.md).
 For a refused card action, check [question refusal feedback](journeys/question-refusal-feedback.md).

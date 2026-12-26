@@ -140,7 +140,7 @@ export function neoQuestionAnswerLabel(
   if (question.kind === 'yesno' && question.answeredBy === 'button')
     return answer === 'yes'
       ? (question.yesLabel ?? t('question.confirm'))
-      : (question.noLabel ?? t('question.cancel'));
+      : (question.noLabel ?? t('question.no'));
   return Array.isArray(answer)
     ? answer
         .map(
@@ -955,7 +955,7 @@ export function QuestionBox({
             disabled={disabled}
             onClick={() => setConfirmDiscard(true)}
           >
-            {t('question.daemonRemove')}
+            {t('question.cancelCard')}
           </button>
         )}
         {discard && confirmDiscard && (
@@ -966,10 +966,10 @@ export function QuestionBox({
               setConfirmDiscard(false);
               onDiscard();
             }}
-            title={t('question.daemonRemove')}
-            message={t('question.retired', { question: neoQuestionText(question) })}
-            confirmText={t('question.confirm')}
-            cancelText={t('question.cancel')}
+            title={t('question.cancelCard')}
+            message={t('question.cancelMessage', { question: neoQuestionText(question) })}
+            confirmText={t('question.cancelCard')}
+            cancelText={t('question.keepCard')}
             isLoading={disabled}
           />
         )}
@@ -989,7 +989,7 @@ export function QuestionBox({
               disabled={disabled}
               onClick={() => onAnswer('no')}
             >
-              {question.noLabel ?? t('question.cancel')}
+              {question.noLabel ?? t('question.no')}
             </button>
             <button
               type="button"

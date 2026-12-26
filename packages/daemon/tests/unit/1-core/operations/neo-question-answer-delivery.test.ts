@@ -82,9 +82,9 @@ async function fixture(path = ':memory:', title = 'Choose a destination') {
   return { db, store, source, write, report, question: result.question, read };
 }
 
-async function deliveryFixture() {
+async function deliveryFixture(answer = true) {
   const f = await fixture();
-  f.store.answerQuestion(f.question, ['Staging'], 'button', 4);
+  if (answer) f.store.answerQuestion(f.question, ['Staging'], 'button', 4);
   const inputs = new Map<string, string>();
   const notes = new Map<string, string>();
   let failed = false;
@@ -122,6 +122,36 @@ async function deliveryFixture() {
     },
   };
 }
+
+test('cancelling a held action tells the worker once without answering or sending desktop input', async () => {
+  const f = await deliveryFixture(false);
+  try {
+    const action = {
+      kind: 'send',
+      app: 'example.app',
+      summary: 'Send the draft',
+      call: { tool: 'press_key', args: { key: 'Return' } },
+    };
+    f.db
+      .prepare('UPDATE neo_questions SET action_json = ? WHERE id = ?')
+      .run(JSON.stringify(action), f.question.id);
+    f.store.holdQuestion(f.question.id, true, 'hold', 5);
+    const card = f.store.getQuestion(f.question.id)!;
+    expect(f.store.discardQuestion(card, 'Cancelled', 6)).toMatchObject({
+      state: 'retired',
+      answer: null,
+      answeredBy: null,
+      answeredAt: null,
+    });
+    await f.flush();
+    await f.flush();
+    expect([...f.inputs.values()]).toEqual([expect.stringContaining('Do not ask again')]);
+    expect(f.notes.size).toBe(0);
+    expect(f.store.getQuestion(card.id)?.action?.outcome).toBeUndefined();
+  } finally {
+    f.db.close();
+  }
+});
 
 test('a sweep delivers a finished desktop outcome once and waits during dispatch', async () => {
   const f = await deliveryFixture();

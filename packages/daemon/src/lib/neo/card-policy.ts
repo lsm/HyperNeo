@@ -14,6 +14,14 @@ export function neoCardPolicy(
 
 export const HUMAN_QUESTION_DECLINE = 'The human declined to answer: ';
 
+export function humanDismissed(card: Pick<NeoQuestion, 'state' | 'retiredReason'>) {
+  return card.state === 'retired' && !!card.retiredReason?.startsWith(HUMAN_QUESTION_DECLINE);
+}
+
+export function dismissalNotice(id: string) {
+  return `The human declined to answer question ${id} and dismissed the card. No decision or approval was given. Do not ask again or perform the gated action. Leave the work unresolved.`;
+}
+
 export function canDiscardNeoQuestion(question: NeoQuestion): boolean {
   return question.state === 'open';
 }
