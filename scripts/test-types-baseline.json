@@ -111,7 +111,7 @@
     "packages/daemon/tests/unit/1-core/inventory/snapshot-operation.test.ts": 2,
     "packages/daemon/tests/unit/1-core/lib/agent-template-manager.test.ts": 1,
     "packages/daemon/tests/unit/1-core/lib/task-manager.test.ts": 6,
-    "packages/daemon/tests/unit/1-core/lib/websocket-server-transport.test.ts": 9,
+    "packages/daemon/tests/unit/1-core/lib/websocket-server-transport.test.ts": 8,
     "packages/daemon/tests/unit/1-core/lib/workflow-manager.test.ts": 5,
     "packages/daemon/tests/unit/1-core/mailbox/acceptance-contract.test.ts": 1,
     "packages/daemon/tests/unit/1-core/mailbox/admission-plan.test.ts": 4,

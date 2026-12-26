@@ -237,23 +237,6 @@ export function sqlQueryObservabilityEnabled(resolved: ResolvedConfig, nodeEnv: 
     : resolved.config.startup?.sqlQueryObservability === true;
 }
 
-/** @public */
-export function diffConfig(
-  before: DaemonBehaviorConfig,
-  after: DaemonBehaviorConfig,
-  catalog: readonly DaemonConfigKeyEntry[] = DAEMON_CONFIG_KEY_CATALOG
-): { live: string[]; restart: string[] } {
-  const live: string[] = [];
-  const restart: string[] = [];
-  for (const entry of catalog) {
-    const read = (config: DaemonBehaviorConfig) =>
-      (config[entry.family] as Record<string, unknown> | undefined)?.[entry.key];
-    if (read(before) === read(after)) continue;
-    (entry.appliesAt === 'live' ? live : restart).push(entryPath(entry));
-  }
-  return { live, restart };
-}
-
 function resolveLayers(
   parsed: ParsedConfigText,
   envConfig: RawConfig,

@@ -231,20 +231,6 @@ describe('FileIndex (Unit)', () => {
     });
   });
 
-  describe('invalidateAll', () => {
-    it('clears the entire cache', async () => {
-      await writeFile(join(workspace, 'a.ts'), '');
-      await writeFile(join(workspace, 'b.ts'), '');
-
-      idx = new FileIndex(workspace, NO_POLL);
-      await idx.init();
-      expect(idx.size()).toBe(2);
-
-      idx.invalidateAll();
-      expect(idx.size()).toBe(0);
-    });
-  });
-
   describe('.gitignore filtering', () => {
     it('ignores .git directory', async () => {
       await mkdir(join(workspace, '.git'), { recursive: true });

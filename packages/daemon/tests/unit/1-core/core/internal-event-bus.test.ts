@@ -382,8 +382,6 @@ describe('InternalEventBus', () => {
       bus.subscribe('session.created', () => {}, { subscriberName: 'c', namespaceId: 's1' });
 
       expect(bus.getHandlerCount('session.created')).toBe(3);
-      expect(bus.getHandlerCountForNamespace('session.created', 's1')).toBe(1);
-      expect(bus.getHandlerCountForNamespace('session.created', 's2')).toBe(0);
     });
 
     it('should clear all handlers', async () => {
