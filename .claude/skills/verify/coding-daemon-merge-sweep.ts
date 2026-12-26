@@ -404,12 +404,69 @@ try{
    await settleWithoutCheckerRound();
    assert.deepEqual(await send(first.id, 'pass'), rejected);
    assert.deepEqual(await recheck('Retry from someone else', checker), { accepted: false, reason: 'plan_check_unavailable' });
-   assert.deepEqual(await recheck('Lost dispatch'), { accepted: true });
+   const settings = process.argv.includes('plan-settings');
+   if (settings) {
+     const caller = { source: 'internal', role: 'neo', sessionId: root } as const;
+     const askStalled = () => invokeOperation(original, 'neo.question.ask', {
+       kind: 'choice', askId: 'check-ask', todoId: 'check-plan',
+       nonApprovalPurpose: 'Checker settings', text: 'The plan check stalled. Change settings?', options: ['Change settings'],
+     }, caller);
+     const stalled = await askStalled();
+     assert(stalled.kind === 'completed' && stalled.value.ok, JSON.stringify(stalled));
+     const proposal = {
+       askId: 'check-ask', todoId: 'check-plan', replaces: stalled.value.question.id, requestId: 'retry-check',
+       values: [{ pack: 'model-routing', scope: { kind: 'global', key: '' }, key: 'effort',
+         value: { default: 'medium', raise: true, never: [] } }],
+     };
+     const propose = (requestId: string) =>
+       invokeOperation(original, 'pack.preferences.ask', { ...proposal, requestId }, caller);
+     const proposed = await propose(proposal.requestId);
+     assert.deepEqual(await propose(proposal.requestId), proposed);
+     const duplicate = await propose('second-responder');
+     assert(duplicate.kind === 'completed' && !duplicate.value.ok);
+     const late = await askStalled();
+     assert(late.kind === 'completed' && !late.value.ok, JSON.stringify(late));
+     assert(proposed.kind === 'completed' && proposed.value.ok, JSON.stringify(proposed));
+     const { questionId } = proposed.value;
+     const open = () => neo!.todos.openSessionQuestions(root).map(q => q.id);
+     const before = open();
+     const press = { questionId, answer: 'Apply these settings' };
+     const gateway = app.db.gateway;
+     const call = gateway.call;
+     const interrupted = process.argv.includes('retry-unavailable');
+     if (interrupted) gateway.call = (async (...args: Parameters<typeof call>) =>
+       args[1] === 'planCheckFacts' ? null : call.apply(gateway, args)) as typeof call;
+     try {
+       assert((await rpc('neo.question.answer', press)).ok);
+       assert.equal((await rpc('neo.question.answer', press)).ok, false);
+       if (interrupted) assert.equal(starts.length, 1);
+     } finally {
+       gateway.call = call;
+     }
+     await refresh();
+     await refresh();
+     const after = open();
+     console.log(JSON.stringify({ before: before.length, after: after.length, retries: starts.length - 1 }));
+     assert.deepEqual(before, [questionId]);
+     assert.deepEqual(after, []);
+     assert.equal(starts.length, 2);
+     assert.equal(neo.todos.getQuestion(stalled.value.question.id)?.replacedBy, questionId);
+     const declined = await invokeOperation(original, 'pack.preferences.ask', {
+       todoId: 'check-plan', requestId: 'keep-check', values: proposal.values,
+     }, caller);
+     assert(declined.kind === 'completed' && declined.value.ok, JSON.stringify(declined));
+     assert((await rpc('neo.question.answer', {
+       questionId: declined.value.questionId, answer: 'Keep current settings',
+     })).ok);
+     assert.equal(starts.length, 2);
+     assert.deepEqual(open(), []);
+     evidence.planSettings = { before, after, retries: starts.length - 1 };
+   } else assert.deepEqual(await recheck('Lost dispatch'), { accepted: true });
    const second = await attempt();
    assert.equal(second.n, 2);
    assert.equal(second.outcome, 'fail');
    assert.equal(second.notes, 'The steps omit expiry coverage.');
-   assert.equal(second.reason, 'Lost dispatch');
+   assert.equal(second.reason, settings ? 'Plan settings applied' : 'Lost dispatch');
    assert.deepEqual(await send(second.id, 'pass'), rejected);
    await refresh();
    assert.equal(starts.length, 2);

@@ -9,6 +9,9 @@ import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-to
 import { applyPackPreferenceAnswer } from '../../storage/repositories/pack-preference-answer.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 import { requireCardAskSession } from './card-ask.ts';
+import { currentPlanAttempt } from './todo-follow-up.ts';
+import { replaceHumanCard } from './human-card.ts';
+import { NEO_TURN_OVERDUE, neoOverdueId } from './daemon-cards.ts';
 import { openDaemonCard } from './daemon-card-write.ts';
 import { PackPreferenceInput, validatePackPreference } from './preference-operations.ts';
 import {
@@ -23,12 +26,15 @@ const Values = z.array(PackPreferenceInput).min(1).max(20);
 const Ask = z
   .object({
     askId: z.string().min(1).optional(),
+    todoId: z.string().min(1).optional(),
+    replaces: z.string().min(1).optional(),
     requestId: z.string().min(1),
     values: Values.optional(),
     alternatives: z.array(Values).min(2).max(5).optional(),
     hold: z.literal(false).optional(),
   })
   .strict()
+  .refine((input) => !input.replaces || !!input.todoId, 'replacement_requires_todo')
   .refine((input) => !input.values !== !input.alternatives, 'values_or_alternatives');
 const Result = z.union([
   z.object({ ok: z.literal(false), reason: z.string() }),
@@ -100,13 +106,13 @@ export function createPackPreferenceQuestions(
             input.alternatives ? { alternatives: input.alternatives } : input.values
           );
           const prior = db
-            .prepare(`SELECT p.question_id, p.values_json, q.state FROM neo_pack_preference_proposals p
+            .prepare(`SELECT p.question_id, p.values_json, q.state, q.todo_id FROM neo_pack_preference_proposals p
         JOIN neo_questions q ON q.id=p.question_id WHERE p.request_id=?`)
             .get(input.requestId) as
-            | { question_id: string; values_json: string; state: string }
+            | { question_id: string; values_json: string; state: string; todo_id: string | null }
             | undefined;
           if (prior) {
-            if (prior.values_json !== json)
+            if (prior.values_json !== json || prior.todo_id !== (input.todoId ?? null))
               return { ok: false as const, reason: 'proposal_is_immutable' };
             return prior.state === 'open'
               ? { ok: true as const, questionId: prior.question_id }
@@ -126,7 +132,43 @@ export function createPackPreferenceQuestions(
             : formatPreferenceProposal(input.values!, packs(), language());
           if (repeatsSettingOption(card.subject))
             return { ok: false as const, reason: 'duplicate_alternative' };
-          openDaemonCard(store, questionId, { sessionId }, card, Date.now());
+          const now = Date.now();
+          const { todoId, replaces } = input;
+          if (todoId) {
+            const facts = store.planCheckFacts(todoId, sessionId);
+            const attempt = facts && currentPlanAttempt(facts);
+            if (
+              !facts ||
+              !attempt?.outcome ||
+              attempt.outcome === 'pass' ||
+              (input.askId && input.askId !== facts.ask.id)
+            )
+              return { ok: false as const, reason: 'plan_check_unavailable' };
+            const open = store
+              .listQuestions(facts.ask.id)
+              .filter(
+                (q) =>
+                  q.state === 'open' &&
+                  (q.todoId === todoId || neoOverdueId(q, NEO_TURN_OVERDUE) === todoId)
+              );
+            const old = open[0];
+            if (
+              open.length > 1 ||
+              old?.id !== replaces ||
+              old?.heldAt ||
+              (old &&
+                (old.archive ||
+                  old.action ||
+                  old.confirm ||
+                  (old.cause && old.cause !== NEO_TURN_OVERDUE)))
+            )
+              return { ok: false as const, reason: 'plan_question_changed' };
+            const linked = { ...card, todoId, subject: { ...card.subject, attempt: attempt.id } };
+            if (old) {
+              if (!replaceHumanCard(store, old, questionId, linked, now))
+                return { ok: false as const, reason: 'question_closed' };
+            } else openDaemonCard(store, questionId, facts.ask.id, linked, now);
+          } else openDaemonCard(store, questionId, { sessionId }, card, now);
           db.prepare(`INSERT INTO neo_pack_preference_proposals (question_id, request_id, values_json, question_text)
         VALUES (?, ?, ?, ?)`).run(questionId, input.requestId, json, card.text);
           return { ok: true as const, questionId };
