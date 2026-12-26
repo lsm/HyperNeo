@@ -13,7 +13,6 @@ import type {
 } from '@anthropic-ai/claude-agent-sdk';
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import type { DeclarativeToolGuard, MessageContent, MessageHub, Session } from '@hyperneo/shared';
-import { generateUUID } from '@hyperneo/shared';
 import type { SDKMessage } from '@hyperneo/shared/sdk';
 import type { SessionToolApplication } from '@hyperneo/shared/types/session-tool-choice';
 import type { SessionToolInventory } from '@hyperneo/shared/types/observed-tool-inventory';
@@ -23,7 +22,6 @@ import {
   isSDKResultSuccess,
   isSDKSystemInit,
 } from '@hyperneo/shared/sdk/type-guards';
-import type { UUID } from 'crypto';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { Database } from '../../storage/database.ts';
@@ -39,6 +37,7 @@ import { AnthropicProvider } from '../providers/anthropic-provider.ts';
 import { NON_ANTHROPIC_PREFIX_PROVIDER_VARS } from '../provider-service.ts';
 import { resolveAvailableQueryProvider } from '../providers/registry.js';
 import { sleep } from '../utils/sleep.ts';
+import { publishAssistantNotice } from './assistant-notice.ts';
 import { QueryFailureGovernor, QueryFailureCapError } from './query-failure-episode.ts';
 import type { AskUserQuestionHandler } from './ask-user-question-handler.ts';
 import { createFlagSettingsFileWriter } from './flag-settings-file.ts';
@@ -358,12 +357,8 @@ interface RetryTeardownOptions {
     abandonLabel: string;
   };
   terminateProcesses?: boolean;
-  requeueLastConsumedFor?: string;
-  snapshotLastConsumed?: boolean;
   notice?: string;
-  guardAfterExit?: boolean;
   guardAfterBackoff?: boolean;
-  restartQueue?: boolean;
   requeueConsumedList?: boolean;
   requeueFedPrompts?: boolean;
   noticeAfterTeardown?: string;
@@ -1858,6 +1853,14 @@ export class QueryRunner {
         );
       }
 
+      const retry = (options: Omit<RetryTeardownOptions, 'recoveryState'>) =>
+        this.runRetryTeardown(queryGeneration, attemptToken, {
+          recoveryState,
+          resetStartupState: true,
+          idleFirst: true,
+          ...options,
+        });
+
       if (routeDecision.route.action === 'startup_timeout_retry') {
         const startupRetryNotice = ((): string => {
           if (deadReason === 'process_exit') {
@@ -1876,10 +1879,9 @@ export class QueryRunner {
         })();
         logger.warn('Auto-retrying query after startup timeout (1 retry).');
         runAbortController?.abort();
-        return await this.runRetryTeardown(queryGeneration, attemptToken, {
+        return await retry({
           nextAttempt: 1,
-          recoveryState,
-          idleFirst: true,
+          resetStartupState: false,
           routeGuard: {
             expectedAction: 'startup_timeout_retry',
             retrySignal,
@@ -1888,8 +1890,6 @@ export class QueryRunner {
             abandonLabel: 'Startup-timeout retry',
           },
           terminateProcesses: true,
-          guardAfterExit: true,
-          restartQueue: true,
           requeueConsumedList: true,
           noticeAfterTeardown: startupRetryNotice,
         });
@@ -1897,11 +1897,8 @@ export class QueryRunner {
       if (routeDecision.route.action === 'turn_ended_redeliver') {
         logger.info('Redelivering the prompts fed after the turn ended into a fresh query.');
         runAbortController?.abort();
-        return await this.runRetryTeardown(queryGeneration, attemptToken, {
+        return await retry({
           nextAttempt: 0,
-          recoveryState,
-          resetStartupState: true,
-          idleFirst: true,
           routeGuard: {
             expectedAction: 'turn_ended_redeliver',
             retrySignal,
@@ -1910,8 +1907,6 @@ export class QueryRunner {
             abandonLabel: 'Turn-ended redelivery',
           },
           terminateProcesses: true,
-          guardAfterExit: true,
-          restartQueue: true,
           requeueFedPrompts: true,
         });
       }
@@ -1920,34 +1915,22 @@ export class QueryRunner {
           ? await this.ctx.onLoginRejected?.(this._lastConsumedUserMessage, loginAttemptEpoch)
           : 'retry';
         if (plan === 'retry')
-          return await this.runRetryTeardown(queryGeneration, attemptToken, {
+          return await retry({
             nextAttempt: 1,
-            recoveryState,
-            resetStartupState: true,
-            idleFirst: true,
-            snapshotLastConsumed: true,
             snapshotRequeueLabel: 'Claude login retry',
             terminateProcesses: true,
-            guardAfterExit: true,
-            restartQueue: true,
           });
         return;
       }
       if (routeDecision.route.action === 'stream_stall_retry') {
         logger.warn('Retrying a model request that went silent (1 retry).');
-        return await this.runRetryTeardown(queryGeneration, attemptToken, {
+        return await retry({
           nextAttempt: 1,
-          recoveryState,
-          resetStartupState: true,
-          idleFirst: true,
-          snapshotLastConsumed: true,
           snapshotRequeueLabel: 'model stream stall retry',
           notice:
             lastStall && lastStall.openToolCount > 0
               ? `⚠️ ${lastStall.openToolCount} tool call(s) ran without a result for ${Math.round(lastStall.silentMs / 1000)} s. Retrying…`
               : `⚠️ The model sent nothing for ${Math.round((lastStall?.silentMs ?? silenceThresholdMs) / 1000)} s. Retrying…`,
-          guardAfterExit: true,
-          restartQueue: true,
         });
       }
 
@@ -1959,16 +1942,10 @@ export class QueryRunner {
         stateManager.getState().status !== 'interrupted'
       ) {
         logger.warn('Auto-retrying query after transient connection error (1 retry).');
-        return await this.runRetryTeardown(queryGeneration, attemptToken, {
+        return await retry({
           nextAttempt: 1,
-          recoveryState,
-          resetStartupState: true,
-          idleFirst: true,
-          snapshotLastConsumed: true,
           snapshotRequeueLabel: 'transient connection error retry',
           notice: '⚠️ The connection was interrupted. Retrying…',
-          guardAfterExit: true,
-          restartQueue: true,
         });
       }
 
@@ -1978,18 +1955,14 @@ export class QueryRunner {
           `Provider error (5xx/overloaded/unavailable) detected; retrying in ${delayMs}ms ` +
             `(attempt ${retryAttempt + 1}/${maxProviderRetries}).`
         );
-        return await this.runRetryTeardown(queryGeneration, attemptToken, {
+        return await retry({
           nextAttempt: retryAttempt + 1,
-          recoveryState,
-          resetStartupState: true,
-          snapshotLastConsumed: true,
+          idleFirst: false,
           notice:
             `⚠️ The provider is temporarily unavailable. Retrying ` +
             `(attempt ${retryAttempt + 1}/${maxProviderRetries})…`,
           backoffMs: delayMs,
           snapshotRequeueLabel: `provider error retry (attempt ${retryAttempt + 1}/${maxProviderRetries})`,
-          guardAfterExit: true,
-          restartQueue: true,
         });
       }
 
@@ -2034,11 +2007,8 @@ export class QueryRunner {
           (this._lastConsumedUserMessage || retryEnv.hasConsumedPrompt || messageQueue.size() > 0)
         ) {
           const consumed = (this._consumedUserMessages.get(queryGeneration)?.length ?? 0) > 0;
-          return await this.runRetryTeardown(queryGeneration, attemptToken, {
+          return await retry({
             nextAttempt: retryAttempt + 1,
-            recoveryState,
-            resetStartupState: true,
-            idleFirst: true,
             routeGuard: {
               expectedAction: decision.route.action,
               retrySignal,
@@ -2052,11 +2022,8 @@ export class QueryRunner {
             },
             guardAfterBackoff: true,
             terminateProcesses: true,
-            guardAfterExit: true,
-            restartQueue: true,
             requeueConsumedList: consumed,
-            snapshotLastConsumed: !consumed,
-            snapshotRequeueLabel: 'shared query failure retry',
+            snapshotRequeueLabel: consumed ? undefined : 'shared query failure retry',
           });
         }
 
@@ -2067,38 +2034,39 @@ export class QueryRunner {
         const owner = stateManager.idleOwnerForQuery(queryGeneration);
         let terminalIdleArmed = false;
 
-        if (route.action === 'api_validation') {
-          if (!finalizer.skipBeginTerminalIdle) {
-            if (this.ctx.isCleaningUp() || this.ctx.getQueryGeneration() !== queryGeneration) {
-              return;
-            }
-            stateManager.beginTerminalIdle(owner);
-            terminalIdleArmed = true;
+        const armTerminalIdle = (): boolean => {
+          if (finalizer.skipBeginTerminalIdle) return true;
+          if (this.ctx.isCleaningUp() || this.ctx.getQueryGeneration() !== queryGeneration) {
+            return false;
           }
+          stateManager.beginTerminalIdle(owner);
+          terminalIdleArmed = true;
+          return true;
+        };
+        const publishArmed = async (publish: () => Promise<unknown>): Promise<void> => {
           try {
-            await this.displayErrorAsAssistantMessage(route.text, {
-              markAsError: true,
-            });
+            await publish();
           } catch (error) {
             if (terminalIdleArmed) {
               stateManager.cancelTerminalIdleArm(owner);
             }
             throw error;
           }
+        };
+
+        if (route.action === 'api_validation') {
+          if (!armTerminalIdle()) return;
+          await publishArmed(() =>
+            this.displayErrorAsAssistantMessage(route.text, { markAsError: true })
+          );
         } else if (route.action === 'terminal') {
           this.ctx.endNetworkOutage?.();
-          if (!finalizer.skipBeginTerminalIdle) {
-            if (this.ctx.isCleaningUp() || this.ctx.getQueryGeneration() !== queryGeneration) {
-              return;
-            }
-            stateManager.beginTerminalIdle(owner);
-            terminalIdleArmed = true;
-          }
+          if (!armTerminalIdle()) return;
           if (!finalizer.skipErrorManager) {
             const publishGuard = () =>
               !this.ctx.isCleaningUp() && this.ctx.getQueryGeneration() === queryGeneration;
-            try {
-              await errorManager.handleError(
+            await publishArmed(() =>
+              errorManager.handleError(
                 session.id,
                 error as Error,
                 route.category,
@@ -2118,13 +2086,8 @@ export class QueryRunner {
                   startupTimeoutMs: inactivityBackstopMs,
                 },
                 publishGuard
-              );
-            } catch (error) {
-              if (terminalIdleArmed) {
-                stateManager.cancelTerminalIdleArm(owner);
-              }
-              throw error;
-            }
+              )
+            );
           }
         }
 
@@ -2162,11 +2125,7 @@ export class QueryRunner {
       if (isStaleQuery && isOxapHarness(engine)) oxapQuery?.close();
 
       if (!isStaleQuery) {
-        const timer = this.ctx.startupTimeoutTimer;
-        if (timer) {
-          clearTimeout(timer);
-          this.ctx.startupTimeoutTimer = null;
-        }
+        this.clearStartupTimer();
 
         if (runAbortController) {
           runAbortController.abort();
@@ -2178,13 +2137,7 @@ export class QueryRunner {
         this.ctx.resetProcessExitedPromise();
 
         messageQueue.stop();
-
-        if (this.ctx.queryObject) {
-          try {
-            this.ctx.queryObject.close();
-          } catch {}
-          this.ctx.queryObject = null;
-        }
+        this.closeQueryObject();
 
         this._lastConsumedUserMessage = null;
         this._turnConsumedUserMessages = [];
@@ -2216,6 +2169,23 @@ export class QueryRunner {
           this.ctx.queryPromise = null;
         }
       }
+    }
+  }
+
+  private clearStartupTimer(): void {
+    const timer = this.ctx.startupTimeoutTimer;
+    if (timer) {
+      clearTimeout(timer);
+      this.ctx.startupTimeoutTimer = null;
+    }
+  }
+
+  private closeQueryObject(): void {
+    if (this.ctx.queryObject) {
+      try {
+        this.ctx.queryObject.close();
+      } catch {}
+      this.ctx.queryObject = null;
     }
   }
 
@@ -2256,11 +2226,7 @@ export class QueryRunner {
     };
 
     const resetStartupState = (state: RetryTeardownState): RetryTeardownState => {
-      const staleStartupTimer = this.ctx.startupTimeoutTimer;
-      if (staleStartupTimer) {
-        clearTimeout(staleStartupTimer);
-        this.ctx.startupTimeoutTimer = null;
-      }
+      this.clearStartupTimer();
       this.ctx.firstMessageReceived = false;
       return state;
     };
@@ -2277,19 +2243,6 @@ export class QueryRunner {
       return state;
     };
 
-    const requeueLastConsumed = (state: RetryTeardownState): RetryTeardownState => {
-      const lastMsg = this._lastConsumedUserMessage;
-      if (lastMsg && options.requeueLastConsumedFor) {
-        logger.warn(
-          `Re-enqueueing user message ${lastMsg.uuid} for ${options.requeueLastConsumedFor}.`
-        );
-        messageQueue.enqueueWithId(lastMsg.uuid, lastMsg.content).catch(() => {});
-        this._lastConsumedUserMessage = null;
-        this._consumedUserMessages.delete(queryGeneration);
-      }
-      return state;
-    };
-
     const snapshotLastConsumed = (state: RetryTeardownState): RetryTeardownState => {
       const snapshotMsg = this._lastConsumedUserMessage;
       this._lastConsumedUserMessage = null;
@@ -2297,20 +2250,17 @@ export class QueryRunner {
       return { ...state, snapshotMsg };
     };
 
-    const displayRetryNotice = async (): Promise<void> => {
-      if (options.notice === undefined) return;
-      try {
-        await this.displayErrorAsAssistantMessage(options.notice, { markAsError: false });
-      } catch {}
-    };
+    const noticeStep = (text: string | undefined) =>
+      text === undefined
+        ? undefined
+        : async (): Promise<void> => {
+            try {
+              await this.displayErrorAsAssistantMessage(text, { markAsError: false });
+            } catch {}
+          };
 
     const closeQueryObject = (state: RetryTeardownState): RetryTeardownState => {
-      if (this.ctx.queryObject) {
-        try {
-          this.ctx.queryObject.close();
-        } catch {}
-        this.ctx.queryObject = null;
-      }
+      this.closeQueryObject();
       return state;
     };
 
@@ -2372,15 +2322,6 @@ export class QueryRunner {
       return state;
     };
 
-    const displayPostTeardownNotice = async (): Promise<void> => {
-      if (options.noticeAfterTeardown === undefined) return;
-      try {
-        await this.displayErrorAsAssistantMessage(options.noticeAfterTeardown, {
-          markAsError: false,
-        });
-      } catch {}
-    };
-
     const backoff = async (): Promise<void> => {
       if (options.backoffMs !== undefined) {
         await sleep(options.backoffMs);
@@ -2410,25 +2351,20 @@ export class QueryRunner {
       await this.runQuery(queryGeneration, options.nextAttempt, options.recoveryState);
     };
 
-    const noticeOrRequeueBeforeTeardown =
-      options.notice !== undefined ||
-      options.requeueLastConsumedFor !== undefined ||
-      options.snapshotLastConsumed === true;
+    const snapshots = options.snapshotRequeueLabel !== undefined;
+    const noticeOrRequeueBeforeTeardown = options.notice !== undefined || snapshots;
     const deps: Record<string, ((state: RetryTeardownState) => unknown) | undefined> = {
       resetStartupState: options.resetStartupState ? resetStartupState : undefined,
       idleSuppressWaiters: options.idleFirst ? idleSuppressWaiters : undefined,
       idleAwaitAbandoned: () => abandon('idle await'),
       terminateProcesses: options.terminateProcesses ? terminateProcesses : undefined,
-      requeueLastConsumed: options.requeueLastConsumedFor ? requeueLastConsumed : undefined,
-      snapshotLastConsumed: options.snapshotLastConsumed ? snapshotLastConsumed : undefined,
-      displayRetryNotice: options.notice !== undefined ? displayRetryNotice : undefined,
+      snapshotLastConsumed: snapshots ? snapshotLastConsumed : undefined,
+      displayRetryNotice: noticeStep(options.notice),
       noticeAbandoned: noticeOrRequeueBeforeTeardown ? () => abandon('publication') : undefined,
-      exitAwaitAbandoned: options.guardAfterExit ? () => abandon('exit await') : undefined,
-      restartQueue: options.restartQueue ? restartQueue : undefined,
+      exitAwaitAbandoned: () => abandon('exit await'),
       requeueConsumedList: options.requeueConsumedList ? requeueConsumedList : undefined,
       requeueFedPrompts: options.requeueFedPrompts ? requeueFedPrompts : undefined,
-      displayPostTeardownNotice:
-        options.noticeAfterTeardown !== undefined ? displayPostTeardownNotice : undefined,
+      displayPostTeardownNotice: noticeStep(options.noticeAfterTeardown),
       publicationAbandoned:
         options.noticeAfterTeardown !== undefined ? () => abandon('publication') : undefined,
       backoff,
@@ -2443,7 +2379,7 @@ export class QueryRunner {
         );
         return true;
       },
-      requeueSnapshotted: options.snapshotLastConsumed ? requeueSnapshotted : undefined,
+      requeueSnapshotted: snapshots ? requeueSnapshotted : undefined,
     };
 
     const runRetryTeardownPipeline = (superpipe(deps)('query-retry-teardown') as PipelineAPI)
@@ -2452,14 +2388,13 @@ export class QueryRunner {
       .pipe('?idleSuppressWaiters', 'state')
       .pipe('!idleAwaitAbandoned', 'state')
       .pipe('?terminateProcesses', 'state', 'state')
-      .pipe('?requeueLastConsumed', 'state', 'state')
       .pipe('?snapshotLastConsumed', 'state', 'state')
       .pipe('?displayRetryNotice', 'state')
       .pipe('!?noticeAbandoned', 'state')
       .pipe(closeQueryObject, 'state', 'state')
       .pipe(awaitProcessExit, 'state')
-      .pipe('!?exitAwaitAbandoned', 'state')
-      .pipe('?restartQueue', 'state', 'state')
+      .pipe('!exitAwaitAbandoned', 'state')
+      .pipe(restartQueue, 'state', 'state')
       .pipe('?requeueConsumedList', 'state', 'state')
       .pipe('?requeueFedPrompts', 'state', 'state')
       .pipe('?displayPostTeardownNotice', 'state')
@@ -2861,40 +2796,13 @@ export class QueryRunner {
     return undefined;
   }
 
-  async displayErrorAsAssistantMessage(
+  displayErrorAsAssistantMessage(
     text: string,
     options?: { markAsError?: boolean }
   ): Promise<boolean> {
-    const { session, db, messageHub, internalEventBus } = this.ctx;
-
-    const assistantMessage = {
-      type: 'assistant' as const,
-      uuid: generateUUID() as UUID,
-      session_id: session.id,
-      parent_tool_use_id: null,
-      ...(options?.markAsError ? { error: 'invalid_request' as const } : {}),
-      message: {
-        role: 'assistant' as const,
-        content: [{ type: 'text' as const, text, citations: null }],
-      },
-    } as unknown as SDKMessage;
-
-    if (!(await db.saveSDKMessage(session.id, assistantMessage))) {
-      if (options?.markAsError) {
-        internalEventBus.publishAsync('session.error', {
-          sessionId: session.id,
-          error: text,
-          details: { category: ErrorCategory.SYSTEM, message: text, userMessage: text },
-        });
-      }
-      return false;
-    }
-
-    messageHub.event(
-      'state.sdkMessages.delta',
-      { added: [assistantMessage], timestamp: Date.now() },
-      { channel: `session:${session.id}` }
-    );
-    return true;
+    return publishAssistantNotice(this.ctx, text, {
+      markAsError: options?.markAsError,
+      reportSaveFailure: options?.markAsError,
+    });
   }
 }
