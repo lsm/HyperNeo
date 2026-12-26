@@ -12,7 +12,7 @@ The proof puts a fake `claude` on the daemon's `PATH` that answers `--bg`,
 to `claude.log`. Through the operations it checks:
 
 - `work.adapters` lists `start`, `stop` and `archive` for `claude-code`.
-- `work.start` runs `claude --bg -n <title> --model … --effort … -- <message>`
+- `work.start` runs `claude --bg -n <title> --remote-control <title> --model … --effort … -- <message>`
   in the requested folder and returns the full session id, not the short id.
 - `work.stop` runs `claude stop <short id>`; a second stop is `stopped: false`
   and does not run the CLI again.
