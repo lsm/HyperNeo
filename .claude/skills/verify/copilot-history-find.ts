@@ -82,6 +82,47 @@ try {
     assert.deepEqual(found.places, []);
     assert(found.unreachable.some(source => source.reason.includes('Copilot runtime is still downloading')), JSON.stringify(found));
     observations.push({ boundedRuntimeWait: true, found });
+  } else if (mode === 'slow-ownership') {
+    const { mock } = await import('bun:test');
+    const fs = await import('node:fs');
+    const fsp = await import('node:fs/promises');
+    const { existsSync: exists } = fs;
+    const { readdir } = fsp;
+    const directory = join(run, 'data/copilot-workers');
+    const rows = Array.from({ length: 100 }, (_, n) => ({
+      sessionId: crypto.randomUUID(), cwd: '/synthetic/project', title: `Task ${n}`, updatedAt: new Date().toISOString(),
+    }));
+    writeFileSync(join(run, 'home/copilot-list.json'), JSON.stringify(rows));
+    let probes = 0;
+    let listings = 0;
+    mock.module('node:fs', () => ({ ...fs, existsSync(path: string) {
+      if (String(path).startsWith(directory + '/')) { probes++; Bun.sleepSync(12); }
+      return exists(path);
+    } }));
+    mock.module('node:fs/promises', () => ({ ...fsp, async readdir(path: string, ...args: unknown[]) {
+      if (path === directory) { listings++; await Bun.sleep(12); }
+      return Reflect.apply(readdir, fsp, [path, ...args]);
+    } }));
+    let last = performance.now();
+    let gap = 0;
+    const tick = () => {
+      const now = performance.now();
+      gap = Math.max(gap, now - last);
+      last = now;
+    };
+    const timer = setInterval(tick, 1);
+    try {
+      const found = await rpc('work.find', { adapters: ['copilot-cli'], localOnly: true }) as { places: { work: unknown[] }[] };
+      tick();
+      const visible = found.places.flatMap(p => p.work).length;
+      observations.push({ probes, listings, gap, visible });
+      assert.equal(visible, 20);
+      assert.equal(probes, 0);
+      assert.equal(listings, 1);
+    } finally {
+      clearInterval(timer);
+      mock.restore();
+    }
   } else if (mode === 'boundary') {
     const work = await start('history');
     const file = join(run, 'data/copilot-workers', work.ref.id, 'session-state', work.ref.id, 'events.jsonl');

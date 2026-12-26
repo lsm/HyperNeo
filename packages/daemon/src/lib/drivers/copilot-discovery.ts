@@ -41,7 +41,7 @@ export interface CopilotDiscoveryDeps {
   machine: string;
   now: () => number;
   listSessions: () => Promise<readonly CopilotSession[]>;
-  ownSessions: () => Promise<Pick<ReadonlySet<string>, 'has'>>;
+  ownSessions: () => Promise<ReadonlySet<string>>;
   projectFolder: (folder: string) => string | Promise<string>;
   link?: (session: CopilotSession) => string;
 }
@@ -247,10 +247,18 @@ const runCopilotFind = (superpipe({})('copilot-discovery-find') as PipelineAPI)
   .pipe(buildCopilotGroups, ['sessions', 'query', 'deps', 'folders'], 'groups')
   .endAsync('groups') as (query: FindQuery, deps: CopilotDiscoveryDeps) => Promise<PlaceGroup[]>;
 
-export function createCopilotDiscovery(deps: CopilotDiscoveryDeps): WorkAdapter {
+export interface CopilotDiscovery extends WorkAdapter {
+  find(query: FindQuery, workers?: ReadonlySet<string>): ReturnType<WorkAdapter['find']>;
+}
+
+export function createCopilotDiscovery(deps: CopilotDiscoveryDeps): CopilotDiscovery {
   return {
     id: COPILOT_CLIENT.id,
     capabilities: ['find'],
-    find: (query) => runCopilotFind(query, deps),
+    find: (query, workers = new Set<string>()) =>
+      runCopilotFind(query, {
+        ...deps,
+        ownSessions: async () => new Set([...(await deps.ownSessions()), ...workers]),
+      }),
   };
 }

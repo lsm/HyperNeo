@@ -20,6 +20,7 @@ import { workStartPreparation } from './start-preparation.ts';
 import { workStartConfiguration } from './start-configuration.ts';
 import { reject } from './work-operations.ts';
 import { errorMessage } from '../utils/error-message.ts';
+import type { CopilotDiscovery } from './copilot-discovery.ts';
 import { copilotOwnsSession, createCopilotFind } from './copilot-find.ts';
 import { readCopilotObservations, readCopilotTurnFacts } from './copilot-observations.ts';
 import { readCopilotHistory, createCopilotInputReader } from './copilot-history.ts';
@@ -61,7 +62,7 @@ interface Deps extends StartFolderDeps {
 }
 
 export function createCopilotAdapter(
-  discovery: W.WorkAdapter,
+  discovery: CopilotDiscovery,
   deps: Deps
 ): W.WorkAdapter & { close: () => Promise<void> } {
   const live = new Map<string, Worker>();
@@ -646,7 +647,6 @@ export function createCopilotAdapter(
   const find = createCopilotFind(
     discovery,
     deps.directory,
-    (id) => copilotOwnsSession(deps.directory, id),
     async (id) => {
       const result = await guard(async () => {
         const loaded = lookup({ adapter: discovery.id, id });
