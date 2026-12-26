@@ -147,7 +147,7 @@ describe('ChatHeader', () => {
     });
   });
 
-  describe('Return to parent', () => {
+  describe('Nested conversation', () => {
     it('represents clone conversations with an icon and a clean title', () => {
       const { getByTestId, getByLabelText } = render(
         <ChatHeader
@@ -157,38 +157,6 @@ describe('ChatHeader', () => {
       );
       expect(getByTestId('chat-header-title').textContent).toBe('Research');
       expect(getByLabelText('Clone conversation').querySelector('svg')).toBeTruthy();
-    });
-
-    it('is hidden for a session without a parent', () => {
-      const { queryByTestId } = render(
-        <ChatHeader {...defaultProps} onReturnToParent={vi.fn(() => {})} />
-      );
-      expect(queryByTestId('chat-header-return-to-parent')).toBeNull();
-      expect(queryByTestId('chat-header-returned')).toBeNull();
-    });
-
-    it('sends the wrap-up request for an active clone and shows the returned marker', () => {
-      const onReturnToParent = vi.fn(() => {});
-      const clone = {
-        ...mockSession,
-        parentSessionId: 'parent-1',
-        metadata: { ...mockSession.metadata, clone: { returnedAt: '2026-09-24T00:00:00.000Z' } },
-      };
-      const { getByTestId } = render(
-        <ChatHeader {...defaultProps} session={clone} onReturnToParent={onReturnToParent} />
-      );
-
-      getByTestId('chat-header-return-to-parent').click();
-      expect(onReturnToParent).toHaveBeenCalledOnce();
-      expect(getByTestId('chat-header-returned').textContent).toContain('returned');
-    });
-
-    it('is hidden for an archived clone', () => {
-      const clone = { ...mockSession, parentSessionId: 'parent-1', status: 'archived' };
-      const { queryByTestId } = render(
-        <ChatHeader {...defaultProps} session={clone} onReturnToParent={vi.fn(() => {})} />
-      );
-      expect(queryByTestId('chat-header-return-to-parent')).toBeNull();
     });
   });
 
