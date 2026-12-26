@@ -158,15 +158,20 @@ try {
   assert.equal(resumed.inputs.length, 3);
 
   await answer('One PR is left.', ['next PR']);
+  loseDelivery = true;
+  const cut = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
+  void cut.todoRunner.checkNow(['lane'], () => {});
+  for (let wait = 0; loseDelivery && wait < 200; wait += 1) await new Promise((done) => setTimeout(done, 10));
+  assert.equal(loseDelivery, false, 'the follow-up delivery was interrupted');
   duringDelivery = () => answer('Merged 2 PRs.', []);
-  const more = await sweep('work remains; the final answer arrives while the follow-up is sent');
+  const more = await sweep('a restart interrupted the follow-up; the final answer arrives while it is resent');
   assert.equal(more.inputs.length, 4);
   assert.match(more.inputs[3].message, /Continue with: next PR/);
   assert.equal(duringDelivery, null);
   const done = await sweep('the answer sent during delivery closes the todo');
   assert.equal(done.todo.state, 'done');
   assert.equal(done.todo.report, 'Merged 2 PRs.');
-  console.log('PASS: interrupted question resent; another session ignored; same-millisecond retry kept apart; reply during delivery counted; blocked and told Neo once, continue kept it going');
+  console.log('PASS: interrupted question and follow-up resent; another session ignored; same-millisecond retry kept apart; reply during delivery counted; blocked and told Neo once, continue kept it going');
 } catch (error) {
   observed.push({ error: String(error) });
   throw error;

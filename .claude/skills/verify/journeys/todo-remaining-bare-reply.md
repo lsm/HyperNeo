@@ -11,7 +11,8 @@ The helper starts an isolated daemon with one doing todo whose evidence check pa
 and whose doer is a local session. After the daemon asks what remains, the doer
 answers through the `report` tool with `kind: done` and no `remaining`:
 
-- a question interrupted by a restart before delivery is sent again;
+- a question or follow-up interrupted by a restart before delivery is sent again,
+  with the same text;
 - another session's `done` changes nothing;
 - the next check asks once more and says the reply had no `remaining`, and the first
   reply does not count against that second question, even in the same millisecond;
