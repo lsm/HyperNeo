@@ -48,6 +48,8 @@ describe('SessionManager', () => {
       waitForSdkMessageColumns: mock(async () => {}),
       createSession: mock(() => {}),
       updateSession: mock(() => {}),
+      captureSessionInputDraft: mock(() => null),
+      casSessionInputDraft: mock(async () => 'won'),
       deleteSession: mock(() => {}),
       getSession: mock(() => null),
       getGlobalSettings: mock(() => ({
@@ -2229,6 +2231,12 @@ describe('SessionManager', () => {
 
   describe('InternalEventBus subscriptions', () => {
     describe('message.persisted handler', () => {
+      function setDraft(draft: string | null, voicePending: string | null = null) {
+        const snapshot = { id: 'test-id', incarnation: 1, draft, voicePending };
+        (mockDb.captureSessionInputDraft as ReturnType<typeof mock>).mockReturnValue(snapshot);
+        return snapshot;
+      }
+
       it('should handle message persisted events', async () => {
         const handler = eventHandlers.get('message.persisted');
         expect(handler).toBeDefined();
@@ -2290,10 +2298,7 @@ describe('SessionManager', () => {
             return { id: 'title-job' };
           },
         } as unknown as DbGateway);
-        (mockDb.getSession as ReturnType<typeof mock>).mockReturnValue({
-          id: 'test-id',
-          metadata: { inputDraft: 'test message' },
-        });
+        const snapshot = setDraft('test message');
         let settled = false;
         const result = Promise.resolve(
           eventHandlers.get('message.persisted')?.({
@@ -2308,17 +2313,12 @@ describe('SessionManager', () => {
         await requested;
         try {
           expect(settled).toBe(false);
-          expect(mockDb.updateSession).not.toHaveBeenCalled();
+          expect(mockDb.casSessionInputDraft).not.toHaveBeenCalled();
         } finally {
           release();
         }
         await result;
-        expect(mockDb.updateSession).toHaveBeenCalledWith(
-          'test-id',
-          expect.objectContaining({
-            metadata: expect.objectContaining({ inputDraft: null }),
-          })
-        );
+        expect(mockDb.casSessionInputDraft).toHaveBeenCalledWith(snapshot, null, 'keep');
       });
 
       for (const failure of ['unavailable', 'rejected', 'receipt-loading', 'lost-after-commit']) {
@@ -2344,10 +2344,7 @@ describe('SessionManager', () => {
               return receipt;
             },
           } as DbGateway);
-          (mockDb.getSession as ReturnType<typeof mock>).mockReturnValue({
-            id: 'test-id',
-            metadata: { inputDraft: 'test message' },
-          });
+          setDraft('test message');
           try {
             await eventHandlers.get('message.persisted')?.({
               sessionId: 'test-id',
@@ -2355,7 +2352,7 @@ describe('SessionManager', () => {
               needsWorkspaceInit: true,
               hasDraftToClear: true,
             });
-            expect(mockDb.updateSession).not.toHaveBeenCalled();
+            expect(mockDb.casSessionInputDraft).not.toHaveBeenCalled();
             expect(mockJobQueue.enqueue).not.toHaveBeenCalled();
             const rows = fixture.jobsByQueue('session.title_generation');
             expect(rows).toHaveLength(failure === 'lost-after-commit' ? 1 : 0);
@@ -2376,10 +2373,7 @@ describe('SessionManager', () => {
       it('clears the draft on a direct match and keeps a staged transcript', async () => {
         const handler = eventHandlers.get('message.persisted');
 
-        (mockDb.getSession as ReturnType<typeof mock>).mockReturnValue({
-          id: 'test-id',
-          metadata: { inputDraft: 'test message', inputDraftVoicePending: 'voice' },
-        });
+        const snapshot = setDraft('test message', 'voice');
 
         await handler?.({
           sessionId: 'test-id',
@@ -2388,25 +2382,13 @@ describe('SessionManager', () => {
           hasDraftToClear: true,
         });
 
-        expect(mockDb.updateSession).toHaveBeenCalledWith(
-          'test-id',
-          expect.objectContaining({
-            metadata: expect.objectContaining({ inputDraft: null }),
-          })
-        );
-        const call = mockDb.updateSession.mock.calls[0]?.[1] as {
-          metadata: Record<string, unknown>;
-        };
-        expect(call.metadata.inputDraftVoicePending).toBeUndefined();
+        expect(mockDb.casSessionInputDraft).toHaveBeenCalledWith(snapshot, null, 'keep');
       });
 
       it('clears the draft and the staged transcript on a composition match', async () => {
         const handler = eventHandlers.get('message.persisted');
 
-        (mockDb.getSession as ReturnType<typeof mock>).mockReturnValue({
-          id: 'test-id',
-          metadata: { inputDraft: 'test message', inputDraftVoicePending: 'voice' },
-        });
+        const snapshot = setDraft('test message', 'voice');
 
         await handler?.({
           sessionId: 'test-id',
@@ -2415,24 +2397,13 @@ describe('SessionManager', () => {
           hasDraftToClear: true,
         });
 
-        expect(mockDb.updateSession).toHaveBeenCalledWith(
-          'test-id',
-          expect.objectContaining({
-            metadata: expect.objectContaining({
-              inputDraft: null,
-              inputDraftVoicePending: null,
-            }),
-          })
-        );
+        expect(mockDb.casSessionInputDraft).toHaveBeenCalledWith(snapshot, null, 'also');
       });
 
       it('writes nothing when the fresh draft matches neither the text nor the composition', async () => {
         const handler = eventHandlers.get('message.persisted');
 
-        (mockDb.getSession as ReturnType<typeof mock>).mockReturnValue({
-          id: 'test-id',
-          metadata: { inputDraft: 'newer edits', inputDraftVoicePending: 'voice' },
-        });
+        setDraft('newer edits', 'voice');
 
         await handler?.({
           sessionId: 'test-id',
@@ -2441,16 +2412,13 @@ describe('SessionManager', () => {
           hasDraftToClear: true,
         });
 
-        expect(mockDb.updateSession).not.toHaveBeenCalled();
+        expect(mockDb.casSessionInputDraft).not.toHaveBeenCalled();
       });
 
       it("consumes only the staging when the sender's optimistic clear already emptied the draft", async () => {
         const handler = eventHandlers.get('message.persisted');
 
-        (mockDb.getSession as ReturnType<typeof mock>).mockReturnValue({
-          id: 'test-id',
-          metadata: { inputDraft: null, inputDraftVoicePending: 'voice' },
-        });
+        const snapshot = setDraft(null, 'voice');
 
         await handler?.({
           sessionId: 'test-id',
@@ -2460,22 +2428,13 @@ describe('SessionManager', () => {
           voicePendingSent: 'voice',
         });
 
-        expect(mockDb.updateSession).toHaveBeenCalledWith('test-id', {
-          metadata: { inputDraftVoicePending: null },
-        });
-        const call = mockDb.updateSession.mock.calls[0]?.[1] as {
-          metadata: Record<string, unknown>;
-        };
-        expect(call.metadata.inputDraft).toBeUndefined();
+        expect(mockDb.casSessionInputDraft).toHaveBeenCalledWith(snapshot, null, 'only');
       });
 
       it('keeps a staging that a later landing extended mid-send', async () => {
         const handler = eventHandlers.get('message.persisted');
 
-        (mockDb.getSession as ReturnType<typeof mock>).mockReturnValue({
-          id: 'test-id',
-          metadata: { inputDraft: null, inputDraftVoicePending: 'voice more' },
-        });
+        setDraft(null, 'voice more');
 
         await handler?.({
           sessionId: 'test-id',
@@ -2485,16 +2444,13 @@ describe('SessionManager', () => {
           voicePendingSent: 'voice',
         });
 
-        expect(mockDb.updateSession).not.toHaveBeenCalled();
+        expect(mockDb.casSessionInputDraft).not.toHaveBeenCalled();
       });
 
       it('consumes the staging when the sent text extends the pre-send composition', async () => {
         const handler = eventHandlers.get('message.persisted');
 
-        (mockDb.getSession as ReturnType<typeof mock>).mockReturnValue({
-          id: 'test-id',
-          metadata: { inputDraft: null, inputDraftVoicePending: 'voice' },
-        });
+        const snapshot = setDraft(null, 'voice');
 
         await handler?.({
           sessionId: 'test-id',
@@ -2504,18 +2460,13 @@ describe('SessionManager', () => {
           voicePendingSent: 'voice',
         });
 
-        expect(mockDb.updateSession).toHaveBeenCalledWith('test-id', {
-          metadata: { inputDraftVoicePending: null },
-        });
+        expect(mockDb.casSessionInputDraft).toHaveBeenCalledWith(snapshot, null, 'only');
       });
 
       it('clears both the empty draft and the staging on a voice-only composition send', async () => {
         const handler = eventHandlers.get('message.persisted');
 
-        (mockDb.getSession as ReturnType<typeof mock>).mockReturnValue({
-          id: 'test-id',
-          metadata: { inputDraft: null, inputDraftVoicePending: 'voice' },
-        });
+        const snapshot = setDraft(null, 'voice');
 
         await handler?.({
           sessionId: 'test-id',
@@ -2524,18 +2475,13 @@ describe('SessionManager', () => {
           hasDraftToClear: true,
         });
 
-        expect(mockDb.updateSession).toHaveBeenCalledWith('test-id', {
-          metadata: { inputDraft: null, inputDraftVoicePending: null },
-        });
+        expect(mockDb.casSessionInputDraft).toHaveBeenCalledWith(snapshot, null, 'also');
       });
 
       it("writes nothing when the sender's composition-match clear already consumed the staging", async () => {
         const handler = eventHandlers.get('message.persisted');
 
-        (mockDb.getSession as ReturnType<typeof mock>).mockReturnValue({
-          id: 'test-id',
-          metadata: { inputDraft: null, inputDraftVoicePending: null },
-        });
+        setDraft(null);
 
         await handler?.({
           sessionId: 'test-id',
@@ -2545,7 +2491,7 @@ describe('SessionManager', () => {
           voicePendingSent: 'voice',
         });
 
-        expect(mockDb.updateSession).not.toHaveBeenCalled();
+        expect(mockDb.casSessionInputDraft).not.toHaveBeenCalled();
       });
     });
 

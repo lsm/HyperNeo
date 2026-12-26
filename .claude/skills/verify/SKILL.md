@@ -693,6 +693,8 @@ These helpers preserve CLI tool results and report simulated Desktop transport
 separately from actual OS enforcement. Never disable the sandbox for these proofs.
 
 
+For automatic checkout ownership, follow [todo worker cleanup](journeys/todo-worker-checkout.md).
+
 Worker resource cleanup removes only empty work folders. The
 [archive preservation journey](journeys/worker-work-folders.md) checks actual
 archive and deletion with synthetic checkouts and runtimes.
@@ -807,6 +809,7 @@ For proposals without todos, check [matter title reads](journeys/matter-title-re
 For proposal buttons before a matter exists, follow [standalone cards in chat](journeys/standalone-chat.md).
 
 For per-call server times, check [card answer logs](journeys/card-answer-logs.md).
+For a card answered during a todo sweep, check [concurrent answers](journeys/card-answer-sweep.md).
 
 For a slow card answer, check [daemon recovery](journeys/question-answer-recovery.md) and [web refresh](journeys/question-answer-latency.md).
 
@@ -882,6 +885,8 @@ For stable finalized speech, draft styling and corrections without replay, follo
 
 For rendered Chinese and mixed-language voice drafts in Chromium and WebKit,
 follow the [voice draft slant journey](journeys/voice-draft-slant.md).
+
+For a draft cleared during a concurrent edit or send, check [draft clear races](journeys/session-draft-clear-race.md).
 
 For investigation settlement, removal and attention, follow [investigation build follow-up](journeys/investigation-build-follow-up.md).
 For findings implemented without a direct follow-up, check [implemented findings](journeys/implemented-findings.md).

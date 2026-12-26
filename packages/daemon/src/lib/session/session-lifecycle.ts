@@ -29,7 +29,10 @@ import type {
 import { generateUUID } from '@hyperneo/shared';
 import type { Database } from '../../storage/database.ts';
 import { sessionSdkIds, sessionSdkPath } from '../session/sdk-path.ts';
-import type { SessionInputDraftSnapshot } from '../../storage/repositories/session-input-draft-write.ts';
+import type {
+  SessionInputDraftSnapshot,
+  SessionInputDraftVoiceClear,
+} from '../../storage/repositories/session-input-draft-write.ts';
 import { runOneShotModel } from '../agent/one-shot-model.ts';
 import type { DaemonInternalEventMap, InternalEventBus } from '../internal-event-bus.ts';
 import { Logger } from '../logger.ts';
@@ -105,7 +108,7 @@ export interface CreateSessionParams {
   harness?: Session['config']['harness'];
   worktreeBaseBranch?: string;
   worktreeMode?: 'worktree' | 'direct';
-  exclusiveWorkspace?: true;
+  exclusiveWorkspace?: true | 'auto';
   detectGit?: false;
   title?: string;
   sessionId?: string;
@@ -221,7 +224,9 @@ export class SessionLifecycle {
     const harness = selectSessionEngine(
       params.harness ?? engineForProvider(provider, providerRecord)
     );
-    if (params.exclusiveWorkspace && (!shouldCreateWorktree || !isGitRepo || harness !== 'sdk'))
+    const canOwnWorkspace = shouldCreateWorktree && isGitRepo && harness === 'sdk';
+    const exclusiveWorkspace = params.exclusiveWorkspace && canOwnWorkspace ? true : undefined;
+    if (params.exclusiveWorkspace === true && !canOwnWorkspace)
       throw new ExclusiveWorkspaceError(
         'Exclusive work needs a new linked worktree and the Claude SDK.'
       );
@@ -267,7 +272,7 @@ export class SessionLifecycle {
     let worktreeMetadata: WorktreeMetadata | undefined;
     let sessionWorkspacePath: string | null = baseWorkspacePath ?? null;
     const initialBranchName =
-      shouldSkipAutoTitle && !params.exclusiveWorkspace
+      shouldSkipAutoTitle && !exclusiveWorkspace
         ? generateBranchName(providedTitle!, sessionId)
         : `session/${sessionId}`;
 
@@ -278,7 +283,7 @@ export class SessionLifecycle {
           baseWorkspacePath,
           initialBranchName,
           params.worktreeBaseBranch || 'HEAD',
-          params.exclusiveWorkspace
+          exclusiveWorkspace
         );
 
         if (result) {
@@ -393,7 +398,7 @@ export class SessionLifecycle {
         enforceWorkspaceOwnership: true,
         ownershipPath: baseWorkspacePath ?? undefined,
       };
-      if (params.exclusiveWorkspace && worktreeMetadata) {
+      if (exclusiveWorkspace && worktreeMetadata) {
         const folder = realpathSync.native(worktreeMetadata.worktreePath);
         const { dev, ino } = lstatSync(folder, { bigint: true });
         options.exclusiveWorkspace = { folder, identity: `${dev}:${ino}` };
@@ -684,7 +689,8 @@ export class SessionLifecycle {
 
   async updateInputDraftIf(
     snapshot: SessionInputDraftSnapshot,
-    text: string | null
+    text: string | null,
+    clearVoice?: SessionInputDraftVoiceClear
   ): Promise<SessionInputDraftCommitOutcome> {
     const outcome = await commitSessionInputDraft(
       snapshot,
@@ -699,7 +705,8 @@ export class SessionLifecycle {
           source: 'input-draft-commit',
           session: { metadata: current.metadata },
         });
-      }
+      },
+      clearVoice
     );
     if (outcome.kind === 'won' && !outcome.notified) {
       this.logger.warn(`session.updated publication failed after draft commit for ${snapshot.id}`);
