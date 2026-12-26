@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
-import { readdir, readFile, readlink, realpath } from 'node:fs/promises';
+import { lstat, readdir, readFile, readlink, realpath } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -26,6 +26,7 @@ const log = new Logger('work-placement');
 const execFileAsync = promisify(execFile);
 const REMOTE_VERIFICATION_TIMEOUT_MS = 10_000;
 const KEPT_REF_PREFIX = 'refs/hyperneo/kept/';
+const CODEX_ARCHIVE_LOCK = 'HyperNeo retained this worktree during Codex archive';
 
 async function releaseRemovedWorkerFolders(directory: string) {
   await releaseWorkerWorkFolders(directory).catch((error) =>
@@ -86,7 +87,12 @@ export async function prepareWorkerFolder(
     value: {
       cwd: worktree,
       release: async () => {
-        await run(['worktree', 'remove', '--force', worktree]).catch(() => {});
+        const result = await run(['worktree', 'remove', '--force', worktree]).catch(() => null);
+        if (result?.code === 0)
+          log.info('Removed worker worktree', {
+            directory: worktree,
+            reason: 'worker start rollback',
+          });
       },
     },
   };
@@ -320,6 +326,62 @@ const inside = (root: string, directory: string) => {
   return path !== '' && path !== '..' && !path.startsWith(`..${sep}`) && !isAbsolute(path);
 };
 
+export type WorktreeArchiveLock = { file: string; identity: string };
+
+function absentPath(error: NodeJS.ErrnoException): undefined {
+  if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
+}
+
+async function readWorktreeLock(file: string) {
+  const stat = await lstat(file, { bigint: true }).catch(absentPath);
+  if (!stat) return undefined;
+  if (!stat.isFile()) throw new Error('The worktree lock is not a regular file.');
+  const ours =
+    stat.nlink === 1n &&
+    stat.size === BigInt(CODEX_ARCHIVE_LOCK.length + 1) &&
+    (await readFile(file, 'utf8')) === `${CODEX_ARCHIVE_LOCK}\n`;
+  return { identity: `${stat.dev}:${stat.ino}`, ours };
+}
+
+export async function lockCodexArchiveWorktree(
+  directory: string,
+  worktreesDir: string
+): Promise<WorktreeArchiveLock | undefined> {
+  if (!isAbsolute(directory)) return undefined;
+  const root = await realpath(worktreesDir).catch(absentPath);
+  if (!root) return undefined;
+  const cwd = await realpath(directory).catch(absentPath);
+  if (!cwd || !inside(root, cwd)) return undefined;
+  const git = cleanupGit(cwd, {}, AbortSignal.timeout(10_000));
+  const [checkout, own, common] = (
+    await git.raw([
+      'rev-parse',
+      '--path-format=absolute',
+      '--show-toplevel',
+      '--git-dir',
+      '--git-common-dir',
+    ])
+  )
+    .trimEnd()
+    .split('\n');
+  if (!checkout || !own || !common)
+    throw new Error('Could not locate the worktree Git directories.');
+  if (own === common || !inside(root, checkout)) return undefined;
+  const file = join(own, 'locked');
+  let lock = await readWorktreeLock(file);
+  if (!lock) {
+    const error = await git
+      .raw(['worktree', 'lock', '--reason', CODEX_ARCHIVE_LOCK, '--', checkout])
+      .then(
+        () => undefined,
+        (error: unknown) => error
+      );
+    lock = await readWorktreeLock(file);
+    if (!lock) throw error ?? new Error('Could not verify the worktree lock.');
+  }
+  if (lock.ours) return { file, identity: lock.identity };
+}
+
 async function remoteContainsHead(git: GitReader, remote: string, head: string): Promise<boolean> {
   const refs = (
     await git.raw(['ls-remote', '--', remote, 'refs/heads/*', 'refs/tags/*', 'refs/pull/*/head'])
@@ -424,7 +486,11 @@ export type WorktreeProtection = (
   project?: string
 ) => Promise<string | DesktopCheckout | undefined>;
 type ExclusiveWorkspace = { folder: string; identity: string };
-type CleanupOptions = { protection?: WorktreeProtection; exclusive?: ExclusiveWorkspace };
+type CleanupOptions = {
+  protection?: WorktreeProtection;
+  exclusive?: ExclusiveWorkspace;
+  archiveLock?: WorktreeArchiveLock;
+};
 type VerifiedCleanupFacts = CleanupFacts & { remove?: () => Promise<Cleanup> };
 
 const kept = (directory: string, reason: string): Cleanup => ({
@@ -446,7 +512,8 @@ async function readExclusiveCleanup(
   own: string,
   claim: ExclusiveWorkspace | DesktopCheckout,
   protection: WorktreeProtection,
-  project?: string
+  project?: string,
+  archiveLock?: WorktreeArchiveLock
 ): Promise<{ value: VerifiedCleanupFacts } | { reason: Cleanup }> {
   const exclusiveRoot = exclusiveWorkerRoot();
   const insideExclusiveRoot =
@@ -476,15 +543,20 @@ async function readExclusiveCleanup(
     return { reason: kept(directory, WORKTREE_EXCLUSIVITY_UNPROVEN) };
   const inUse = async () =>
     (await Promise.all([folderInUse(canonical, true), folderInUse(own, true)])).some(Boolean);
-  const locked = async () => (await readdir(own)).includes('locked');
+  const lockFile = join(own, 'locked');
+  const matchesArchiveLock = (lock: NonNullable<Awaited<ReturnType<typeof readWorktreeLock>>>) =>
+    lock.ours && archiveLock?.file === lockFile && archiveLock.identity === lock.identity;
   const lockedReason = 'The worktree is locked; kept.';
-  if (desktop && (await locked())) return { reason: kept(directory, lockedReason) };
+  const initialLock = desktop ? await readWorktreeLock(lockFile) : undefined;
+  if (initialLock && !matchesArchiveLock(initialLock))
+    return { reason: kept(directory, lockedReason) };
   if (await inUse()) return { reason: kept(directory, WORKTREE_IN_USE) };
   if (await workerWorktreeHasSubmodules(canonical))
     return { reason: kept(directory, WORKTREE_SUBMODULES) };
   const head = (await git.raw(['rev-parse', 'HEAD'])).trim();
   const status = await linkedCleanupStatus(canonical);
-  const readHistory = () => readExpandedWorktreeHistory(git, own, head, true, desktop);
+  const readHistory = () =>
+    readExpandedWorktreeHistory(git, own, head, true, desktop, !!initialLock);
   const hasOnlyFiles = () => hasOnlyWorktreeFiles(canonical, true);
   if (!(await readGeneratedPaths(git, canonical, status, true)) || !(await hasOnlyFiles()))
     return { reason: kept(directory, WORKTREE_UNSAVED[0]) };
@@ -543,9 +615,24 @@ async function readExclusiveCleanup(
         )
           return kept(directory, WORKTREE_UNSAVED[1]);
         if (!matchesIdentity()) return kept(directory, WORKTREE_EXCLUSIVITY_UNPROVEN);
-        if (desktop && (await locked())) return kept(directory, lockedReason);
+        const lock = desktop ? await readWorktreeLock(lockFile) : undefined;
+        if (lock?.identity !== initialLock?.identity || (lock && !matchesArchiveLock(lock)))
+          return kept(directory, lockedReason);
         const repoGit = gitReader(common, { timeoutMs: null });
-        await repoGit.raw(['worktree', 'remove', '--force', '--', canonical]);
+        await repoGit.raw([
+          'worktree',
+          'remove',
+          '--force',
+          ...(lock ? ['--force'] : []),
+          '--',
+          canonical,
+        ]);
+        log.info('Removed worker worktree', {
+          directory: canonical,
+          reason: desktop
+            ? 'verified published Desktop worktree'
+            : 'verified released exclusive workspace',
+        });
         if (branch) {
           try {
             if (sameBranch(await readWorkerBranchHistory(repoGit, common, branchRef)))
@@ -603,7 +690,8 @@ async function readCleanupFacts(
       own,
       claim,
       options.protection,
-      project
+      project,
+      options.archiveLock
     );
   const head = (await git.raw(['rev-parse', 'HEAD'])).trim();
   const branch = (await git.raw(['branch', '--show-current'])).trim();

@@ -186,10 +186,12 @@ export async function readExpandedWorktreeHistory(
   own: string,
   head: string,
   includeRefs = false,
-  desktop = false
+  desktop = false,
+  archiveLocked = false
 ) {
   const files = ['HEAD', 'ORIG_HEAD', 'COMMIT_EDITMSG', 'commondir', 'gitdir', 'index'];
   if (desktop) files.push('FETCH_HEAD', 'CLAUDE_BASE');
+  if (archiveLocked) files.push('locked');
   const adminEntries = readdirSync(own, { withFileTypes: true });
   if (
     adminEntries.some((entry) =>
