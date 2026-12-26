@@ -4,7 +4,7 @@ import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repos
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
 import { workerWorkLocations } from '../../../packages/daemon/src/lib/work-locations.ts';
 import { hostname } from 'node:os';
-import { closeSync, openSync, renameSync } from 'node:fs';
+import { closeSync, openSync, renameSync, symlinkSync } from 'node:fs';
 import { prepareWorkerSandbox } from '../../../packages/daemon/src/lib/drivers/worker-sandbox.ts';
 import { workStartedSessionWrites } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
 import { strict as assert } from 'node:assert';
@@ -94,6 +94,8 @@ try {
   } finally {
     closeSync(fd);
   }
+  writeFileSync(join(builds, 'Example.swiftmodule'), 'module');
+  writeFileSync(join(builds, 'Example.swiftsourceinfo'), 'info');
   const backup = join(builds, 'source.swift.keep');
   writeFileSync(backup, 'draft');
   const sweep = async () => {
@@ -104,7 +106,7 @@ try {
   assert.equal(readFileSync(backup, 'utf8'), 'draft');
   renameSync(backup, join(managed, 'draft'));
   await sweep();
-  assert(!existsSync(builds) && existsSync(managed));
+  const swiftRemoved = !existsSync(builds) && existsSync(managed);
   const replaced = join(run, 'replaced');
   mkdirSync(join(replaced, '.git'), { recursive: true });
   const legacy = workerWorkLocations(replaced);
@@ -132,7 +134,30 @@ try {
   renameSync(legacy.scratch, join(run, 'retained'));
   await sweep();
   assert(!existsSync(claim), 'missing output left a stale receipt');
-  evidence.outputs = { removed: 2, staleReceiptRemoved: true, preexistingKept: true, replacementKept: true, sharedKept: true, openKept: true, backupKept: true };
+  const pending = join(run, 'pending');
+  mkdirSync(join(pending, '.git'), { recursive: true });
+  const { HYPERNEO_BUILDS: pendingBuilds } = await prepareWorkerSandbox(pending);
+  writeFileSync(join(pendingBuilds, 'pending.o'), 'pending');
+  await app.db.createSession({
+    id: 'pending', title: 'pending', workspacePath: pending, createdAt: now, lastActiveAt: now,
+    status: 'archived', archivedAt: now, config: { queryMode: 'manual' },
+    metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 },
+  });
+  await app.db.gateway.call(workStartedSessionWrites, 'recordStarted', { adapter: 'hyperneo', id: 'pending' }, pending, {
+    startedBy: 'fixture', machine: hostname(), folder: pending, harness: 'hyperneo',
+  });
+  await sweep();
+  const incompleteKept = existsSync(join(pendingBuilds, 'pending.o'));
+  const linked = join(run, 'linked');
+  mkdirSync(join(linked, '.git'), { recursive: true });
+  const parent = join(builds, '..');
+  renameSync(parent, join(run, 'volume'));
+  symlinkSync(join(run, 'volume'), parent, 'dir');
+  const linkedBuilds = workerWorkLocations(linked).builds;
+  const linkedStarted = await prepareWorkerSandbox(linked).then(() => prepareWorkerSandbox(linked)).then(() =>
+    existsSync(linkedBuilds) && !existsSync(join(run, 'data/work/output-owners', basename(linkedBuilds) + '.builds')), () => false);
+  assert.deepEqual({ swiftRemoved, incompleteKept, linkedStarted }, { swiftRemoved: true, incompleteKept: true, linkedStarted: true });
+  evidence.outputs = { swiftRemoved, incompleteKept, linkedStarted, removed: 2, staleReceiptRemoved: true, preexistingKept: true, replacementKept: true, sharedKept: true, openKept: true, backupKept: true };
 
 } finally {
   ws?.close();
