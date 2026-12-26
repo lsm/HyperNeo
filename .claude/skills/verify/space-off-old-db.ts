@@ -6,13 +6,13 @@ import { join, resolve } from 'node:path';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { SPACE_SCHEMA } from '../../../packages/space/src/storage/schema/space-schema.ts';
-import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
+import { MessageHub, WebSocketClientTransport, type Session } from '../../../packages/shared/src/mod.ts';
 
 const run = resolve(process.argv.at(-1) ?? '');
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
-for (const name of ['workspace', 'evidence', 'bin']) mkdirSync(join(run, name), { recursive: true });
+for (const name of ['workspace', 'vetoed', 'evidence', 'bin']) mkdirSync(join(run, name), { recursive: true });
 writeFileSync(join(run, 'bin/gh'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
 const dbPath = join(run, 'data/daemon.db');
 
@@ -85,7 +85,25 @@ async function daemon(space: 'on' | null, use: (hub: MessageHub, port: number) =
   return log;
 }
 
+const storedDefaults = (serverId: string) => {
+  const db = new Database(dbPath, { readonly: true });
+  try {
+    const pick = (json: string | null) => JSON.parse(json ?? '{}').toolSelectionDefaults?.choices[`mcp:${serverId}`]?.selected;
+    const spaces = db.prepare('SELECT name, config FROM spaces ORDER BY name').all() as { name: string; config: string | null }[];
+    const global = db.prepare('SELECT settings FROM global_settings WHERE id = 1').get() as { settings: string };
+    return { global: pick(global.settings), ...Object.fromEntries(spaces.map((space) => [space.name, pick(space.config)])) };
+  } finally {
+    db.close();
+  }
+};
+const newSessionChoice = async (hub: MessageHub, serverId: string) => {
+  const { sessionId } = await hub.request<{ sessionId: string }>('session.create', { workspacePath: join(run, 'workspace'), config: { model: 'haiku', provider: 'anthropic', thinkingLevel: 'off' } });
+  const { session } = await hub.request<{ session: Session }>('session.get', { sessionId });
+  return session.config.toolSelection?.choices[`mcp:${serverId}`]?.selected;
+};
+
 const names = spaceTables();
+let serverId = '';
 assert(names.length > 50);
 const evidence: Record<string, unknown> = {};
 await daemon('on', async (hub) => {
@@ -93,9 +111,17 @@ await daemon('on', async (hub) => {
   assert(listed.extensions.some((extension) => extension.id === 'space'));
   const created = await hub.request<{ id: string }>('space.create', { name: 'Old space', workspacePath: join(run, 'workspace') });
   assert(created.id);
+  const vetoed = await hub.request<{ id: string }>('space.create', { name: 'Vetoed space', workspacePath: join(run, 'vetoed') });
+  const { server } = await hub.request<{ server: { id: string } }>('mcp.registry.create', { name: 'fixture', sourceType: 'stdio', command: 'not-executed', enabled: false });
+  serverId = server.id;
+  await hub.request('space.mcp.setEnabled', { spaceId: vetoed.id, serverId, enabled: false });
+  await hub.request('mcp.registry.setEnabled', { id: serverId, enabled: true });
+  assert.equal(await newSessionChoice(hub, serverId), true);
 });
 const before = snapshot(names);
-assert.equal((before.spaces as { rows: number }).rows, 1);
+assert.equal((before.spaces as { rows: number }).rows, 2);
+const defaultsOn = storedDefaults(serverId);
+assert.deepEqual(defaultsOn, { global: true, 'Old space': true, 'Vetoed space': false });
 
 const offLog = await daemon(null, async (hub, port) => {
   const listed = await hub.request<{ extensions: { id: string }[] }>('operation.invoke', { name: 'daemon.extensions', input: {} });
@@ -113,6 +139,8 @@ const offLog = await daemon(null, async (hub, port) => {
   }
   evidence.operationsReachable = reachable;
   assert.deepEqual(reachable.filter((name) => !/^schedule\.(session|reminder)\./.test(name)), []);
+  await hub.request('mcp.registry.setEnabled', { id: serverId, enabled: false });
+  assert.equal(await newSessionChoice(hub, serverId), false);
   const directRpc = await hub.request('space.create', { name: 'No', workspacePath: join(run, 'workspace') }).then(() => false, (error) => String(error));
   assert(directRpc, 'space.create must have no handler');
   evidence.spaceCreateRefused = directRpc;
@@ -147,6 +175,8 @@ const offLog = await daemon(null, async (hub, port) => {
 });
 assert.deepEqual(snapshot(names), before, 'Space tables must stay exactly as they were');
 evidence.spaceTablesUnchanged = names.length;
+const defaultsOff = storedDefaults(serverId);
+assert.deepEqual(defaultsOff, { ...defaultsOn, global: false }, 'only the global default may change with Space off');
 assert.doesNotMatch(offLog, /no such table/);
 const errorLines = offLog.split('\n').filter((line) => /\b(ERROR|Error:|error:|\[error\])/.test(line));
 evidence.errorLines = errorLines.slice(0, 10);
@@ -154,9 +184,15 @@ assert.deepEqual(errorLines, []);
 await daemon('on', async (hub) => {
   const spaces = await hub.request<{ id: string }[] | { spaces: { id: string }[] }>('operation.invoke', { name: 'space.list', input: {} });
   const list = Array.isArray(spaces) ? spaces : spaces.spaces;
-  assert.equal(list.length, 1, 'turning Space back on must find the old row');
+  assert.equal(list.length, 2, 'turning Space back on must find the old rows');
   evidence.spaceBackOnFindsOldRow = true;
+  await hub.request('mcp.registry.setEnabled', { id: serverId, enabled: true });
+  await hub.request('mcp.registry.setEnabled', { id: serverId, enabled: false });
+  assert.equal(await newSessionChoice(hub, serverId), false);
 });
+const defaultsBackOn = storedDefaults(serverId);
+assert.deepEqual(defaultsBackOn, { global: false, 'Old space': false, 'Vetoed space': false });
+evidence.toolDefaults = { on: defaultsOn, off: defaultsOff, backOn: defaultsBackOn };
 evidence.pass = true;
 writeFileSync(join(run, 'evidence/space-off-old-db.json'), JSON.stringify(evidence, null, 2));
 console.log('PASS: Space stays off by default on an old database and leaves its tables alone.');

@@ -7,7 +7,7 @@ import {
 } from '../../lib/tools/session-tool-choice.ts';
 import type { Database } from '../sqlite-compat.ts';
 import { invalidateGlobalSettings } from './settings-repository.ts';
-import { extensionSessionSkillVetoes, schemaTableExists } from '../schema/extensions.ts';
+import { extensionSessionSkillVetoes, extensionToolDefaults } from '../schema/extensions.ts';
 
 export type ToolSelectionCatalog = Pick<
   SessionToolChoiceInput,
@@ -15,8 +15,8 @@ export type ToolSelectionCatalog = Pick<
 >;
 
 interface SelectionWrite {
-  table: 'sessions' | 'spaces' | 'global_settings';
-  column: 'config' | 'settings';
+  table: string;
+  column: string;
   id: string | number;
   before: string | null;
   after: string;
@@ -68,24 +68,26 @@ function planSelections(db: Database, catalog: ToolSelectionCatalog): SelectionW
       after: JSON.stringify({ ...config, toolSelection }),
     });
   }
-  const spaces = schemaTableExists(db, 'spaces')
-    ? (db.prepare('SELECT id, config FROM spaces').all() as ConfigRow[])
-    : [];
-  for (const row of spaces) {
-    const config = parseObject<Record<string, unknown>>(row.config);
-    if (!config || Object.hasOwn(config, 'toolSelectionDefaults')) continue;
-    const toolSelectionDefaults = projectLegacySessionToolSelection({
-      ...catalog,
-      session: { id: `defaults:space:${row.id}`, context: { spaceId: String(row.id) } },
-      overrides: catalog.overrides.filter((override) => override.scopeType === 'space'),
-    });
-    plans.push({
-      table: 'spaces',
-      column: 'config',
-      id: row.id,
-      before: row.config,
-      after: JSON.stringify({ ...config, toolSelectionDefaults }),
-    });
+  const extension = extensionToolDefaults();
+  if (extension) {
+    const { table, column } = extension;
+    const rows = db.prepare(`SELECT id, ${column} AS config FROM ${table}`).all() as ConfigRow[];
+    for (const row of rows) {
+      const config = parseObject<Record<string, unknown>>(row.config);
+      if (!config || Object.hasOwn(config, 'toolSelectionDefaults')) continue;
+      const toolSelectionDefaults = projectLegacySessionToolSelection({
+        ...catalog,
+        session: { id: `defaults:space:${row.id}`, context: { spaceId: String(row.id) } },
+        overrides: catalog.overrides.filter((override) => override.scopeType === 'space'),
+      });
+      plans.push({
+        table,
+        column,
+        id: row.id,
+        before: row.config,
+        after: JSON.stringify({ ...config, toolSelectionDefaults }),
+      });
+    }
   }
   const global = db
     .prepare('SELECT id, settings AS config FROM global_settings WHERE id=1')
