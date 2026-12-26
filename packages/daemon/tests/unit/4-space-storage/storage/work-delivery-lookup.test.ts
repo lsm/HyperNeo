@@ -46,15 +46,27 @@ test('worker delivery history uses a bounded lookup without changing identity or
         Array.from({ length: 17 }, (_, n) => `fixture-${n * 88}`)
       );
     }
-    const sql = statements[0]!;
-    const plan = db
-      .prepare(`EXPLAIN QUERY PLAN ${sql}`)
-      .all('codex-desktop', 'fixture-worker-0', null) as { detail: string }[];
-    process.stdout.write(`${JSON.stringify({ rows: 1466, durationsMs: durations, plan })}\n`);
-    expect(plan.some((row) => row.detail.startsWith('SEARCH work_delivery_inputs'))).toBe(true);
-    expect(plan.some((row) => /SCAN work_delivery_inputs|TEMP B-TREE/.test(row.detail))).toBe(
-      false
+    const ref = { adapter: 'codex-desktop', id: 'fixture-worker-0' };
+    const history = inputs.list(ref);
+    const ownership = inputs.ownership(ref);
+    expect(ownership).toEqual(
+      history.map(({ todoId, target, outcome, acceptedAt }) => ({
+        todoId,
+        target,
+        outcome,
+        acceptedAt,
+      }))
     );
+    for (const sql of new Set(statements)) {
+      const plan = db
+        .prepare(`EXPLAIN QUERY PLAN ${sql}`)
+        .all('codex-desktop', 'fixture-worker-0', null) as { detail: string }[];
+      process.stdout.write(`${JSON.stringify({ rows: 1466, durationsMs: durations, plan })}\n`);
+      expect(plan.some((row) => row.detail.startsWith('SEARCH work_delivery_inputs'))).toBe(true);
+      expect(plan.some((row) => /SCAN work_delivery_inputs|TEMP B-TREE/.test(row.detail))).toBe(
+        false
+      );
+    }
     const insert = db.prepare(`INSERT INTO work_delivery_inputs
       (id,todo_id,origin_session_id,target,message,accepted_at,deadline_at,outcome)
       VALUES (?,'edges','fixture-neo','{}',?,2000,32000,?)`);
