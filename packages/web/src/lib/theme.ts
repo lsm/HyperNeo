@@ -2,6 +2,7 @@ import { signal } from '@preact/signals';
 
 export type ThemeSetting = 'light' | 'dark' | 'system';
 export type ResolvedTheme = 'light' | 'dark';
+export type Palette = 'mono' | 'apricot';
 
 declare global {
   interface Window {
@@ -10,6 +11,7 @@ declare global {
 }
 
 export const THEME_STORAGE_KEY = 'theme';
+export const PALETTE_STORAGE_KEY = 'palette';
 
 const darkMedia = window.matchMedia('(prefers-color-scheme: dark)');
 
@@ -25,6 +27,28 @@ export const readStoredSetting = (): ThemeSetting => {
 
 export const resolveTheme = (setting: ThemeSetting): ResolvedTheme =>
   setting === 'system' ? (darkMedia.matches ? 'dark' : 'light') : setting;
+
+const readStoredPalette = (): Palette => {
+  try {
+    return localStorage.getItem(PALETTE_STORAGE_KEY) === 'apricot' ? 'apricot' : 'mono';
+  } catch {
+    return 'mono';
+  }
+};
+
+const applyPalette = (value: Palette): void => {
+  palette.value = value;
+  document.documentElement.dataset.palette = value;
+};
+
+export const palette = signal<Palette>(readStoredPalette());
+
+export const setPalette = (value: Palette): void => {
+  try {
+    localStorage.setItem(PALETTE_STORAGE_KEY, value);
+  } catch {}
+  applyPalette(value);
+};
 
 export const themeSetting = signal<ThemeSetting>(readStoredSetting());
 export const resolvedTheme = signal<ResolvedTheme>(resolveTheme(themeSetting.value));
@@ -49,6 +73,7 @@ darkMedia.addEventListener('change', () => {
 });
 
 window.addEventListener('storage', (event) => {
+  if (event.key === PALETTE_STORAGE_KEY) applyPalette(readStoredPalette());
   if (event.key !== THEME_STORAGE_KEY) return;
   const setting = readStoredSetting();
   if (setting === themeSetting.value) return;
@@ -58,5 +83,6 @@ window.addEventListener('storage', (event) => {
 });
 
 applyToDocument(resolvedTheme.value);
+applyPalette(palette.value);
 
 window.__hyperneoThemeReady = true;

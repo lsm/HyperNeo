@@ -56,7 +56,7 @@ export function TaskSessionChatComposer({
     () => targets.find((target) => target.id === selectedTargetId) ?? targets[0] ?? null,
     [targets, selectedTargetId]
   );
-  const selectedTargetColor = selectedTarget ? getAgentColor(selectedTarget.label) : '#66A7FF';
+  const selectedTargetColor = getAgentColor(selectedTarget?.label ?? 'Task Agent');
   const selectedTargetInitial = selectedTarget ? agentInitial(selectedTarget.label) : 'A';
 
   const {

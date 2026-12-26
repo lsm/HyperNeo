@@ -3,7 +3,14 @@ import type { ChatDisplayMode } from '@hyperneo/shared';
 import type { LanguageSetting } from '@hyperneo/shared/types/settings';
 import { updateGlobalSettings } from '../../lib/api-helpers.ts';
 import { globalSettings } from '../../lib/state.ts';
-import { setTheme, themeSetting, type ThemeSetting } from '../../lib/theme.ts';
+import {
+  palette,
+  setPalette,
+  setTheme,
+  themeSetting,
+  type Palette,
+  type ThemeSetting,
+} from '../../lib/theme.ts';
 import { toast } from '../../lib/toast.ts';
 import { resolveChatDisplayMode } from '../sdk/chat-display-mode.ts';
 import {
@@ -24,6 +31,11 @@ const THEME_OPTIONS: Array<{ value: ThemeSetting; label: string }> = [
   { value: 'system', label: 'System' },
   { value: 'dark', label: 'Dark' },
   { value: 'light', label: 'Light' },
+];
+
+const PALETTE_OPTIONS: Array<{ value: Palette; label: string }> = [
+  { value: 'mono', label: 'Black & white' },
+  { value: 'apricot', label: 'Apricot' },
 ];
 
 const CHAT_DISPLAY_MODE_OPTIONS = [
@@ -105,6 +117,17 @@ export function PreferencesSettings() {
               onChange={handleLanguageChange}
               options={LANGUAGE_OPTIONS}
               disabled={isUpdating}
+            />
+          </SettingsRow>
+
+          <SettingsRow
+            label="Colors"
+            description="Each works in light and dark. Saved in this browser only."
+          >
+            <SettingsSelect
+              value={palette.value}
+              onChange={(value) => setPalette(value as Palette)}
+              options={PALETTE_OPTIONS}
             />
           </SettingsRow>
 
