@@ -74,13 +74,15 @@ function raceWithTimeout<T>(promise: Promise<T>, ms: number): Promise<T | 'timeo
   });
 }
 
+function providerIdsOf(models: ModelInfo[]): Set<string> {
+  return new Set(models.map((m) => m.provider).filter((p): p is string => !!p));
+}
+
 export async function detectStrandedProviders(
   cachedModels: ModelInfo[],
   probeTimeoutMs: number = STRANDED_PROBE_TIMEOUT_MS
 ): Promise<string[]> {
-  const cachedProviders = new Set(
-    cachedModels.map((m) => m.provider).filter((p): p is string => !!p)
-  );
+  const cachedProviders = providerIdsOf(cachedModels);
   const registry = getProviderRegistry();
   const toProbe = registry
     .getAll()
@@ -105,6 +107,17 @@ export async function detectStrandedProviders(
     })
   );
   return stranded;
+}
+
+function required<T>(session: T): NonNullable<T> {
+  if (!session) throw new Error('Session not found');
+  return session;
+}
+
+function pendingMessageTarget(data: unknown): { sessionId: string; messageDbId: string } {
+  const { sessionId, messageDbId } = data as { sessionId?: string; messageDbId?: string };
+  if (!sessionId || !messageDbId) throw new Error('sessionId and messageDbId are required');
+  return { sessionId, messageDbId };
 }
 
 export interface SessionHandlerDeps {
@@ -167,6 +180,17 @@ export function setupSessionHandlers(
     deps?.adoptNeoPick?.(sessionId, pick).catch((error) => {
       log.warn("Neo's preference was not saved", error);
     });
+  const loadIdle = (sessionId: string) =>
+    sessionManager.getSessionAsync(sessionId, { startQuery: false }, false);
+  const publishStatus =
+    (sessionId: string, status: 'enqueued' | 'removed') => (messageIds: string[]) =>
+      internalEventBus.publish('messages.statusChanged', { sessionId, messageIds, status });
+  const publishDelta = (sessionId: string, message: HyperNeoActionMessage) =>
+    messageHub.event(
+      'state.sdkMessages.delta',
+      { added: [message], timestamp: Date.now() },
+      { channel: `session:${sessionId}` }
+    );
   messageHub.onRequest('session.create', async (data) => {
     const req = data as CreateSessionRequest & { spaceId?: unknown };
     if (req.spaceId !== undefined) {
@@ -211,11 +235,7 @@ export function setupSessionHandlers(
   messageHub.onRequest('session.getToolInventory', async (data) => {
     const { sessionId } = data as GetSessionToolInventoryRequest;
     if (!sessionId) throw new Error('sessionId is required');
-    const agentSession = await sessionManager.getSessionAsync(
-      sessionId,
-      { startQuery: false },
-      false
-    );
+    const agentSession = await loadIdle(sessionId);
     if (!agentSession) throw new Error(`Session not found: ${sessionId}`);
     return (await agentSession.getToolInventory()) satisfies GetSessionToolInventoryResponse;
   });
@@ -278,11 +298,7 @@ export function setupSessionHandlers(
 
   messageHub.onRequest('session.get', async (data) => {
     const { sessionId: targetSessionId } = data as { sessionId: string };
-    const agentSession = await sessionManager.getSessionForControl(targetSessionId);
-
-    if (!agentSession) {
-      throw new Error('Session not found');
-    }
+    const agentSession = required(await sessionManager.getSessionForControl(targetSessionId));
 
     let session: Session = {
       ...agentSession.getSessionData(),
@@ -409,8 +425,7 @@ export function setupSessionHandlers(
     if (dedupId !== undefined && typeof dedupId !== 'string') {
       throw new Error('dedupId must be a string when provided');
     }
-    const session = sessionManager.getSessionFromDB(sessionId);
-    if (!session) throw new Error('Session not found');
+    const session = required(sessionManager.getSessionFromDB(sessionId));
     const metadata = session.metadata ?? {};
     const appendLogTtlCutoff = Date.now() - VOICE_APPEND_LOG_TTL_MS;
     const processedLog = (metadata.inputDraftVoiceAppendLog ?? []).filter(
@@ -439,8 +454,7 @@ export function setupSessionHandlers(
   messageHub.onRequest('session.clearInputDraftIf', async (data, _ctx) => {
     const { sessionId, expected } = data as { sessionId: string; expected: string };
     if (typeof expected !== 'string') throw new Error('Expected draft value is required');
-    const session = sessionManager.getSessionFromDB(sessionId);
-    if (!session) throw new Error('Session not found');
+    const session = required(sessionManager.getSessionFromDB(sessionId));
     const draft = session.metadata?.inputDraft ?? '';
     const pending = session.metadata?.inputDraftVoicePending ?? '';
     const match = matchesDraftOrComposition(draft, pending, expected);
@@ -493,10 +507,7 @@ export function setupSessionHandlers(
       children?: unknown;
     };
 
-    const session = sessionManager.getSessionFromDB(targetSessionId);
-    if (!session) {
-      throw new Error('Session not found');
-    }
+    const session = required(sessionManager.getSessionFromDB(targetSessionId));
     const owned = agentPrimarySessionRefusal(deps, targetSessionId);
     if (owned) return owned;
 
@@ -613,10 +624,7 @@ export function setupSessionHandlers(
   messageHub.onRequest('session.model.get', async (data) => {
     const { sessionId: targetSessionId } = data as { sessionId: string };
 
-    const agentSession = await sessionManager.getSessionForControl(targetSessionId);
-    if (!agentSession) {
-      throw new Error('Session not found');
-    }
+    const agentSession = required(await sessionManager.getSessionForControl(targetSessionId));
 
     const rawModelId = agentSession.getCurrentModel().id;
     const sessionProvider = agentSession.getSessionData().config.provider;
@@ -650,10 +658,7 @@ export function setupSessionHandlers(
       throw new Error('Missing required field: provider');
     }
 
-    const agentSession = await sessionManager.getSessionForControl(targetSessionId);
-    if (!agentSession) {
-      throw new Error('Session not found');
-    }
+    const agentSession = required(await sessionManager.getSessionForControl(targetSessionId));
 
     const queued = agentSession.getSessionData().metadata?.pendingModelSwitch?.thinkingLevel;
     const result = await agentSession.requestModelSwitch(model, provider, undefined, queued);
@@ -663,10 +668,7 @@ export function setupSessionHandlers(
 
   messageHub.onRequest('session.model.cancelPending', async (data) => {
     const { sessionId: targetSessionId } = data as { sessionId: string };
-    const agentSession = await sessionManager.getSessionForControl(targetSessionId);
-    if (!agentSession) {
-      throw new Error('Session not found');
-    }
+    const agentSession = required(await sessionManager.getSessionForControl(targetSessionId));
     return agentSession.cancelPendingModelSwitch();
   });
 
@@ -676,10 +678,7 @@ export function setupSessionHandlers(
       sandboxEnabled: boolean;
     };
 
-    const agentSession = await sessionManager.getSessionForControl(targetSessionId);
-    if (!agentSession) {
-      throw new Error('Session not found');
-    }
+    const agentSession = required(await sessionManager.getSessionForControl(targetSessionId));
 
     const db = sessionManager.getDatabase();
     if (neoCoordinatorBinding(db, targetSessionId))
@@ -722,10 +721,7 @@ export function setupSessionHandlers(
       level: string;
     };
 
-    const agentSession = await sessionManager.getSessionForControl(targetSessionId);
-    if (!agentSession) {
-      throw new Error('Session not found');
-    }
+    const agentSession = required(await sessionManager.getSessionForControl(targetSessionId));
 
     const result = await setSessionThinkingLevel(
       sessionManager,
@@ -741,10 +737,7 @@ export function setupSessionHandlers(
   messageHub.onRequest('session.thinking.get', async (data) => {
     const { sessionId: targetSessionId } = data as { sessionId: string };
 
-    const agentSession = await sessionManager.getSessionForControl(targetSessionId);
-    if (!agentSession) {
-      throw new Error('Session not found');
-    }
+    const agentSession = required(await sessionManager.getSessionForControl(targetSessionId));
 
     const thinkingLevel = readThinkingLevel(agentSession.getSessionData().config.thinkingLevel);
     return { thinkingLevel };
@@ -804,9 +797,7 @@ export function setupSessionHandlers(
       if (!forceRefresh && !preview && (availableModels.length > 0 || cachePopulated)) {
         const stranded = await detectStrandedProviders(availableModels);
         if (stranded.length > 0) {
-          const providersBefore = new Set(
-            availableModels.map((m) => m.provider).filter((p): p is string => !!p)
-          );
+          const providersBefore = providerIdsOf(availableModels);
           await refreshModels();
           availableModels = getAvailableModels('global');
           didRefresh = true;
@@ -867,12 +858,11 @@ export function setupSessionHandlers(
       restartQuery?: boolean;
     };
 
-    const agentSession = restartQuery
-      ? await sessionManager.getSessionAsync(targetSessionId, { startQuery: false }, false)
-      : await sessionManager.getSessionForControl(targetSessionId);
-    if (!agentSession) {
-      throw new Error('Session not found');
-    }
+    const agentSession = required(
+      restartQuery
+        ? await loadIdle(targetSessionId)
+        : await sessionManager.getSessionForControl(targetSessionId)
+    );
     if (restartQuery) assertSessionUsable(hooks, agentSession.getSessionData());
 
     const result = await agentSession.resetQuery({ restartQuery, hardReset: true });
@@ -888,26 +878,14 @@ export function setupSessionHandlers(
 
   messageHub.onRequest('session.cancelRateLimitRetry', async (data) => {
     const { sessionId: targetSessionId } = data as { sessionId: string };
-    const agentSession = await sessionManager.getSessionForControl(targetSessionId);
-    if (!agentSession) {
-      throw new Error('Session not found');
-    }
+    const agentSession = required(await sessionManager.getSessionForControl(targetSessionId));
     await agentSession.cancelRateLimitRetry();
     return { success: true };
   });
 
   messageHub.onRequest('session.retryNowAfterRateLimit', async (data) => {
     const { sessionId: targetSessionId } = data as { sessionId: string };
-    const agentSession = await sessionManager.getSessionAsync(
-      targetSessionId,
-      {
-        startQuery: false,
-      },
-      false
-    );
-    if (!agentSession) {
-      throw new Error('Session not found');
-    }
+    const agentSession = required(await loadIdle(targetSessionId));
     const resumed = await agentSession.retryNowAfterRateLimit();
     return { success: resumed };
   });
@@ -930,40 +908,22 @@ export function setupSessionHandlers(
       throw new Error('Invalid limit: must be an integer between 1 and 1000');
     }
 
-    const agentSession = await sessionManager.getSessionForControl(targetSessionId);
-    if (!agentSession) {
-      throw new Error('Session not found');
-    }
+    required(await sessionManager.getSessionForControl(targetSessionId));
 
     const db = sessionManager.getDatabase();
     return db.getUserMessagesByStatusAsync(targetSessionId, status, limit);
   });
 
   messageHub.onRequest('session.messages.removePending', async (data) => {
-    const { sessionId: targetSessionId, messageDbId } = data as {
-      sessionId?: string;
-      messageDbId?: string;
-    };
-
-    if (!targetSessionId || !messageDbId) {
-      throw new Error('sessionId and messageDbId are required');
-    }
-
-    const agentSession = await sessionManager.getSessionForControl(targetSessionId);
-    if (!agentSession) {
-      throw new Error('Session not found');
-    }
+    const { sessionId: targetSessionId, messageDbId } = pendingMessageTarget(data);
+    const agentSession = required(await sessionManager.getSessionForControl(targetSessionId));
 
     const removed = await agentSession.revokePendingDelivery(messageDbId);
     if (!removed.changed) {
       return { removed: false };
     }
 
-    await internalEventBus.publish('messages.statusChanged', {
-      sessionId: targetSessionId,
-      messageIds: [removed.dbId],
-      status: 'removed',
-    });
+    await publishStatus(targetSessionId, 'removed')([removed.dbId]);
 
     return {
       removed: true,
@@ -974,15 +934,7 @@ export function setupSessionHandlers(
   });
 
   messageHub.onRequest('session.messages.promotePending', async (data) => {
-    const { sessionId: targetSessionId, messageDbId } = data as {
-      sessionId?: string;
-      messageDbId?: string;
-    };
-
-    if (!targetSessionId || !messageDbId) {
-      throw new Error('sessionId and messageDbId are required');
-    }
-
+    const { sessionId: targetSessionId, messageDbId } = pendingMessageTarget(data);
     const db = sessionManager.getDatabase();
     const message = db.getMessageByStatusAndDbId(targetSessionId, 'deferred', messageDbId);
 
@@ -991,10 +943,7 @@ export function setupSessionHandlers(
     }
 
     const messageUuid = message.uuid;
-    const agentSession = await sessionManager.getSessionForControl(targetSessionId);
-    if (!agentSession) {
-      throw new Error('Session not found');
-    }
+    const agentSession = required(await sessionManager.getSessionForControl(targetSessionId));
 
     const { activated } = await activatePrompts({
       db: db.getDatabase(),
@@ -1004,12 +953,7 @@ export function setupSessionHandlers(
       dbIds: [message.dbId],
       injectedMidTurn: true,
       origin: 'chat',
-      publishStatusChanged: (messageIds) =>
-        internalEventBus.publish('messages.statusChanged', {
-          sessionId: targetSessionId,
-          messageIds,
-          status: 'enqueued',
-        }),
+      publishStatusChanged: publishStatus(targetSessionId, 'enqueued'),
     });
     const activatedEntry = activated[0];
     if (!activatedEntry) {
@@ -1025,15 +969,7 @@ export function setupSessionHandlers(
   });
 
   messageHub.onRequest('session.messages.retry', async (data) => {
-    const { sessionId: targetSessionId, messageDbId } = data as {
-      sessionId?: string;
-      messageDbId?: string;
-    };
-
-    if (!targetSessionId || !messageDbId) {
-      throw new Error('sessionId and messageDbId are required');
-    }
-
+    const { sessionId: targetSessionId, messageDbId } = pendingMessageTarget(data);
     const db = sessionManager.getDatabase();
     const persistedStatus = db.getSession(targetSessionId)?.status;
     if (persistedStatus === 'archived' || persistedStatus === 'ended') {
@@ -1047,10 +983,7 @@ export function setupSessionHandlers(
     }
     const messageUuid = message.uuid;
 
-    const agentSession = await sessionManager.getSessionForControl(targetSessionId);
-    if (!agentSession) {
-      throw new Error('Session not found');
-    }
+    const agentSession = required(await sessionManager.getSessionForControl(targetSessionId));
 
     const retried = await retryPrompt({
       db: db.getDatabase(),
@@ -1060,12 +993,7 @@ export function setupSessionHandlers(
       messageUuid,
       dbId: message.dbId,
       origin: 'chat',
-      publishStatusChanged: (messageIds) =>
-        internalEventBus.publish('messages.statusChanged', {
-          sessionId: targetSessionId,
-          messageIds,
-          status: 'enqueued',
-        }),
+      publishStatusChanged: publishStatus(targetSessionId, 'enqueued'),
     });
     if (!retried) {
       return { retried: false };
@@ -1119,13 +1047,7 @@ export function setupSessionHandlers(
         }
       | undefined;
     try {
-      const current = await sessionManager.getSessionAsync(
-        targetSessionId,
-        {
-          startQuery: false,
-        },
-        false
-      );
+      const current = await loadIdle(targetSessionId);
       if (!current) {
         throw new Error(`Session not found: ${targetSessionId}`);
       }
@@ -1182,21 +1104,13 @@ export function setupSessionHandlers(
         error: errorText,
       };
       await db.updateHyperNeoActionMessageByUuid(targetSessionId, messageUuid, failedMessage);
-      messageHub.event(
-        'state.sdkMessages.delta',
-        { added: [failedMessage], timestamp: Date.now() },
-        { channel: `session:${targetSessionId}` }
-      );
+      publishDelta(targetSessionId, failedMessage);
       throw new Error(errorText);
     }
 
     await db.updateHyperNeoActionMessageByUuid(targetSessionId, messageUuid, resolvedMessage);
 
-    messageHub.event(
-      'state.sdkMessages.delta',
-      { added: [resolvedMessage], timestamp: Date.now() },
-      { channel: `session:${targetSessionId}` }
-    );
+    publishDelta(targetSessionId, resolvedMessage);
 
     return { success: true };
   });
