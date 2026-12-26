@@ -31,21 +31,6 @@ function isIdentifierChar(ch: string): boolean {
   return isIdentifierStart(ch) || isDigit(ch) || ch === '$';
 }
 
-function consumeSingleQuoted(sql: string, start: number): number {
-  let i = start + 1;
-  while (i < sql.length) {
-    if (sql[i] === "'") {
-      if (sql[i + 1] === "'") {
-        i += 2;
-        continue;
-      }
-      return i + 1;
-    }
-    i += 1;
-  }
-  return i;
-}
-
 function consumeUntil(sql: string, start: number, terminator: string, escape: string): number {
   let i = start + 1;
   while (i < sql.length) {
@@ -116,7 +101,7 @@ function lexSQLiteQuery(sql: string): string[] {
     }
 
     if (ch === "'") {
-      i = consumeSingleQuoted(sql, i);
+      i = consumeUntil(sql, i, "'", "'");
       tokens.push(VALUE_TOKEN);
       continue;
     }
@@ -166,7 +151,7 @@ function lexSQLiteQuery(sql: string): string[] {
         i += 1;
       }
       if ((word === 'x' || word === 'X') && sql[i] === "'") {
-        i = consumeSingleQuoted(sql, i);
+        i = consumeUntil(sql, i, "'", "'");
         tokens.push(VALUE_TOKEN);
         continue;
       }
