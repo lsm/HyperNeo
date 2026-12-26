@@ -4,6 +4,15 @@ All notable changes to HyperNeo will be documented in this file.
 
 ## [Unreleased]
 
+## [0.79.0] - 2026-12-25
+
+### Desktop
+- Form filling works with calendars made of day buttons and time boxes that open lists of hours, minutes and AM/PM (#14770).
+- A waiting desktop worker no longer restarts itself in a loop (#14766).
+
+### Neo
+- Settings open from the Neo drawer, and the settings page leads back to Neo (#14767).
+
 ## [0.78.0] - 2026-12-24
 
 ### Desktop
