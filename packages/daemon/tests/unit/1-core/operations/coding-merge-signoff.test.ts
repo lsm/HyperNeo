@@ -209,6 +209,23 @@ describe('the coding merge sign-off card', () => {
     await expect(ask(files[0].path)).rejects.toThrow();
   });
 
+  test('checks Kotlin content at the PR head outside named UI paths', async () => {
+    const path = 'app/src/main/java/example/Greeting.kt';
+    const ask = (text: string) =>
+      checkUiCard(
+        { kind: 'choice', text: `Review ${url}` },
+        async (args) => {
+          if (args.includes('view'))
+            return { ok: true, data: { headRefOid: head, files: [{ path }] } };
+          expect(args.join(' ')).toContain(`${head}:${path}`);
+          return { ok: true, data: { data: { repository: { f0: { text, isTruncated: false } } } } };
+        },
+        async () => ['o/r']
+      );
+    expect(await ask('@Composable\nfun Greeting() {}')).toContain('ui_screenshots_required');
+    expect(await ask('data class Greeting(val name: String)')).toBeNull();
+  });
+
   test('checks linked views and labels even when review wording omits UI', async () => {
     const proposal = { kind: 'choice' as const, text: `Please review PR ${url}` };
     const ask = (data: unknown) =>
