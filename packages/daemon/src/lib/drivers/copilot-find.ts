@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { opendir, stat } from 'node:fs/promises';
+import { opendir, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { errorMessage } from '../utils/error-message.ts';
@@ -8,6 +8,19 @@ import { mergePlaceGroups } from './places.ts';
 import type { FindQuery, PlaceGroup, WorkAdapter, WorkSummary } from './types.ts';
 
 type OwnedSummary = WorkSummary & { archived?: boolean };
+
+const workerFile = /^[0-9a-f-]{36}\.json$/;
+
+export async function copilotWorkerIds(directory: string): Promise<string[]> {
+  try {
+    return (await readdir(directory))
+      .filter((name) => workerFile.test(name))
+      .map((name) => name.slice(0, -5));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
+  }
+}
 
 export function copilotOwnsSession(directory: string, id: string): boolean {
   return /^[0-9a-f-]{36}$/.test(id) && existsSync(join(directory, `${id}.json`));
@@ -30,7 +43,7 @@ export function createCopilotFind(
           for (let scanned = 0; scanned < 4096; scanned++) {
             const entry = await dir.read();
             if (!entry) break;
-            if (entry.isFile() && /^[0-9a-f-]{36}\.json$/.test(entry.name))
+            if (entry.isFile() && workerFile.test(entry.name))
               ids.push({
                 id: entry.name.slice(0, -5),
                 at: (await stat(join(directory, entry.name))).mtimeMs,

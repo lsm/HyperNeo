@@ -41,7 +41,7 @@ export interface CopilotDiscoveryDeps {
   machine: string;
   now: () => number;
   listSessions: () => Promise<readonly CopilotSession[]>;
-  ownSessions: () => Promise<Pick<ReadonlySet<string>, 'has'>>;
+  ownSessions: () => Promise<ReadonlySet<string>>;
   projectFolder: (folder: string) => string | Promise<string>;
   link?: (session: CopilotSession) => string;
 }
