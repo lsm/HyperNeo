@@ -446,7 +446,7 @@ export function NeoVoice({
         (enabled || recorder.isStarting) && (
           <Button
             size="sm"
-            class="h-11 w-11 min-w-11 shrink-0 px-0 !rounded-full !text-fg-muted"
+            class="h-11 w-11 min-w-11 shrink-0 px-0 !rounded-full !text-fg"
             variant="ghost"
             disabled={!recorder.isStarting && !isVoiceRecordingSupported()}
             title={

@@ -12,8 +12,9 @@ VERIFY_MOCK_PORT=19347 VERIFY_KEEP_RUN=1 \
 The wrapper launches an isolated daemon and mock, pairs a synthetic browser,
 and enables fake streaming dictation. No real microphone, speech service or model
 turn is used. Both themes run at 390px touch and 1280px desktop. Verify the idle
-capsule keeps its line-colored rim and 50px height; an expanded blurred draft has a transparent
-border and the 6px/32px/12% shadow; focus and recording use the accent border.
+capsule keeps its line-colored rim and 50px height. An expanded draft keeps a
+transparent border and the 6px/32px/12% shadow on focus and blur. Recording
+uses the accent border at 60% opacity even after focus leaves the composer.
 Token receipts cover send, send foreground, control fill and danger in both themes.
 Review all screenshots for clipping and contrast. Recording is cancelled without
 sending; both owned processes must stop. Keep composer-frame.json and screenshots.
