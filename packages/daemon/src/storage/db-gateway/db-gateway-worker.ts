@@ -1,16 +1,15 @@
 import { publishSQLiteWorkerLogs } from '../sqlite-worker-observability.ts';
 import { Database } from '../sqlite-compat.ts';
-import { ChangeRecorder, type DbOp } from './db-op.ts';
+import { ChangeRecorder } from './db-op.ts';
 import { DB_OPS } from './db-ops.ts';
-import { loadSpaceStorage } from '../../lib/space-module-loader.ts';
-import { isSpaceEnabled, registerSchemaExtension } from '../schema/extensions.ts';
+import { loadExtensionSchemas } from '../../lib/space-module-loader.ts';
+import { extensionDbOperation, registerSchemaExtension } from '../schema/extensions.ts';
 import type { DbGatewayReply, DbGatewayRequest } from './db-gateway.ts';
 
 const worker = globalThis as unknown as {
   onmessage: (event: { data: DbGatewayRequest }) => void;
   postMessage(reply: DbGatewayReply): void;
 };
-let spaceOps: ReadonlyMap<string, DbOp<never, unknown>> | null = null;
 let db: Database | null = null;
 let identity: Record<string, unknown> = {};
 publishSQLiteWorkerLogs(
@@ -30,7 +29,7 @@ worker.onmessage = ({ data }) => {
   }
 
   try {
-    const op = DB_OPS.get(name) ?? spaceOps?.get(name);
+    const op = DB_OPS.get(name) ?? extensionDbOperation(name);
     if (!op || op.mode !== mode) throw new Error(`Unknown ${lane} DB op: ${name}`);
     if (!db) {
       db = new Database(
@@ -57,9 +56,5 @@ worker.onmessage = ({ data }) => {
   }
 };
 
-if (isSpaceEnabled()) {
-  const { ops, schema } = await loadSpaceStorage();
-  registerSchemaExtension(schema);
-  spaceOps = ops;
-}
+for (const schema of await loadExtensionSchemas()) registerSchemaExtension(schema);
 worker.postMessage({ ready: true });

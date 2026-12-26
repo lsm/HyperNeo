@@ -260,11 +260,14 @@ describe('caller admission', () => {
 });
 
 describe('registerSessionOperations wiring', () => {
-  const wired = (sessions: Map<string, Session>, live: Map<string, AgentSession> = new Map()) => {
-    const extensions = new DaemonExtensions({} as never, {} as never);
+  const wired = async (
+    sessions: Map<string, Session>,
+    live: Map<string, AgentSession> = new Map()
+  ) => {
+    const extensions = new DaemonExtensions({} as never);
     extensions.register({
       id: 'space',
-      sessions: {
+      setup: async () => ({
         sessionSpaceId,
         liveSession: (id) => live.get(id),
         allowsSessionSettings: (caller, target, access) =>
@@ -272,8 +275,9 @@ describe('registerSessionOperations wiring', () => {
             getSession: (id) => sessions.get(id) ?? null,
             sessionSpaceId,
           }),
-      },
+      }),
     });
+    await extensions.setup({} as never, {} as never);
     const context = {
       deps: {
         extensions,
@@ -305,7 +309,7 @@ describe('registerSessionOperations wiring', () => {
   test('an ordinary member chat in the caller Space reads cold, with its Space attribution', async () => {
     const sessions = spaceSessions();
     const before = structuredClone(sessions.get('member') as Session);
-    const result = await ask(wired(sessions), 'member');
+    const result = await ask(await wired(sessions), 'member');
     expect(settingsOf(result)).toMatchObject({
       ownership: 'space-agent',
       live: false,
@@ -318,7 +322,7 @@ describe('registerSessionOperations wiring', () => {
   test('the same member chat reads live, reporting real query activity', async () => {
     const sessions = spaceSessions();
     const live = new Map([['member', makeLiveSession(sessions, 'member', true)]]);
-    expect(settingsOf(await ask(wired(sessions, live), 'member'))).toMatchObject({
+    expect(settingsOf(await ask(await wired(sessions, live), 'member'))).toMatchObject({
       live: true,
       queryActive: true,
     });
@@ -328,7 +332,7 @@ describe('registerSessionOperations wiring', () => {
     const sessions = spaceSessions();
     expect(sessions.has('other')).toBe(true);
     expect(sessions.has('ghost')).toBe(false);
-    const op = wired(sessions);
+    const op = await wired(sessions);
     const foreign = await ask(op, 'other');
     const missing = await ask(op, 'ghost');
     expect(foreign).toEqual({ ok: false, reason: 'session_not_found' });

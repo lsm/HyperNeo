@@ -1,5 +1,5 @@
 {
-  "imports": ["packages/daemon/src/app.ts", "packages/daemon/src/lib/internal-event-bus.ts"],
+  "imports": [],
   "tables": [
     "packages/daemon/src/storage/message-search.ts",
     "packages/daemon/src/storage/repositories/daemon-inventory-repository.ts",

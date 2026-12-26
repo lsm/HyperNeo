@@ -24,7 +24,7 @@ export function createNeoService(...args: Parameters<typeof createBareNeoService
 
 export function createNeoOperations(service: NeoService) {
   return [
-    ...(neoPacksExtension(service).operations?.() ?? []),
+    ...service.packOperations,
     ...createCoreNeoOperations(service, codingProjectIdentity, readCodingTodoWorker),
   ];
 }

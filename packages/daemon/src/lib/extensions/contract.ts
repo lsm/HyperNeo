@@ -1,8 +1,23 @@
 import { z } from 'zod';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import type { MessageHub, Session } from '@hyperneo/shared';
+import type { Session, StructuredLogEvent } from '@hyperneo/shared';
+import type { Database as AppDatabase } from '../../storage/database.ts';
+import type { ReactiveDatabase } from '../../storage/reactive-database.ts';
+import type { SchemaExtension } from '../../storage/schema/extensions.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
 import type { AgentSession } from '../agent/agent-session.ts';
+import type { BuiltinCommandSkill } from '../builtins.ts';
+import type { BridgeMapping } from '../client-event-bridge.ts';
+import type { ExternalEventPublisher } from '../external-events/external-event-service.ts';
+import type { ExternalEventReads } from '../external-events/types.ts';
+import type { DaemonInternalEventMap, InternalEventBus } from '../internal-event-bus.ts';
+import type { MailboxDeliveryDeps } from '../mailbox/delivery.ts';
+import type { SessionReportHandler } from '../messaging/message-send.ts';
+import type { createNeoCodingReaders } from '../neo/packs/runtime.ts';
+import type { FamilyOperationContext } from '../rpc-handlers/family-operations/context.ts';
+import type { RPCHandlerDependencies } from '../rpc-handlers/index.ts';
+import type { NamedQuery } from '../rpc-handlers/live-query-handlers.ts';
+import type { SessionHandlerDeps } from '../rpc-handlers/session-handlers.ts';
 import type { WorkAdapter } from '../drivers/types.ts';
 import type { WorkChatMatch } from '../../storage/work-chat-search.ts';
 import {
@@ -60,38 +75,139 @@ export interface SessionHooks {
     target: Session,
     access: 'read' | 'write'
   ): boolean;
+  ensureSession?: SessionHandlerDeps['ensureSession'];
+  resolveClones?: SessionHandlerDeps['resolveClones'];
+  primaryAgentFor?: SessionHandlerDeps['primaryAgentFor'];
+  indexedSession?(sessionId: string): AgentSession | undefined;
+  isHeldByLimit?(sessionId: string): boolean;
+  cooldownRetryAt?(sessionId: string): number | null;
+  trackedRootPids?(): { live: number[]; exited: number[] };
+}
+
+export interface ExtensionExternalEvents {
+  readonly store: ExternalEventReads;
+  readonly service: ExternalEventPublisher;
+  subscribedTopics(scopeId: string): string[];
+}
+
+export interface ExtensionLogs {
+  capture(event: StructuredLogEvent): void;
+  flush(): Promise<void>;
+}
+
+export interface ExtensionSkill extends BuiltinCommandSkill {
+  readonly assets: string;
+}
+
+export interface ExtensionServices {}
+
+export interface DaemonExtensionHost {
+  readonly db: AppDatabase;
+  readonly reactiveDb: ReactiveDatabase;
+  readonly internalEventBus: InternalEventBus<DaemonInternalEventMap>;
+  readonly logInfo: (...args: unknown[]) => void;
+  readonly logError: (...args: unknown[]) => void;
+}
+
+type CodingReaders = ReturnType<typeof createNeoCodingReaders>;
+
+export interface ExtensionCoreCalls {
+  readonly readGithubPr: CodingReaders['readConnectorPr'];
+  readonly readGithubReviewThreads: CodingReaders['readReviewThreads'];
+  readonly readPrState: (prUrl: string) => ReturnType<CodingReaders['readPrState']>;
+  readonly handleWorkerQuestion: SessionReportHandler;
 }
 
 export interface DaemonExtension {
   id: string;
-  sessions?: SessionHooks;
   schema?(db: Database): void;
-  operations?(): readonly OperationDefinition[];
-  rpc?(hub: MessageHub): void;
+  defaultOperations?(db: AppDatabase): readonly OperationDefinition[];
+  liveQueries?: ReadonlyMap<string, NamedQuery>;
+  clientEvents?: readonly BridgeMapping[];
+  skills?: readonly ExtensionSkill[];
+  logs?: ExtensionLogs;
+  externalEvents?: ExtensionExternalEvents;
+  captureMailboxAdmission?: MailboxDeliveryDeps['captureAdmission'];
+  setup?(deps: RPCHandlerDependencies, core: ExtensionCoreCalls): Promise<SessionHooks>;
+  operations?(context: FamilyOperationContext): readonly OperationDefinition[];
+  connect?(operations: readonly OperationDefinition[]): void;
+  services?(): ExtensionServices;
+  ready?(): Promise<unknown>;
   start?(): void | Promise<void>;
   stop?(): void | Promise<void>;
+  stopSessions?(): void | Promise<void>;
+  dispose?(): void | Promise<void>;
   adapters?(host: DaemonAdapterHost): readonly WorkAdapter[];
   webRoutes?: readonly DaemonWebRoute[];
+}
+
+export interface DaemonExtensionModule {
+  readonly schema: SchemaExtension;
+  create(host: DaemonExtensionHost): DaemonExtension;
 }
 
 export class DaemonExtensions {
   private readonly loaded: DaemonExtension[] = [];
   readonly sessions: SessionHooks = {};
 
-  constructor(
-    private readonly db: Database,
-    private readonly hub: MessageHub
-  ) {}
+  constructor(private readonly db: Database) {}
 
   register(extension: DaemonExtension): void {
     extension.schema?.(this.db);
-    extension.rpc?.(this.hub);
-    Object.assign(this.sessions, extension.sessions);
     this.loaded.push(extension);
   }
 
-  operations(): OperationDefinition[] {
-    return this.loaded.flatMap((extension) => extension.operations?.() ?? []);
+  async setup(deps: RPCHandlerDependencies, core: ExtensionCoreCalls): Promise<void> {
+    for (const extension of this.loaded)
+      Object.assign(this.sessions, await extension.setup?.(deps, core));
+  }
+
+  operations(context: FamilyOperationContext): OperationDefinition[] {
+    return this.loaded.flatMap((extension) => extension.operations?.(context) ?? []);
+  }
+
+  connect(operations: readonly OperationDefinition[]): void {
+    for (const extension of this.loaded) extension.connect?.(operations);
+  }
+
+  liveQueries(): Map<string, NamedQuery> {
+    return new Map(this.loaded.flatMap((extension) => [...(extension.liveQueries ?? [])]));
+  }
+
+  clientEvents(): BridgeMapping[] {
+    return this.loaded.flatMap((extension) => extension.clientEvents ?? []);
+  }
+
+  skills(): ExtensionSkill[] {
+    return this.loaded.flatMap((extension) => extension.skills ?? []);
+  }
+
+  get externalEvents(): ExtensionExternalEvents | undefined {
+    return this.loaded.find((extension) => extension.externalEvents)?.externalEvents;
+  }
+
+  captureMailboxAdmission: NonNullable<MailboxDeliveryDeps['captureAdmission']> = (entry) => {
+    for (const extension of this.loaded) {
+      const admission = extension.captureMailboxAdmission?.(entry);
+      if (admission) return admission;
+    }
+    return undefined;
+  };
+
+  captureLog(event: StructuredLogEvent): void {
+    for (const extension of this.loaded) extension.logs?.capture(event);
+  }
+
+  async flushLogs(): Promise<void> {
+    await Promise.all(this.loaded.map((extension) => extension.logs?.flush()));
+  }
+
+  services(): ExtensionServices {
+    return Object.assign({}, ...this.loaded.map((extension) => extension.services?.()));
+  }
+
+  async ready(): Promise<void> {
+    await Promise.all(this.loaded.map((extension) => extension.ready?.()));
   }
 
   private readonly built = new Map<DaemonExtension, readonly WorkAdapter[]>();
@@ -105,13 +221,9 @@ export class DaemonExtensions {
   }
 
   manifest(): { extensions: { id: string; webRoutes: DaemonWebRoute[] }[] } {
-    const routes = new Map<string, DaemonWebRoute[]>();
-    for (const { id, webRoutes = [] } of this.loaded) {
-      const earlier = routes.get(id) ?? [];
-      routes.delete(id);
-      routes.set(id, [...earlier, ...webRoutes]);
-    }
-    return { extensions: [...routes].map(([id, webRoutes]) => ({ id, webRoutes })) };
+    return {
+      extensions: this.loaded.map(({ id, webRoutes = [] }) => ({ id, webRoutes: [...webRoutes] })),
+    };
   }
 
   async start(): Promise<void> {
@@ -128,6 +240,14 @@ export class DaemonExtensions {
       }
     }
     return failures;
+  }
+
+  async stopSessions(): Promise<void> {
+    for (const extension of this.loaded) await extension.stopSessions?.();
+  }
+
+  async dispose(): Promise<void> {
+    for (const extension of this.loaded) await extension.dispose?.();
   }
 }
 

@@ -1,9 +1,18 @@
 import { existsSync } from 'node:fs';
 import type { SpaceDaemonModule } from '../../../space/src/daemon-module.ts';
-import type { DbOp } from '../storage/db-gateway/db-op.ts';
-import type { SchemaExtension } from '../storage/schema/extensions.ts';
+import { hasSchemaExtension, type SchemaExtension } from '../storage/schema/extensions.ts';
+import { readConfigFamily } from './config-file.ts';
+import type { DaemonExtensionModule } from './extensions/contract.ts';
 
 const SPACE_SOURCE_PATH = ['..', '..', '..', 'space', 'src'].join('/');
+
+export function isSpaceEnabled(): boolean {
+  return readConfigFamily('flags').space;
+}
+
+export function extensionWorkerEnv(): { HYPERNEO_SPACE: string } {
+  return { HYPERNEO_SPACE: hasSchemaExtension('space') ? 'on' : 'off' };
+}
 
 async function loadSpaceSource<T>(file: string): Promise<T> {
   const url = new URL(`${SPACE_SOURCE_PATH}/${file}`, import.meta.url);
@@ -13,22 +22,18 @@ async function loadSpaceSource<T>(file: string): Promise<T> {
   return (await import(url.href)) as T;
 }
 
-export async function loadSpaceDaemonModule(): Promise<SpaceDaemonModule> {
-  const loaded = await loadSpaceSource<{ spaceDaemonModule: SpaceDaemonModule }>(
+export async function loadExtensionModules(): Promise<DaemonExtensionModule[]> {
+  if (!isSpaceEnabled()) return [];
+  const { spaceDaemonModule } = await loadSpaceSource<{ spaceDaemonModule: SpaceDaemonModule }>(
     'daemon-module.ts'
   );
-  return loaded.spaceDaemonModule;
+  return [spaceDaemonModule];
 }
 
-export async function loadSpaceStorage(): Promise<{
-  ops: ReadonlyMap<string, DbOp<never, unknown>>;
-  schema: SchemaExtension;
-}> {
-  const { SPACE_DB_OPS } = await loadSpaceSource<{
-    SPACE_DB_OPS: ReadonlyMap<string, DbOp<never, unknown>>;
-  }>('storage/db-ops.ts');
-  const { SPACE_SCHEMA } = await loadSpaceSource<{ SPACE_SCHEMA: SchemaExtension }>(
-    'storage/schema/space-schema.ts'
+export async function loadExtensionSchemas(): Promise<SchemaExtension[]> {
+  if (!isSpaceEnabled()) return [];
+  const { SPACE_STORAGE } = await loadSpaceSource<{ SPACE_STORAGE: SchemaExtension }>(
+    'storage/schema-extension.ts'
   );
-  return { ops: SPACE_DB_OPS, schema: SPACE_SCHEMA };
+  return [SPACE_STORAGE];
 }

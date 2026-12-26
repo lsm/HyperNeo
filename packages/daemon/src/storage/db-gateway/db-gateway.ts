@@ -4,7 +4,7 @@ import { forwardSQLiteWorkerLog } from '../sqlite-worker-observability.ts';
 import type { StructuredLogEvent } from '@hyperneo/shared';
 import { Logger } from '../../lib/logger.ts';
 import type { ReactiveDatabase } from '../reactive-database.ts';
-import { hasSchemaExtension } from '../schema/extensions.ts';
+import { extensionWorkerEnv } from '../../lib/space-module-loader.ts';
 import type { Database } from '../sqlite-compat.ts';
 import type { SQLiteQueryObservabilityOptions } from '../sqlite-query-observability.ts';
 import {
@@ -169,7 +169,7 @@ export class DbGateway {
         ).toString(),
         {
           type: 'module',
-          env: { ...process.env, HYPERNEO_SPACE: hasSchemaExtension('space') ? 'on' : 'off' },
+          env: { ...process.env, ...extensionWorkerEnv() },
         } as WorkerOptions
       ),
     replyTimeoutMs = REPLY_TIMEOUT_MS

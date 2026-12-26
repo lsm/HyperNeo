@@ -69,7 +69,7 @@ type Fixture = { spaceId: string; agentId: string; sessionId: string };
 describe('inactivity nag probes reconciled with mailbox admissions', () => {
   let db: Database;
   let dbPath: string;
-  let setup: RPCHandlerSetupResult<SpaceRpcServices>;
+  let setup: RPCHandlerSetupResult;
   let space: SpaceRpcServices;
   let claimRepo: SpaceAgentInactivityClaimRepository;
   let configRepo: SpaceAgentInactivityConfigRepository;
@@ -89,7 +89,7 @@ describe('inactivity nag probes reconciled with mailbox admissions', () => {
     });
     const messageHub = noopProxy();
     const deps = {
-      extensions: new DaemonExtensions(db.getDatabase(), messageHub as never),
+      extensions: new DaemonExtensions(db.getDatabase()),
       messageHub,
       sessionManager: noopProxy({ getCachedSession: () => null }),
       authManager: noopProxy(),
@@ -120,11 +120,25 @@ describe('inactivity nag probes reconciled with mailbox admissions', () => {
       skillsManager: noopProxy(),
       mcpImportService: noopProxy(),
     } as unknown as RPCHandlerDependencies;
-    setup = await setupRPCHandlers(deps, (rpcDeps, host) =>
-      createSpaceRpc({ ...rpcDeps, spaceManager: spaceManager as SpaceManager }, host)
-    );
-    if (!setup.space) throw new Error('Space RPC setup did not run');
-    space = setup.space;
+    let rpc: Awaited<ReturnType<typeof createSpaceRpc>> | undefined;
+    deps.extensions.register({
+      id: 'space',
+      setup: async (rpcDeps, core) => {
+        rpc = await createSpaceRpc(
+          { ...rpcDeps, spaceManager: spaceManager as SpaceManager } as Parameters<
+            typeof createSpaceRpc
+          >[0],
+          core
+        );
+        return rpc.sessions;
+      },
+      operations: (context) => rpc?.operations(context) ?? [],
+      connect: (operations) => rpc?.connect(operations),
+      dispose: () => rpc?.dispose(),
+    });
+    setup = await setupRPCHandlers(deps);
+    if (!rpc) throw new Error('Space RPC setup did not run');
+    space = rpc.services;
     claimRepo = new SpaceAgentInactivityClaimRepository(db.getDatabase());
     configRepo = new SpaceAgentInactivityConfigRepository(db.getDatabase());
     deliveries = [];

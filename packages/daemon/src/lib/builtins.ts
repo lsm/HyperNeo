@@ -10,6 +10,16 @@ export interface BuiltinMcpServer {
   enabled: boolean;
 }
 
+export interface BuiltinCommandSkill {
+  kind: 'builtin-command';
+  name: string;
+  displayName: string;
+  description: string;
+  commandName: string;
+  enabled: boolean;
+  spaceOnly?: boolean;
+}
+
 export type BuiltinSkill =
   | {
       kind: 'mcp_server';
@@ -19,15 +29,7 @@ export type BuiltinSkill =
       appMcpServerName: string;
       enabled: boolean;
     }
-  | {
-      kind: 'builtin-command';
-      name: string;
-      displayName: string;
-      description: string;
-      commandName: string;
-      enabled: boolean;
-      spaceOnly?: boolean;
-    };
+  | BuiltinCommandSkill;
 
 export const BUILTIN_MCP_SERVERS: readonly BuiltinMcpServer[] = [
   {
@@ -103,16 +105,6 @@ export const BUILTIN_SKILLS: readonly BuiltinSkill[] = [
     description: 'Interactive browser automation via Playwright with step-by-step control.',
     commandName: 'playwright-interactive',
     enabled: true,
-  },
-  {
-    kind: 'builtin-command',
-    name: 'space-coordination',
-    displayName: 'Space Coordination (POC)',
-    description:
-      'POC fallback for Space task/workflow coordination through local runtime APIs instead of MCP.',
-    commandName: 'space-coordination',
-    enabled: true,
-    spaceOnly: true,
   },
   ...Object.values(NEO_PACK_SKILLS).map(
     (skill): BuiltinSkill => ({

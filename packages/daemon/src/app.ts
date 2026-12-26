@@ -101,8 +101,8 @@ import { clearCacheAndNotifyProvidersChanged } from './lib/rpc-handlers/auth-han
 import { CLAUDE_DESKTOP_SESSIONS } from './lib/rpc-handlers/family-operations/drivers.ts';
 import { emitChanged } from './lib/rpc-handlers/app-mcp-handlers.ts';
 import { setupRPCHandlers } from './lib/rpc-handlers/index.ts';
-import { DaemonExtensions } from './lib/extensions/contract.ts';
-import { isSpaceEnabled, registerSchemaExtension } from './storage/schema/extensions.ts';
+import { DaemonExtensions, type ExtensionServices } from './lib/extensions/contract.ts';
+import { registerSchemaExtension } from './storage/schema/extensions.ts';
 import { contributeDefaultOperations } from './lib/operations/database-catalog.ts';
 import { connectedDeviceReads } from './storage/repositories/connected-device-read.ts';
 import { applyProviderModelAllowlistsToEnv } from './lib/rpc-handlers/settings-handlers.ts';
@@ -114,7 +114,6 @@ import {
   SessionExternalEventStore,
   ingestSessionEvent,
 } from './lib/external-events/index.ts';
-import type { ExternalEventStore } from '../../space/src/external-events/external-event-store.ts';
 import {
   mailSessionEvent,
   type SessionEventDelivery,
@@ -195,11 +194,7 @@ import {
   eventLoopStallStackPath,
   readAndClearEventLoopStallMarker,
 } from './lib/event-loop-stall-marker.ts';
-import type { SpaceManager } from '../../space/src/managers/space-manager.ts';
-import { loadSpaceDaemonModule } from './lib/space-module-loader.ts';
-import type { SpaceRuntimeService } from '../../space/src/runtime/space-runtime-service.ts';
-import type { TaskAgentManager } from '../../space/src/runtime/task-agent-manager.ts';
-import type { SpaceWorktreeManager } from '../../space/src/workspaces/worktree-manager.ts';
+import { loadExtensionModules } from './lib/space-module-loader.ts';
 import {
   cleanupJobsInBatches,
   JobQueueRepository,
@@ -416,7 +411,7 @@ export interface CreateDaemonAppOptions {
   codexSetupSpawn?: Parameters<typeof createCodexSetupHost>[0];
 }
 
-export interface DaemonAppContext {
+export interface DaemonAppContext extends ExtensionServices {
   oxapEngine: OxapEngine;
   oxapSettings: OxapSettingsDeps;
   server: ServerHandle;
@@ -444,15 +439,9 @@ export interface DaemonAppContext {
   internalEventBus: InternalEventBus<DaemonInternalEventMap>;
   commandBus: InternalCommandBus<DaemonCommandMap>;
   queryBus: ReturnType<typeof createInternalQueryBus<DaemonQueryMap>>;
-  externalEventStore?: ExternalEventStore;
-  externalEventService?: ExternalEventService;
   extensionManager: ExternalEventExtensionManager;
   reactiveDb: ReturnType<typeof createReactiveDatabase>;
   liveQueries: LiveQueryEngine;
-  spaceManager?: SpaceManager;
-  spaceRuntimeService?: SpaceRuntimeService;
-  taskAgentManager?: TaskAgentManager;
-  spaceWorktreeManager?: SpaceWorktreeManager;
   jobQueue: JobQueueRepository;
   jobProcessor: JobQueueProcessor;
   skillsManager: SkillsManager;
@@ -554,8 +543,8 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       }
     }
 
-    const spaceModule = isSpaceEnabled() ? await loadSpaceDaemonModule() : null;
-    if (spaceModule) registerSchemaExtension(spaceModule.schema);
+    const extensionModules = await loadExtensionModules();
+    for (const { schema } of extensionModules) registerSchemaExtension(schema);
     const db = new Database(
       config.dbPath,
       config.sqlQueryObservability
@@ -570,10 +559,19 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     const cutOffSessionIds = db.listProcessingSessionIds();
     const interruptedTurns = await db.markRestartInterruptedTurns();
     const liveQueries = new LiveQueryEngine(db.getDatabase(), reactiveDb);
-    const logEvidenceService = spaceModule?.createLogEvidenceService(db);
-    flushLogEvidence = () => logEvidenceService?.flush() ?? Promise.resolve();
+    const logInfo = verbose ? console.log : () => {};
+    const logError = verbose ? console.error : () => {};
+    const internalEventBus = createDaemonInternalEventBus();
+    const extensions = new DaemonExtensions(db.getDatabase());
+    for (const module of extensionModules) {
+      const extension = module.create({ db, reactiveDb, internalEventBus, logInfo, logError });
+      extensions.register(extension);
+      if (extension.defaultOperations)
+        contributeDefaultOperations(extension.id, extension.defaultOperations);
+    }
+    flushLogEvidence = () => extensions.flushLogs();
     const unsubscribeEarlyStructuredLogs = subscribeToStructuredLogs((event) => {
-      logEvidenceService?.capture(event);
+      extensions.captureLog(event);
       if (event.level === 'fatal') {
         void flushLogEvidence();
       }
@@ -583,12 +581,10 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       await flushLogEvidence();
     };
 
-    const logInfo = verbose ? console.log : () => {};
     if (interruptedTurns > 0)
       logInfo(
         `[Daemon] Marked ${interruptedTurns} session turn(s) cut off by the restart as interrupted`
       );
-    const logError = verbose ? console.error : () => {};
 
     const scratchChildrenAtStartup = new AgentChildProcessRepository(db.getDatabase()).list();
     if (process.env.NODE_ENV !== 'test') {
@@ -603,7 +599,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       }
     }
 
-    const internalEventBus = createDaemonInternalEventBus();
     const jobQueue = new JobQueueRepository(db.getDatabase());
     const { jobQueueMaxConcurrent, messageDeliveryMaxConcurrent } =
       getDeliveryConfig().deliveryPolicy;
@@ -640,7 +635,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       reactiveDb.notifyChange(table, scope);
     });
     let sessionManager: SessionManager | null = null;
-    let taskAgentManager: TaskAgentManager | null = null;
     const processWatchdog = new ProcessWatchdog(undefined, () =>
       cleanupSuspiciousProcesses({
         getRootPids: (snapshot?: ProcessSnapshot[]) => {
@@ -651,8 +645,8 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
             live.push(...split.live);
             exited.push(...split.exited);
           }
-          if (taskAgentManager) {
-            const split = taskAgentManager.getTrackedAgentRootPidsSplit();
+          const split = extensions.sessions.trackedRootPids?.();
+          if (split) {
             live.push(...split.live);
             exited.push(...split.exited);
           }
@@ -660,8 +654,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         },
       })
     );
-
-    const spaceManager = spaceModule?.createSpaceManager(db.getDatabase(), reactiveDb);
 
     const authManager = new AuthManager(db, config);
     await authManager.initialize();
@@ -762,8 +754,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     });
 
     messageHub.registerRouter(router);
-    const extensions = new DaemonExtensions(db.getDatabase(), messageHub);
-    if (spaceModule) contributeDefaultOperations('space', spaceModule.defaultOperations);
     const logExtensionStopFailures = (failures: { id: string; error: unknown }[]) => {
       for (const { id, error } of failures)
         logError(`[Daemon] Extension ${id} failed to stop:`, error);
@@ -849,7 +839,13 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       }
     }
 
-    const skillsManager = new SkillsManager(db.skills, db.appMcpServers, db, jobQueue);
+    const skillsManager = new SkillsManager(
+      db.skills,
+      db.appMcpServers,
+      db,
+      jobQueue,
+      extensions.skills()
+    );
     await skillsManager.initializeBuiltins();
 
     try {
@@ -984,7 +980,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       internalEventBus,
       clientEventGateway,
       stateManager,
-      spaceModule?.createClientEvents(db.getDatabase())
+      extensions.clientEvents()
     );
     clientEventBridge.start();
 
@@ -1010,11 +1006,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     const fileIndex = new FileIndex(config.workspaceRoot);
     void fileIndex.init();
 
-    const spaceExternalEvents = spaceModule?.createExternalEvents(
-      db.getDatabase(),
-      reactiveDb,
-      internalEventBus
-    );
+    const extensionEvents = extensions.externalEvents;
     const sessionExternalEventStore = new SessionExternalEventStore(db.getDatabase());
     const sessionExternalEventService = new ExternalEventService(
       sessionExternalEventStore,
@@ -1106,8 +1098,8 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     };
     const extensionConfigStore = new ExternalEventExtensionConfigStore(db.getDatabase());
     const extensionContext = {
-      publisher: spaceExternalEvents
-        ? routeExternalEventPublisher(spaceExternalEvents.service, sessionExternalEventService)
+      publisher: extensionEvents
+        ? routeExternalEventPublisher(extensionEvents.service, sessionExternalEventService)
         : sessionExternalEventService,
       config: extensionConfigStore,
       onSourceConfigChanged(change: {
@@ -1141,7 +1133,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN,
       {
         collectPollPage: collectGitHubPollPage,
-        spaceEvents: spaceExternalEvents?.store,
+        spaceEvents: extensionEvents?.store,
         replaySessionTerminals: replayRecordedTerminals,
         recordSessionClosure: async (event) => {
           const result = await db.gateway.run(ingestSessionEvent, event);
@@ -1167,7 +1159,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
           pullRequestNumbersOfTopics(
             watched.spaceId === SESSION_EVENT_SCOPE
               ? sessionEventSubscriptions.listAll().map((subscription) => subscription.topic)
-              : (spaceExternalEvents?.subscribedTopics(watched.spaceId) ?? []),
+              : (extensionEvents?.subscribedTopics(watched.spaceId) ?? []),
             watched.owner,
             watched.repo
           ),
@@ -1223,7 +1215,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       logInfo(`[Daemon] Started external event extension: ${extension.sourceId}`);
     }
 
-    startupTimer.start('rpc handlers + space runtime provision');
+    startupTimer.start('rpc handlers + extension setup');
     const codexHost =
       process.platform === 'darwin' ? createCodexSetupHost(options.codexSetupSpawn) : undefined;
     const codexSetup =
@@ -1239,64 +1231,49 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     let setupLink: (SetupLink & { origin: string }) | null = null;
     let setupOrigin: string | null = null;
     const laterLinks = createLaterLinks();
-    const rpcHandlers = await setupRPCHandlers(
-      {
-        admitCodexWork:
-          codexHost &&
-          ((send) => {
-            codexSetup?.firstUse();
-            return codexHost.admit(send);
-          }),
-        codexSetup,
-        setupLinkOperation: createSetupLinkOperation(
-          () => setupLink,
-          () => db.gateway.call(pairingRequestReads, 'setupWindow'),
-          {
-            generation: () => db.gateway.call(pairingRequestReads, 'laterLinkGeneration'),
-            mint: (generation) => laterLinks.mint(generation, Date.now()),
-            origin: () => setupOrigin,
-          }
-        ),
-        extensions,
-        deviceOf: (clientId) => transport.deviceOf(clientId),
-        watchSessionRepo: (owner, repo) => githubEventExtension.watchSessionRepo(owner, repo),
-        messageHub,
-        sessionManager,
-        authManager,
-        credentialManager,
-        settingsManager,
-        config,
-        internalEventBus,
-        commandBus,
-        db,
-        externalEventExtensionManager: extensionManager,
-        externalEventExtensionConfigStore: extensionConfigStore,
-        externalEventExtensionContext: extensionContext,
-        jobQueue,
-        jobProcessor,
-        restartCutSessionIds: cutOffSessionIds,
-        reactiveDb,
-        liveQueries,
-        extensionLiveQueries: spaceModule?.liveQueries,
-        skillsManager,
-        mcpImportService,
-        mcpOAuthOperations: mcpOAuth.operations,
-        oxapSettings,
-        fileIndex,
-      },
-      spaceModule && spaceManager && spaceExternalEvents
-        ? (rpcDeps, host) =>
-            spaceModule.createRpc(
-              {
-                ...rpcDeps,
-                spaceManager,
-                externalEventStore: spaceExternalEvents.store,
-                externalEventService: spaceExternalEvents.service,
-              },
-              host
-            )
-        : undefined
-    );
+    const rpcHandlers = await setupRPCHandlers({
+      admitCodexWork:
+        codexHost &&
+        ((send) => {
+          codexSetup?.firstUse();
+          return codexHost.admit(send);
+        }),
+      codexSetup,
+      setupLinkOperation: createSetupLinkOperation(
+        () => setupLink,
+        () => db.gateway.call(pairingRequestReads, 'setupWindow'),
+        {
+          generation: () => db.gateway.call(pairingRequestReads, 'laterLinkGeneration'),
+          mint: (generation) => laterLinks.mint(generation, Date.now()),
+          origin: () => setupOrigin,
+        }
+      ),
+      extensions,
+      deviceOf: (clientId) => transport.deviceOf(clientId),
+      watchSessionRepo: (owner, repo) => githubEventExtension.watchSessionRepo(owner, repo),
+      messageHub,
+      sessionManager,
+      authManager,
+      credentialManager,
+      settingsManager,
+      config,
+      internalEventBus,
+      commandBus,
+      db,
+      externalEventExtensionManager: extensionManager,
+      externalEventExtensionConfigStore: extensionConfigStore,
+      externalEventExtensionContext: extensionContext,
+      jobQueue,
+      jobProcessor,
+      restartCutSessionIds: cutOffSessionIds,
+      reactiveDb,
+      liveQueries,
+      skillsManager,
+      mcpImportService,
+      mcpOAuthOperations: mcpOAuth.operations,
+      oxapSettings,
+      fileIndex,
+    });
     jobProcessor.register(NEO_FRONT_INFERENCE, rpcHandlers.frontInference);
     driverRefreshProcessor.register(NEO_DRIVER_REFRESH, rpcHandlers.driverRefresh);
     for (const id of desktopHandoffs)
@@ -1325,38 +1302,12 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       timer.unref?.();
       return timer;
     });
-    const { cleanup: rpcHandlerCleanup, space } = rpcHandlers;
+    const { cleanup: rpcHandlerCleanup } = rpcHandlers;
     attendPollingConcern = rpcHandlers.attendPollingConcern;
     attendSessionExternalEvent = rpcHandlers.attendSessionExternalEvent;
-    taskAgentManager = space?.taskAgentManager ?? null;
 
-    startupTimer.start('space runtime ready kickoff + HTTP/WS server bind');
-    const spaceRuntimeReadyPromise = space?.spaceRuntimeService.ready() ?? Promise.resolve();
-    if (spaceModule && space && spaceManager)
-      extensions.register(
-        spaceModule.createDaemonExtension({
-          db,
-          reactiveDb,
-          jobQueue,
-          jobProcessor,
-          internalEventBus,
-          spaceManager,
-          spaceWorktreeManager: space.spaceWorktreeManager,
-          spaceAgentInactivityWatchdog: space.spaceAgentInactivityWatchdog,
-          spaceRuntimeService: space.spaceRuntimeService,
-          spaceRuntimeReadyPromise,
-          spaceGoalService: space.spaceGoalService,
-          goalAutomationService: space.goalAutomationService,
-          cancelInactivityWatchdog: space.cancelInactivityWatchdog,
-          logInfo,
-          logError,
-          sessionManager,
-          taskAgentManager: space.taskAgentManager,
-          agentMemoryRepo: space.agentMemoryRepo,
-          githubEventExtension,
-          externalEventExtensionContext: extensionContext,
-        })
-      );
+    startupTimer.start('extension ready kickoff + HTTP/WS server bind');
+    const extensionsReady = extensions.ready();
 
     const wsHandlers = createWebSocketHandlers(transport, sessionManager);
     const pairing = new DevicePairingRepository(db.getDatabase());
@@ -1487,12 +1438,12 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         () => jobProcessor.stop(),
         () => driverRefreshProcessor.stop(),
         () => mailboxExpireProcessor.stop(),
-        () => taskAgentManager?.cleanupAll(),
+        () => extensions.stopSessions(),
         () => sessionManager?.cleanup(),
         () => messageDeliveryProcessor.stop(),
         () => messageHub.cleanup(),
         () => rpcHandlerCleanup(),
-        () => space?.spaceRuntimeService.stop(),
+        () => extensions.dispose(),
         () => liveQueries.dispose(),
         ...extensionManager
           .getAll()
@@ -1668,11 +1619,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         if (complete) db.startSdkMessageBodyCopy();
       });
     };
-    void spaceRuntimeReadyPromise.then(openMessageSearchMergeGate, openMessageSearchMergeGate);
-    if (space)
-      void spaceRuntimeReadyPromise.then(() => {
-        logInfo('[Daemon] Space runtime startup provisioning complete');
-      });
+    void extensionsReady.then(openMessageSearchMergeGate, openMessageSearchMergeGate);
     jobProcessor.register(
       SKILL_VALIDATE,
       createSkillValidateHandler(skillsManager, db.appMcpServers)
@@ -1690,11 +1637,10 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       internalEventBus,
       sessionManager,
       isSessionHeldByTaskLimit: (sessionId) =>
-        taskAgentManager?.isSessionHeldByTaskRateLimit(sessionId) ?? false,
-      getSession: (sessionId) => resolveMailboxSession(sessionId, sessionManager, taskAgentManager),
-      captureAdmission: spaceModule
-        ? (entry) => spaceModule.captureMailboxAdmission(db.getDatabase(), entry)
-        : undefined,
+        extensions.sessions.isHeldByLimit?.(sessionId) ?? false,
+      getSession: (sessionId) =>
+        resolveMailboxSession(sessionId, sessionManager, extensions.sessions.indexedSession),
+      captureAdmission: extensions.captureMailboxAdmission,
       isSessionArchived: (sessionId: string) =>
         reactiveDb?.db.getSession(sessionId)?.status === 'archived',
       logError: (message) => mailboxLog.error(message),
@@ -1730,7 +1676,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
           if (!usesOxap(sessionId)) humanSend.watch(sessionId, uuid);
         },
         getSession: async (sessionId: string) => {
-          const indexed = taskAgentManager?.getSubSession(sessionId);
+          const indexed = extensions.sessions.indexedSession?.(sessionId);
           if (indexed && sessionManager?.getCachedSession(sessionId) === indexed) {
             return indexed;
           }
@@ -1745,7 +1691,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
           return session;
         },
         getSessionCooldownRetryAt: (sessionId: string) =>
-          taskAgentManager?.getRestoredRateLimitRetryAt(sessionId) ?? null,
+          extensions.sessions.cooldownRetryAt?.(sessionId) ?? null,
         getMessageContent: (sessionId: string, messageUuid: string) =>
           reactiveDb?.db.getSDKMessageRepo().getDeliveryContent(sessionId, messageUuid) ?? null,
         prepareContent: async (loaded, job) =>
@@ -1786,7 +1732,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
           const store = reactiveDb?.db;
           if (!store) return;
           const session =
-            taskAgentManager?.getSubSession(payload.sessionId) ??
+            extensions.sessions.indexedSession?.(payload.sessionId) ??
             sessionManager?.getSession(payload.sessionId);
           void settleMessageDeliveryDeadLetter(
             payload,
@@ -1973,7 +1919,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         logInfo('[Daemon] Driver refresh job processor stopped');
         await mailboxExpireProcessor.stop();
         logInfo('[Daemon] Mailbox expiration job processor stopped');
-        await taskAgentManager?.cleanupAll();
+        await extensions.stopSessions();
         const scratchChildrenAtExit = [
           ...scratchChildrenAtStartup,
           ...new AgentChildProcessRepository(db.getDatabase()).list(),
@@ -2044,7 +1990,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     };
 
     startupTimer.finish();
-    armStallDetectionWhenStartupSettles(eventLoopWatchdog, spaceRuntimeReadyPromise, {
+    armStallDetectionWhenStartupSettles(eventLoopWatchdog, extensionsReady, {
       onArm: (reason) => {
         logInfo(`[Daemon] Event-loop stall detection armed (${reason})`);
         if (eventLoopLagLogStopped) return;
@@ -2081,15 +2027,10 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       internalEventBus,
       commandBus,
       queryBus,
-      externalEventStore: spaceExternalEvents?.store,
-      externalEventService: spaceExternalEvents?.service,
       extensionManager,
       reactiveDb,
       liveQueries,
-      spaceManager,
-      spaceRuntimeService: space?.spaceRuntimeService,
-      taskAgentManager: space?.taskAgentManager,
-      spaceWorktreeManager: space?.spaceWorktreeManager,
+      ...extensions.services(),
       jobQueue,
       jobProcessor,
       skillsManager,

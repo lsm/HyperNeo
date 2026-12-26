@@ -47,6 +47,7 @@ describe('Space database operations', () => {
     process.env.HYPERNEO_SPACE = setting;
     const replies: DbGatewayReply[] = [];
     scope.postMessage = (reply) => replies.push(reply);
+    vi.resetModules();
     const freshWorker = `${workerFile}?space=${setting}`;
     await import(freshWorker);
     scope.onmessage?.({

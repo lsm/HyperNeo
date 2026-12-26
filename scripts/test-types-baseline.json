@@ -270,7 +270,6 @@
     "packages/daemon/tests/unit/2-handlers/mcp/resolve-mcp-servers.test.ts": 1,
     "packages/daemon/tests/unit/2-handlers/routes/setup-websocket.test.ts": 4,
     "packages/daemon/tests/unit/2-handlers/rpc-handlers/custom-endpoint-handlers.test.ts": 1,
-    "packages/daemon/tests/unit/2-handlers/rpc-handlers/inactivity-nag-mailbox-probes.test.ts": 1,
     "packages/daemon/tests/unit/2-handlers/rpc-handlers/live-query-handlers.test.ts": 14,
     "packages/daemon/tests/unit/2-handlers/rpc-handlers/live-query-skills.test.ts": 2,
     "packages/daemon/tests/unit/2-handlers/rpc-handlers/live-query-subscribe.test.ts": 1,

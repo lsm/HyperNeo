@@ -49,10 +49,10 @@ function session(id: string, parentSessionId: string | null): Session {
   } as Session;
 }
 
-describe('setupRPCHandlers without a Space factory', () => {
+describe('setupRPCHandlers without an extension', () => {
   let db: Database;
   let dbPath: string;
-  let setup: RPCHandlerSetupResult<never>;
+  let setup: RPCHandlerSetupResult;
   let provider: (() => OperationRegistry) | undefined;
   let handlers: Map<string, (data: unknown, context: unknown) => Promise<unknown>>;
   let deleted: string[];
@@ -69,7 +69,7 @@ describe('setupRPCHandlers without a Space factory', () => {
         handlers.set(method, handler),
     });
     setup = await setupRPCHandlers({
-      extensions: new DaemonExtensions(db.getDatabase(), messageHub as never),
+      extensions: new DaemonExtensions(db.getDatabase()),
       messageHub,
       sessionManager: noopProxy({
         getCachedSession: () => null,
@@ -123,8 +123,7 @@ describe('setupRPCHandlers without a Space factory', () => {
     }
   });
 
-  it('returns no Space services', () => {
-    expect(setup.space).toBeUndefined();
+  it('gives sessions no hooks', () => {
     expect(db.sessionHooks).toEqual({});
   });
 

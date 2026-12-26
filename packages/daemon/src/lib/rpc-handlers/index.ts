@@ -44,7 +44,6 @@ import { createRemoteSendForwarder } from '../remote-daemons/forward-send.ts';
 import { remoteDaemons } from '../remote-daemons/registry.ts';
 import { join, resolve } from 'node:path';
 import { collectFamilyOperations, type FamilyOperationContext } from './family-operations/index.ts';
-import type { SpaceRpc, SpaceRpcFactory } from './space-rpc.ts';
 import { createDatabaseOperationCatalog } from '../operations/database-catalog.ts';
 import { neoUserFolder } from '../neo/folder.ts';
 import { createNeoService, neoPacksExtension } from '../neo/packs/runtime.ts';
@@ -103,7 +102,7 @@ import { setupDialogHandlers } from './dialog-handlers.ts';
 import { setupQuestionHandlers } from './question-handlers.ts';
 import type { JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
 import type { JobQueueProcessor } from '../../storage/job-queue-processor.ts';
-import { setupLiveQueryHandlers, type NamedQuery } from './live-query-handlers.ts';
+import { setupLiveQueryHandlers } from './live-query-handlers.ts';
 import { readLiveSessionList } from '../../storage/repositories/session-list-live-read.ts';
 import { setupReferenceHandlers } from './reference-handlers.ts';
 import type { FileIndex } from '../file-index.ts';
@@ -146,7 +145,6 @@ export interface RPCHandlerDependencies {
   restartCutSessionIds?: readonly string[];
   reactiveDb: ReactiveDatabase;
   liveQueries: LiveQueryEngine;
-  extensionLiveQueries?: ReadonlyMap<string, NamedQuery>;
   skillsManager: SkillsManager;
   mcpImportService: McpImportService;
   mcpOAuthOperations?: ReturnType<
@@ -219,10 +217,9 @@ export function setupExternalEventExtensionHandlers(deps: RPCHandlerDependencies
 
 export type RPCHandlerCleanup = () => void | Promise<void>;
 
-export interface RPCHandlerSetupResult<SpaceServices> {
+export interface RPCHandlerSetupResult {
   cleanup: RPCHandlerCleanup;
   drainTodoStarts: () => Promise<void>;
-  space?: SpaceServices;
   sessionScheduler: SessionScheduler;
   handlePeerMessage: (req: Request) => Promise<Response>;
   frontInference: ReturnType<typeof createNeoFrontHandler>;
@@ -234,11 +231,9 @@ export interface RPCHandlerSetupResult<SpaceServices> {
   tellNeo: (key: string, text: string) => Promise<boolean>;
 }
 
-export async function setupRPCHandlers<SpaceServices = never>(
-  deps: RPCHandlerDependencies,
-  spaceRpc?: SpaceRpcFactory<SpaceServices>
-): Promise<RPCHandlerSetupResult<SpaceServices>> {
-  let space: SpaceRpc<SpaceServices> | undefined;
+export async function setupRPCHandlers(
+  deps: RPCHandlerDependencies
+): Promise<RPCHandlerSetupResult> {
   deps.db.sessionHooks = deps.extensions.sessions;
   const persistToolPreferences: SessionToolPreferenceWriter = (id, request, tools) =>
     createSessionToolPreferenceWriter(deps.db, async () => {
@@ -351,7 +346,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
     deps.db.getDatabase(),
     (args) => deps.db.getMessageFeedAsync(args),
     (includeArchived) => deps.db.gateway.call(readLiveSessionList, 'read', includeArchived),
-    deps.extensionLiveQueries
+    deps.extensions.liveQueries()
   );
 
   registerAppMcpHandlers(deps.messageHub, {
@@ -376,10 +371,12 @@ export async function setupRPCHandlers<SpaceServices = never>(
 
   setupGitHandlers(deps.messageHub, deps.sessionManager.getWorktreeManager());
 
-  space = await spaceRpc?.(deps, {
+  await deps.extensions.setup(deps, {
     readGithubPr: (url, workspacePath) => neoService.readConnectorPr(url, workspacePath),
     readGithubReviewThreads: (url, workspacePath) =>
       neoService.readReviewThreads(url, workspacePath),
+    readPrState: (prUrl) => neoService.readPrState(prUrl),
+    handleWorkerQuestion: (...report) => neoService.handleWorkerQuestion(...report),
   });
   const stagedDirectory = stagedAttachmentDirectory(deps.config.dbPath);
   const stagedImages = createStagedImages(stagedDirectory);
@@ -394,14 +391,15 @@ export async function setupRPCHandlers<SpaceServices = never>(
       stagedImages,
       adoptNeoPick: (sessionId, pick) => neoService.adoptSessionPick(sessionId, pick),
       ensureSession: async (target) => {
-        if (space) return space.ensureSession(target);
+        const ensure = deps.extensions.sessions.ensureSession;
+        if (ensure) return ensure(target);
         const sessionId = target.kind === 'session' ? target.sessionId : null;
         return sessionId && (await deps.sessionManager.getSessionAsync(sessionId))
           ? { kind: 'resolved', sessionId, created: false }
           : { kind: 'unresolved', reason: 'Session not found' };
       },
       resolveClones:
-        space?.resolveClones ??
+        deps.extensions.sessions.resolveClones ??
         createResolveClones({
           listChildren: (parentId) => deps.db.listChildSessions(parentId),
           detach: (sessionId) => deps.db.detachSessionFromParent(sessionId),
@@ -410,7 +408,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
           ),
         }),
       listClones: (parentId) => deps.db.listChildSessions(parentId),
-      primaryAgentFor: (sessionId) => space?.primaryAgentFor(sessionId) ?? null,
+      primaryAgentFor: (sessionId) => deps.extensions.sessions.primaryAgentFor?.(sessionId) ?? null,
     }
   );
 
@@ -549,8 +547,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
         deps.extensions.sessions.liveSession?.(id) ?? deps.sessionManager.getCachedSession(id),
     }),
     ...collectFamilyOperations(boundFamilyContext),
-    ...(space?.familyOperations(boundFamilyContext) ?? []),
-    ...deps.extensions.operations(),
+    ...deps.extensions.operations(boundFamilyContext),
     createDaemonExtensionsOperation(deps.extensions),
     createMemoryReviewDoneOperation({
       ...memoryReview,
@@ -599,22 +596,17 @@ export async function setupRPCHandlers<SpaceServices = never>(
   );
   driverCleanup.push(async () => offMemoryReview());
 
-  if (space)
-    space.complete(familyOperations, neoService.handleWorkerQuestion, (prUrl) =>
-      neoService.readPrState(prUrl)
-    );
-  else {
-    let registry: OperationRegistry | undefined;
-    deps.sessionManager.setDefaultOperationRegistryProvider(
-      () =>
-        (registry ??= createDatabaseOperationCatalog(
-          deps.db,
-          deps.jobQueue,
-          { workerReport: neoService.handleWorkerQuestion },
-          familyOperations
-        ))
-    );
-  }
+  let registry: OperationRegistry | undefined;
+  deps.sessionManager.setDefaultOperationRegistryProvider(
+    () =>
+      (registry ??= createDatabaseOperationCatalog(
+        deps.db,
+        deps.jobQueue,
+        { workerReport: neoService.handleWorkerQuestion },
+        familyOperations
+      ))
+  );
+  deps.extensions.connect(familyOperations);
 
   if (process.env.NODE_ENV !== 'test') {
     const rootFolder = ensureNeoProject(
@@ -669,11 +661,10 @@ export async function setupRPCHandlers<SpaceServices = never>(
         }
       } finally {
         await neoService.dispose();
-        await space?.stop();
+        await deps.extensions.dispose();
         unsubLiveQuery();
       }
     },
-    space: space?.services,
     sessionScheduler,
     attendPollingConcern: (event: NeoAttentionEvent) => neoService.attend(event),
     attendSessionExternalEvent: async (delivery) => {

@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { LogLevel } from '@hyperneo/shared';
 import { getConfig } from '../../../../src/config';
 import { getDeliveryConfig, readConfigFamily } from '../../../../src/lib/config-file';
-import { isSpaceEnabled } from '../../../../src/storage/schema/extensions';
+import { isSpaceEnabled } from '../../../../src/lib/space-module-loader';
 import { isConnectorsLayerEnabled } from '../../../../src/lib/github/connectors/connector';
 import { computeCopilotBufferTokens } from '../../../../src/lib/providers/anthropic-copilot/context-usage';
 import { KimiProvider } from '../../../../src/lib/providers/kimi-provider';

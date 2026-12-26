@@ -139,6 +139,9 @@ try {
     await hub.request('agentMemory.write', { spaceId: space.id, key: 'tea', content: 'The kettle is on the left.' });
     const memories = await hub.request<unknown>('agentMemory.list', { spaceId: space.id });
     assert.match(JSON.stringify(memories), /The kettle is on the left/);
+    await hub.request('space.github.setFilterCurrentUser', { spaceId: space.id, enabled: true });
+    const { settings } = await hub.request<{ settings: { filterCurrentUser: boolean } }>('space.github.listConfig', { spaceId: space.id });
+    assert.equal(settings.filterCurrentUser, true);
     const audit = await invoke<{ total: number }>('space.audit.list', { spaceId: space.id });
     assert.equal(typeof audit.total, 'number', JSON.stringify(audit));
     evidence.auditEntries = audit.total;
@@ -154,10 +157,16 @@ try {
     }
     evidence.liveQueryRefusals = refused;
     await refusal('agentMemory.list', { spaceId: 'none' });
+    assert.match(await refusal('space.github.listConfig', { spaceId: 'none' }), /No handler/);
     assert.match(await refusal('operation.invoke', { name: 'session.list', input: { spaceId: 'none' } }), /Unknown operation/);
     assert.equal((await hub.request<{ sessions: unknown[] }>('session.list')).sessions.length, 1);
   }
   assert.equal((await subscribe('sessions.list', [0])).length, 1);
+  const skills = ((await subscribe('skills.list', [])) as { name: string }[]).map(({ name }) => name);
+  assert(skills.includes('playwright'));
+  assert.equal(skills.includes('space-coordination'), on);
+  assert.equal(existsSync(join(run, 'data/skills/space-coordination/SKILL.md')), on);
+  evidence.skills = skills;
   if (on) await until('a finished memory consolidation run', () => consolidation('completed') === 1 && consolidation('pending') === 1);
   else assert.equal(consolidation('completed') + consolidation('pending'), 0);
 
