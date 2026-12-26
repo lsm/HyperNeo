@@ -6,7 +6,7 @@ Status: proposal, 2026-12-25, tracked in #14771 under epic #13825. Design only; 
 
 The goal is to take the daemon from about 250,000 production lines to about 150,000, with the same behaviour and the same features.
 
-The slices below remove no feature and should end near 228,000 lines, about 21,000 fewer. That is an estimate from a small sample, not a floor: the code may shrink more or less than this. If an earlier, better trial held everywhere, the daemon would end near 205,000. No safe route to 150,000 is known today. The owner has also chosen six features to remove. That is separate work, listed at the end.
+The slices below remove no feature and should end near 228,000 lines, about 21,000 fewer. That is an estimate from a small sample, not a floor: the code may shrink more or less than this. If an earlier, better trial held everywhere, the daemon would end near 205,000. No safe route to 150,000 is known today. The owner has also chosen six features to remove. That is separate work and is not in this estimate.
 
 So this plan does the safe part and measures again early. It does not hide the gap by moving code to another package, turning code into JSON, or widening the line limit.
 
@@ -93,21 +93,17 @@ Proof: `bun run check`, and a search for each file name.
 
 ### Step 2: delete code nothing calls (4 PRs)
 
-Only the 39 names below count. The first version of this plan counted 697 lines in 60 files from a search that missed real callers; that number is withdrawn.
+Only the 39 names in the [appendix](#appendix-names-to-delete-in-step-2) count. The first version of this plan counted 697 lines in 60 files from a search that missed real callers; that number is withdrawn.
 
-Each name was searched in every tracked file: all packages, build scripts, workflows and `.claude/skills`. Words inside strings count as uses, because the database gateway and the job queue call methods by string. Apart from its own declaration and code deleted with it, each name appears only in tests and documents. Deleting all of them in a trial removed 450 lines from 28 files and passed type checks, lint and knip. Tests were not run and the trial was not kept.
+Each name was searched in every tracked file: all packages, build scripts, workflows and `.claude/skills`. Words inside strings count as uses, because the database gateway and the job queue call methods by string. Apart from its own declaration and code deleted with it, each name appears only in tests and documents. Deleting all of them in a trial removed 450 lines from 28 files (`tool-default-transition.ts` also changes, without losing a line) and passed type checks, lint and knip. Tests were not run and the trial was not kept.
 
-3. **Storage** (9 names): `getShortIdAllocator`, and `getCounter` with the whole unused `ShortIdAllocator` class; `cancelForSession`, `rescheduleDelivery`; `reopenRetiredQuestion`; `referencesRepo`; `sourceSQL`, `expandedSQL`, `setAllowBareNamedParameters`.
-   Estimate: 7 files, 79 lines, at least 101 test lines.
-4. **Agent and session** (16 names): `setRuntimeMcpServers`, `getFirstMessageReceived`, `onSlashCommandsFetched`; `shouldCompact`, `shouldCompactAt`; `recordFeed`, `forgetFeed`, `recordResidualWindow`; `revokeDeliveredCompaction`; `firstAssistantText`; `setAskUserQuestionHook`; `initializeSessionWorkspace`, `interruptCachedProviderSessions`, `interruptProviderSessions`, `interruptProviderSessionsById`, `getTotalSessions`. The delivery metrics snapshot keeps its fields, so its output does not change.
-   Estimate: 8 files, 129 lines, at least 125 test lines.
-5. **`lib/` files and MCP import** (8 names): `refreshFromFile` with the `file` write path only it uses; `diffConfig`; `invalidateAll`; `getWorkspacePath`; `getHandlerCountForNamespace`; `getClient`, `broadcastToSession`, `canClientAccept`.
-   Estimate: 7 files, 180 lines, at least 62 test lines.
-6. **Providers, drivers and the small folders** (6 names): `buildSdkOptions`; `selectConfiguration` (the adapter calls `selectCodexConfiguration` directly); `migrateFromEnv`; `requireNeoAskProject`; `defaultNeoSession`, `neoChanged`.
-   Estimate: 6 files, 62 lines, at least 17 test lines.
+3. **Storage** (9 names). Estimate: 7 files, 79 lines, at least 101 test lines.
+4. **Agent and session** (16 names). Estimate: 8 files, 129 lines, at least 125 test lines.
+5. **`lib/` files and MCP import** (8 names). Estimate: 7 files, 180 lines, at least 62 test lines.
+6. **Providers, drivers and the small folders** (6 names). Estimate: 6 files, 62 lines, at least 17 test lines.
 
-- **Tests move first where they also check code that stays.** This applies to `refreshFromFile` (move to `refreshAll`), `shouldCompact`, `setAskUserQuestionHook` and the three `interrupt…` methods.
-- **`refreshFromFile` accounts for 135 of the 450 lines.** Without it, step 2 is 38 names, 26 files and 315 lines.
+- **135 of the 450 lines have a condition.** They are `refreshFromFile` and the write path only it uses. Its tests also check MCP import code that stays, so they must move to `refreshAll` before it is deleted. Without this part, step 2 is 38 names, 26 files and 315 lines.
+- **Other tests move first too:** those of `shouldCompact`, `setAskUserQuestionHook` and the three `interrupt…` methods, where they check code that stays.
 - **These stay although only tests name them:** methods that tests use to check live behaviour (for example `detachRuntimeMcpServer` and `hasRecoveryInterceptedResultAfter`), test reset functions, old migration steps, callbacks that a library calls, and the four functions #10599 kept on purpose.
 
 Each PR repeats the search on fresh `dev` and drops any name that has gained a caller. The trial also lowered the `outside` count of `check:pipeline-ratchet` from 707 to 705, so the PRs update that baseline.
@@ -215,12 +211,37 @@ After steps 1 to 3 and the first 10 PRs of step 5, count again. Ten PRs cover ab
 
 ## Features the owner chose to remove
 
-The owner went through a separate list of features on 25 December. Each removal gets its own plan; none is part of the steps above.
+On 25 December the owner chose to remove the Git history of Neo's home folder, `@` file suggestions in the message box, importing MCP servers from Claude's configuration, rewinding a chat and its files, copying a session, and coordinator mode inside a session. Talking to other people's Neo and extending Neo's rules with your own files stay.
 
-- **Remove:** the Git history of Neo's home folder (1,698 lines), `@` file suggestions in the message box (977), importing MCP servers from Claude's configuration (969), rewinding a chat and its files (574), copying a session (551), and coordinator mode inside a session (183).
-- **Keep:** talking to other people's Neo, and extending Neo's rules with your own files.
-- **Not decided:** the plugin bridge for Claude Desktop.
+Each removal gets its own plan, and its savings are not in the forecast above. Two slices overlap: `refreshFromFile` in slice 5 goes with the MCP import, and slice 14 is dropped if coordinator mode goes first.
 
-The six add up to about 4,950 lines, which would take the estimate from about 228,000 to between 223,000 and 224,000. The line counts are estimates too, and 150,000 is still far away.
+## Appendix: names to delete in step 2
 
-Two slices overlap with these removals and must not be counted twice. If the MCP import goes first, `refreshFromFile` in slice 5 goes with it. If coordinator mode goes first, slice 14 is dropped.
+"With it" is code that only the deleted name uses.
+
+| Slice | File | Names | With it |
+|---:|---|---|---|
+| 3 | `storage/index.ts` | `getShortIdAllocator` | the allocator field and its setup |
+| 3 | `lib/short-id-allocator.ts` | `getCounter` | the whole file; the table stays |
+| 3 | `storage/repositories/job-queue-repository.ts` | `cancelForSession`, `rescheduleDelivery` | an optional field in `lib/agent/rate-limit-manual-retry.ts` |
+| 3 | `storage/repositories/neo-matter-repository.ts` | `reopenRetiredQuestion` | |
+| 3 | `storage/repositories/session-event-subscription-repository.ts` | `referencesRepo` | |
+| 3 | `storage/sqlite-node.ts` | `sourceSQL`, `expandedSQL`, `setAllowBareNamedParameters` | |
+| 4 | `lib/agent/agent-session.ts` | `setRuntimeMcpServers`, `getFirstMessageReceived`, `onSlashCommandsFetched` | a declaration in `lib/agent/query-runner.ts` |
+| 4 | `lib/agent/context-tracker.ts` | `shouldCompact`, `shouldCompactAt` | `COMPACTION_THRESHOLD` |
+| 4 | `lib/agent/message-delivery-metrics.ts` | `recordFeed`, `forgetFeed`, `recordResidualWindow` | `recentFeeds` and two limits; the snapshot fields stay, so its output does not change |
+| 4 | `lib/agent/message-queue.ts` | `revokeDeliveredCompaction` | |
+| 4 | `lib/agent/one-shot-model.ts` | `firstAssistantText` | |
+| 4 | `lib/agent/query-options-builder.ts` | `setAskUserQuestionHook` | the field it sets |
+| 4 | `lib/session/session-manager.ts` | `initializeSessionWorkspace`, `interruptCachedProviderSessions`, `interruptProviderSessions`, `interruptProviderSessionsById`, `getTotalSessions` | `listCachedProviderSessionIds` |
+| 5 | `lib/mcp/mcp-import-service.ts` | `refreshFromFile` | `persistFileEntries`, and the `file` method in `mcp-import-persistence.ts` and `tool-default-transition.ts` |
+| 5 | `lib/config-file.ts` | `diffConfig` | |
+| 5 | `lib/file-index.ts` | `invalidateAll` | |
+| 5 | `lib/file-manager.ts` | `getWorkspacePath` | |
+| 5 | `lib/internal-event-bus.ts` | `getHandlerCountForNamespace` | `getHandlerCountForSession` |
+| 5 | `lib/websocket-server-transport.ts` | `getClient`, `broadcastToSession`, `canClientAccept` | |
+| 6 | `lib/providers/context-manager.ts` | `buildSdkOptions` | its declaration in `packages/shared` |
+| 6 | `lib/drivers/codex-app-server.ts` | `selectConfiguration` | its type; the adapter calls `selectCodexConfiguration` directly |
+| 6 | `lib/credentials/provider-credential-manager.ts` | `migrateFromEnv` | |
+| 6 | `lib/neo/reorganize-operation.ts` | `requireNeoAskProject` | three types only it uses |
+| 6 | `lib/rpc-handlers/index.ts` | `defaultNeoSession`, `neoChanged` | their declarations in `family-operations/context.ts` |
