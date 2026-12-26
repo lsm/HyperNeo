@@ -75,7 +75,7 @@ function sentence(check: CoreCheck): string {
   if ('artifact' in check.params) return `Registered artifact ${check.params.artifact} exists.`;
   if ('requiredLine' in check.params) {
     const { path, requiredLine, modifiedAfter } = check.params;
-    return `File ${path} was modified after ${modifiedAfter} and contains the exact line ${JSON.stringify(requiredLine)}.`;
+    return `File ${path} was modified after ${modifiedAfter} and its last nonblank line is ${JSON.stringify(requiredLine)}.`;
   }
   return 'url' in check.params
     ? `Link ${check.params.url} exists.`
@@ -187,7 +187,7 @@ async function matchesFileVerdict({
         new TextDecoder('utf-8', { fatal: true })
           .decode(buffer.subarray(0, bytesRead))
           .split(/\r?\n/)
-          .includes(requiredLine)
+          .findLast((line) => line.trim().length > 0) === requiredLine
       );
     } finally {
       await file.close();
