@@ -38,6 +38,7 @@ let stalledCount = 0;
 const typedKey = 'synthetic-typed-key';
 const observed: string[] = [];
 let successBody: unknown;
+let duringAcceptance: (() => Promise<unknown>) | undefined;
 let tenantChallenges = 0;
 let challengeSignal: AbortSignal | undefined;
 let independentTimeouts = 0;
@@ -71,6 +72,7 @@ globalThis.fetch = Object.assign(
     if (headers.get('x-api-key') === typedKey || headers.get('authorization') === `Bearer ${typedKey}`) {
       observed.push(url);
       if (mode === 'timeout') throw new DOMException('probe timeout', 'TimeoutError');
+      if (mode === 'accepted') await duringAcceptance?.();
       return Response.json(successBody, { status: statusForMode[mode] });
     }
     if (headers.get('authorization') === 'Bearer replacement') {
@@ -263,15 +265,17 @@ async function checkSaves(
     for (const scenario of ['refused401', 'refused403', 'timeout', 'error500', 'accepted'] as const) {
       mode = scenario;
       const count = observed.length;
+      if (id && scenario === 'accepted') duringAcceptance = () => call('providers.test', { id });
       const reply = await call(method, {
         id, params: id ? { displayName: 'Replacement' } : params,
         checkKey: true, credentials: { apiKey: typedKey },
       }) as { success: boolean; keyCheck: string; provider?: { id: string } };
+      duringAcceptance = undefined;
       assert.deepEqual(observed.slice(count), ['https://openrouter.ai/api/v1/key']);
       assert(!JSON.stringify(reply).includes(typedKey));
       if (scenario === 'accepted') {
-        assert(reply.success && reply.provider);
         assert.equal(reply.keyCheck, 'accepted');
+        assert(reply.success && reply.provider);
         id = reply.provider.id;
         assert.deepEqual(await stored(), { type: 'api_key', apiKey: typedKey });
         assert.equal(getProviderFailure(providerId), undefined);

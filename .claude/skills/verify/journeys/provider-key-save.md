@@ -9,6 +9,9 @@ Send `checkKey: true` alongside `params` and `credentials`. Each call must send 
 - Both failures leave the provider list, stored credential and recorded failure unchanged.
 - Acceptance returns `success: true`, `keyCheck: 'accepted'` and the provider. The new key is stored and the failure clears.
 
+During the accepted replacement, `providers.test` records a health result before the probe
+returns. The replacement must still succeed and clear the recorded credential failure.
+
 Between the two sets, full settings replaces the key without the option. Expect no probe and no
 `keyCheck` field in its reply. No reply may expose the candidate.
 
