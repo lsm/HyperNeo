@@ -181,9 +181,9 @@ describe('Neo compact prefix discovery', () => {
       'neo.peer.invite',
       'neo.peer.list',
       'neo.peer.remove',
-      'neo.preferences.get',
-      'neo.preferences.set',
-      'neo.project.list',
+      'neo.peer.send',
+      'neo.project.forget',
+      'neo.project.move',
       'neo.project.save',
     ];
     const registry = registryFor(names.map((name) => entry(name)).reverse());
@@ -192,7 +192,7 @@ describe('Neo compact prefix discovery', () => {
       next: string;
       total: number;
     };
-    expect(first).toEqual({ total: 21, names: names.slice(0, 20), next: 'neo.peer.list' });
+    expect(first).toEqual({ total: 21, names: names.slice(0, 20), next: 'neo.project.move' });
     expect(await list(registry, { prefix: 'neo', cursor: first.next })).toEqual({
       total: 21,
       names: names.slice(20),
