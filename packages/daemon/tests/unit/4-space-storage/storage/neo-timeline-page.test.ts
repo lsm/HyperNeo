@@ -156,6 +156,35 @@ describe('neo.conversation.timeline.page keys', () => {
       });
     }));
 
+  test('opens only the human messages on the page', () =>
+    withTimeline((db) => {
+      const ask = db.prepare(
+        'INSERT INTO neo_conversation_asks (conversation_id, request_id, payload_json, created_at) VALUES (?, ?, ?, ?)'
+      );
+      for (let i = 1; i <= 50; i++)
+        ask.run(
+          conversationId,
+          timelineId(i),
+          JSON.stringify(timelineAsk(i)),
+          new Date(tie + i).toISOString()
+        );
+      db.exec('ANALYZE');
+      const statements: string[] = [];
+      new neoTimelinePageReads.Repository({
+        prepare: (sql: string) => (statements.push(sql), db.prepare(sql)),
+      } as never).page({ conversationId, limit: 3 });
+      const plan = db.prepare(`EXPLAIN QUERY PLAN ${statements[0]}`).all() as {
+        id: number;
+        parent: number;
+        detail: string;
+      }[];
+      const pageAsks = plan.find((row) => row.detail === 'MATERIALIZE page_asks')!;
+      expect(plan.filter((row) => row.parent === pageAsks.id).map((row) => row.detail)).toEqual([
+        'SCAN k',
+        'SEARCH a USING INTEGER PRIMARY KEY (rowid=?)',
+      ]);
+    }));
+
   test('keeps the newest 30 eligible answers before applying a cursor', () =>
     withTimeline((db, reader) => {
       db.run(
