@@ -29,12 +29,7 @@ import {
   SESSION_TRANSCRIPT_PAGE_SIZE,
 } from '@hyperneo/shared';
 
-export { NAMED_QUERY_REGISTRY };
-
-export { MESSAGES_BY_SESSION_SQL };
-
-export { BACKGROUND_TASK_METADATA_SQL };
-
+export { NAMED_QUERY_REGISTRY, MESSAGES_BY_SESSION_SQL, BACKGROUND_TASK_METADATA_SQL };
 export type { NamedQuery };
 
 const LOGICAL_MESSAGE_QUERY = 'messages.bySession.logical';
@@ -45,6 +40,10 @@ const MESSAGE_FEED_QUERIES = new Set([
 ]);
 
 const log = new Logger('live-query-handlers');
+
+function disposeAll(handles: Map<string, LiveQueryHandle<Record<string, unknown>>>): void {
+  for (const handle of handles.values()) handle.dispose();
+}
 
 export function setupLiveQueryHandlers(
   messageHub: MessageHub,
@@ -72,15 +71,10 @@ export function setupLiveQueryHandlers(
       mapResult: (_rawRows, params) => {
         const sessionId = params[0];
         if (typeof sessionId !== 'string' || sessionId.length === 0) return undefined;
-        const rows = stmtBackgroundTaskMetadata!.all(
-          sessionId,
-          sessionId,
-          sessionId,
-          sessionId,
-          sessionId,
-          sessionId,
-          sessionId
-        ) as Record<string, unknown>[];
+        const rows = stmtBackgroundTaskMetadata!.all(...Array<string>(7).fill(sessionId)) as Record<
+          string,
+          unknown
+        >[];
         return {
           backgroundTaskMessages: rows.map(mapRow).reverse(),
         };
@@ -189,13 +183,19 @@ export function setupLiveQueryHandlers(
 
     const { sql } = namedQuery;
     const mapRow = asyncEvaluation ? undefined : namedQuery.mapRow;
-    const applyMapRow = (row: Record<string, unknown>) => (mapRow ? mapRow(row) : row);
-    const applyMapRows = (rows: Record<string, unknown>[]) => rows.map(applyMapRow);
+    const applyMapRows = (rows: Record<string, unknown>[]) =>
+      rows.map((row) => (mapRow ? mapRow(row) : row));
 
     let snapshotDeliveryFailed = false;
     let snapshotTooLarge = false;
 
     let handle: LiveQueryHandle<Record<string, unknown>> | undefined;
+    const errorEvent = (code: string, message: string, phase: string) =>
+      createEventMessage({
+        method: 'liveQuery.error',
+        data: { subscriptionId, code, message, phase },
+        sessionId,
+      });
     const release = () => {
       handle?.dispose();
       if (subscriptions.get(clientId) !== clientSubs || clientSubs.get(subscriptionId) !== handle)
@@ -244,37 +244,27 @@ export function setupLiveQueryHandlers(
         }
 
         const metadata = diff.metadata;
-
-        let message: ReturnType<typeof createEventMessage>;
-
-        if (diff.type === 'snapshot') {
-          const eventData: ClientEventData<'liveQuery.snapshot'> = {
-            subscriptionId,
-            rows: applyMapRows(diff.rows),
-            version: diff.version,
-            ...(metadata ? { metadata } : {}),
-          };
-          message = createEventMessage({
-            method: 'liveQuery.snapshot',
-            data: eventData,
-            sessionId,
-          });
-        } else {
-          const eventData: ClientEventData<'liveQuery.delta'> = {
-            subscriptionId,
-            added: diff.added ? applyMapRows(diff.added) : undefined,
-            removed: diff.removed ? applyMapRows(diff.removed) : undefined,
-            updated: diff.updated ? applyMapRows(diff.updated) : undefined,
-            rowCount: diff.rows.length,
-            version: diff.version,
-            ...(metadata ? { metadata } : {}),
-          };
-          message = createEventMessage({
-            method: 'liveQuery.delta',
-            data: eventData,
-            sessionId,
-          });
-        }
+        const method = diff.type === 'snapshot' ? 'liveQuery.snapshot' : 'liveQuery.delta';
+        const eventData:
+          | ClientEventData<'liveQuery.snapshot'>
+          | ClientEventData<'liveQuery.delta'> =
+          diff.type === 'snapshot'
+            ? {
+                subscriptionId,
+                rows: applyMapRows(diff.rows),
+                version: diff.version,
+                ...(metadata ? { metadata } : {}),
+              }
+            : {
+                subscriptionId,
+                added: diff.added ? applyMapRows(diff.added) : undefined,
+                removed: diff.removed ? applyMapRows(diff.removed) : undefined,
+                updated: diff.updated ? applyMapRows(diff.updated) : undefined,
+                rowCount: diff.rows.length,
+                version: diff.version,
+                ...(metadata ? { metadata } : {}),
+              };
+        const message = createEventMessage({ method, data: eventData, sessionId });
 
         const delivery = router.sendToClientDetailed(clientId, message);
         if (deliveryTrace) {
@@ -284,17 +274,14 @@ export function setupLiveQueryHandlers(
           );
         }
         if (!delivery.ok && delivery.reason === 'message_too_large') {
-          const errorMessage = createEventMessage({
-            method: 'liveQuery.error',
-            data: {
-              subscriptionId,
-              code: 'MESSAGE_TOO_LARGE',
-              message: 'Live query update is too large to send; load a smaller window',
-              phase: diff.type,
-            },
-            sessionId,
-          });
-          router.sendToClient(clientId, errorMessage);
+          router.sendToClient(
+            clientId,
+            errorEvent(
+              'MESSAGE_TOO_LARGE',
+              'Live query update is too large to send; load a smaller window',
+              diff.type
+            )
+          );
           if (diff.type === 'snapshot') {
             snapshotTooLarge = true;
           } else {
@@ -335,19 +322,7 @@ export function setupLiveQueryHandlers(
             : undefined,
         onError: (error) => {
           release();
-          router?.sendToClient(
-            clientId,
-            createEventMessage({
-              method: 'liveQuery.error',
-              sessionId,
-              data: {
-                subscriptionId,
-                code: 'QUERY_FAILED',
-                message: error.message,
-                phase: 'delta',
-              },
-            })
-          );
+          router?.sendToClient(clientId, errorEvent('QUERY_FAILED', error.message, 'delta'));
         },
         getMetadata: asyncEvaluation ? undefined : namedQuery.mapResult,
         scopeFilter: namedQuery.buildScopeFilter?.(params, db),
@@ -422,18 +397,12 @@ export function setupLiveQueryHandlers(
     log.debug(
       `liveQuery: client ${disconnectedClientId} disconnected; disposing ${clientSubs.size} subscription(s)`
     );
-    for (const [, handle] of clientSubs) {
-      handle.dispose();
-    }
+    disposeAll(clientSubs);
     subscriptions.delete(disconnectedClientId);
   });
 
   return () => {
-    for (const [, clientSubs] of subscriptions) {
-      for (const [, handle] of clientSubs) {
-        handle.dispose();
-      }
-    }
+    for (const clientSubs of subscriptions.values()) disposeAll(clientSubs);
     subscriptions.clear();
     unsubDisconnect();
   };

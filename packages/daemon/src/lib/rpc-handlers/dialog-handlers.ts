@@ -15,58 +15,41 @@ function normalizePickerTimeout(timeoutMs: unknown): number {
     : FOLDER_PICKER_TIMEOUT_MS;
 }
 
-async function pickFolder(
-  timeoutMs = FOLDER_PICKER_TIMEOUT_MS,
-  spawnImpl: SpawnFn = spawnProcess
-): Promise<string | null> {
-  const platform = process.platform;
-
-  try {
-    if (platform === 'darwin') {
-      const result = await runCommand(
-        'osascript',
-        ['-e', `POSIX path of (choose folder with prompt "Select a workspace folder:")`],
-        timeoutMs,
-        spawnImpl
-      );
-      return result?.trim() || null;
-    } else if (platform === 'linux') {
-      if (await commandExists('zenity', spawnImpl)) {
-        const result = await runCommand(
-          'zenity',
-          ['--file-selection', '--directory', '--title=Select a workspace folder'],
-          timeoutMs,
-          spawnImpl
-        );
-        return result?.trim() || null;
-      } else if (await commandExists('kdialog', spawnImpl)) {
-        const result = await runCommand(
-          'kdialog',
-          ['--getexistingdirectory', '/', 'Select a workspace folder'],
-          timeoutMs,
-          spawnImpl
-        );
-        return result?.trim() || null;
-      } else {
-        log.warn('No dialog tool available on Linux (zenity or kdialog required)');
-        return null;
-      }
-    } else if (platform === 'win32') {
-      const psScript = `
+const PICKER_PROMPT = 'Select a workspace folder';
+const WINDOWS_PICKER = `
 					Add-Type -AssemblyName System.Windows.Forms
 					$dialog = New-Object System.Windows.Forms.FolderBrowserDialog
-					$dialog.Description = "Select a workspace folder"
+					$dialog.Description = "${PICKER_PROMPT}"
 					$dialog.ShowNewFolderButton = $true
 					if ($dialog.ShowDialog() -eq "OK") {
 						$dialog.SelectedPath
 					}
 				`;
-      const result = await runCommand('powershell', ['-Command', psScript], timeoutMs, spawnImpl);
-      return result?.trim() || null;
-    } else {
+const FOLDER_PICKERS: Partial<Record<NodeJS.Platform, readonly (readonly [string, string[]])[]>> = {
+  darwin: [['osascript', ['-e', `POSIX path of (choose folder with prompt "${PICKER_PROMPT}:")`]]],
+  linux: [
+    ['zenity', ['--file-selection', '--directory', `--title=${PICKER_PROMPT}`]],
+    ['kdialog', ['--getexistingdirectory', '/', PICKER_PROMPT]],
+  ],
+  win32: [['powershell', ['-Command', WINDOWS_PICKER]]],
+};
+
+async function pickFolder(timeoutMs: number, spawnImpl: SpawnFn): Promise<string | null> {
+  const platform = process.platform;
+
+  try {
+    const pickers = FOLDER_PICKERS[platform];
+    if (!pickers) {
       log.warn(`Unsupported platform for folder picker: ${platform}`);
       return null;
     }
+    for (const [cmd, args] of pickers) {
+      if (platform === 'linux' && !(await commandExists(cmd, spawnImpl))) continue;
+      const result = await runCommand(cmd, args, timeoutMs, spawnImpl);
+      return result?.trim() || null;
+    }
+    log.warn('No dialog tool available on Linux (zenity or kdialog required)');
+    return null;
   } catch (err) {
     log.error('Failed to open folder picker:', err);
     return null;
@@ -76,8 +59,8 @@ async function pickFolder(
 async function runCommand(
   cmd: string,
   args: string[],
-  timeoutMs?: number,
-  spawnImpl: SpawnFn = spawnProcess
+  timeoutMs: number | undefined,
+  spawnImpl: SpawnFn
 ): Promise<string | null> {
   const proc = spawnImpl([cmd, ...args], {
     stdout: 'pipe',
@@ -134,20 +117,13 @@ async function runCommand(
 
   const { exitCode } = outcome;
 
-  const stdout =
-    stdoutChunks.length > 0 ? new TextDecoder().decode(Buffer.concat(stdoutChunks)) : '';
-  const stderr =
-    stderrChunks.length > 0 ? new TextDecoder().decode(Buffer.concat(stderrChunks)) : '';
-
-  if (exitCode === 0) {
-    return stdout;
-  } else {
-    log.debug(`Command '${cmd}' exited with code ${exitCode}: ${stderr}`);
-    return null;
-  }
+  const text = (chunks: Uint8Array[]) => new TextDecoder().decode(Buffer.concat(chunks));
+  if (exitCode === 0) return text(stdoutChunks);
+  log.debug(`Command '${cmd}' exited with code ${exitCode}: ${text(stderrChunks)}`);
+  return null;
 }
 
-async function commandExists(cmd: string, spawnImpl: SpawnFn = spawnProcess): Promise<boolean> {
+async function commandExists(cmd: string, spawnImpl: SpawnFn): Promise<boolean> {
   try {
     const result = await runCommand('which', [cmd], undefined, spawnImpl);
     return result !== null && result.trim().length > 0;
