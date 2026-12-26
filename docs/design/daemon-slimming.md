@@ -1,6 +1,6 @@
 # A smaller daemon with the same behaviour
 
-Status: proposal, 2026-12-25, tracked in #14771 under epic #13825. Design only; no code in this PR. Measured on `dev` at `a03a4206e3`; steps 2 and 4 were checked again at `2d886f54f8` after review. Paths without a prefix are under `packages/daemon/src/`.
+Status: proposal, 2026-12-25, tracked in #14771 under epic #13825. Design only; no code in this PR. Measured on `dev` at `a03a4206e3`; revised after review. Paths without a prefix are under `packages/daemon/src/`.
 
 ## The answer first
 
@@ -56,10 +56,10 @@ Still open from that work: the remaining steps of [the daemon without Space](dae
 | Kind | Measured | How |
 |---|---:|---|
 | One-off scripts that nothing runs | 3,119 | File names searched across the repository |
-| Methods and functions nothing calls | 220 | The list in step 2; every tracked text file searched, then deleted in a trial |
+| Methods and functions nothing calls | not counted yet | Needs the checked list that step 2 asks for |
 | Blocks with the same structure | 2,526 | Syntax trees compared with names and values removed; counts every copy but one |
 | Functions at least 70% alike | 973 | Partly the same code as the row above |
-| Pipelines with a single plain step | 0 | 79 found, all kept; see step 4 |
+| Pipelines with a single plain step | not counted | 79 found; see step 4 |
 | Types with 80% or more of the same fields | 113 | 12 types |
 
 These rows add up to about 3% of the daemon. They count dead and repeated code only, so they do not limit what a rewrite can save.
@@ -92,49 +92,21 @@ They are measurement tools whose results are already written up. The product nev
 Risk: very low. Someone may want to repeat a measurement; the script is in Git history.
 Proof: `bun run check`, and a search for each file name.
 
-### Step 2: delete code nothing calls (3 PRs)
+### Step 2: delete code nothing calls
 
-Only the names listed here count. Each was searched as a whole word in every tracked text file: all packages, build scripts, workflows and `.claude/skills`. Outside its own declaration it appears only in tests and, for a few, in old documents. The search also covers calls by string, because the database gateway takes its method names from written lists (`storage/db-gateway/db-op.ts`).
+The first version of this plan counted 697 lines from a search that missed real callers, so that number is withdrawn. No saving is counted and nothing is deleted until a list of symbols is published and checked.
 
-Deleting all 29 in a trial removed 220 lines from 19 files, and the full type check passed. Tests were not run and the trial was not kept.
+The list names each symbol with its file and lines. For each one, the check covers:
 
-3. **Storage** (9 names).
-   - `JobQueueRepository`: `rescheduleDelivery` (with the unused optional field in `lib/agent/rate-limit-manual-retry.ts`), `cancelForSession`
-   - `Database`: `getShortIdAllocator`
-   - `NeoMatterRepository`: `reopenRetiredQuestion`
-   - `SDKMessageRepository`: `hasRecoveryInterceptedResultAfter`
-   - `SessionEventSubscriptionRepository`: `referencesRepo`
-   - `CompatStatement`: `sourceSQL`, `expandedSQL`, `setAllowBareNamedParameters`
+- **The whole repository**: every package, build script, workflow and `.claude/skills`. For example, `scripts/build-binary.ts` and the web build call `readReleaseBuildCommit`, and verify journeys call `getOverride` and `listForScope`.
+- **Calls by string**: the database gateway takes method names from written lists (`storage/db-gateway/db-op.ts`).
+- **Tests**: a symbol stays if tests use it to check code that stays.
 
-   Estimate: 7 files, 53 lines, at least 16 test lines.
-4. **Agent and session** (14 names).
-   - `AgentSession`: `setRuntimeMcpServers`, `detachRuntimeMcpServer`, `onSlashCommandsFetched` (with its field in `QueryRunnerContext`)
-   - `ContextTracker`: `shouldCompact`, `shouldCompactAt`
-   - `DeliveryMetrics`: `recordFeed`, `forgetFeed`, `recordResidualWindow`
-   - `MessageQueue`: `revokeDeliveredCompaction`
-   - `QueryOptionsBuilder`: `setAskUserQuestionHook`
-   - `SessionManager`: `interruptCachedProviderSessions`, `interruptProviderSessions`, `interruptProviderSessionsById`
-   - `lib/agent/one-shot-model.ts`: `firstAssistantText`
+These stay in any case, because #10599 kept them on purpose for tests that drive live steps: `relayNativeDesktopMessage`, `createInThreadAsrRelay`, `loadArtifactContextBinding`, `admitArtifactContext`. Reset functions for tests also stay.
 
-   Estimate: 8 files, 119 lines, at least 126 test lines.
-5. **`lib/` files** (6 names).
-   - `lib/config-file.ts`: `diffConfig`
-   - `ProviderCredentialManager`: `migrateFromEnv`
-   - `lib/neo/reorganize-operation.ts`: `requireNeoAskProject`
-   - `WebSocketServerTransport`: `broadcastToSession`, `canClientAccept`, `getClient`
+The PRs (slices 3 to 6) and their estimates come from that list. Each PR repeats the check on fresh `dev` and drops any symbol that has gained a caller.
 
-   Estimate: 4 files, 48 lines, at least 22 test lines.
-
-The test figure counts lines that name the deleted code. Most are mock entries or tests of the deleted code itself.
-
-The first version of this plan counted 697 lines from a search that missed real callers. These stay:
-
-- **Called from outside the searched packages**: `readReleaseBuildCommit`, used by `scripts/build-binary.ts` and the web build.
-- **Called by verify journeys**: for example `getOverride` and `listForScope` of `McpEnablementRepository`.
-- **Used by tests to check code that stays**: for example `McpImportService.refreshFromFile`, `waitForSuppressedResult`, `toldSince`, test reset functions and old migration steps.
-- **Kept on purpose by #10599**: `relayNativeDesktopMessage`, `createInThreadAsrRelay`, `loadArtifactContextBinding`, `admitArtifactContext`.
-
-Risk: low. Each PR repeats the search on fresh `dev` and drops any name that has gained a caller. A new name needs the same check before it counts.
+Risk: low once the list is checked.
 Proof: type check, knip, the tests of the touched files, and the verify skill's daemon start.
 
 ### Step 3: merge real repeats (10 PRs, after tests that pin the differences)
@@ -164,13 +136,12 @@ These copies differ on purpose. Where no test covers a difference yet, a test-on
 Risk: medium. Each PR lists every other difference between the copies and keeps it, or stops.
 Proof: the tests of both sides unchanged, plus a verify journey through each caller for 7, 8 and 10.
 
-### Step 4: keep one-step pipelines (no PRs)
+### Step 4: keep the pipelines of named operations
 
-In 79 places, in 55 files, a pipeline wraps one plain function. An earlier version of this plan called those functions directly and counted about 505 lines. That is dropped, and nothing is counted.
+In 79 places, in 55 files, a pipeline wraps one plain function. The first version of this plan called all of them directly and counted about 505 lines. That is dropped, and nothing is counted.
 
-- 32 of them carry the name of an operation. The repository requires one pipeline per operation, and tests check that the operation enters it (`remaining-operation-pipelines.test.ts`, `work-adapters-pipeline.test.ts`).
-- `neo.coding.result` also exposes its pipeline as `pipelineRunner`. A plain function there makes registration throw (`lib/neo/pack-runner.ts`).
-- The other 47 are not proven safe. One may be proposed later in its own PR, if that PR shows that errors, timing and the order of effects stay the same.
+- **Named operations keep their pipeline.** This covers 32 of the 79. The repository requires one pipeline per operation, and tests check that the operation enters it (`remaining-operation-pipelines.test.ts`, `work-adapters-pipeline.test.ts`). For `neo.coding.result`, a plain function would also make registration throw (`lib/neo/pack-runner.ts`).
+- **The other 47 stay too, unless one is proven safe.** A candidate list must show for each that errors, timing and the order of effects stay the same. Only then does it get a PR and an estimate.
 
 ### Step 5: rewrite in place, folder by folder (about 97 PRs)
 
@@ -208,14 +179,14 @@ Proof: the tests of the touched files unchanged, and one verify journey through 
 |---|---:|
 | Baseline | 249,357 |
 | Step 1 | 246,238 |
-| Step 2 | 246,018 |
-| Step 3 | about 245,500 |
-| Step 4 | no change |
+| Step 2 | not counted until its list is checked |
+| Step 3 | about 245,700 |
+| Step 4 | not counted |
 | Step 5 at 7.2% | about 228,000 |
 | Step 5 at the earlier trial's rates | about 205,000 |
 | Goal | 150,000 |
 
-The first version said 227,000. The difference is the savings in steps 2 and 4 that did not hold up. The last forecast uses 30% for repositories and 15% for the other source. Neither rate is proven to keep behaviour across the whole daemon. Reaching the goal would take about 40% of the source left after step 4.
+The first version said 227,000. The difference is the savings in steps 2 and 4, which are no longer counted. The last forecast uses 30% for repositories and 15% for the other source. Neither rate is proven to keep behaviour across the whole daemon. Reaching the goal would take about 40% of the source left after step 4.
 
 New features are not in this forecast. Without a limit on growth the total will keep rising.
 
