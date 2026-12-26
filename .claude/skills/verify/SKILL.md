@@ -19,8 +19,7 @@ directory on PATH when the host default differs. The wrapper carries that PATH
 into its isolated child environment and CLI subprocesses.
 
 Use Node 24 for focused Vitest contracts, matching CI. Keep the pinned Bun on
-PATH for daemon proof subprocesses. Builtin-module spies and matcher semantics
-require this Vitest entry point when running the home operation contracts.
+PATH for daemon proof subprocesses.
 
 For the shared search and usage refresh, follow [transcript refresh](journeys/transcript-refresh.md).
 
@@ -709,10 +708,6 @@ For failed design link reads, verify [immediate checker retry](journeys/checker-
 For sign-off card preparation, verify [preview eligibility](journeys/signoff-preview-reads.md) and [publication](journeys/signoff-card-write.md).
 
 For design sign-off, check [eligibility](journeys/plan-consent-read.md), [worker instructions](journeys/design-brief-read.md) and [revision reads](journeys/plan-preview-revision.md).
-
-For button-only decisions, verify [card withdrawal](journeys/card-withdrawal-reads.md).
-
-For home repository proposals, verify [ask eligibility](journeys/home-proposal-ask.md), [saved decisions](journeys/home-proposal-state.md) and [confirmation ownership](journeys/home-proposal-binding.md).
 
 For mirrored issue recovery, verify [owner timestamps](journeys/tracker-owner-reads.md).
 

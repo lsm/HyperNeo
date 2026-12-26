@@ -24,7 +24,6 @@ export type NeoFolderMoveDeps = {
     updateSession(id: string, updates: Partial<Session>): Promise<unknown>;
   };
   bindingSessionId: string | undefined;
-  homeConflictCardOpen: boolean;
   warn: (message: string, error?: unknown) => void;
   dataDir?: string;
   workerRootDir?: string;
@@ -106,8 +105,7 @@ export async function moveNeoFolder(deps: NeoFolderMoveDeps): Promise<void> {
   if (
     newFolder === oldFolder ||
     !sessionId ||
-    deps.db.getSession(sessionId)?.workspacePath !== oldFolder ||
-    deps.homeConflictCardOpen
+    deps.db.getSession(sessionId)?.workspacePath !== oldFolder
   )
     return;
   const disk: NeoFolderDisk = {
