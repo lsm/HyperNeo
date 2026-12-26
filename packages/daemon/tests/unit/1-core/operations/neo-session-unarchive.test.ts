@@ -27,6 +27,7 @@ describe('neo.session.unarchive', () => {
   const registry = () =>
     createOperationRegistry([
       createNeoSessionUnarchiveOperation({
+        invalidateArchiveProof: async () => {},
         daemonName: 'here',
         remote,
         readBinding: (sessionId) =>

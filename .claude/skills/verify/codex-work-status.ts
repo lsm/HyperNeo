@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { open } from 'node:fs/promises';
+import { readOpenCodexTurn } from '../../../packages/daemon/src/lib/drivers/codex-desktop-adapter.ts';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
@@ -37,6 +39,34 @@ writeFileSync(
   join(run, 'rollout.jsonl'),
   `${JSON.stringify({ type: 'event_msg', payload: { type: 'task_started', turn_id: 'turn-1' } })}\n`
 );
+const largeTurn = process.argv.includes('--large-turn');
+if (largeTurn) {
+  const path = join(run, 'rollout.jsonl');
+  const file = await open(path, 'w');
+  const row = '{"type":"response_item","payload":{"text":""}}\n';
+  const block = row.replace('""', '"' + 'x'.repeat(8192 - row.length) + '"').repeat(128);
+  for (let i = 0; i < 358; i++) await file.writeFile(block);
+  await file.writeFile('{"type":"event_msg","payload":{"type":"task_started","turn_id":"turn-1"}}\n');
+  for (let i = 0; i < 5; i++) await file.writeFile(block);
+  await file.close();
+
+  const prototype = Object.getPrototypeOf(file);
+  const read = prototype.read;
+  let bytes = 0;
+  prototype.read = async function (...args: unknown[]) {
+    const result = await read.apply(this, args);
+    bytes += result.bytesRead;
+    return result;
+  };
+  try {
+    const start = performance.now();
+    assert.equal(await readOpenCodexTurn(path), 'turn-1');
+    console.log(JSON.stringify({ elapsedMs: performance.now() - start, bytes }));
+    assert(bytes > 5 * 1024 * 1024 && bytes <= 6 * 1024 * 1024);
+  } finally {
+    prototype.read = read;
+  }
+}
 const startedAt = Date.now();
 const THREAD_TIME = watch ? startedAt - 5 * 60_000 : 1_000;
 const state = new Database(join(codex, 'state_5.sqlite'));
@@ -162,9 +192,14 @@ async function verify() {
   type Place = { work: { ref: { id: string }; title: string; status: string; lastActivityAt: number }[] };
   type Groups = { places?: Place[]; value?: { places: Place[] } };
   const ref = { adapter: 'codex-desktop', id: 'synthetic' };
-  if (batch) {
+  if (batch || largeTurn) {
     const detail = await hub.request<Detail>('operation.invoke', { name: 'work.status', input: { ref } });
     assert.equal(detail.reason, 'busy', JSON.stringify(detail));
+    if (largeTurn) {
+      await socket.close();
+      console.log('PASS: work.status reported busy for the open turn during resume');
+      return;
+    }
     const start = performance.now();
     const reader = app.db;
     const ids = Array.from({ length: 80 }, (_, i) => 't' + (i + 1));

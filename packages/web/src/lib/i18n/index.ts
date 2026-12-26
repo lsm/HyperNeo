@@ -27,7 +27,14 @@ export function isMessageKey(key: string): key is MessageKey {
 }
 
 export function t(key: MessageKey, params?: Record<string, string | number>): string {
-  const template = catalogs[locale.value][key];
+  return format(catalogs[locale.value][key], params);
+}
+
+export function english(key: MessageKey, params?: Record<string, string | number>): string {
+  return format(en[key], params);
+}
+
+function format(template: string, params?: Record<string, string | number>): string {
   if (!params) return template;
   return template.replace(/\{(\w+)\}/g, (match, name: string) =>
     name in params ? String(params[name]) : match

@@ -31,7 +31,7 @@ try {
     });
     const merge = card.getByRole('button', { name: 'Merge', exact: true });
     await merge.waitFor();
-    assert(await card.getByRole('button', { name: catalog['question.daemonRemove'], exact: true }).isVisible());
+    assert(await card.getByRole('button', { name: catalog['question.cancelCard'], exact: true }).isVisible());
     assert.equal(await card.locator('input, textarea').count(), 0);
     assert.equal(await card.evaluate((node) => node.closest('[data-queue-ask]')), null);
     const reason = page.getByText(/merge_card_scope_conflict|merge_card_untracked/);
@@ -61,7 +61,7 @@ try {
     const protectedCard = ask.locator('[data-ask-question]').filter({
       has: page.getByRole('button', { name: 'Confirm note' }),
     });
-    const remove = catalog['question.daemonRemove'];
+    const remove = catalog['question.cancelCard'];
     await protectedCard.getByRole('button', { name: 'Confirm note' }).waitFor();
     assert.equal(await protectedCard.getByRole('button', { name: remove, exact: true }).count(), 1);
     const card = ask.locator('[data-ask-question="legacy"]');
@@ -69,16 +69,16 @@ try {
     const discard = card.getByRole('button', { name: remove, exact: true });
     await discard.click();
     const dialog = page.getByRole('dialog', { name: remove, exact: true });
-    const confirmation = catalog['question.retired'].replace('{question}', 'Merge project change?');
+    const confirmation = catalog['question.cancelMessage'].replace('{question}', 'Merge project change?');
     await dialog.getByText(confirmation).waitFor();
     await page.screenshot({
       path: `${run}/evidence/discard-dialog-${locale}.png`, animations: 'disabled',
     });
     if (locale === 'en-US') {
-      await dialog.getByRole('button', { name: catalog['question.cancel'] }).click();
+      await dialog.getByRole('button', { name: catalog['question.keepCard'] }).click();
       assert(await discard.isVisible());
     } else {
-      await dialog.getByRole('button', { name: catalog['question.confirm'], exact: true }).click();
+      await dialog.getByRole('button', { name: catalog['question.cancelCard'], exact: true }).click();
       await discard.waitFor({ state: 'detached' });
     }
     await page.close();

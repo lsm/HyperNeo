@@ -11,6 +11,7 @@ import { WorkDeliverySchema } from '../drivers/types.ts';
 import { driverWorkCaller } from './driver-work.ts';
 import { WorkStatusResultSchema } from '../drivers/work-operations.ts';
 import { ReadWorkInputSchema, ReadWorkResultSchema } from '../drivers/read-operation.ts';
+import { dismissalNotice } from './card-policy.ts';
 import { neoDerivedId } from './derived-id.ts';
 import { neoQuestionAnsweredNote } from './question-operations.ts';
 import type { NeoService } from './service.ts';
@@ -114,7 +115,9 @@ export function createNeoQuestionAnswerDelivery(
           JSON.stringify([plan.route.id, plan.ref.adapter, plan.ref.id, plan.ref.daemon])
         );
         const question = store.getQuestion(plan.route.questionId)!;
-        const note = neoQuestionAnsweredNote(question);
+        const note = plan.route.notifyDismissal
+          ? dismissalNotice(question.id)
+          : neoQuestionAnsweredNote(question);
         const marker = `[worker-answer:${key}]`;
         const marked = (body: string) =>
           plan.ref.adapter === 'hyperneo' ? `${body}\n${marker}` : `${marker}\n${body}`;
@@ -122,7 +125,8 @@ export function createNeoQuestionAnswerDelivery(
         return {
           ...plan,
           key,
-          notifyNeo: !question.action && plan.route.answeredBy !== 'chat',
+          notifyNeo:
+            !plan.route.notifyDismissal && !question.action && plan.route.answeredBy !== 'chat',
           note,
           text: marked(
             `${workerNote}\nQuestion ${question.id}. Verify with: hyperneo question ${question.id}`
@@ -283,7 +287,8 @@ export function createNeoQuestionAnswerDelivery(
   };
   return async (questionId?: string) => {
     const { cards, pending } = await read(questionId);
-    if (questionId && cards[0]?.action) await applyWorker(cards[0]);
+    if (questionId && cards[0]?.action && cards[0].state === 'answered')
+      await applyWorker(cards[0]);
     for (const id of new Set(unappliedArchiveCards(cards))) {
       if (applyingCards.has(id)) continue;
       applyingCards.add(id);
@@ -297,14 +302,20 @@ export function createNeoQuestionAnswerDelivery(
     for (const { route, card } of pending) {
       if (!questionId && card?.action && applyingWorkerCards.has(card.id)) continue;
       const finish = async () => {
-        if (card?.action) {
+        if (card?.action && !route.notifyDismissal) {
           if (!questionId) await applyWorker(card);
           if (!actionReady(store.getQuestion(route.questionId))) return;
         }
         await deliver(route);
       };
       const delivery = finish().catch(warn);
-      if (questionId || card?.action?.call.tool !== 'click' || actionReady(card)) await delivery;
+      if (
+        questionId ||
+        route.notifyDismissal ||
+        card?.action?.call.tool !== 'click' ||
+        actionReady(card)
+      )
+        await delivery;
     }
   };
 }

@@ -283,6 +283,43 @@ class WorkCleanupRepository {
       return 'referenced';
   }
 
+  finishedOutputs(ref?: WorkRef, path?: string): string[] {
+    if (path && this.referenced([path]).length) return [];
+    const rows = this.db
+      .prepare(`WITH local AS (
+      SELECT w.adapter,w.id,w.kind,w.folder,w.todo_id,CASE WHEN w.archive_reason IS NOT NULL THEN w.archived_at END archived_at,
+        s.status = 'archived' AND CASE WHEN w.exclusive_workspace IS NOT NULL
+          THEN json_extract(s.metadata, '$.exclusiveWorkspaceReleased') = 1
+          ELSE json_extract(s.metadata, '$.workerResourcesReleasedAt') = s.archived_at
+        END AS released
+      FROM work_started_sessions w
+      LEFT JOIN sessions s ON w.adapter = 'hyperneo' AND s.id = w.id
+      WHERE w.machine = ?1 AND w.folder IS NOT NULL
+    ), live AS (
+      SELECT COALESCE(json_extract(n.ref, '$.adapter'), json_extract(n.target, '$.ref.adapter')) adapter,
+        COALESCE(json_extract(n.ref, '$.id'), json_extract(n.target, '$.ref.id')) id
+      FROM neo_todo_sessions n JOIN neo_todos t ON t.id = n.todo_id
+      WHERE t.state IN ('todo','doing','blocked')
+    )
+    SELECT w.folder FROM local w
+    LEFT JOIN live l ON l.adapter = w.adapter AND l.id = w.id
+    LEFT JOIN neo_todos t ON t.id = w.todo_id
+    WHERE w.folder NOT IN (SELECT COALESCE(worktree_path, workspace_path) FROM sessions
+      WHERE status <> 'archived' AND COALESCE(worktree_path, workspace_path) IS NOT NULL)
+      AND NOT EXISTS (SELECT 1 FROM sessions s WHERE ?4 IS NOT NULL AND s.status <> 'archived'
+        AND (COALESCE(s.worktree_path,s.workspace_path) = ?4 OR
+          instr(COALESCE(s.worktree_path,s.workspace_path), ?4 || '/') = 1))
+      AND NOT EXISTS (SELECT 1 FROM local peer WHERE ?4 IS NOT NULL AND peer.archived_at IS NULL
+        AND (peer.folder = ?4 OR instr(peer.folder, ?4 || '/') = 1))
+    GROUP BY w.folder HAVING MAX(?2 IS NULL OR (w.adapter = ?2 AND w.id = ?3))
+      AND MIN(CASE WHEN w.kind = 'worker' AND l.id IS NULL
+        AND (w.todo_id IS NULL OR t.state IN ('done', 'removed'))
+        AND CASE WHEN w.adapter = 'hyperneo' THEN w.released
+          ELSE w.archived_at IS NOT NULL END THEN 1 ELSE 0 END)`)
+      .all(hostname(), ref?.adapter ?? null, ref?.id ?? null, path ?? null) as { folder: string }[];
+    return rows.map((row) => row.folder);
+  }
+
   workerFolders(): string[] {
     return (
       this.db
@@ -356,11 +393,21 @@ export const workCleanupReads = defineRepositoryOp(
     'evidence',
     'referenced',
     'protection',
+    'finishedOutputs',
     'workerFolders',
     'reclaimedProjects',
     'gone',
   ],
-  ['owners', 'liveBindings', 'evidence', 'referenced', 'workerFolders', 'reclaimedProjects', 'gone']
+  [
+    'finishedOutputs',
+    'owners',
+    'liveBindings',
+    'evidence',
+    'referenced',
+    'workerFolders',
+    'reclaimedProjects',
+    'gone',
+  ]
 );
 
 export const workCleanupWrites = defineRepositoryOp(

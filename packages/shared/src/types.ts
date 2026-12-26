@@ -352,6 +352,7 @@ export interface SessionMetadata {
   };
   worktreeCleanup?: { directory: string; removed: boolean; reason?: string };
   exclusiveWorkspaceReleased?: true;
+  workerResourcesReleasedAt?: string;
   archivedWorktree?: {
     mainRepoPath: string;
     worktreePath: string;

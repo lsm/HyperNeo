@@ -8,12 +8,14 @@ import { Portal } from './ui/Portal.tsx';
 
 export const ATTACHMENT_LIGHTBOX_TEST_ID = 'attachment-lightbox';
 
-export type GalleryPhoto = { label: string; kind?: 'image' | 'video'; source?: string } & (
-  | { src: string }
-  | { load: (signal: AbortSignal) => Promise<Blob | string> }
-);
+export type GalleryPhoto = {
+  label: string;
+  pageId?: string;
+  kind?: 'image' | 'video';
+  source?: string;
+} & ({ src: string } | { load: (signal: AbortSignal) => Promise<Blob | string> });
 
-type GalleryProps = { photos?: readonly GalleryPhoto[]; startIndex?: number };
+type GalleryProps = { photos?: readonly GalleryPhoto[]; startIndex?: number; showLabels?: boolean };
 
 export function galleryStep(index: number, count: number, step: number) {
   return Math.max(0, Math.min(count - 1, index + step));
@@ -39,7 +41,7 @@ function LoadedPhoto({ photo }: { photo: Extract<GalleryPhoto, { load: unknown }
       controller.abort();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [photo]);
+  }, [photo.pageId ?? photo]);
   return typeof src === 'object' ? (
     <div
       class="w-[90vw] max-w-3xl [&>video]:max-h-[90vh]"
@@ -65,6 +67,7 @@ export function PhotoLightbox({
   src,
   label,
   photos,
+  showLabels,
   startIndex = 0,
   onClose,
 }: {
@@ -74,11 +77,24 @@ export function PhotoLightbox({
 } & GalleryProps) {
   const dialog = useRef<HTMLDivElement>(null);
   const touch = useRef<Touch | undefined>(undefined);
-  const gallery = useRef(photos).current;
+  const initial = useRef(photos).current;
+  const gallery = initial?.[0]?.pageId ? photos : initial;
   const count = gallery?.length ?? 1;
-  const [index, setIndex] = useState(galleryStep(startIndex, count, 0));
+  const [selection, setSelection] = useState({
+    index: startIndex,
+    id: gallery?.[startIndex]?.pageId,
+  });
+  const position = (current: typeof selection) => {
+    const found = current.id && gallery?.findIndex((item) => item.pageId === current.id);
+    return typeof found === 'number' && found >= 0 ? found : galleryStep(current.index, count, 0);
+  };
+  const index = position(selection);
   const [more, setMore] = useState(false);
-  const move = (step: number) => setIndex((i) => galleryStep(i, count, step));
+  const move = (step: number) =>
+    setSelection((current) => {
+      const next = galleryStep(position(current), count, step);
+      return { index: next, id: gallery?.[next]?.pageId };
+    });
   const photo = gallery?.[index] ?? { src, label };
   useEffect(() => {
     dialog.current?.focus();
@@ -104,7 +120,7 @@ export function PhotoLightbox({
     };
     document.addEventListener('keydown', onKey, { capture: true });
     return () => document.removeEventListener('keydown', onKey, { capture: true });
-  }, [onClose, count]);
+  }, [onClose, count, gallery]);
   return (
     <Portal into="body">
       <div
@@ -139,9 +155,14 @@ export function PhotoLightbox({
         }}
       >
         {'load' in photo ? (
-          <LoadedPhoto key={index} photo={photo} />
+          <LoadedPhoto key={photo.pageId ?? index} photo={photo} />
         ) : (
           <img src={photo.src} alt={photo.label} class={imageClass} />
+        )}
+        {showLabels && (
+          <div class="absolute top-5 max-w-[80vw] break-words rounded-xl bg-surface px-3 py-2 text-fg">
+            {photo.label}
+          </div>
         )}
         {'source' in photo && photo.source && (
           <div
@@ -213,9 +234,10 @@ export function PhotoThumbnail({
   style,
   initiallyOpen = false,
   photos,
+  showLabels,
   startIndex,
 }: {
-  src: string;
+  src?: string;
   fullSrc?: string;
   label: string;
   style?: CSSProperties;
@@ -232,16 +254,26 @@ export function PhotoThumbnail({
         class="block max-w-full cursor-zoom-in rounded-xl"
         onClick={() => setOpen(true)}
       >
-        <img
-          src={src}
-          alt={label}
-          style={style}
-          class="max-h-64 max-w-full rounded-xl object-contain"
-        />
+        {src ? (
+          <img
+            src={src}
+            alt={label}
+            style={style}
+            class="max-h-64 max-w-full rounded-xl object-contain"
+          />
+        ) : (
+          <span
+            style={style}
+            class="flex max-w-full items-center justify-center rounded-xl bg-fill-soft text-sm text-fg-muted"
+          >
+            {t('chat.photo')}
+          </span>
+        )}
       </button>
       {open && (
         <PhotoLightbox
-          photos={photos && photos.length > 1 ? photos : undefined}
+          photos={photos && (photos.length > 1 || photos[0]?.pageId) ? photos : undefined}
+          showLabels={showLabels}
           startIndex={startIndex}
           src={fullSrc ?? src}
           label={label}

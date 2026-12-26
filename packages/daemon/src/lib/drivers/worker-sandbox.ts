@@ -1,3 +1,4 @@
+import { prepareWorkerOutputs } from '../work-cleanup/output-ownership.ts';
 import { constants, existsSync } from 'node:fs';
 import {
   chmod,
@@ -103,6 +104,7 @@ function workFolderRoots(category: string): string[] {
 export async function prepareWorkerSandbox(root: string) {
   if (!(await lstat(join(root, '.git'))).isDirectory())
     throw new Error('Worker Git directory must be in-clone');
+  await prepareWorkerOutputs(root);
   const env = workerSandboxPaths(root);
   const runtime = workerWorkLocations(root).scratch;
   for (const path of new Set([runtime, ...Object.values(env)])) {

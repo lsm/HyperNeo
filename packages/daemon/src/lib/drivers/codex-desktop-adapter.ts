@@ -1,3 +1,4 @@
+import { prepareWorkerOutputs } from '../work-cleanup/output-ownership.ts';
 import { open, readFile, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { CODEX_WORKER_INSTRUCTIONS } from '@hyperneo/prompts';
@@ -115,6 +116,8 @@ import {
   cleanupOwnedWorktree,
   type GitCheckout,
   prepareWorkerFolder,
+  withCodexArchiveWorktree,
+  type WorktreeArchiveLock,
   type WorktreeProtection,
 } from './work-placement.ts';
 import { gitWorktreeProject } from './worktree-project.ts';
@@ -124,6 +127,7 @@ import { resolveCompactionPolicy } from '../neo/session-policy.ts';
 const THREADS_PER_PLACE = 20;
 const RECENT_MS = 2 * 60_000;
 const CODEX_CACHE_MS = 30 * 60_000;
+const TURN_SCAN_BYTES = 256 * 1024;
 const ROLLOUT_TAIL_BYTES = 4 * 1024 * 1024;
 const QUEUE_TIMEOUT_MS = 30_000;
 const START_RECEIPT_TRIES = 10;
@@ -627,9 +631,32 @@ export function activeCodexTurn(lines: readonly string[]): string | null | undef
 }
 
 export async function readOpenCodexTurn(rolloutPath: string): Promise<string | null> {
-  const recent = activeCodexTurn(await readRolloutTail(rolloutPath));
-  if (recent !== undefined) return recent;
-  return activeCodexTurn(await readRolloutTail(rolloutPath, Number.MAX_SAFE_INTEGER)) ?? null;
+  const handle = await open(rolloutPath, 'r');
+  try {
+    const { size } = await handle.stat();
+    const fragments: Buffer[] = [];
+    for (let end = size; end > 0; ) {
+      const start = Math.max(0, end - TURN_SCAN_BYTES);
+      const chunk = Buffer.alloc(end - start);
+      const { bytesRead } = await handle.read(chunk, 0, chunk.length, start);
+      if (bytesRead !== chunk.length) throw new Error('Short read while scanning Codex turn');
+      end = start;
+      const split = start === 0 ? 0 : chunk.indexOf(10) + 1;
+      if (start > 0 && split === 0) {
+        fragments.push(chunk);
+        continue;
+      }
+      fragments.push(chunk.subarray(split));
+      const lines = Buffer.concat(fragments.reverse()).toString('utf8').split('\n');
+      const turn = activeCodexTurn(lines);
+      if (turn !== undefined) return turn;
+      fragments.length = 0;
+      if (split) fragments.push(chunk.subarray(0, split));
+    }
+    return null;
+  } finally {
+    await handle.close();
+  }
 }
 
 async function readActiveCodexTurn(rolloutPath: string): Promise<string | null> {
@@ -1832,7 +1859,7 @@ export async function startCodexThread(
       if (sandbox) {
         await prepareWorkerSandbox(workFolder.cwd);
         await persistCodexWorkerProfile(workFolder.cwd);
-      }
+      } else if (request.todoId) await prepareWorkerOutputs(workFolder.cwd);
       const projectFolder = request.inPlace
         ? folder
         : ((await deps.gitCheckout(folder))?.repo ?? folder);
@@ -2253,27 +2280,48 @@ async function archiveCodexThread(
 ): Promise<Result<WorkArchived>> {
   const { id, folder, archived } = detail.thread;
   const readReviews = admitRelated ? deps.readApprovalReviews : undefined;
-  if (!archived || readReviews) {
-    const appServer = () => deps.appServer().catch(() => deps.bootstrapServer());
-    const nativeArchive = await withCodexAppServer({ appServer }, async (server) => {
-      if (!archived) {
-        const refused = (await checkInput?.()) ?? (await requestCodexThreadArchive(server, id));
-        if (refused) return refused;
+  const archive = async (
+    server?: CodexAppServer
+  ): Promise<Result<WorktreeArchiveLock | undefined>> => {
+    const primary = await withCodexArchiveWorktree<Result<WorktreeArchiveLock | undefined>>(
+      folder,
+      deps.worktreesDir,
+      async (lock, retain) => {
+        if (server && !archived) {
+          const inputRefusal = await checkInput?.();
+          if (inputRefusal) return inputRefusal;
+          try {
+            const refused = await requestCodexThreadArchive(server, id);
+            if (refused) return refused;
+          } catch (error) {
+            if (!(error instanceof CodexRequestError)) retain();
+            throw error;
+          }
+        }
+        retain();
+        return { ok: true, value: lock };
       }
-      if (admitRelated && readReviews) {
-        const refused = await archiveCodexApprovalReviews(
-          server,
-          await readReviews(),
-          id,
-          admitRelated
-        );
-        if (refused) return refused;
-      }
-      return { ok: true, value: undefined };
-    });
-    if (!nativeArchive.ok) return nativeArchive;
-  }
-  const worktree = await cleanupOwnedWorktree(folder, [deps.worktreesDir], { protection });
+    );
+    if (!primary.ok) return primary;
+    if (server && admitRelated && readReviews) {
+      const refused = await archiveCodexApprovalReviews(
+        server,
+        await readReviews(),
+        id,
+        admitRelated
+      );
+      if (refused) return refused;
+    }
+    return primary;
+  };
+  const appServer = () => deps.appServer().catch(() => deps.bootstrapServer());
+  const nativeArchive =
+    !archived || readReviews ? await withCodexAppServer({ appServer }, archive) : await archive();
+  if (!nativeArchive.ok) return nativeArchive;
+  const worktree = await cleanupOwnedWorktree(folder, [deps.worktreesDir], {
+    protection,
+    archiveLock: nativeArchive.value,
+  });
   return { ok: true, value: { archived: !archived, ...(worktree ? { worktree } : {}) } };
 }
 

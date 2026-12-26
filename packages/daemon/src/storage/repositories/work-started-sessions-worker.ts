@@ -277,9 +277,14 @@ export function markWorkUnusable(
   })();
 }
 
-export function recordWorkArchived(db: BunDatabase, ref: StartedWork, reason: string): void {
-  db.prepare(`UPDATE work_started_sessions SET archived_at = ?, archive_reason = ?
-    WHERE adapter = ? AND id = ? AND kind = 'worker'`).run(Date.now(), reason, ref.adapter, ref.id);
+export function recordWorkArchived(db: BunDatabase, ref: StartedWork, reason: string | null): void {
+  db.prepare(`UPDATE work_started_sessions SET archived_at = COALESCE(?, archived_at), archive_reason = ?
+    WHERE adapter = ? AND id = ? AND kind = 'worker'`).run(
+    reason === null ? null : Date.now(),
+    reason,
+    ref.adapter,
+    ref.id
+  );
 }
 
 export function recordWorkRelease(
@@ -592,7 +597,7 @@ class WorkStartedSessionWrites {
     markWorkUnusable(this.db, ref, reason);
   }
 
-  recordArchived(ref: StartedWork, reason: string): void {
+  recordArchived(ref: StartedWork, reason: string | null): void {
     recordWorkArchived(this.db, ref, reason);
   }
 }

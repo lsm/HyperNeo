@@ -11,6 +11,8 @@ import { codingMergeCardPolicy } from '../../../../src/lib/neo/packs/coding/merg
 import {
   codingMergeNeedsOnlySignoff,
   mergeComparison,
+  currentMergeSignoff,
+  codingMergeSignoffId,
   codingMergeSigned,
   codingMergeSignoffCard,
   codingMergeSignoffHeldBack,
@@ -437,6 +439,25 @@ describe('the coding merge sign-off card', () => {
     expect(codes({ ...card, subject: undefined })).toEqual({ optionCodes });
     const { reviewed: _reviewed, ...before } = card.subject.params;
     expect(codes({ ...card, subject: { params: before } })).toEqual({ optionCodes });
+  });
+
+  test('keeps a dismissed sign-off closed for that head without signing it', () => {
+    const id = codingMergeSignoffId(url, head);
+    const card = {
+      id,
+      cause: CODING_MERGE_SIGNOFF,
+      state: 'retired',
+      retiredReason: 'The human declined to answer: Cancelled',
+      answer: null,
+      answeredBy: null,
+    } as NeoQuestion;
+    const store = { getQuestion: (key: string) => (key === id ? card : null) };
+    const current = currentMergeSignoff(store, url, head);
+    expect(planCodingMergeSignoff(current.card, () => false)).toBe('held');
+    expect(codingMergeSigned(current.card)).toBe(false);
+    expect(currentMergeSignoff(store, url, 'b'.repeat(40)).card).toBeNull();
+    card.retiredReason = 'The review or checks changed';
+    expect(currentMergeSignoff(store, url, head).card).toBeNull();
   });
 
   test('counts as signed only when the human pressed Merge', () => {

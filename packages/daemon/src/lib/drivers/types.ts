@@ -409,10 +409,11 @@ export interface FindQuery {
 }
 
 export interface StartRequest {
+  todoId?: string;
   sessionTitle?: string;
   prepareFolder?: () => { value: string } | { reason: Rejected };
   inPlace?: boolean;
-  exclusiveWorkspace?: true;
+  exclusiveWorkspace?: true | 'auto';
   place: Place;
   title: string;
   message: string;

@@ -1,3 +1,4 @@
+import { releaseWorkerOutputs } from '../work-cleanup/outputs.ts';
 import { canonicalThinkingLevel, storedThinking } from '../thinking-level-write.ts';
 import { join } from 'node:path';
 import { lstatSync, realpathSync } from 'node:fs';
@@ -29,7 +30,10 @@ import type {
 import { generateUUID } from '@hyperneo/shared';
 import type { Database } from '../../storage/database.ts';
 import { sessionSdkIds, sessionSdkPath } from '../session/sdk-path.ts';
-import type { SessionInputDraftSnapshot } from '../../storage/repositories/session-input-draft-write.ts';
+import type {
+  SessionInputDraftSnapshot,
+  SessionInputDraftVoiceClear,
+} from '../../storage/repositories/session-input-draft-write.ts';
 import { runOneShotModel } from '../agent/one-shot-model.ts';
 import type { DaemonInternalEventMap, InternalEventBus } from '../internal-event-bus.ts';
 import { Logger } from '../logger.ts';
@@ -105,7 +109,7 @@ export interface CreateSessionParams {
   harness?: Session['config']['harness'];
   worktreeBaseBranch?: string;
   worktreeMode?: 'worktree' | 'direct';
-  exclusiveWorkspace?: true;
+  exclusiveWorkspace?: true | 'auto';
   detectGit?: false;
   title?: string;
   sessionId?: string;
@@ -221,7 +225,9 @@ export class SessionLifecycle {
     const harness = selectSessionEngine(
       params.harness ?? engineForProvider(provider, providerRecord)
     );
-    if (params.exclusiveWorkspace && (!shouldCreateWorktree || !isGitRepo || harness !== 'sdk'))
+    const canOwnWorkspace = shouldCreateWorktree && isGitRepo && harness === 'sdk';
+    const exclusiveWorkspace = params.exclusiveWorkspace && canOwnWorkspace ? true : undefined;
+    if (params.exclusiveWorkspace === true && !canOwnWorkspace)
       throw new ExclusiveWorkspaceError(
         'Exclusive work needs a new linked worktree and the Claude SDK.'
       );
@@ -267,7 +273,7 @@ export class SessionLifecycle {
     let worktreeMetadata: WorktreeMetadata | undefined;
     let sessionWorkspacePath: string | null = baseWorkspacePath ?? null;
     const initialBranchName =
-      shouldSkipAutoTitle && !params.exclusiveWorkspace
+      shouldSkipAutoTitle && !exclusiveWorkspace
         ? generateBranchName(providedTitle!, sessionId)
         : `session/${sessionId}`;
 
@@ -278,7 +284,7 @@ export class SessionLifecycle {
           baseWorkspacePath,
           initialBranchName,
           params.worktreeBaseBranch || 'HEAD',
-          params.exclusiveWorkspace
+          exclusiveWorkspace
         );
 
         if (result) {
@@ -393,7 +399,7 @@ export class SessionLifecycle {
         enforceWorkspaceOwnership: true,
         ownershipPath: baseWorkspacePath ?? undefined,
       };
-      if (params.exclusiveWorkspace && worktreeMetadata) {
+      if (exclusiveWorkspace && worktreeMetadata) {
         const folder = realpathSync.native(worktreeMetadata.worktreePath);
         const { dev, ino } = lstatSync(folder, { bigint: true });
         options.exclusiveWorkspace = { folder, identity: `${dev}:${ino}` };
@@ -453,7 +459,7 @@ export class SessionLifecycle {
 
   private async discardWorktree(worktree: WorktreeMetadata): Promise<void> {
     try {
-      await this.worktreeManager.removeWorktree(worktree, true);
+      await this.worktreeManager.removeWorktree(worktree, true, 'session admission rollback');
     } catch (removeError) {
       this.logger.error(
         '[SessionLifecycle] Failed to remove orphan worktree after admission failure:',
@@ -684,7 +690,8 @@ export class SessionLifecycle {
 
   async updateInputDraftIf(
     snapshot: SessionInputDraftSnapshot,
-    text: string | null
+    text: string | null,
+    clearVoice?: SessionInputDraftVoiceClear
   ): Promise<SessionInputDraftCommitOutcome> {
     const outcome = await commitSessionInputDraft(
       snapshot,
@@ -699,7 +706,8 @@ export class SessionLifecycle {
           source: 'input-draft-commit',
           session: { metadata: current.metadata },
         });
-      }
+      },
+      clearVoice
     );
     if (outcome.kind === 'won' && !outcome.notified) {
       this.logger.warn(`session.updated publication failed after draft commit for ${snapshot.id}`);
@@ -818,7 +826,7 @@ export class SessionLifecycle {
         : await commit();
     } finally {
       if (!written && worktreeBaseBranch && worktree)
-        await this.worktreeManager.removeWorktree(worktree);
+        await this.worktreeManager.removeWorktree(worktree, true, 'session restore rollback');
     }
     if (!written) return { success: false, reason: 'This session cannot be reopened' };
 
@@ -908,7 +916,7 @@ export class SessionLifecycle {
     const completedPhases: string[] = [];
     const archivedAt = new Date().toISOString();
     const exclusive = await this.exclusiveWorkspace(sessionId);
-    let releaseComplete = !!exclusive;
+    let releaseComplete = true;
     if (exclusive) await this.update(sessionId, { status: 'archived', archivedAt });
     const grantSession = await this.operationMcp.revoke(sessionId);
 
@@ -964,7 +972,7 @@ export class SessionLifecycle {
 
     let cleanup: WorktreeCleanup | undefined;
     try {
-      cleanup = await this.cleanupSessionWorktree(session, releaseComplete);
+      cleanup = await this.cleanupSessionWorktree(session, !!exclusive && releaseComplete);
       if (cleanup?.removed) completedPhases.push('worktree-remove');
     } catch (error) {
       this.logger.error('[SessionLifecycle] archiveResources: worktree removal failed:', error);
@@ -986,7 +994,8 @@ export class SessionLifecycle {
       const metadataUpdate = {
         ...archivedWorktreeMetadata,
         ...(cleanup ? { worktreeCleanup: cleanup } : {}),
-        ...(releaseComplete ? { exclusiveWorkspaceReleased: true as const } : {}),
+        ...(exclusive && releaseComplete ? { exclusiveWorkspaceReleased: true as const } : {}),
+        ...(!exclusive && releaseComplete ? { workerResourcesReleasedAt: archivedAt } : {}),
       };
 
       await this.update(sessionId, {
@@ -1002,6 +1011,10 @@ export class SessionLifecycle {
             }
           : {}),
       });
+      if (releaseComplete)
+        await releaseWorkerOutputs(this.db, { adapter: 'hyperneo', id: sessionId }).catch((error) =>
+          this.logger.warn('Worker outputs retained', error)
+        );
       completedPhases.push('db-finalize-archive');
     } catch (error) {
       this.logger.error(`[SessionLifecycle] archiveResources: status update failed:`, error);

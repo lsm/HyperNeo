@@ -1,12 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { useSignal } from '@preact/signals';
 import { generateUUID } from '@hyperneo/shared';
-import type {
-  NeoResult,
-  NeoSnapshot,
-  NeoWorkingEvent,
-  NeoWorkingSession,
-} from '@hyperneo/shared/types/neo-snapshot';
+import type { NeoResult, NeoSnapshot, NeoWorkingEvent } from '@hyperneo/shared/types/neo-snapshot';
 import type { CardAnswer } from './NeoAskTodos.tsx';
 import type { NeoQuestionAnswer, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { MatterEntry } from './matter-client.ts';
@@ -33,10 +28,13 @@ export function useNeo() {
     []
   );
   const [received, setSnapshot] = useState<NeoSnapshot | null>(null);
-  const [working, setWorking] = useState<NeoWorkingSession[] | null>(null);
+  const [live, setLive] = useState<NeoWorkingEvent | null>(null);
   const snapshot = useMemo(
-    () => (received && working ? { ...received, working } : received),
-    [received, working]
+    () =>
+      received && live
+        ? { ...received, working: live.working, providerNotice: live.providerNotice }
+        : received,
+    [received, live]
   );
   const timeline = useNeoTimeline(snapshot?.sessionId ?? null);
   const { asks, publications, answeredCards } = timeline;
@@ -127,7 +125,7 @@ export function useNeo() {
         const offChanged = hub.onEvent('neo.changed', update);
         const offNotices = hub.onEvent('neo.session.notices', update);
         const offWorking = hub.onEvent<NeoWorkingEvent>('neo.working', (event) => {
-          if (event?.working) setWorking(event.working);
+          if (event?.working) setLive(event);
         });
         unsubscribe = () => {
           offChanged();
@@ -136,7 +134,7 @@ export function useNeo() {
         };
         reconnect = hub.onConnection((state) => {
           if (state !== 'connected') return;
-          setWorking(null);
+          setLive(null);
           read();
         });
         void open();

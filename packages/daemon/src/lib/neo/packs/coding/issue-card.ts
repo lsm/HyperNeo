@@ -1,5 +1,6 @@
 import type { NeoQuestion, NeoStatusCode } from '@hyperneo/shared/types/neo-ask';
 import type { NeoQuestionDraft } from '../../../../storage/repositories/neo-ask-todo-repository.ts';
+import { humanDismissed } from '../../card-policy.ts';
 import { neoDerivedId } from '../../derived-id.ts';
 import { choiceCard } from '../../human-card.ts';
 import type { NeoSystemCard, NeoSystemCardCodes, NeoSystemCards } from '../../pack-contract.ts';
@@ -19,7 +20,7 @@ const ISSUES_EN = {
 };
 
 type Episode = { number: number; since: number };
-type Card = Pick<NeoQuestion, 'state' | 'answeredAt' | 'subject'>;
+type Card = Pick<NeoQuestion, 'retiredReason' | 'state' | 'answeredAt' | 'subject'>;
 
 const textCodes = ({ name, count, numbers, more }: Record<string, string>): NeoStatusCode[] => [
   more === '0'
@@ -41,7 +42,7 @@ export function planCodingIssueCard(
   now: number
 ): { episodes: Record<string, number>; retire: boolean; blocked: boolean } {
   const keep = { episodes: { ...episodes }, retire: false, blocked: false };
-  if (!card) return keep;
+  if (!card || humanDismissed(card)) return keep;
   const left = onCard(card).filter(({ number, since }) => episodes[number] === since);
   if (card.state === 'open') return { ...keep, retire: !left.length, blocked: !!left.length };
   for (const { number, since } of left)

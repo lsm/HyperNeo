@@ -1,10 +1,12 @@
+import type { MessageKey } from '../../lib/i18n/index.ts';
+
 export interface BuiltInProviderPreset {
   providerId: string;
   displayName: string;
   authType: 'api_key' | 'oauth' | 'none';
   description: string;
   keyUrl?: string;
-  signIn?: { label: string; hint: string };
+  signIn?: { name: string; hint: MessageKey };
   setup?: string;
 }
 
@@ -16,8 +18,8 @@ export const BUILT_IN_PROVIDERS: BuiltInProviderPreset[] = [
     description: 'Claude subscription or API key',
     keyUrl: 'https://platform.claude.com/settings/keys',
     signIn: {
-      label: 'Sign in with Claude',
-      hint: 'Use the Claude Pro, Max or Team plan you already pay for.',
+      name: 'Claude',
+      hint: 'providers.claudeHint',
     },
   },
   {
@@ -26,8 +28,8 @@ export const BUILT_IN_PROVIDERS: BuiltInProviderPreset[] = [
     authType: 'oauth',
     description: 'ChatGPT subscription',
     signIn: {
-      label: 'Sign in with ChatGPT',
-      hint: 'Use the GPT models in the ChatGPT plan you already pay for.',
+      name: 'ChatGPT',
+      hint: 'providers.chatGPTHint',
     },
   },
   {
@@ -36,8 +38,8 @@ export const BUILT_IN_PROVIDERS: BuiltInProviderPreset[] = [
     authType: 'oauth',
     description: 'Copilot subscription',
     signIn: {
-      label: 'Sign in with GitHub',
-      hint: 'Use the models in your GitHub Copilot plan.',
+      name: 'GitHub',
+      hint: 'providers.copilotHint',
     },
   },
   {
@@ -106,11 +108,11 @@ export const BUILT_IN_PROVIDERS: BuiltInProviderPreset[] = [
 
 export const KIMI_REGIONS = {
   china: {
-    label: 'China (api.kimi.com)',
+    label: 'providers.region.china',
     keyUrl: 'https://www.kimi.com/code/console',
   },
   global: {
-    label: 'Global (api.moonshot.ai)',
+    label: 'providers.region.global',
     keyUrl: 'https://platform.moonshot.ai/console/api-keys',
   },
 } as const;

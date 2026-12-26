@@ -8,7 +8,7 @@ import { toastsSignal } from '../../lib/toast.ts';
 const request = vi.hoisted(() => vi.fn());
 const neoEvents = vi.hoisted(() => ({
   changed: null as (() => void) | null,
-  working: null as ((event: { working: unknown[] }) => void) | null,
+  working: null as ((event: { working: unknown[]; providerNotice?: string }) => void) | null,
   connection: null as ((state: string) => void) | null,
 }));
 const selectGate = vi.hoisted(() => ({ wait: null as Promise<void> | null }));
@@ -16,7 +16,10 @@ vi.mock('../../lib/connection-manager.ts', () => ({
   connectionManager: {
     getHub: async () => ({
       request,
-      onEvent: (name: string, callback: (event: { working: unknown[] }) => void) => {
+      onEvent: (
+        name: string,
+        callback: (event: { working: unknown[]; providerNotice?: string }) => void
+      ) => {
         if (name === 'neo.working') {
           neoEvents.working = callback;
           return () => {};
@@ -60,6 +63,7 @@ function ViewProbe() {
         Overview projects: {neo.snapshot?.projects.map((item) => item.id).join(',') ?? 'loading'}
       </p>
       <p>Session: {neo.sessionId ?? 'none'}</p>
+      <p>Notice: {neo.snapshot?.providerNotice ?? 'none'}</p>
       <p>Working: {neo.snapshot?.working?.map((item) => item.sessionId).join(',') ?? 'none'}</p>
       {neo.error && <p role="alert">{neo.error}</p>}
     </>
@@ -100,6 +104,27 @@ describe('useNeo intake client', () => {
 });
 
 describe('useNeo root conversation', () => {
+  it('updates the provider notice even when the working list stays empty', async () => {
+    request.mockResolvedValue({
+      ok: true,
+      sessionId: 'root',
+      projects: [],
+      working: [],
+      providerNotice: 'waiting',
+    });
+    render(<ViewProbe />);
+    expect(await screen.findByText('Notice: waiting')).toBeTruthy();
+    act(() => neoEvents.working?.({ working: [] }));
+    expect(screen.getByText('Notice: none')).toBeTruthy();
+    act(() => neoEvents.working?.({ working: [], providerNotice: 'waiting again' }));
+    expect(screen.getByText('Notice: waiting again')).toBeTruthy();
+    act(() => neoEvents.changed?.());
+    await waitFor(() =>
+      expect(request.mock.calls.some(([, call]) => call.name === 'neo.snapshot')).toBe(true)
+    );
+    expect(screen.getByText('Notice: waiting again')).toBeTruthy();
+  });
+
   it('shows who is working from the snapshot, then from each neo.working event, which a later refresh does not undo', async () => {
     request.mockImplementation(async () => ({
       ok: true,

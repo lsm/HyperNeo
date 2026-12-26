@@ -25,11 +25,15 @@ into its isolated child environment and CLI subprocesses.
 Use Node 24 for focused Vitest contracts, matching CI. Keep the pinned Bun on
 PATH for daemon proof subprocesses.
 
+For message search maintenance, check [backup completeness](journeys/search-maintenance-backup.md).
+
 For the shared search and usage refresh, follow [transcript refresh](journeys/transcript-refresh.md).
 
 For the usage table on model ranking, check [the usage table result](journeys/usage-table-rank.md).
 
 For Command Code balances, check [partial credit replies](journeys/command-code-usage.md).
+
+For macOS launch candidates, check [empty app bundles](journeys/desktop-empty-bundles.md).
 
 For the desktop app consent prompt and its revoke button, check [all-apps consent](journeys/desktop-all-apps-consent.md).
 
@@ -41,6 +45,8 @@ For a site added by a todo the human asked for directly, check [the direct site]
 For a turn stuck on a confirmation, check [stop then archive](journeys/stale-waiting-turn.md).
 For an idle matter reminder, check [stalled ask wake batching](journeys/stalled-ask-wake.md).
 For the goal a new matter is opened with, check [the matter goal](journeys/neo-matter-goal.md).
+
+For desktop call responsiveness, check [audit write contention](journeys/desktop-audit-lock.md).
 
 For desktop action placement, check [worker report validation](journeys/worker-report-action.md).
 
@@ -81,13 +87,16 @@ todo](journeys/desktop-end-todos.md).
 For Codex opening turn ownership, check [start delivery keys](journeys/codex-start-turn-id.md).
 
 For concurrent Codex status reads, check [project roots per batch](journeys/codex-batch-roots.md).
+For long Codex turns, check [transcript read volume](journeys/codex-large-turn.md).
 
 For multi-day block counts, check [the lag event archive](journeys/lag-event-archive.md).
 
-For question removal, follow [Remove an open question](journeys/remove-open-question.md).
+For card cancellation, follow [Cancel an open card](journeys/cancel-cards.md).
 
 For disabled inbox choices, check [card refresh feedback](journeys/inbox-card-refresh.md).
 For a refused card action, check [question refusal feedback](journeys/question-refusal-feedback.md).
+
+For Copilot discovery on slow storage, check [worker ownership reads](journeys/copilot-ownership-reads.md).
 
 For the project list, check [workspace folders and sessions](journeys/project-list-worker.md).
 For workspace identity writes, check [identity persistence](journeys/nightly-identity-writes.md).
@@ -130,6 +139,7 @@ For oversized Neo photos, check [shrinking before send](journeys/neo-oversize-ph
 
 For the web gallery More panel, check [source and Copy](journeys/web-gallery-more.md).
 For assistant and Neo photos, check [both message galleries](journeys/web-assistant-photos.md).
+For saved image attachments, check [the titled gallery](journeys/saved-image-gallery.md).
 For session photos and Read images, check [one paged row](journeys/web-session-photo-row.md).
 For relay-only session media, follow [Read images and video uploads](journeys/relay-session-media.md).
 For web conversation media tiles, check [media-list tiles](journeys/web-conversation-media-6b.md).
@@ -140,6 +150,8 @@ For phone Open on a Claude Desktop session, check [direct remote links](journeys
 For explicit Remote Control starting a stopped helper through a running Desktop starter, check [the starter live check](journeys/claude-open-through-starter.md).
 
 For archive choosing a saved helper whose folder is gone, check [the folderless helper check](journeys/claude-archive-folderless-helper.md).
+
+For Codex archive with retained checkouts or missing Git metadata, check [the worktree retention journey](journeys/codex-archive-retention.md).
 
 For keeping that starter alive past Desktop's idle stop, check [the keep-alive run](journeys/claude-starter-keepalive-30min.md).
 
@@ -153,7 +165,16 @@ For opening a workflow worker's session, check [Space on and off](journeys/workf
 
 For the task message table and its triggers, check [task rows](journeys/task-rows-space-owned.md).
 
+For the model settings jump and remote sign-in, check [drawer language and navigation](journeys/drawer-model-language.md).
+
+For a waiting message in chat, check [Add a provider](journeys/chat-add-provider.md).
+
+For provider sign-in in Neo’s drawer, check [codes and local callbacks](journeys/drawer-provider-sign-in.md).
+
+For Neo’s model in the drawer, check [the chat picker and next reply](journeys/drawer-neo-model.md).
+
 For provider keys in Neo’s drawer, check [key entry and reconnect](journeys/drawer-provider-keys.md).
+For the drawer’s localized copy and region changes, check [the provider review](journeys/drawer-provider-review.md).
 
 For checked provider saves, verify [both save calls](journeys/provider-key-save.md).
 
@@ -189,6 +210,7 @@ For web and desktop colors, check [Accent Color](journeys/accent-color.md).
   the refusing stub and network isolation.
 
 For a worker cut off by restart, check [moving a signed step](journeys/retarget-restart.md).
+For a move with a long delivery history, check [the write lock](journeys/todo-move-lock.md).
 
 For automatic worker starts, check [Codex catalog fallback](journeys/codex-catalog-fallback.md), [model limits](journeys/automatic-model-limits.md), [attached daemons](journeys/attached-todo-routing.md), [provider defaults](journeys/provider-routing-defaults.md) and [harder work](journeys/harder-todo-start.md).
 
@@ -685,7 +707,11 @@ These helpers preserve CLI tool results and report simulated Desktop transport
 separately from actual OS enforcement. Never disable the sandbox for these proofs.
 
 
-Worker resource cleanup removes only empty work folders. The
+For automatic checkout ownership, follow [todo worker cleanup](journeys/todo-worker-checkout.md).
+
+For disposable builds and scratch, including late writes and session reopening, follow the
+[worker output ownership journey](journeys/worker-output-ownership.md).
+Unverified work folders retain nonempty contents. The
 [archive preservation journey](journeys/worker-work-folders.md) checks actual
 archive and deletion with synthetic checkouts and runtimes.
 
@@ -716,6 +742,8 @@ Verify [rescue eligibility](journeys/plan-rescue-reads.md) before filling the qu
 Check [report context reads](journeys/worker-report-context.md) and
 [status reply reads](journeys/worker-status-reply.md) once the worker starts.
 Verify [question wake reads](journeys/worker-follow-wake.md) during follow-up.
+For pull request ownership, check [long delivery histories](journeys/turn-delivery-cost.md).
+
 Check [turn history reads](journeys/worker-turn-history.md) for replies with prior turns.
 Check [report question reads](journeys/worker-report-cards.md) for the current dispatch.
 Check [turn observation receipts](journeys/worker-turn-receipt.md) on a completed turn.
@@ -799,6 +827,9 @@ For proposals without todos, check [matter title reads](journeys/matter-title-re
 For proposal buttons before a matter exists, follow [standalone cards in chat](journeys/standalone-chat.md).
 
 For per-call server times, check [card answer logs](journeys/card-answer-logs.md).
+For a card answered during a snapshot, check [wake reads](journeys/card-answer-wakes.md).
+
+For a card answered during a todo sweep, check [concurrent answers](journeys/card-answer-sweep.md).
 
 For a slow card answer, check [daemon recovery](journeys/question-answer-recovery.md) and [web refresh](journeys/question-answer-latency.md).
 
@@ -874,6 +905,8 @@ For stable finalized speech, draft styling and corrections without replay, follo
 
 For rendered Chinese and mixed-language voice drafts in Chromium and WebKit,
 follow the [voice draft slant journey](journeys/voice-draft-slant.md).
+
+For a draft cleared during a concurrent edit or send, check [draft clear races](journeys/session-draft-clear-race.md).
 
 For investigation settlement, removal and attention, follow [investigation build follow-up](journeys/investigation-build-follow-up.md).
 For findings implemented without a direct follow-up, check [implemented findings](journeys/implemented-findings.md).

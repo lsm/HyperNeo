@@ -62,10 +62,8 @@ If tracking is ambiguous, reconcile the owning todos before asking again.
 Use only a human button answer for that exact PR and head. Read the current head
 again before acting on the answer and keep all repository merge gates, including
 human sign-off, in effect.
-For a misplaced protected card, the human can choose Remove on the card
-in Neo Web. Direct iOS users to Neo Web for standalone approvals or removal. When the discard
-notice arrives, read the card and reissue for the current head. Discard supplies
-no merge consent.
+Cancel card gives no merge consent. Leave the merge blocked and do not
+reissue the same request for that head unless the human asks.
 Use `gh pr view <url> --json number,title,state,headRefOid,statusCheckRollup,reviews`
 for one pull request and `gh issue view <url> --json number,title,state,closedAt`
 for one issue. Name refs as owner/repo#N. For recent activity, use

@@ -5,7 +5,7 @@ import { DesktopControl } from '../components/DesktopControl.tsx';
 import { PairConfirmInput, pairApprovalReady } from '../components/settings/PairConfirmInput.tsx';
 import type { ConnectionState } from '../lib/state.ts';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { RefObject } from 'preact';
+import type { ComponentChildren, RefObject } from 'preact';
 import { setupFocusTrap } from '../components/ui/Modal.tsx';
 import { connectionManager } from '../lib/connection-manager.ts';
 import { invokeOperation } from '../lib/operations.ts';
@@ -31,6 +31,8 @@ const LANGUAGES: { value: LanguageSetting; label: () => string }[] = [
 
 export function NeoDrawer({
   open,
+  openProviders,
+  modelRow,
   desktopDialog,
   onClose,
   connection,
@@ -39,6 +41,8 @@ export function NeoDrawer({
   onOpenSession,
 }: {
   open: boolean;
+  openProviders?: boolean;
+  modelRow?: ComponentChildren;
   desktopDialog?: RefObject<HTMLDivElement | null>;
   onClose: () => void;
   connection: ConnectionState;
@@ -46,7 +50,13 @@ export function NeoDrawer({
   onRefresh: () => void;
   onOpenSession?: (sessionId: string, label?: string) => void;
 }) {
-  const providers = useDrawerProviders(open, connection);
+  const [connectionHelp, setConnectionHelp] = useState(false);
+  const providers = useDrawerProviders(
+    open,
+    connection,
+    () => setConnectionHelp(true),
+    openProviders
+  );
   const dragFrom = useRef<number | null>(null);
   const [languageFailed, setLanguageFailed] = useState(false);
   const [phoneOpen, setPhoneOpen] = useState(false);
@@ -56,12 +66,13 @@ export function NeoDrawer({
     languageAttempt.current += 1;
     setLanguageFailed(false);
     setPhoneOpen(false);
+    setConnectionHelp(false);
   }, [open]);
   useEffect(() => {
     if (!open || !panel.current) return;
     const opener = document.activeElement as HTMLElement | null;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape' && !panel.current?.querySelector('#neo-drawer-model')) onClose();
     };
     document.addEventListener('keydown', onKey);
     const desktopContainer = desktopDialog?.current;
@@ -145,6 +156,7 @@ export function NeoDrawer({
     return (
       <>
         {providers.row}
+        {modelRow}
         <section aria-label={t('drawer.connection')} class="neo-drawer-section">
           <div class="neo-drawer-row">
             <h3>{t('drawer.connection')}</h3>
@@ -243,7 +255,7 @@ export function NeoDrawer({
             </select>
           </label>
         </section>
-        <details class="neo-drawer-section" open={connection !== 'connected'}>
+        <details class="neo-drawer-section" open={connectionHelp || connection !== 'connected'}>
           <summary class="neo-drawer-row">{t('drawer.troubleshoot')}</summary>
           <div class="mb-3 flex flex-wrap gap-2">
             <button type="button" class="neo-drawer-action" onClick={onReconnect}>

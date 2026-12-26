@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { basename, join } from 'node:path';
 import { z } from 'zod';
 import { getDataDir } from '../data-dir.ts';
+import { prepareWorkerOutputs } from '../work-cleanup/output-ownership.ts';
 import { workerWorkLocations } from '../work-locations.ts';
 import { prepareWorkerSandbox, releaseWorkerSandbox } from './worker-sandbox.ts';
 
@@ -49,14 +50,7 @@ async function readOwner(path: string) {
 
 export async function prepareDaemonWorkerSandbox(root: string) {
   const runtime = workerWorkLocations(root).scratch;
-  await mkdir(dirname(runtime), { recursive: true });
-  let created = false;
-  try {
-    await mkdir(runtime, { mode: 0o700 });
-    created = true;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-  }
+  const created = await prepareWorkerOutputs(root);
   const entry = await lstat(runtime);
   const directory = ownerDirectory();
   const path = join(directory, key(root));

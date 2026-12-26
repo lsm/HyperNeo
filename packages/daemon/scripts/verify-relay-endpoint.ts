@@ -31,8 +31,9 @@ import {
   type RelayQrTarget,
 } from '../src/storage/repositories/relay-qr-repository.ts';
 
-const [stackFile, directory] = process.argv.slice(2);
-const run = resolve(directory);
+const [stackFile, ...proofArgs] = process.argv.slice(2);
+const run = resolve(proofArgs.at(-1)!);
+const watchdog = proofArgs.includes('--watchdog');
 const stack = JSON.parse(await readFile(stackFile, 'utf8')) as {
   ca: string;
   core_key: string;
@@ -111,7 +112,11 @@ const daemonSockets: WebSocket[] = [];
 let network = 'first';
 const marks: { message: unknown; metadata: Record<string, unknown> }[] = [];
 subscribeToStructuredLogs(({ module, message, metadata }) => {
-  if (module === 'hyperneo:daemon:relay-phone' && metadata) marks.push({ message, metadata });
+  if (
+    (module === 'hyperneo:daemon:relay-phone' || module === 'hyperneo:daemon:relay-pairs') &&
+    metadata
+  )
+    marks.push({ message, metadata });
 });
 function start(failReads = 0) {
   const gateway = new Proxy(db, {
@@ -323,6 +328,35 @@ const grant = await request('/pair2/complete', {
 });
 await signIn(grant.credential);
 await echo(20);
+if (watchdog) {
+  await delay(1_000, undefined, { signal });
+  phone.endpoint.stop();
+  const detached = Promise.withResolvers<Record<string, unknown>>();
+  const unsubscribe = subscribeToStructuredLogs(({ module, message, metadata }) => {
+    if (
+      module === 'hyperneo:daemon:relay-pairs' &&
+      message === 'Relay phone detached' &&
+      metadata?.reason === 'acknowledgment_timeout'
+    )
+      detached.resolve(metadata);
+  });
+  push('"waiting for acknowledgment"');
+  const diagnostic = await Promise.race([
+    detached.promise,
+    delay(35_000, undefined, { signal }).then(() => {
+      throw new Error('No acknowledgment timeout diagnostic');
+    }),
+  ]);
+  unsubscribe();
+  assert.equal(diagnostic.acknowledgmentTimeoutMs, 30_000);
+  assert(Number(diagnostic.lastAcknowledgmentAgeMs) >= 30_000);
+  process.stdout.write(`Watchdog detach: ${JSON.stringify(diagnostic)}\n`);
+  session.close();
+  pairs.stop();
+  await database.close();
+  clearTimeout(deadline);
+  process.exit(0);
+}
 await echo(5 * 1024 * 1024);
 assert.deepEqual(sockets, { opened: 1, closed: 0 });
 process.stdout.write('Device granted over the relay: 1. Echoed messages: 20 bytes and 5 MiB.\n');
@@ -366,6 +400,7 @@ await echo(20);
 process.stdout.write('Restarted daemon: retried a failed read, then the saved phone signed in.\n');
 
 const resumed = streams;
+const beforePhoneRestart = marks.length;
 session.close();
 await delay(500);
 push('"written for the closed app"');
@@ -373,7 +408,18 @@ session = openSession();
 while (streams < resumed + 2) await delay(20, undefined, { signal });
 await signIn(grant.credential);
 await echo(20);
-process.stdout.write('Restarted phone app: signed in without the message queued before it.\n');
+const restarted = marks
+  .slice(beforePhoneRestart)
+  .find(
+    ({ message, metadata }) =>
+      message === 'Relay phone detached' && metadata.reason === 'stream_generation_changed'
+  );
+assert(restarted, 'Missing stream restart diagnostic');
+assert(
+  restarted.metadata.lastAcknowledgmentAgeMs === null ||
+    typeof restarted.metadata.lastAcknowledgmentAgeMs === 'number'
+);
+process.stdout.write(`Restarted phone app: ${JSON.stringify(restarted.metadata)}\n`);
 
 const refusals = streams;
 tell(1, { id: 'refused', method: 'GET', path: '/hello' });

@@ -1,20 +1,29 @@
+import { workerWorkLocations } from '../../../packages/daemon/src/lib/work-locations.ts';
+import { prepareWorkerOutputs } from '../../../packages/daemon/src/lib/work-cleanup/output-ownership.ts';
+import { releaseWorkerOutputs } from '../../../packages/daemon/src/lib/work-cleanup/outputs.ts';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
+import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createClaudeDesktopAdapter } from '../../../packages/daemon/src/lib/drivers/claude-desktop-adapter.ts';
+import { CodexRequestError } from '../../../packages/daemon/src/lib/drivers/codex-app-server.ts';
 import { createCodexDesktopAdapter } from '../../../packages/daemon/src/lib/drivers/codex-desktop-adapter.ts';
 import {
   WorkArchivedSchema,
   WorkStartedSchema,
+  type Result,
+  type WorkArchived,
   type WorkRef,
 } from '../../../packages/daemon/src/lib/drivers/types.ts';
 import { createWorkVerbOperations } from '../../../packages/daemon/src/lib/drivers/work-operations.ts';
-import { createNeoSessionArchiveOperation } from '../../../packages/daemon/src/lib/neo/session-archive-operation.ts';
+import { configureLogger, getLoggerConfig, LogLevel, subscribeToStructuredLogs } from '../../../packages/daemon/src/lib/logger.ts';
+import { createNeoSessionArchiveOperation, NEO_TODO_RELEASE_PRINCIPAL } from '../../../packages/daemon/src/lib/neo/session-archive-operation.ts';
 import { createOperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
+import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import type { FamilyOperationContext } from '../../../packages/daemon/src/lib/rpc-handlers/family-operations/context.ts';
 import { createWorkCleanupRuntime } from '../../../packages/daemon/src/lib/work-cleanup/runtime.ts';
 import { spawnProcess } from '../../../packages/daemon/src/lib/runtime-spawn/index.ts';
@@ -46,7 +55,7 @@ git(source, 'push', '-qu', 'origin', 'dev');
 const codexHome = join(run, 'codex');
 mkdirSync(codexHome);
 const codexState = join(codexHome, 'state_5.sqlite');
-const codexDb = new Database(codexState);
+let codexDb = new Database(codexState);
 let codexOpen = true;
 codexDb.exec('PRAGMA journal_mode = WAL');
 codexDb.exec(`CREATE TABLE projects (id TEXT, name TEXT, updated_at_ms INTEGER);
@@ -56,6 +65,13 @@ codexDb.exec(`CREATE TABLE projects (id TEXT, name TEXT, updated_at_ms INTEGER);
 const codexRollout = join(run, 'rollout.jsonl');
 writeFileSync(codexRollout, '');
 let codexDirectory = '';
+const retentionCases = ['dirty', 'unpushed', 'locked'] as const;
+const archiveFolders = new Map<string, string>();
+const lockedAtArchive = new Map<string, boolean>();
+const archiveFailures = new Map<string, Error>();
+const approvalReviews: Array<{ id: string; rolloutPath: string }> = [];
+const worktreeEntry = (folder: string) => git(source, 'worktree', 'list', '--porcelain').toString()
+  .split('\n\n').find((entry) => entry.startsWith(`worktree ${folder}\n`)) ?? '';
 const codexServer = async () => ({
   call: async (method: string, params: Record<string, unknown>) => {
     if (method === 'model/list')
@@ -78,8 +94,14 @@ const codexServer = async () => ({
         .run(codexDirectory, Date.now(), codexRollout);
       return { thread: { id: 'codex-proof' }, model: 'proof-model', reasoningEffort: 'medium' };
     }
-    if (method === 'thread/archive')
+    if (method === 'thread/archive') {
+      const id = String(params.threadId);
+      const folder = archiveFolders.get(id);
+      if (folder) lockedAtArchive.set(id, /^locked\b/m.test(worktreeEntry(folder)));
+      const failure = archiveFailures.get(id);
+      if (failure) throw failure;
       codexDb.prepare('UPDATE threads SET archived = 1 WHERE id = ?').run(String(params.threadId));
+    }
     if (method === 'thread/unarchive')
       codexDb.prepare('UPDATE threads SET archived = 0 WHERE id = ?').run(String(params.threadId));
     return {};
@@ -103,8 +125,26 @@ const codex = createCodexDesktopAdapter({
   spawn: spawnProcess,
   appServer: codexServer,
   bootstrapServer: codexServer,
+  readApprovalReviews: async () => approvalReviews,
   prepareDesktopProject: async () => 'project-proof',
-  startDesktopTurn: async () => 'turn-proof',
+  startDesktopTurn: async () => {
+    const { builds, scratch } = workerWorkLocations(codexDirectory);
+    const claimed = [builds, scratch].every(path => existsSync(path) &&
+      existsSync(join(run, 'data/work/output-owners', basename(path) + '.' + basename(dirname(path)))));
+    const previous = { adapter: 'codex-desktop', id: 'previous-worker' };
+    await app.db.gateway.call(workStartedSessionWrites, 'recordStarted', previous, codexDirectory, {
+      startedBy: 'fixture', machine, folder: codexDirectory, harness: previous.adapter,
+    });
+    await app.db.gateway.call(workStartedSessionWrites, 'recordArchived', previous, 'fixture');
+    if (!claimed) await prepareWorkerOutputs(codexDirectory);
+    const object = join(builds, 'compiled.o');
+    writeFileSync(object, 'opening turn');
+    await releaseWorkerOutputs(app.db, previous);
+    const kept = existsSync(object);
+    sweepEvidence.opening = { claimed, kept };
+    assert.deepEqual({ claimed, kept }, { claimed: true, kept: true });
+    return 'turn-proof';
+  },
 });
 const claudeDirectory = join(source, '.claude/worktrees/neo-proof-wo');
 const projectsDir = join(run, 'claude-projects');
@@ -171,6 +211,20 @@ const config = {
   disableGoalProcessing: true,
 };
 const app = await createDaemonApp({ config, verbose: false });
+assert.notEqual(app.server.port, 8399);
+const transport = new WebSocketClientTransport({
+  url: `ws://127.0.0.1:${app.server.port}/ws`,
+  autoReconnect: false,
+  createSocket: createLocalSocket,
+});
+const hub = new MessageHub({ defaultSessionId: 'global' });
+hub.registerTransport(transport);
+const loggerConfig = getLoggerConfig();
+const removals: string[] = [];
+const unsubscribeLogs = subscribeToStructuredLogs((event) => {
+  if (event.module === 'hyperneo:daemon:work-placement' && event.message.startsWith('Removed worker worktree'))
+    removals.push(event.message);
+});
 const sweepEvidence: Record<string, unknown> = {};
 const evidence: Array<{
   adapter: string;
@@ -184,6 +238,7 @@ const evidence: Array<{
 try {
   await app.spaceRuntimeService.ready();
   await app.jobProcessor.stop();
+  configureLogger({ level: LogLevel.INFO, filter: ['hyperneo:daemon:work-placement'], excludeFilter: [] });
   const adapters = () => [codex, claude];
   const deps = {
     adapters,
@@ -216,6 +271,7 @@ try {
     const result = (await start.execute(
       {
         adapter: adapter.id,
+        ...(adapter === codex ? { todoId: 'opening' } : {}),
         place: { folder: source, name: 'Proof repo', machine },
         title: 'Proof',
         message: 'Synthetic start',
@@ -375,8 +431,180 @@ try {
     assert.equal(row.exists, false);
   }
   assert(existsSync(source));
+  codexDb = new Database(codexState);
+  codexOpen = true;
+  app.sessionManager.setOperationRegistryProvider(() => registry);
+  await transport.connect();
+  const retention = [];
+  for (const id of retentionCases) {
+    const directory = join(run, 'codex-worktrees', id);
+    git(source, 'worktree', 'add', '--quiet', '--detach', directory, 'HEAD');
+    const draft = join(directory, 'draft.txt');
+    if (id === 'dirty') {
+      writeFileSync(draft, 'synthetic draft\n');
+      writeFileSync(join(directory, '.gitignore'), 'staged\n');
+      git(directory, 'add', '.gitignore');
+      writeFileSync(join(directory, '.gitignore'), 'unstaged\n');
+    } else if (id === 'unpushed') {
+      git(directory, 'commit', '--allow-empty', '-qm', 'Unpublished change');
+    } else {
+      git(source, 'worktree', 'lock', '--reason', 'human lock', '--', directory);
+    }
+    const head = git(directory, 'rev-parse', 'HEAD').toString();
+    const changes = git(directory, 'status', '--porcelain').toString();
+    codexDb.prepare("INSERT INTO threads VALUES (?, '', '', '', ?, 'vscode', 0, ?, ?)")
+      .run(id, directory, Date.now(), codexRollout);
+    archiveFolders.set(id, directory);
+    const ref = { adapter: codex.id, id };
+    await app.db.gateway.call(workStartedSessionWrites, 'recordStarted', ref, directory, {
+      startedBy: 'proof', machine, folder: source, checkout: directory, harness: codex.id,
+    });
+    const result = await hub.request<Result<WorkArchived>>('operation.invoke', { name: archive.name, input: { ref } });
+    assert(result.ok, JSON.stringify(result));
+    const receipt = WorkArchivedSchema.parse(result.value);
+    assert.equal(receipt.archived, true);
+    assert.equal(receipt.worktree?.removed, false);
+    const reason = { dirty: /uncommitted/, unpushed: /unpushed/, locked: /locked/ }[id];
+    assert.match(receipt.worktree?.reason ?? '', reason);
+    assert(existsSync(directory));
+    const nativeCleanup = spawnSync('git', ['worktree', 'remove', '--force', '--', directory], {
+      cwd: source, encoding: 'utf8',
+    });
+    assert.equal(nativeCleanup.error, undefined);
+    retention.push({
+      id, lockedAtArchive: lockedAtArchive.get(id), nativeCleanupExitCode: nativeCleanup.status,
+      nativeCleanupRefusedByLock: /locked work(?:ing )?tree/.test(nativeCleanup.stderr),
+      headPreserved: existsSync(directory) && git(directory, 'rev-parse', 'HEAD').toString() === head,
+      statusPreserved: existsSync(directory) && git(directory, 'status', '--porcelain').toString() === changes,
+      humanLockPreserved: id !== 'locked' || nativeCleanup.stderr.includes('human lock'),
+      draftPreserved: id !== 'dirty' || (existsSync(draft) && readFileSync(draft, 'utf8') === 'synthetic draft\n'),
+    });
+  }
+  sweepEvidence.codexRetention = retention;
+  assert.deepEqual(retention.map(({ id, ...observations }) => observations), retentionCases.map(() => ({
+    lockedAtArchive: true, nativeCleanupExitCode: 128, nativeCleanupRefusedByLock: true,
+    headPreserved: true, statusPreserved: true, humanLockPreserved: true, draftPreserved: true,
+  })));
+  const failures = [];
+  const failureCases = ['busy', 'rpc-error', 'human-lock', 'lost-reply'] as const;
+  for (const id of failureCases) {
+    const directory = join(run, 'codex-worktrees', id);
+    git(source, 'worktree', 'add', '--quiet', '--detach', directory, 'HEAD');
+    if (id === 'human-lock') git(source, 'worktree', 'lock', '--reason', 'human lock', '--', directory);
+    const activeWriter = id === 'busy' || id === 'human-lock';
+    archiveFailures.set(id, id === 'lost-reply'
+      ? new Error('The Codex app-server closed the connection.')
+      : new CodexRequestError('Native archive error', activeWriter
+        ? { code: -32600, message: `thread ${id} already has an active writer` }
+        : { code: -32603, message: 'Archive failed' }));
+    archiveFolders.set(id, directory);
+    codexDb.prepare("INSERT INTO threads VALUES (?, '', '', '', ?, 'vscode', 0, ?, ?)")
+      .run(id, directory, Date.now(), codexRollout);
+    const result = await hub.request<Result<WorkArchived>>('operation.invoke', {
+      name: archive.name, input: { ref: { adapter: codex.id, id } },
+    });
+    failures.push({
+      id, rejection: result.ok ? null : result.reason, lockedAtArchive: lockedAtArchive.get(id),
+      lock: worktreeEntry(directory).match(/^locked (.+)$/m)?.[1] ?? null,
+      active: codexDb.prepare('SELECT archived FROM threads WHERE id = ?').get(id)?.archived === 0,
+    });
+  }
+  sweepEvidence.codexArchiveFailures = failures;
+  assert.deepEqual(failures, [
+    { id: 'busy', rejection: 'busy', lockedAtArchive: true, lock: null, active: true },
+    { id: 'rpc-error', rejection: 'unreachable', lockedAtArchive: true, lock: null, active: true },
+    { id: 'human-lock', rejection: 'busy', lockedAtArchive: true, lock: 'human lock', active: true },
+    { id: 'lost-reply', rejection: 'unreachable', lockedAtArchive: true,
+      lock: 'HyperNeo retained this worktree during Codex archive', active: true },
+  ]);
+  const releaseSince = Date.now() - 1_000;
+  const releaseCaller = { source: 'internal', principal: NEO_TODO_RELEASE_PRINCIPAL, releaseSince } as const;
+  const releases = [];
+  for (const id of ['late-input', 'related-refusal']) {
+    const directory = join(run, 'codex-worktrees', id);
+    const rollout = join(run, `${id}.jsonl`);
+    git(source, 'worktree', 'add', '--quiet', '--detach', directory, 'HEAD');
+    writeFileSync(rollout, id === 'late-input' ? `${JSON.stringify({
+      type: 'response_item', timestamp: new Date().toISOString(),
+      payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Keep working' }] },
+    })}\n` : `${JSON.stringify({ type: 'session_meta', timestamp: new Date(releaseSince - 1).toISOString() })}\n`);
+    codexDb.prepare("INSERT INTO threads VALUES (?, '', '', '', ?, 'vscode', 0, ?, ?)")
+      .run(id, directory, Date.now(), rollout);
+    archiveFolders.set(id, directory);
+    const ref = { adapter: codex.id, id };
+    await app.db.gateway.call(workStartedSessionWrites, 'recordStarted', ref, directory, {
+      startedBy: 'proof', machine, folder: source, checkout: directory, harness: codex.id,
+    });
+    if (id === 'related-refusal') {
+      const reviewId = 'guardian-review';
+      const rolloutPath = join(run, `${reviewId}.jsonl`);
+      writeFileSync(rolloutPath, [
+        { type: 'session_meta', payload: { thread_source: 'guardian_review', parent_thread_id: id } },
+        { type: 'event_msg', payload: { type: 'task_complete' } },
+      ].map((entry) => JSON.stringify(entry)).join('\n') + '\n');
+      approvalReviews.push({ id: reviewId, rolloutPath });
+      archiveFolders.set(reviewId, directory);
+      archiveFailures.set(reviewId, new CodexRequestError('Native archive error', {
+        code: -32600, message: `thread ${reviewId} already has an active writer`,
+      }));
+    }
+    const result = await archive.execute({ ref }, releaseCaller) as Result<WorkArchived>;
+    releases.push({
+      id, rejection: result.ok ? null : result.reason, sent: lockedAtArchive.has(id),
+      locked: /^locked\b/m.test(worktreeEntry(directory)),
+      archived: codexDb.prepare('SELECT archived FROM threads WHERE id = ?').get(id)?.archived === 1,
+    });
+  }
+  sweepEvidence.codexReleaseFailures = releases;
+  assert.deepEqual(releases, [
+    { id: 'late-input', rejection: 'human_input', sent: false, locked: false, archived: false },
+    { id: 'related-refusal', rejection: 'busy', sent: true, locked: true, archived: true },
+  ]);
+  assert.equal(lockedAtArchive.get('guardian-review'), true);
+  const metadataCases = [];
+  for (const id of ['moved-repository', 'plain-folder', 'invalid-lock']) {
+    const directory = join(run, 'codex-worktrees', id);
+    if (id === 'moved-repository') {
+      const repository = join(run, 'soon-to-move');
+      git(run, 'init', '-q', repository);
+      git(repository, '-c', 'user.name=Proof', '-c', 'user.email=proof@example.com',
+        'commit', '--allow-empty', '-qm', 'Synthetic repository');
+      git(repository, 'worktree', 'add', '--quiet', '--detach', directory, 'HEAD');
+      renameSync(repository, join(run, 'moved'));
+    } else if (id === 'plain-folder') {
+      mkdirSync(directory);
+    } else {
+      git(source, 'worktree', 'add', '--quiet', '--detach', directory, 'HEAD');
+      const gitDir = git(directory, 'rev-parse', '--absolute-git-dir').toString().trim();
+      mkdirSync(join(gitDir, 'locked'));
+    }
+    const draft = join(directory, 'draft.txt');
+    writeFileSync(draft, 'synthetic draft\n');
+    archiveFolders.set(id, directory);
+    codexDb.prepare("INSERT INTO threads VALUES (?, '', '', '', ?, 'vscode', 0, ?, ?)")
+      .run(id, directory, Date.now(), codexRollout);
+    const result = await hub.request<Result<WorkArchived>>('operation.invoke', {
+      name: archive.name, input: { ref: { adapter: codex.id, id } },
+    });
+    metadataCases.push({
+      id, outcome: result.ok ? 'ok' : result.reason, sent: lockedAtArchive.has(id),
+      archived: codexDb.prepare('SELECT archived FROM threads WHERE id = ?').get(id)?.archived === 1,
+      removed: result.ok ? result.value.worktree?.removed : null,
+      draftPreserved: existsSync(draft) && readFileSync(draft, 'utf8') === 'synthetic draft\n',
+    });
+  }
+  sweepEvidence.codexArchiveGitMetadata = metadataCases;
+  assert.deepEqual(metadataCases, [
+    { id: 'moved-repository', outcome: 'ok', sent: true, archived: true, removed: false, draftPreserved: true },
+    { id: 'plain-folder', outcome: 'ok', sent: true, archived: true, removed: false, draftPreserved: true },
+    { id: 'invalid-lock', outcome: 'unreachable', sent: false, archived: false, removed: null, draftPreserved: true },
+  ]);
+  sweepEvidence.loggedRemovals = removals;
+  assert.equal(removals.length, 2);
+  for (const { directory } of evidence)
+    assert(removals.some((message) => message.includes(directory) && message.includes('verified published Desktop worktree')));
   console.log(
-    'PASS: removed 2 published Desktop worktrees, pruned 2 pins after publication, and kept the folders in 7 protected archive or sweep cases.'
+    'PASS: logged 2 released Desktop worktrees, kept 3 Codex worktrees, and checked 6 archive failures and 3 Git metadata cases.'
   );
 } finally {
   mkdirSync(join(run, 'evidence'), { recursive: true });
@@ -388,6 +616,9 @@ try {
     join(run, 'evidence/desktop-reopened-worker.json'),
     JSON.stringify(sweepEvidence, null, 2)
   );
+  unsubscribeLogs();
+  configureLogger(loggerConfig);
+  await transport.close();
   if (codexOpen) codexDb.close();
   await app.cleanup();
 }

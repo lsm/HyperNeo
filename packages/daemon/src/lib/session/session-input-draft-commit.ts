@@ -1,6 +1,9 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../../storage/database.ts';
-import type { SessionInputDraftSnapshot } from '../../storage/repositories/session-input-draft-write.ts';
+import type {
+  SessionInputDraftSnapshot,
+  SessionInputDraftVoiceClear,
+} from '../../storage/repositories/session-input-draft-write.ts';
 import type { SessionCache } from './session-cache.ts';
 
 export type SessionInputDraftCommitOutcome =
@@ -15,12 +18,13 @@ async function commitInputDraftStage(
   snapshot: SessionInputDraftSnapshot,
   text: string | null,
   db: DraftDatabase,
-  cache: DraftCache
+  cache: DraftCache,
+  clearVoice?: SessionInputDraftVoiceClear
 ): Promise<{ value: CommittedDraft } | { reason: SessionInputDraftCommitOutcome }> {
-  const outcome = await db.casSessionInputDraft(snapshot, text);
+  const outcome = await db.casSessionInputDraft(snapshot, text, clearVoice);
   if (outcome !== 'won') return { reason: { kind: outcome } };
   const agent = cache.has(snapshot.id) ? cache.get(snapshot.id) : null;
-  agent?.applyCommittedInputDraft(text);
+  agent?.applyCommittedInputDraft(text, clearVoice);
   return { value: { sessionId: snapshot.id, text } };
 }
 
@@ -37,13 +41,14 @@ async function publishInputDraftStage(
 }
 
 export const commitSessionInputDraft = (superpipe({})('session-input-draft-commit') as PipelineAPI)
-  .input(['snapshot', 'text', 'db', 'cache', 'publish'])
-  .pipe(commitInputDraftStage, ['snapshot', 'text', 'db', 'cache'], 'result:outcome')
+  .input(['snapshot', 'text', 'db', 'cache', 'publish', 'clearVoice'])
+  .pipe(commitInputDraftStage, ['snapshot', 'text', 'db', 'cache', 'clearVoice'], 'result:outcome')
   .pipe(publishInputDraftStage, ['outcome', 'publish'], 'outcome')
   .endAsync('outcome') as (
   snapshot: SessionInputDraftSnapshot,
   text: string | null,
   db: DraftDatabase,
   cache: DraftCache,
-  publish: DraftPublisher
+  publish: DraftPublisher,
+  clearVoice?: SessionInputDraftVoiceClear
 ) => Promise<SessionInputDraftCommitOutcome>;

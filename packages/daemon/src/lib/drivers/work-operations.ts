@@ -1,3 +1,4 @@
+import { withWorkerStart } from '../work-cleanup/output-lease.ts';
 import { workAdapterTraits } from '../../storage/schema/extensions.ts';
 import type { Provider } from '@hyperneo/shared/provider';
 import { readAccess, UsageBalanceSchema } from '../providers/usage-access.ts';
@@ -925,6 +926,18 @@ function admitPermissionMode(route: Route<'start'>, input: StartInput): Gate<Rou
   };
 }
 
+function supportsExclusiveWorkspace(input: StartInput, desktop: boolean): boolean {
+  return (
+    input.adapter === 'hyperneo' &&
+    !desktop &&
+    !input.preparation &&
+    !input.createFolder &&
+    !input.inPlace &&
+    !input.prepareFolder &&
+    !input.planStepIds
+  );
+}
+
 function admitStartWorkspace(
   route: Route<'start'>,
   input: StartInput,
@@ -934,14 +947,7 @@ function admitStartWorkspace(
     return { reason: reject('invalid_place', EXCLUSIVE_WORKSPACE_REFUSAL, true) };
   if (
     input.exclusiveWorkspace &&
-    (!('local' in route) ||
-      input.adapter !== 'hyperneo' ||
-      desktop ||
-      input.preparation ||
-      input.createFolder ||
-      input.inPlace ||
-      input.prepareFolder ||
-      input.planStepIds)
+    (!('local' in route) || !supportsExclusiveWorkspace(input, desktop))
   )
     return {
       reason: reject('unsupported', 'Exclusive work needs a new local HyperNeo worktree.', true),
@@ -1022,8 +1028,15 @@ export async function startWork(
             provenance: false,
           }
         : input;
-    const result = await route.local(request, { from, caller });
     const owned = !!ownedTodoId(input, caller, deps);
+    const preferExclusive =
+      owned &&
+      !input.exclusiveWorkspace &&
+      supportsExclusiveWorkspace(input, usesDesktopWorkerSettings(input, caller));
+    const result = await route.local(
+      preferExclusive ? { ...request, exclusiveWorkspace: 'auto' } : request,
+      { from, caller }
+    );
     await recordStart(result, route, input, from, owned, deps.recordStarted);
     return result;
   }
@@ -2362,7 +2375,7 @@ export function createWorkVerbOperations(deps: WorkVerbDeps): OperationDefinitio
       inputSchema: StartWorkInputSchema,
       resultSchema: StartWorkResultSchema,
       policy: { safetyClass: 'mutate' },
-      execute: (input, caller) => runStartWork(input, caller, deps),
+      execute: (input, caller) => withWorkerStart(() => runStartWork(input, caller, deps)),
     }),
     defineOperation({
       name: 'work.send',

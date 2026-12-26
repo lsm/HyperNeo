@@ -1,5 +1,6 @@
 import type { ProviderAuthStatus } from '@hyperneo/shared/provider';
 import type { ListedProvider } from '../../lib/api-helpers.ts';
+import { english, locale, t } from '../../lib/i18n/index.ts';
 
 export interface EnrichedProvider extends ListedProvider {
   authStatus?: ProviderAuthStatus;
@@ -10,26 +11,32 @@ export interface ProviderStatus {
   text: string;
 }
 
-function connectedText(provider: EnrichedProvider): string {
+function connectedText(provider: EnrichedProvider, text: typeof t): string {
   const auth = provider.authStatus;
   const method = provider.authType === 'none' ? 'none' : (auth?.method ?? provider.authType);
   if (provider.kind === 'custom_endpoint' && provider.baseUrl) return provider.baseUrl;
   if (auth?.credentialSource === 'inherited') {
-    return method === 'oauth'
-      ? 'Using your Claude Code sign-in'
-      : 'Using a key from the environment';
+    return text(method === 'oauth' ? 'providers.inheritedSignIn' : 'providers.environmentKey');
   }
   if (method === 'oauth') {
-    return auth?.user?.email ? `Signed in as ${auth.user.email}` : 'Signed in';
+    return auth?.user?.email
+      ? text('providers.signedInAs', { email: auth.user.email })
+      : text('providers.signedIn');
   }
-  return method === 'api_key' ? 'Connected with an API key' : 'No sign-in needed';
+  return text(method === 'api_key' ? 'providers.connectedWithKey' : 'providers.noSignIn');
 }
 
-export function providerStatus(provider: EnrichedProvider): ProviderStatus {
+export function providerStatus(provider: EnrichedProvider, inDrawer = false): ProviderStatus {
+  const text = inDrawer ? t : english;
+  const translatedDiagnostic = inDrawer && locale.value !== 'en';
   const auth = provider.authStatus;
-  if (provider.state === 'off') return { tone: 'neutral', text: 'Off' };
-  if (auth?.error && auth.errorKind) return { tone: 'danger', text: auth.error };
-  if (auth?.needsRefresh) return { tone: 'warning', text: 'Sign-in needs a refresh' };
+  if (provider.state === 'off') return { tone: 'neutral', text: text('providers.off') };
+  if (auth?.error && auth.errorKind)
+    return {
+      tone: 'danger',
+      text: translatedDiagnostic ? text('providers.checkFailed') : auth.error,
+    };
+  if (auth?.needsRefresh) return { tone: 'warning', text: text('providers.refreshSignIn') };
   if (
     provider.state === 'needs_sign_in' ||
     (provider.state === 'unreachable' &&
@@ -40,21 +47,29 @@ export function providerStatus(provider: EnrichedProvider): ProviderStatus {
   ) {
     return {
       tone: 'warning',
-      text: provider.authType === 'oauth' ? 'Not signed in' : 'Needs an API key',
+      text: text(provider.authType === 'oauth' ? 'providers.notSignedIn' : 'providers.needsKey'),
     };
   }
   if (provider.state === 'refused') {
-    return { tone: 'danger', text: auth?.error ?? 'Needs an API key' };
+    return {
+      tone: 'danger',
+      text: translatedDiagnostic
+        ? text('providers.refused')
+        : (auth?.error ?? text('providers.needsKey')),
+    };
   }
   if (provider.state === 'unreachable') {
     if (provider.authType === 'none' && !provider.available) {
-      return { tone: 'danger', text: 'Not reachable' };
+      return {
+        tone: 'danger',
+        text: translatedDiagnostic ? text('providers.unreachable') : 'Not reachable',
+      };
     }
-    return { tone: 'danger', text: 'Last connection check failed' };
+    return { tone: 'danger', text: text('providers.checkFailed') };
   }
   return {
     tone: provider.healthStatus === 'healthy' ? 'success' : 'neutral',
-    text: connectedText(provider),
+    text: connectedText(provider, text),
   };
 }
 

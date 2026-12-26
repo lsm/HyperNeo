@@ -1536,6 +1536,9 @@ describe('SessionLifecycle', () => {
 
     it('should still stop the in-memory SDK subprocess via AgentSession.cleanup', async () => {
       const mockAgentSession = {
+        isQueryActiveOrStarting: mock(() => false),
+        snapshotTrackedAgentProcesses: mock(() => []),
+        snapshotNoPidTrackedProcesses: mock(() => []),
         cleanup: mock(async () => {}),
         updateMetadata: mock(() => {}),
       };

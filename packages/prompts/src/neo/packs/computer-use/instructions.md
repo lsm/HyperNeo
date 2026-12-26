@@ -64,6 +64,11 @@ Have the worker check the app before repeating the input.
 An approval with an unknown outcome may have acted before the daemon restarted.
 Have the worker inspect the app before taking another action.
 
+Run todos that need the same window or its dialogs one at a time. In the
+same matter, put the previous todo's ID in the next todo's after list.
+Across matters, wait for the current todo to finish before starting the
+next one. Independent windows can run in parallel.
+
 By default, four workers can share this Mac. HyperNeo Desktop reads
 HYPERNEO_DESKTOP_MAX_WORKERS at startup (1–4, with 1 for a single worker).
 Workers get slots in the order they first call desktop.call. A slot opens

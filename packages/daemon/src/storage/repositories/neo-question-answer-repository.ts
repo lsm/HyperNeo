@@ -23,6 +23,7 @@ type StoredRoute = {
   receipt: string | null;
   acceptedAt: number | null;
   attemptedAt?: number | null;
+  notifyDismissal?: true;
 };
 type AnswerRow = {
   state: 'open' | 'answered' | 'retired';
@@ -77,6 +78,15 @@ export class NeoQuestionAnswerRepository {
         { id: `${questionId}:${todoId}`, todoId, sourceSession, receipt: null, acceptedAt: null },
       ])
     );
+  }
+
+  notifyDismissal(questionId: string) {
+    const routes = JSON.parse(this.rows(questionId)[0]?.routes ?? '[]') as StoredRoute[];
+    if (routes.length)
+      this.write(
+        questionId,
+        JSON.stringify(routes.map((route) => ({ ...route, notifyDismissal: true })))
+      );
   }
 
   list(questionId: string) {
@@ -159,7 +169,7 @@ export class NeoQuestionAnswerRepository {
         state:
           route.acceptedAt !== null
             ? ('accepted' as const)
-            : row.answer !== null
+            : row.answer !== null || route.notifyDismissal
               ? ('pending' as const)
               : ('waiting' as const),
       }))

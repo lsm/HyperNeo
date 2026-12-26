@@ -1,3 +1,4 @@
+import { prepareWorkerOutputs } from '../../work-cleanup/output-ownership.ts';
 import { getProviderRegistry } from '../../providers/registry.ts';
 import { parseThinking } from '@hyperneo/shared/thinking';
 import { getSessionInfo, unarchiveSession } from '@anthropic-ai/claude-agent-sdk';
@@ -40,7 +41,6 @@ import {
 import { gitWorktreeProject } from '../../drivers/worktree-project.ts';
 import { resolveNewSessionModel } from '../../session/new-session-model.ts';
 import { sdkPendingRemoval } from '../../../storage/repositories/sdk-message-transactions.ts';
-import { copilotOwnsSession } from '../../drivers/copilot-find.ts';
 import { createDriverHealthRuntime } from '../../drivers/driver-health-runtime.ts';
 import {
   claudeLoginUsageSource,
@@ -254,17 +254,17 @@ export async function createDriverSession(
   prepared?: { sessionId: string; projectPath: string },
   workerTemplate?: string,
   permissionMode?: SessionConfig['permissionMode'],
-  exclusiveWorkspace?: true
+  exclusiveWorkspace?: true | 'auto'
 ): Promise<string> {
   const gitRoot = inPlace
     ? null
     : (await sessionManager.getWorktreeManager().detectGitSupport(workspacePath)).gitRoot;
   const placement = planWorkPlacement(await checkoutAt(gitRoot));
-  if (
+  const sourceRoot =
     exclusiveWorkspace &&
-    (placement.kind !== 'worktree' ||
-      realpathSync.native(workspacePath) !== realpathSync.native(placement.repo))
-  )
+    placement.kind === 'worktree' &&
+    realpathSync.native(workspacePath) === realpathSync.native(placement.repo);
+  if (exclusiveWorkspace === true && !sourceRoot)
     throw new ExclusiveWorkspaceError('Choose the source repository root for exclusive work.');
   const desktop = workerTemplate === DESKTOP_WORKER_TEMPLATE_KEY;
   if (workerTemplate && !desktop) throw new Error(`Unknown worker template ${workerTemplate}.`);
@@ -286,7 +286,7 @@ export async function createDriverSession(
         ? { sessionId: prepared.sessionId, executionProjectPath: prepared.projectPath }
         : {}),
       worktreeMode: placement.kind === 'worktree' ? 'worktree' : 'direct',
-      ...(exclusiveWorkspace ? { exclusiveWorkspace } : {}),
+      ...(sourceRoot ? { exclusiveWorkspace } : {}),
       toolProfile: desktop ? 'desktop' : 'worker',
       ...(desktop ? { workerTemplate } : {}),
       ...(config || thinkingLevel || templateConfig || permissionMode
@@ -636,10 +636,7 @@ function copilotAdapters(
       async () => listCopilotSessions(await resolveCliPath(PACKAGE_DOWNLOAD_WAIT_MS)),
       Date.now
     ),
-    ownSessions: async () => {
-      const ids = await ownSessions();
-      return { has: (id: string) => ids.has(id) || copilotOwnsSession(directory, id) };
-    },
+    ownSessions,
     projectFolder: gitWorktreeProject,
     ...(existsSync(COPILOT_CLIENT.app.path) ? { link: COPILOT_CLIENT.app.link } : {}),
   });
@@ -1172,11 +1169,17 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
         ),
       retarget: (id, ref) => retargetDeliveryInput(db(), id, ref),
     } satisfies WorkVerbDeps['workInputs'],
-    recordStarted: (
+    recordStarted: async (
       ref: StartedWork,
       directory?: string,
       facts?: Parameters<NonNullable<WorkVerbDeps['recordStarted']>>[2]
-    ) => gatewayFor(db()).call(workStartedSessionWrites, 'recordStarted', ref, directory, facts),
+    ) => {
+      await gatewayFor(db()).call(workStartedSessionWrites, 'recordStarted', ref, directory, facts);
+      if (facts?.todoId && facts.folder && facts.machine === hostname())
+        await prepareWorkerOutputs(facts.folder).catch((error) =>
+          log.warn('Worker outputs unclaimed', error)
+        );
+    },
     recordPrepared: (todoId: string, ref: WorkRef) =>
       todoSessions().write('recordPrepared', todoId, ref),
     freeWorkers: async (adapter: string, todoId?: string, sessionId?: string) =>
@@ -1398,7 +1401,12 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
         return currentAdapters();
       },
     }),
-    createNeoSessionUnarchiveOperation({ ...deps, readBinding }),
+    createNeoSessionUnarchiveOperation({
+      ...deps,
+      readBinding,
+      invalidateArchiveProof: (ref) =>
+        gatewayFor(db()).call(workStartedSessionWrites, 'recordArchived', ref, null),
+    }),
     ...createWorkerOwnershipBackfillOperations(context.deps.db),
     createReadWorkOperation({
       readTurns,

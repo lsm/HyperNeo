@@ -1,66 +1,85 @@
 import { existsSync } from 'node:fs';
-import { opendir, stat } from 'node:fs/promises';
+import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { errorMessage } from '../utils/error-message.ts';
+import type { CopilotDiscovery } from './copilot-discovery.ts';
 import { skipLocatedQuery } from './hyperneo-adapter.ts';
 import { mergePlaceGroups } from './places.ts';
 import type { FindQuery, PlaceGroup, WorkAdapter, WorkSummary } from './types.ts';
 
 type OwnedSummary = WorkSummary & { archived?: boolean };
 
+const workerFile = /^[0-9a-f-]{36}\.json$/;
+
+async function recentWorkers(directory: string, names: string[]) {
+  const ids: { id: string; at: number }[] = [];
+  for (const name of names) {
+    try {
+      ids.push({ id: name.slice(0, -5), at: (await stat(join(directory, name))).mtimeMs });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+  }
+  return ids
+    .sort((a, b) => b.at - a.at)
+    .slice(0, 200)
+    .map((item) => item.id);
+}
+
+async function listWorkers(directory: string) {
+  const workers = new Set<string>();
+  const candidates: string[] = [];
+  try {
+    const entries = await readdir(directory, { withFileTypes: true });
+    for (const [index, entry] of entries.entries()) {
+      if (!entry.isFile() || !workerFile.test(entry.name)) continue;
+      workers.add(entry.name.slice(0, -5));
+      if (index < 4096) candidates.push(entry.name);
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+  return { workers, recent: recentWorkers(directory, candidates) };
+}
+
 export function copilotOwnsSession(directory: string, id: string): boolean {
   return /^[0-9a-f-]{36}$/.test(id) && existsSync(join(directory, `${id}.json`));
 }
 
 export function createCopilotFind(
-  discovery: WorkAdapter,
+  discovery: CopilotDiscovery,
   directory: string,
-  owns: (id: string) => boolean,
   summary: (id: string) => Promise<OwnedSummary | undefined>,
   desktop?: WorkAdapter
 ) {
-  let listing: Promise<string[]> | undefined;
+  let listing: ReturnType<typeof listWorkers> | undefined;
   const list = () =>
-    (listing ??= (async () => {
-      const ids: { id: string; at: number }[] = [];
-      try {
-        const dir = await opendir(directory, { bufferSize: 64 });
-        try {
-          for (let scanned = 0; scanned < 4096; scanned++) {
-            const entry = await dir.read();
-            if (!entry) break;
-            if (entry.isFile() && /^[0-9a-f-]{36}\.json$/.test(entry.name))
-              ids.push({
-                id: entry.name.slice(0, -5),
-                at: (await stat(join(directory, entry.name))).mtimeMs,
-              });
-          }
-        } finally {
-          await dir.close();
-        }
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    (listing ??= listWorkers(directory).then(
+      ({ workers, recent }) => ({
+        workers,
+        recent: recent.finally(() => {
+          listing = undefined;
+        }),
+      }),
+      (error) => {
+        listing = undefined;
+        throw error;
       }
-      return ids
-        .sort((a, b) => b.at - a.at)
-        .slice(0, 200)
-        .map((item) => item.id);
-    })().finally(() => {
-      listing = undefined;
-    }));
-  const loadOwned = async () => {
+    ));
+  const loadOwned = async (recent: Promise<string[]>) => {
     const owned: OwnedSummary[] = [];
-    for (const id of await list()) {
+    for (const id of await recent) {
       const work = await summary(id);
       if (work) owned.push(work);
     }
     return owned;
   };
   const load = async (query: FindQuery) => {
+    const { workers, recent } = await list();
     const [external, owned, app] = await Promise.allSettled([
-      Promise.resolve().then(() => discovery.find(query)),
-      loadOwned(),
+      Promise.resolve().then(() => discovery.find(query, workers)),
+      loadOwned(recent),
       Promise.resolve().then(
         () =>
           desktop?.find({ includeClosed: true, all: true, limit: 0, idPrefix: query.idPrefix }) ??
@@ -75,6 +94,7 @@ export function createCopilotFind(
     return {
       external: external.status === 'fulfilled' ? external.value : [],
       desktop: app.status === 'fulfilled' ? app.value : [],
+      workers,
       owned: owned.value,
       failures,
     };
@@ -84,7 +104,9 @@ export function createCopilotFind(
       loaded.desktop.flatMap((group) => group.work.map((work) => work.ref.id))
     );
     const external = loaded.external.map((group) => {
-      const work = group.work.filter((item) => !desktopIds.has(item.ref.id) && !owns(item.ref.id));
+      const work = group.work.filter(
+        (item) => !desktopIds.has(item.ref.id) && !loaded.workers.has(item.ref.id)
+      );
       return {
         ...group,
         work,
@@ -92,7 +114,7 @@ export function createCopilotFind(
       };
     });
     const desktopWork = loaded.desktop.flatMap((group) =>
-      group.work.filter((item) => !owns(item.ref.id))
+      group.work.filter((item) => !loaded.workers.has(item.ref.id))
     );
     const groups = [...desktopWork, ...loaded.owned].map(({ archived, ...work }) => ({
       place: work.place,

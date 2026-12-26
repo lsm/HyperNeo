@@ -20,6 +20,8 @@ import { folderInUse } from '../../../packages/daemon/src/lib/drivers/work-place
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
+import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
+import type { Result, WorkStarted } from '../../../packages/daemon/src/lib/drivers/types.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 
 const run = resolve(process.argv.at(-1)!);
@@ -378,7 +380,6 @@ try {
   };
   assert.deepEqual(evidence.reclaimedOwner, { resumeRefused: true, branchRemains: false });
 
-  const swept = await startReclaim();
   const neo = `neo:${crypto.randomUUID()}`;
   const now = Date.now();
   const iso = new Date(now).toISOString();
@@ -404,9 +405,42 @@ try {
   const todo = todos.addTodo(
     'exclusive-cleanup-todo',
     ask.id,
-    { title: 'Finished worker', doneWhen: 'Done', instruction: null, named: null, check: null },
+    {
+      title: 'Finished worker',
+      doneWhen: 'Done',
+      instruction: null,
+      named: null,
+      check: {
+        pack: 'coding',
+        kind: 'pr_merged',
+        params: { urls: ['https://github.com/example/fixture/pull/1'] },
+      },
+    },
     now
   );
+  const beforeTodo = observedTurns;
+  const outcome = await invokeOperation(
+    app.sessionManager.getOperationRegistry(),
+    'work.start',
+    {
+      adapter: 'hyperneo',
+      place: { machine: hostname(), folder: reclaimSource, name: 'Synthetic source' },
+      title: 'Todo worker',
+      message: prompt,
+      provider,
+      model,
+      effort: 'high',
+      todoId: todo.id,
+    },
+    { source: 'internal', role: 'neo', sessionId: neo }
+  );
+  assert(outcome.kind === 'completed', JSON.stringify(outcome));
+  const started = outcome.value as Result<WorkStarted>;
+  assert(started.ok, JSON.stringify(started));
+  const swept = { ref: started.value.ref, directory: await checkout(started.value.ref.id) };
+  await ensureFinished(swept.ref.id, beforeTodo);
+  writeFinderMetadata(swept.directory);
+  await (await prepareClaudeWorkEnvironment(swept.directory))();
   new NeoTodoSessionRepository(db).create(todo.id, { verb: 'start', adapter: 'hyperneo' });
   db.prepare('UPDATE neo_todo_sessions SET ref = ? WHERE todo_id = ?').run(
     JSON.stringify(swept.ref),
@@ -452,7 +486,9 @@ try {
       const receipt = await rpc('neo.session.archive', { ref: worker.ref });
       retained.push({ reason, receipt, remains: existsSync(worker.directory) });
       evidence.retained = retained;
-      assert.equal(receipt.value?.worktree?.removed, false, JSON.stringify(retained.at(-1)));
+      if (!receipt.ok) assert.equal(receipt.reason, 'worker_folder_dirty', JSON.stringify(receipt));
+      else assert.equal(receipt.value?.worktree?.removed, false, JSON.stringify(retained.at(-1)));
+      if (reason === 'database') assert(existsSync(join(worker.directory, 'record.db')));
       assert(existsSync(worker.directory));
     } finally {
       if (handle !== undefined) closeSync(handle);

@@ -75,6 +75,24 @@ const merged = (createdAt: number) =>
   ({ url, title: 't', state: 'MERGED', createdAt, mergedAt: 500 }) as NeoWorkPr;
 
 describe('coding turn PRs', () => {
+  test('turn ownership keeps receipts without fetching delivery messages', () => {
+    const { db, send, record } = setup();
+    send('delivery', 'task', 'receipt');
+    record(fact('turn', ['receipt'], [url], 100));
+    const reads: string[] = [];
+    const prepare = db.prepare.bind(db);
+    db.prepare = ((sql: string) => {
+      if (/FROM work_delivery_inputs/i.test(sql)) reads.push(sql);
+      return prepare(sql);
+    }) as typeof db.prepare;
+    const turns = new CodingTurnPrRepository(db);
+    expect(turns.own('task').map(({ id }) => id)).toEqual(['turn']);
+    expect(turns.mentions([url]).todos[codingTurnSessionKey(ref)].keys.receipt).toEqual(['task']);
+    expect(reads.length).toBeGreaterThan(0);
+    expect(reads.join(' ')).not.toMatch(/\bmessage\b|SELECT\s+\*/i);
+    db.close();
+  });
+
   test('finds every turn showing a PR by URL, across sessions, without a scan', () => {
     const { db, record } = setup();
     record(fact('t1', [], [`${url}/files`], 100), fact('t2', [], ['https://x.test/a'], 200));

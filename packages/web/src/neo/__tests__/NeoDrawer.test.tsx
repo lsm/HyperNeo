@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NeoDrawer } from '../NeoDrawer.tsx';
 import { palette, setPalette, setTheme, themeSetting, resolveTheme } from '../../lib/theme.ts';
-import { applyLanguage, locale } from '../../lib/i18n/index.ts';
+import { applyLanguage, locale, t } from '../../lib/i18n/index.ts';
 
 const { invoke, hub, getKeyConnection, listProviders, listProviderAuthStatus, deleteProvider } =
   vi.hoisted(() => ({
@@ -21,9 +21,19 @@ vi.mock('../../lib/connection-manager.ts', () => ({
 }));
 vi.mock('../../lib/operations.ts', () => ({ invokeOperation: invoke }));
 vi.mock('../../components/DesktopControl.tsx', () => ({ DesktopControl: () => null }));
+const { loginProvider, createProvider, submitProviderCallback } = vi.hoisted(() => ({
+  loginProvider: vi.fn(),
+  createProvider: vi.fn(),
+  submitProviderCallback: vi.fn(),
+}));
+const updateProvider = vi.hoisted(() => vi.fn());
 const updateGlobalSettings = vi.hoisted(() => vi.fn());
 vi.mock('../../lib/api-helpers.ts', () => ({
   updateGlobalSettings,
+  updateProvider,
+  loginProvider,
+  createProvider,
+  submitProviderCallback,
   listProviders,
   listProviderAuthStatus,
   deleteProvider,
@@ -384,8 +394,8 @@ describe('NeoDrawer provider settings', () => {
   const open = async () => {
     invoke.mockResolvedValue({ ok: true, pending: [] });
     const view = drawer();
-    fireEvent.click(await screen.findByText('AI providers'));
-    await screen.findByText('Add a provider');
+    fireEvent.click(await screen.findByText(t('providers.title')));
+    await screen.findByText(t('providers.more'));
     return view;
   };
   const submit = () => {
@@ -421,10 +431,134 @@ describe('NeoDrawer provider settings', () => {
     fireEvent.click(screen.getByLabelText('Back'));
     expect(screen.getByText('Add one')).toBeTruthy();
   });
+  it('lets Claude finish with a pasted code and retry a refusal', async () => {
+    loginProvider.mockResolvedValue({ success: true, authUrl: 'https://example.com' });
+    submitProviderCallback
+      .mockResolvedValueOnce({ success: false, error: 'Expired code' })
+      .mockResolvedValueOnce({ success: true });
+    await open();
+    fireEvent.click(screen.getByText('Claude'));
+    fireEvent.click(screen.getByText('Sign in with Claude'));
+    const input = await screen.findByLabelText('Code from the page');
+    expect(loginProvider).toHaveBeenCalledExactlyOnceWith('anthropic');
+    fireEvent.input(input, { target: { value: ' first ' } });
+    fireEvent.click(screen.getByText('Finish'));
+    expect((await screen.findByRole('alert')).textContent).toBe('Expired code');
+    fireEvent.input(input, { target: { value: ' second ' } });
+    fireEvent.click(screen.getByText('Finish'));
+    await screen.findByText('Add a provider');
+    expect(submitProviderCallback.mock.calls).toEqual([
+      ['anthropic', 'first'],
+      ['anthropic', 'second'],
+    ]);
+    expect(createProvider).not.toHaveBeenCalled();
+  });
+  it('keeps the GitHub device code across provider creation and reuses the record', async () => {
+    const copilot = {
+      providerId: 'anthropic-copilot',
+      displayName: 'GitHub Copilot',
+      authType: 'oauth',
+      kind: 'built_in',
+      isEnabled: true,
+    };
+    loginProvider.mockResolvedValue({
+      success: true,
+      userCode: 'ABCD-EFGH',
+      verificationUri: 'https://example.com/device',
+    });
+    createProvider.mockResolvedValue({ success: true });
+    await open();
+    fireEvent.click(screen.getByText('GitHub Copilot'));
+    fireEvent.click(screen.getByText('Sign in with GitHub'));
+    await screen.findByText('ABCD-EFGH');
+    listProviders.mockResolvedValue({
+      providers: [{ ...copilot, id: 'record', state: 'needs_sign_in' }],
+    });
+    await act(async () => {
+      await hub.onEvent.mock.calls[0][1]();
+    });
+    expect(screen.getByText('Copy code and open page')).toBeTruthy();
+    fireEvent.click(screen.getByText('Cancel'));
+    fireEvent.click(screen.getByText('Sign in with GitHub'));
+    await screen.findByText('ABCD-EFGH');
+    expect(loginProvider).toHaveBeenCalledWith(copilot.providerId);
+    expect(createProvider).toHaveBeenCalledExactlyOnceWith(copilot);
+  });
+  it.each([
+    ['anthropic-copilot', 'GitHub Copilot', 'GitHub'],
+    ['anthropic-codex', 'ChatGPT', 'ChatGPT'],
+  ])(
+    'enables an existing disabled %s only after successful sign-in',
+    async (providerId, displayName, label) => {
+      getKeyConnection.mockReturnValue({ hub, signal: new AbortController().signal, local: true });
+      listProviders.mockResolvedValue({
+        providers: [
+          {
+            id: 'existing',
+            providerId,
+            displayName,
+            authType: 'oauth',
+            state: 'off',
+            isEnabled: false,
+          },
+        ],
+      });
+      loginProvider.mockResolvedValue({ success: true, authUrl: 'https://example.com' });
+      updateProvider.mockResolvedValue({ success: true });
+      await open();
+      fireEvent.click(screen.getByText(displayName));
+      expect(screen.getByText('Off')).toBeTruthy();
+      fireEvent.click(screen.getByText(`Sign in with ${label}`));
+      await screen.findByText('Cancel');
+      expect(updateProvider).not.toHaveBeenCalled();
+      listProviderAuthStatus.mockResolvedValue({
+        providers: [{ id: providerId, signIn: 'done', isAuthenticated: true }],
+      });
+      await screen.findByText('Add a provider', {}, { timeout: 5000 });
+      expect(updateProvider).toHaveBeenCalledExactlyOnceWith('existing', { isEnabled: true });
+      expect(createProvider).not.toHaveBeenCalled();
+    }
+  );
+  it('shows a localized retry message when GitHub sign-in fails', async () => {
+    locale.value = 'zh-Hans';
+    loginProvider.mockResolvedValue({ success: true, authUrl: 'https://example.com' });
+    createProvider.mockResolvedValue({ success: true });
+    await open();
+    fireEvent.click(screen.getByText('GitHub Copilot'));
+    fireEvent.click(screen.getByText(t('providers.signInWith', { name: 'GitHub' })));
+    await screen.findByText(t('providers.oauth.cancel'));
+    listProviderAuthStatus.mockResolvedValue({
+      providers: [{ id: 'anthropic-copilot', signIn: 'failed' }],
+    });
+    const alert = await screen.findByRole('alert', {}, { timeout: 5000 });
+    expect(alert.textContent).toContain('GitHub Copilot');
+    expect(alert.textContent).toContain(t('live.tryAgain'));
+    expect(alert.textContent).not.toContain('sign-in did not finish');
+    expect(screen.getByText(t('providers.signInWith', { name: 'GitHub' }))).toBeTruthy();
+  });
+  it('directs remote ChatGPT users to the daemon computer', async () => {
+    await open();
+    expect(screen.getByRole('button', { name: /ChatGPT.*computer running HyperNeo/ })).toBeTruthy();
+    fireEvent.click(screen.getByText('ChatGPT'));
+    expect(screen.getByText(/computer running HyperNeo/)).toBeTruthy();
+    expect(screen.queryByText('Sign in with ChatGPT')).toBeNull();
+    expect(loginProvider).not.toHaveBeenCalled();
+  });
+  it('opens ChatGPT sign-in locally without a callback field', async () => {
+    getKeyConnection.mockReturnValue({ hub, signal: new AbortController().signal, local: true });
+    loginProvider.mockResolvedValue({ success: true, authUrl: 'https://example.com' });
+    createProvider.mockResolvedValue({ success: true });
+    await open();
+    fireEvent.click(screen.getByText('ChatGPT'));
+    fireEvent.click(screen.getByText('Sign in with ChatGPT'));
+    await screen.findByText('Open sign-in page');
+    expect(loginProvider).toHaveBeenCalledExactlyOnceWith('anthropic-codex');
+    expect(screen.queryByLabelText('Code from the page')).toBeNull();
+  });
   it('checks a typed key once and leaves a refusal editable', async () => {
     await open();
     fireEvent.click(screen.getByText('Claude'));
-    expect(screen.queryByText('Sign in with Claude')).toBeNull();
+    expect(screen.getByText('Sign in with Claude')).toBeTruthy();
     hub.request.mockResolvedValue({ success: false, keyCheck: 'refused' });
     submit();
     expect((await screen.findByRole('alert')).textContent).toContain('refused');
