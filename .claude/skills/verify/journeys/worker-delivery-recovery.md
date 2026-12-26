@@ -15,7 +15,8 @@ done
   shutdown completes.
 - `startup-delivery` makes the SDK stay silent through its startup deadline.
   Five worker messages are accepted and no turn runs. Each public receipt
-  reports failed with the SDK startup timeout.
+  reports failed with the SDK startup timeout, and all five messages have
+  failed delivery in the session transcript.
 
 Require exit zero for both runs. Keep `workflow-session-open.json`,
 `proof.log` and `run-status.json`. On the affected base the reset receipt

@@ -3,9 +3,16 @@ import type { Database } from '../../storage/database.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { MessageDeliveryTerminalTurnError, withSessionLock } from './message-delivery.ts';
 import { sleep } from '../utils/sleep.ts';
+import { isSdkStartupTimeout } from './sdk-start-terminal.ts';
 
 type Episode = NonNullable<Session['metadata']['queryFailureEpisode']>;
-export class QueryFailureCapError extends MessageDeliveryTerminalTurnError {}
+export class QueryFailureCapError extends MessageDeliveryTerminalTurnError {
+  constructor(episode: Episode) {
+    super(
+      `Query stopped after ${episode.failures} failures: ${episode.error}. Send a message to recover.`
+    );
+  }
+}
 export const QUERY_FAILURE_COOLDOWN_MS = 5 * 60_000;
 const empty = (id: string = crypto.randomUUID()): Episode => ({
   id,
@@ -59,17 +66,24 @@ export class QueryFailureGovernor {
     });
   }
 
-  latchedUntil() {
+  private activeFailure() {
     const episode = this.read();
-    return episode?.failed && episode.retryAt > Date.now() ? episode.retryAt : null;
+    return episode?.failed && episode.retryAt > Date.now() ? episode : null;
+  }
+
+  latchedUntil() {
+    return this.activeFailure()?.retryAt ?? null;
+  }
+
+  deliveryRetryAt() {
+    const episode = this.activeFailure();
+    if (episode && isSdkStartupTimeout(episode.error)) throw new QueryFailureCapError(episode);
+    return episode?.retryAt ?? null;
   }
 
   assertOpen() {
-    const episode = this.read();
-    if (episode?.failed && episode.retryAt > Date.now())
-      throw new QueryFailureCapError(
-        `Query stopped after ${episode.failures} failures: ${episode.error}. Send a message to recover.`
-      );
+    const episode = this.activeFailure();
+    if (episode) throw new QueryFailureCapError(episode);
   }
 
   async admit(live: () => boolean) {

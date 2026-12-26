@@ -73,6 +73,7 @@ import { restartReservation } from '../system/restart-reservation.ts';
 import { neoCoordinatorBinding } from '../neo/session-policy.ts';
 import type { SDKMessageHandler } from './sdk-message-handler.ts';
 import { getSdkStartupGate, type SdkStartupPermit } from './sdk-startup-gate.ts';
+import { isSdkStartupTimeout } from './sdk-start-terminal.ts';
 import {
   DEFAULT_SDK_STARTUP_NUDGE_THRESHOLD_MS,
   getSdkStartInactivityBackstopMs,
@@ -521,6 +522,10 @@ export class QueryRunner {
 
   failureLatchedUntil() {
     return this.failures.latchedUntil();
+  }
+
+  deliveryFailureRetryAt() {
+    return this.failures.deliveryRetryAt();
   }
 
   private notifyToolInventory(): void {
@@ -1714,7 +1719,7 @@ export class QueryRunner {
       }
       const isQueryInterrupted =
         cancelled || this.ctx.queryAbortController?.signal.aborted === true;
-      const isStartupTimeout = errorMessage.includes('SDK startup timeout');
+      const isStartupTimeout = isSdkStartupTimeout(errorMessage);
       const isConversationNotFound = errorMessage.includes('No conversation found');
 
       const maxProviderRetries = getMaxProviderRetries();
@@ -1777,9 +1782,7 @@ export class QueryRunner {
             : session.metadata.queryFailureEpisode;
       }
       if (episode?.failed) {
-        const terminal = new QueryFailureCapError(
-          `Query stopped after ${episode.failures} failures: ${episode.error}. Send a message to recover.`
-        );
+        const terminal = new QueryFailureCapError(episode);
         messageQueue.clear(terminal);
         await errorManager.handleError(
           session.id,

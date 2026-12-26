@@ -135,7 +135,17 @@ try {
     const receipts = evidence.receipts as Awaited<ReturnType<typeof receipt>>[];
     assert.equal(receipts.filter(({ status }) => status === 'failed').length, 5, JSON.stringify(receipts));
     assert(receipts.every(({ reason }) => reason?.includes('SDK startup timeout')), JSON.stringify(receipts));
+    assert.equal(silentStarts, 3);
     assert.equal(turns.length, 0);
+    const { sdkMessages } = await hub.request<{
+      sdkMessages: { type: string; uuid: string; deliveryStatus?: string }[];
+    }>('message.sdkMessages', { sessionId });
+    const failedRows = sdkMessages.filter(
+      ({ type, uuid, deliveryStatus }) =>
+        type === 'user' && ids.includes(uuid) && deliveryStatus === 'failed'
+    );
+    evidence.failedTranscriptRows = failedRows.length;
+    assert.equal(failedRows.length, 5);
   };
 
   const verifyWorkflowSession = async () => {

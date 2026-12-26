@@ -3546,7 +3546,9 @@ export class AgentSession
           }
 
           const latchedUntil =
-            this.queryRunner instanceof QueryRunner ? this.queryRunner.failureLatchedUntil() : null;
+            this.queryRunner instanceof QueryRunner
+              ? this.queryRunner.deliveryFailureRetryAt()
+              : null;
           if (latchedUntil !== null) {
             return { outcome: 'blocked', retryAt: latchedUntil, reason: 'query_failure_cooldown' };
           }
