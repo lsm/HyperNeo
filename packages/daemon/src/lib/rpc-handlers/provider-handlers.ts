@@ -48,6 +48,7 @@ function resolveProviderState(
   probeFailed: boolean
 ): ProviderState {
   if (!record.isEnabled) return 'off';
+  if (record.needsLoginAt != null) return 'needs_sign_in';
   const kind = failureKind ?? auth?.errorKind;
   const method = auth?.method ?? record.authType;
   if (kind === 'credential') return method === 'oauth' ? 'needs_sign_in' : 'refused';

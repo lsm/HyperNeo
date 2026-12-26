@@ -113,6 +113,11 @@ export class OpenRouterProvider extends ApiKeyProvider implements Provider {
   private modelCache: ModelInfo[] | null = null;
   private lastAuthError: string | undefined;
 
+  protected override credentialsChanged(): void {
+    super.credentialsChanged();
+    this.lastAuthError = undefined;
+  }
+
   clearModelCache(): void {
     this.modelCache = null;
   }
@@ -262,10 +267,12 @@ export class OpenRouterProvider extends ApiKeyProvider implements Provider {
       method: 'api_key',
       credentialVersion: this.credentialsVersion,
       error: this.lastAuthError,
+      errorKind: this.lastAuthError ? 'credential' : undefined,
     };
   }
 
   private async fetchModels(): Promise<ModelInfo[]> {
+    const credentialsVersion = this.credentialsVersion;
     const response = await this.fetchImpl(OpenRouterProvider.MODELS_URL, {
       headers: {
         Authorization: `Bearer ${this.getApiKey()}`,
@@ -273,6 +280,9 @@ export class OpenRouterProvider extends ApiKeyProvider implements Provider {
     });
 
     if (response.status === 401 || response.status === 403) {
+      if (credentialsVersion !== this.credentialsVersion) {
+        throw new Error('OpenRouter credentials changed during model discovery');
+      }
       this.lastAuthError =
         'OPENROUTER_API_KEY was rejected by OpenRouter. Check the key value and account credits.';
       throw new OpenRouterModelAuthError(this.lastAuthError);

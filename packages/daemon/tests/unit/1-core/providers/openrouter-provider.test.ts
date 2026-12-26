@@ -403,7 +403,7 @@ describe('OpenRouterProvider', () => {
     expect((provider as unknown as Record<string, unknown>)['modelCache']).toBeNull();
   });
 
-  it.each([200, 502])(
+  it.each([200, 403, 502])(
     'fails a model load that crosses a credential change (HTTP %i)',
     async (status) => {
       process.env.OPENROUTER_API_KEY = 'sk-or-test';
@@ -422,8 +422,9 @@ describe('OpenRouterProvider', () => {
       release();
 
       await expect(load).rejects.toThrow(
-        status === 200 ? 'credentials changed during model discovery' : 'returned HTTP 502'
+        status === 502 ? 'returned HTTP 502' : 'credentials changed during model discovery'
       );
+      expect((await provider.getAuthStatus()).errorKind).toBeUndefined();
       expect((provider as unknown as Record<string, unknown>)['modelCache']).toBeNull();
     }
   );
