@@ -112,7 +112,7 @@ export abstract class ApiKeyProvider {
     );
   }
 
-  isAvailable(): boolean {
+  isAvailable(): boolean | Promise<boolean> {
     return !!this.getApiKey();
   }
 

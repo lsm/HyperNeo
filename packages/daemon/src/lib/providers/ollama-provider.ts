@@ -16,6 +16,7 @@ import {
 } from './ollama-bridge-server.js';
 import { DEFAULT_PROBE_TIMEOUT_MS } from './shared/credential-probe.js';
 import { PROVIDER_REQUEST_TIMEOUT_MS } from './shared/request-timeout.ts';
+import { ApiKeyProvider } from './shared/api-key-provider.ts';
 
 type OllamaProviderKind = 'local' | 'cloud';
 
@@ -65,7 +66,7 @@ function familyFromModel(modelId: string, family?: string): string {
   return 'ollama';
 }
 
-export class OllamaProvider implements Provider {
+export class OllamaProvider extends ApiKeyProvider implements Provider {
   readonly id: 'ollama' | 'ollama-cloud';
   readonly displayName: string;
   readonly capabilities: ProviderCapabilities = {
@@ -82,21 +83,16 @@ export class OllamaProvider implements Provider {
   static readonly DEFAULT_LOCAL_MODEL = 'llama3.2';
   static readonly DEFAULT_CLOUD_MODEL = 'gpt-oss:120b-cloud';
 
-  private readonly env: NodeJS.ProcessEnv;
-  private readonly fetchImpl: typeof fetch;
+  protected readonly missingKeyMessage = 'Set OLLAMA_CLOUD_API_KEY to enable Ollama Cloud.';
   private readonly kind: OllamaProviderKind;
-  private modelCache: ModelInfo[] | null = null;
-  private modelCacheAt = 0;
   private lastAuthError: string | undefined;
-  private credentials: ProviderCredentials | null = null;
   private bridgeServers = new Map<string, OllamaBridgeServer>();
   private bridgePromises = new Map<string, Promise<void>>();
   private shutdownStarted = false;
 
   constructor(options: OllamaProviderOptions) {
+    super(options.env, options.fetchImpl);
     this.kind = options.kind;
-    this.env = options.env ?? process.env;
-    this.fetchImpl = options.fetchImpl ?? fetch;
     this.id = options.kind === 'cloud' ? 'ollama-cloud' : 'ollama';
     this.displayName = options.kind === 'cloud' ? 'Ollama Cloud' : 'Ollama (Local)';
   }
@@ -108,10 +104,6 @@ export class OllamaProvider implements Provider {
     if (this.getApiKey() !== previousApiKey) {
       this.lastAuthError = undefined;
     }
-  }
-
-  getCredentials(): ProviderCredentials | null {
-    return this.credentials;
   }
 
   async isAvailable(): Promise<boolean> {
@@ -132,11 +124,9 @@ export class OllamaProvider implements Provider {
     }
   }
 
-  getApiKey(): string | undefined {
+  protected envApiKey(): string | undefined {
     const apiKey = this.kind === 'cloud' ? this.env.OLLAMA_CLOUD_API_KEY : this.env.OLLAMA_API_KEY;
-    return (
-      apiKey?.trim() || (this.credentials?.type === 'api_key' ? this.credentials.apiKey : undefined)
-    );
+    return apiKey?.trim();
   }
 
   getBaseUrl(): string {
@@ -144,15 +134,11 @@ export class OllamaProvider implements Provider {
     return normalizeBaseUrl(this.kind === 'cloud' ? ollamaCloudBaseUrl : ollamaBaseUrl);
   }
 
-  clearModelCache(): void {
-    this.modelCache = null;
-    this.modelCacheAt = 0;
-  }
-
   async getModels(): Promise<ModelInfo[]> {
     if (this.kind === 'cloud' && !this.getApiKey()) return [];
     void this.ensureBridgeStarted('default').catch(() => {});
-    if (this.modelCache && Date.now() - this.modelCacheAt < 5 * 60_000) return this.modelCache;
+    const cached = this.discoveryCache.get('');
+    if (cached) return cached;
     try {
       return await this.fetchModels();
     } catch (error) {
@@ -181,14 +167,9 @@ export class OllamaProvider implements Provider {
 
   async listRemoteModels(options?: ListRemoteModelsOptions): Promise<ModelInfo[]> {
     if (this.kind === 'cloud' && !this.getApiKey()) return [];
-    if (
-      !options?.force &&
-      options?.baseUrl === undefined &&
-      this.modelCache &&
-      Date.now() - this.modelCacheAt < 5 * 60_000
-    ) {
-      return this.modelCache;
-    }
+    const useCache = !options?.force && options?.baseUrl === undefined;
+    const cached = useCache ? this.discoveryCache.get('') : null;
+    if (cached) return cached;
     return this.fetchModels(options?.baseUrl, options?.baseUrl === undefined);
   }
 
@@ -310,8 +291,7 @@ export class OllamaProvider implements Provider {
       .filter((model): model is ModelInfo => model !== null);
     const result = models.length > 0 || keepEmptyResult ? models : this.fallbackModels();
     if (updateCache) {
-      this.modelCache = result;
-      this.modelCacheAt = Date.now();
+      this.discoveryCache.set('', result);
       this.lastAuthError = undefined;
     }
     return result;
