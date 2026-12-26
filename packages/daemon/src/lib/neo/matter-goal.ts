@@ -15,3 +15,6 @@ export const NEO_GOAL_UNUSED =
 
 export const NEO_GOAL_TAKEN =
   'goal_taken: another call opened this matter first without this goal; nothing was written. Set or change it with neo.matter.doneWhen.';
+
+export const NEO_GOAL_SETTLED =
+  'ask_settled: this matter closed before its goal could be saved; nothing was written.';

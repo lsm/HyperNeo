@@ -57,6 +57,10 @@ function setup() {
   } as NeoTodoControls;
   let advance = async () => {};
   let meanwhile = async () => {};
+  let atCardWrite = () => {};
+  const settleAtCardWrite = () => {
+    atCardWrite = () => db.exec("UPDATE neo_matters SET status = 'done'");
+  };
   const beforeCardWrite = (run: () => Promise<unknown>) => {
     meanwhile = async () => {
       await run();
@@ -100,7 +104,13 @@ function setup() {
       },
       undefined,
       undefined,
-      reads
+      reads,
+      undefined,
+      undefined,
+      () => {
+        atCardWrite();
+        return undefined;
+      }
     ),
   ];
   const call = async (name: string, input: Record<string, unknown>) => {
@@ -136,7 +146,19 @@ function setup() {
   const goals = () => store.listOpenMatters().map((matter) => matter.doneWhen ?? null);
   const accept = (questionId: string) =>
     store.answerQuestion(store.getQuestion(questionId)!, 'yes', 'button', 2);
-  return { db, store, human, add, ask, propose, goals, accept, failAdvance, beforeCardWrite };
+  return {
+    db,
+    store,
+    human,
+    add,
+    ask,
+    propose,
+    goals,
+    accept,
+    failAdvance,
+    beforeCardWrite,
+    settleAtCardWrite,
+  };
 }
 
 describe('the goal of a new matter', () => {
@@ -212,6 +234,15 @@ describe('the goal of a new matter', () => {
     const asked = await f.ask({ input, goal: 'Other' });
     expect(asked.reason).toStartWith('goal_taken:');
     expect(f.goals()).toEqual([goal]);
+    f.db.close();
+  });
+
+  test('a question on a matter settled meanwhile opens no card', async () => {
+    const f = setup();
+    f.settleAtCardWrite();
+    const asked = await f.ask({ input: f.human('Launch it'), goal });
+    expect(asked.reason).toStartWith('ask_settled:');
+    expect(f.db.prepare('SELECT count(*) AS n FROM neo_questions').get()).toEqual({ n: 0 });
     f.db.close();
   });
 

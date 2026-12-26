@@ -104,7 +104,7 @@ import {
   type NeoTodoPlacementWrite,
   placeNeoTodo,
 } from './neo-todo-placement.ts';
-import { NEO_GOAL_TAKEN } from '../../lib/neo/matter-goal.ts';
+import { NEO_GOAL_SETTLED, NEO_GOAL_TAKEN } from '../../lib/neo/matter-goal.ts';
 import { NeoTodoSessionRepository, neoWorkerKey } from './neo-todo-session-repository.ts';
 import { breakdownId, needsPlanBreakdown, restartBreakdown } from '../../lib/neo/plan-breakdown.ts';
 import { neoLeftoversMessage, type NeoWorkerFolder } from '../../lib/neo/todo-completion.ts';
@@ -884,9 +884,11 @@ export class NeoMatterRepository {
   }
 
   matterGoalRefusal(matterId: string, goal: string): string | null {
+    const matter = this.getMatter(matterId);
+    if (matter?.status !== 'open') return NEO_GOAL_SETTLED;
     const started =
       this.listTodos(matterId).length > 0 || this.listQuestionsForMatters([matterId]).length > 0;
-    return started && this.getMatter(matterId)?.doneWhen !== goal ? NEO_GOAL_TAKEN : null;
+    return started && matter.doneWhen !== goal ? NEO_GOAL_TAKEN : null;
   }
 
   async editMatter(
