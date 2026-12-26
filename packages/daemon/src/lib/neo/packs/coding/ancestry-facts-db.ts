@@ -1,18 +1,8 @@
 import { defineRepositoryOp } from '../../../../storage/db-gateway/db-op.ts';
-import type { Database } from '../../../../storage/sqlite-compat.ts';
+import { factCommands } from './fact-reader.ts';
 import { CodingAncestryFactsRepository } from './ancestry-facts.ts';
 
-class CodingAncestryCommands {
-  constructor(private readonly db: Database) {}
-
-  read(...args: Parameters<CodingAncestryFactsRepository['read']>) {
-    return new CodingAncestryFactsRepository(this.db).read(...args);
-  }
-
-  observe(...args: Parameters<CodingAncestryFactsRepository['observe']>) {
-    return new CodingAncestryFactsRepository(this.db).observe(...args);
-  }
-}
+const CodingAncestryCommands = factCommands(() => CodingAncestryFactsRepository);
 
 export const codingAncestryReads = defineRepositoryOp(
   'coding.ancestry.snapshot',
