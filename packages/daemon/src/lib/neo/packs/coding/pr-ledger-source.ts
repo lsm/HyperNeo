@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import superpipe, { type PipelineAPI } from 'superpipe';
 import { Node } from './pr-ledger.ts';
 import { Logger } from '../../../logger.ts';
 import {
@@ -68,25 +67,19 @@ const Hydration = z.object({
 type CachedFact = { updated: string; at: number; value: z.infer<typeof Node> };
 const IDLE_MS = 30 * 60_000;
 const HEAD_REFRESH_MS = 5 * 60_000;
-const selectHeads = (superpipe({})('coding-ledger-hydration') as PipelineAPI)
-  .input(['pulls', 'cached', 'now'])
-  .pipe(
-    (pulls: z.infer<typeof Pull>[], cached: Map<string, CachedFact>, now: number) =>
-      pulls.filter((pr) => {
-        const hit = cached.get(`${pr.number}:${pr.head.sha}`);
-        const ci = hit?.value.commits.nodes[0]?.commit.statusCheckRollup?.state;
-        return (
-          !hit ||
-          hit.updated !== pr.updated_at ||
-          now - hit.at >= HEAD_REFRESH_MS ||
-          hit.value.mergeable === 'UNKNOWN' ||
-          (ci !== undefined && ci !== 'SUCCESS' && ci !== null)
-        );
-      }),
-    ['pulls', 'cached', 'now'],
-    'selected'
-  )
-  .end('selected');
+function selectHeads(pulls: z.infer<typeof Pull>[], cached: Map<string, CachedFact>, now: number) {
+  return pulls.filter((pr) => {
+    const hit = cached.get(`${pr.number}:${pr.head.sha}`);
+    const ci = hit?.value.commits.nodes[0]?.commit.statusCheckRollup?.state;
+    return (
+      !hit ||
+      hit.updated !== pr.updated_at ||
+      now - hit.at >= HEAD_REFRESH_MS ||
+      hit.value.mergeable === 'UNKNOWN' ||
+      (ci !== undefined && ci !== 'SUCCESS' && ci !== null)
+    );
+  });
+}
 export function createCodingLedgerReader(run: LedgerQuotaRun = runCodingGh): CodingLedgerRead {
   const repos = new Map<
     string,
