@@ -107,13 +107,11 @@ class NeoPlanCheckWorker {
     this.db
       .prepare(`UPDATE neo_todos SET remaining_json = CASE
           WHEN ?1 IS NULL THEN json_remove(remaining_json, '$.asked')
-          WHEN json_extract(remaining_json, '$.asked.at') = json_extract(?1, '$.at')
+          WHEN json_extract(remaining_json, '$.asked.id') = json_extract(?1, '$.id')
             THEN json_set(remaining_json, '$.asked', json(?1))
           ELSE json_set(json_remove(COALESCE(remaining_json, '{}'), '$.bare', '$.report.items'),
             '$.asked', json(?1)) END
-        WHERE id = ?2 AND json_extract(COALESCE(remaining_json, '{}'), '$.legacy') IS NULL
-          AND COALESCE(json_extract(remaining_json, '$.asked.at'), 0)
-            <= COALESCE(json_extract(?1, '$.at'), 9e15)`)
+        WHERE id = ?2 AND json_extract(COALESCE(remaining_json, '{}'), '$.legacy') IS NULL`)
       .run(asked ? JSON.stringify(asked) : null, todoId);
   }
 

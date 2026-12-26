@@ -9,7 +9,15 @@ export type NeoRemainingReport = { at: number; session: string; items: string[];
 export type NeoRemaining =
   | { legacy: true }
   | {
-      asked?: { at: number; key: string; input: string | null; doer: string; again?: true };
+      asked?: {
+        at: number;
+        key: string;
+        input: string | null;
+        doer: string;
+        again?: true;
+        id?: string;
+        pending?: true;
+      };
       report?: Omit<NeoRemainingReport, 'items'> & { items?: string[] };
       bare?: number;
     };
@@ -63,32 +71,30 @@ export function neoDoneByDoer(facts: {
   if (accepted) return done;
   const current = { key: neoRemainingKey(todo), doer: neoWorkerKey(doer)! };
   const byCommand = repliesByCommand(doer.adapter);
-  const question = () =>
-    `${
+  const ask = (again?: true) => ({
+    kind: 'ask' as const,
+    asked: { ...current, ...(again && { again }) },
+    message: `${again ? 'Your done reply had no remaining field, so it did not answer.' : 'Your check passed.'} ${
       byCommand
         ? `Reply with hyperneo send <Neo id> --remaining '${JSON.stringify({ todoId: todo.id, items: [] })}' "<text>", taking <Neo id> and any --from from your reply command below. Write any apostrophe in items as \\u0027, so it does not end the quotes. In items, list`
         : `Reply with the report tool, kind done and remaining: items. Without that tool, use message.send, kind done and remaining {todoId: ${JSON.stringify(todo.id)}, items}. In items, list`
-    } what in your instruction is still not done, or [] if all of it is. In ${byCommand ? '<text>' : 'text'}, write the result for whoever does the next step, who sees nothing else of your work: what you did, what came of it with exact numbers, and the state now. Your instruction:\n\n${todo.instruction ?? ''}`;
-  if (!asked || asked.key !== current.key || asked.doer !== current.doer)
-    return { kind: 'ask', asked: current, message: `Your check passed. ${question()}` };
+    } what in your instruction is still not done, or [] if all of it is. In ${byCommand ? '<text>' : 'text'}, write the result for whoever does the next step, who sees nothing else of your work: what you did, what came of it with exact numbers, and the state now. Your instruction:\n\n${todo.instruction ?? ''}`,
+  });
+  if (!asked || asked.key !== current.key || asked.doer !== current.doer) return ask();
   if (input?.failure)
     return {
       kind: 'unsent',
       reason: `remaining_unsent: the question to its doer was not delivered (${input.failure}).`,
     };
   if (!report?.items || report.at < asked.at) {
-    if (bare < asked.at) return { kind: 'wait' };
+    if (bare < asked.at) return asked.pending ? ask(asked.again) : { kind: 'wait' };
     if (asked.again)
       return {
         kind: 'unanswered',
         reason:
           'remaining_unanswered: its doer twice replied done without saying what remains. Ask it again, or close the todo with a reason.',
       };
-    return {
-      kind: 'ask',
-      asked: { ...current, again: true },
-      message: `Your done reply had no remaining field, so it did not answer. ${question()}`,
-    };
+    return ask(true);
   }
   if (!report.items.length) return done;
   return {

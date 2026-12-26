@@ -105,6 +105,8 @@ describe('neoDoneByDoer', () => {
 
   test('a done reply without remaining is asked about once, then left unanswered', () => {
     expect(decide({ asked, bare: 5 })).toBe('wait');
+    expect(decide({ asked: { ...asked, pending: true } })).toBe('ask');
+    expect(decide({ asked: { ...asked, pending: true }, bare: 20 })).toBe('ask');
     expect(decide({ asked, bare: asked.at })).toBe('ask');
     expect(decide({ asked, report: { at: asked.at, session: 'worker', items: [] } })).toBe('done');
     expect(decide({ asked, report: { at: 20, session: 'worker' } })).toBe('wait');
