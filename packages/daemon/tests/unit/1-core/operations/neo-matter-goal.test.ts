@@ -10,6 +10,7 @@ import {
   createNeoTodoOperations,
   type NeoTodoControls,
 } from '../../../../src/lib/neo/todo-operations.ts';
+import { createNeoQuestionOperations } from '../../../../src/lib/neo/question-operations.ts';
 import type { NeoInputReads } from '../../../../src/lib/neo/input-matter.ts';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { createTodoCheckPacks } from '../../helpers/todo-check-packs.ts';
@@ -52,8 +53,15 @@ function setup() {
   };
   const controls = {
     resolveTarget: async (ref) => ({ value: ref }),
-    advance: async () => {},
+    advance: () => advance(),
+    identity: async () => undefined,
   } as NeoTodoControls;
+  let advance = async () => {};
+  const failAdvance = () => {
+    advance = async () => {
+      throw new Error('worker start failed');
+    };
+  };
   const ops = [
     ...createNeoTodoOperations(
       store,
@@ -74,6 +82,17 @@ function setup() {
       () => [],
       undefined,
       { gateway: gatewayFor(db), changed: () => {} }
+    ),
+    ...createNeoQuestionOperations(
+      store,
+      async () => {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      reads
     ),
   ];
   const call = async (name: string, input: Record<string, unknown>) => {
@@ -97,10 +116,19 @@ function setup() {
       sourcePlan: null,
       ...input,
     });
+  const ask = (input: Record<string, unknown>) =>
+    call('neo.question.ask', {
+      kind: 'choice',
+      text: 'Which page?',
+      options: ['Landing', 'Docs'],
+      retireWhen: { pack: 'core', kind: 'human_confirmed', params: { questionId: 'q' } },
+      sourcePlan: null,
+      ...input,
+    });
   const goals = () => store.listOpenMatters().map((matter) => matter.doneWhen ?? null);
   const accept = (questionId: string) =>
     store.answerQuestion(store.getQuestion(questionId)!, 'yes', 'button', 2);
-  return { db, store, human, add, propose, goals, accept };
+  return { db, store, human, add, ask, propose, goals, accept, failAdvance };
 }
 
 describe('the goal of a new matter', () => {
@@ -129,6 +157,56 @@ describe('the goal of a new matter', () => {
     expect((await f.add({ input })).reason).toStartWith('goal_required:');
     expect((await f.add({ input, goal })).ok).toBe(true);
     expect(f.goals()).toEqual([goal]);
+    f.db.close();
+  });
+
+  test('the goal is saved with the todo even when starting the worker fails', async () => {
+    const f = setup();
+    f.failAdvance();
+    await expect(
+      f.add({
+        input: f.human('Launch it'),
+        sourcePlan: null,
+        goal,
+        target: { verb: 'start', adapter: 'hyperneo' },
+      })
+    ).rejects.toThrow('worker start failed');
+    expect(f.goals()).toEqual([goal]);
+    f.db.close();
+  });
+
+  test('of two calls opening one matter, a different goal is refused', async () => {
+    const f = setup();
+    const input = f.human('Launch it');
+    const results = await Promise.all(
+      [goal, 'Other'].map((each) => f.add({ input, sourcePlan: null, goal: each }))
+    );
+    const won = results[0].ok ? goal : 'Other';
+    expect(results.filter((result) => result.ok)).toHaveLength(1);
+    expect(results.find((result) => !result.ok)!.reason).toStartWith('goal_taken:');
+    expect(f.goals()).toEqual([won]);
+    f.db.close();
+  });
+
+  test('two calls opening one matter with the same goal both land', async () => {
+    const f = setup();
+    const input = f.human('Launch it');
+    const results = await Promise.all([1, 2].map(() => f.add({ input, sourcePlan: null, goal })));
+    expect(results.map((result) => result.ok)).toEqual([true, true]);
+    expect(f.goals()).toEqual([goal]);
+    f.db.close();
+  });
+
+  test('a question racing a todo cannot replace its goal', async () => {
+    const f = setup();
+    const input = f.human('Launch it');
+    const results = await Promise.all([
+      f.add({ input, sourcePlan: null, goal }),
+      f.ask({ input, goal: 'Other' }),
+    ]);
+    expect(results.filter((result) => result.ok)).toHaveLength(1);
+    expect(results.find((result) => !result.ok)!.reason).toStartWith('goal_taken:');
+    expect(f.goals()).toEqual([results[0].ok ? goal : 'Other']);
     f.db.close();
   });
 
