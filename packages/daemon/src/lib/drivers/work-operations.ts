@@ -1961,32 +1961,62 @@ async function queueOrdinaryInput<Value>(
   return { reason: { ok: true, value: { delivered: false, inputId } } };
 }
 
-const runSendWork = (superpipe({})('work.send') as PipelineAPI)
-  .input(['input', 'caller', 'deps'])
-  .pipe(routeSend, ['input', 'deps'], 'result:outcome')
-  .pipe(admitRemoteCaller, ['outcome', 'caller'], 'result:outcome')
-  .pipe(requireSendPurpose, ['input', 'caller', 'outcome', 'deps'], 'result:outcome')
-  .pipe(workSourceFacts, ['input', 'caller', 'deps'], 'sourceFacts')
-  .pipe(requireWorkSource, ['sourceFacts', 'outcome'], 'result:outcome')
-  .pipe(requireSendIdentity, ['input', 'caller', 'outcome', 'deps'], 'result:outcome')
-  .pipe(queueOrdinaryInput, ['input', 'caller', 'outcome', 'deps'], 'result:outcome')
-  .pipe(requireFreeWorker, ['input', 'caller', 'outcome', 'deps'], 'result:outcome')
-  .pipe(selectSendOrigin, ['input', 'caller'], 'from')
-  .pipe(acceptWorkInput, ['input', 'from', 'caller', 'deps'], 'inputId')
-  .pipe(workReplyInput, ['input', 'from', 'caller', 'deps'], 'deliveryInput')
-  .pipe(
-    (
-      route: Route<'send'>,
-      input: SendInput,
-      from: string,
-      caller: OperationCaller,
-      deps: WorkVerbDeps,
-      inputId: string | undefined
-    ) => recordThrownWork(() => sendWork(route, input, from, caller, deps), inputId, deps),
-    ['outcome', 'deliveryInput', 'from', 'caller', 'deps', 'inputId'],
-    'outcome'
+const workSourceStages = (pipeline: PipelineAPI) =>
+  pipeline
+    .pipe(admitRemoteCaller, ['outcome', 'caller'], 'result:outcome')
+    .pipe(requireSendPurpose, ['input', 'caller', 'outcome', 'deps'], 'result:outcome')
+    .pipe(workSourceFacts, ['input', 'caller', 'deps'], 'sourceFacts')
+    .pipe(requireWorkSource, ['sourceFacts', 'outcome'], 'result:outcome');
+
+const workChangeStages = <Verb, Input, Outcome extends QueuedResult>(
+  pipeline: PipelineAPI,
+  change: (
+    route: Verb,
+    input: Input,
+    from: string,
+    caller: OperationCaller,
+    deps: WorkVerbDeps
+  ) => Promise<Outcome>
+) =>
+  pipeline
+    .pipe(requireFreeWorker, ['input', 'caller', 'outcome', 'deps'], 'result:outcome')
+    .pipe(selectSendOrigin, ['input', 'caller'], 'from')
+    .pipe(acceptWorkInput, ['input', 'from', 'caller', 'deps'], 'inputId')
+    .pipe(workReplyInput, ['input', 'from', 'caller', 'deps'], 'deliveryInput')
+    .pipe(
+      (
+        route: Verb,
+        input: Input,
+        from: string,
+        caller: OperationCaller,
+        deps: WorkVerbDeps,
+        inputId: string | undefined
+      ) => recordThrownWork(() => change(route, input, from, caller, deps), inputId, deps),
+      ['outcome', 'deliveryInput', 'from', 'caller', 'deps', 'inputId'],
+      'outcome'
+    )
+    .pipe(recordWorkOutcome, ['inputId', 'input', 'outcome', 'deps'], 'outcome');
+
+function queueAsNextTurn<Value>(
+  input: QueuedInput,
+  caller: OperationCaller,
+  route: Value,
+  deps: WorkVerbDeps
+) {
+  const next = 'message' in input ? { ...input, mode: 'queue' as const } : input;
+  return queueOrdinaryInput(next, caller, route, deps);
+}
+
+const runSendWork = workChangeStages(
+  workSourceStages(
+    (superpipe({})('work.send') as PipelineAPI)
+      .input(['input', 'caller', 'deps'])
+      .pipe(routeSend, ['input', 'deps'], 'result:outcome')
   )
-  .pipe(recordWorkOutcome, ['inputId', 'input', 'outcome', 'deps'], 'outcome')
+    .pipe(requireSendIdentity, ['input', 'caller', 'outcome', 'deps'], 'result:outcome')
+    .pipe(queueOrdinaryInput, ['input', 'caller', 'outcome', 'deps'], 'result:outcome'),
+  sendWork
+)
   .pipe(
     (outcome: SendResult, input: SendInput, deps: WorkVerbDeps) =>
       syncLocalSessions(outcome, input.ref, deps),
@@ -2108,94 +2138,29 @@ async function changeQueuedInput(
         'The input may already have been queued or withdrawn; inspect its owning daemon before retrying.'
       );
 }
-const runQueueWork = (superpipe({})('work.queue') as PipelineAPI)
-  .input(['input', 'caller', 'deps'])
-  .pipe(routeQueuedInput, ['input', 'deps'], 'result:outcome')
-  .pipe(admitRemoteCaller, ['outcome', 'caller'], 'result:outcome')
-  .pipe(requireSendPurpose, ['input', 'caller', 'outcome', 'deps'], 'result:outcome')
-  .pipe(workSourceFacts, ['input', 'caller', 'deps'], 'sourceFacts')
-  .pipe(requireWorkSource, ['sourceFacts', 'outcome'], 'result:outcome')
-  .pipe(requireSendIdentity, ['input', 'caller', 'outcome', 'deps'], 'result:outcome')
-  .pipe(
-    (
-      input: QueuedInput,
-      caller: OperationCaller,
-      route: Route<'queue' | 'withdraw'>,
-      deps: WorkVerbDeps
-    ) =>
-      queueOrdinaryInput(
-        'message' in input ? { ...input, mode: 'queue' } : input,
-        caller,
-        route,
-        deps
-      ),
-    ['input', 'caller', 'outcome', 'deps'],
-    'result:outcome'
+const runQueueWork = workChangeStages(
+  workSourceStages(
+    (superpipe({})('work.queue') as PipelineAPI)
+      .input(['input', 'caller', 'deps'])
+      .pipe(routeQueuedInput, ['input', 'deps'], 'result:outcome')
   )
-  .pipe(requireFreeWorker, ['input', 'caller', 'outcome', 'deps'], 'result:outcome')
-  .pipe(selectSendOrigin, ['input', 'caller'], 'from')
-  .pipe(acceptWorkInput, ['input', 'from', 'caller', 'deps'], 'inputId')
-  .pipe(workReplyInput, ['input', 'from', 'caller', 'deps'], 'deliveryInput')
-  .pipe(
-    (
-      route: Route<'queue' | 'withdraw'>,
-      input: QueuedInput,
-      from: string,
-      caller: OperationCaller,
-      deps: WorkVerbDeps,
-      inputId: string | undefined
-    ) => recordThrownWork(() => changeQueuedInput(route, input, from, caller, deps), inputId, deps),
-    ['outcome', 'deliveryInput', 'from', 'caller', 'deps', 'inputId'],
-    'outcome'
-  )
-  .pipe(recordWorkOutcome, ['inputId', 'input', 'outcome', 'deps'], 'outcome')
-  .endAsync('outcome') as (
+    .pipe(requireSendIdentity, ['input', 'caller', 'outcome', 'deps'], 'result:outcome')
+    .pipe(queueAsNextTurn, ['input', 'caller', 'outcome', 'deps'], 'result:outcome'),
+  changeQueuedInput
+).endAsync('outcome') as (
   input: QueuedInput,
   caller: OperationCaller,
   deps: WorkVerbDeps
 ) => Promise<QueuedResult>;
 
-const runWithdrawWork = (superpipe({})('work.withdraw') as PipelineAPI)
-  .input(['input', 'caller', 'deps'])
-  .pipe(routeQueuedInput, ['input', 'deps'], 'result:outcome')
-  .pipe(admitRemoteCaller, ['outcome', 'caller'], 'result:outcome')
-  .pipe(requireSendPurpose, ['input', 'caller', 'outcome', 'deps'], 'result:outcome')
-  .pipe(workSourceFacts, ['input', 'caller', 'deps'], 'sourceFacts')
-  .pipe(requireWorkSource, ['sourceFacts', 'outcome'], 'result:outcome')
-  .pipe(
-    (
-      input: QueuedInput,
-      caller: OperationCaller,
-      route: Route<'queue' | 'withdraw'>,
-      deps: WorkVerbDeps
-    ) =>
-      queueOrdinaryInput(
-        'message' in input ? { ...input, mode: 'queue' } : input,
-        caller,
-        route,
-        deps
-      ),
-    ['input', 'caller', 'outcome', 'deps'],
-    'result:outcome'
-  )
-  .pipe(requireFreeWorker, ['input', 'caller', 'outcome', 'deps'], 'result:outcome')
-  .pipe(selectSendOrigin, ['input', 'caller'], 'from')
-  .pipe(acceptWorkInput, ['input', 'from', 'caller', 'deps'], 'inputId')
-  .pipe(workReplyInput, ['input', 'from', 'caller', 'deps'], 'deliveryInput')
-  .pipe(
-    (
-      route: Route<'queue' | 'withdraw'>,
-      input: QueuedInput,
-      from: string,
-      caller: OperationCaller,
-      deps: WorkVerbDeps,
-      inputId: string | undefined
-    ) => recordThrownWork(() => changeQueuedInput(route, input, from, caller, deps), inputId, deps),
-    ['outcome', 'deliveryInput', 'from', 'caller', 'deps', 'inputId'],
-    'outcome'
-  )
-  .pipe(recordWorkOutcome, ['inputId', 'input', 'outcome', 'deps'], 'outcome')
-  .endAsync('outcome') as (
+const runWithdrawWork = workChangeStages(
+  workSourceStages(
+    (superpipe({})('work.withdraw') as PipelineAPI)
+      .input(['input', 'caller', 'deps'])
+      .pipe(routeQueuedInput, ['input', 'deps'], 'result:outcome')
+  ).pipe(queueAsNextTurn, ['input', 'caller', 'outcome', 'deps'], 'result:outcome'),
+  changeQueuedInput
+).endAsync('outcome') as (
   input: QueuedInput,
   caller: OperationCaller,
   deps: WorkVerbDeps
