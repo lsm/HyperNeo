@@ -16,11 +16,13 @@ function releaseImage(image: SavedImage) {
   if (image.url) URL.revokeObjectURL(image.url);
 }
 
-function readImage(id: string, signal: AbortSignal) {
+function readImage(id: string, signal: AbortSignal, thumbnail = false) {
   return limitedRead(signal, async () => {
     const hub = await connectionManager.getHub();
     signal.throwIfAborted();
-    const preview = await readArtifactPreview(hub, id, signal);
+    let preview = await readArtifactPreview(hub, id, signal);
+    if (thumbnail && preview.state === 'daemon_unavailable' && !signal.aborted)
+      preview = await readArtifactPreview(hub, id, signal);
     if (preview.state !== 'ready' || !preview.image) throw new Error('unavailable');
     return preview.image;
   });
@@ -28,7 +30,7 @@ function readImage(id: string, signal: AbortSignal) {
 
 async function loadImage(id: string, entry: SavedImage) {
   const { signal } = entry.controller;
-  const blob = await readImage(id, signal);
+  const blob = await readImage(id, signal, true);
   signal.throwIfAborted();
   const image = new Image();
   const url = URL.createObjectURL(blob);
@@ -69,7 +71,9 @@ function useSavedImages(ids: string[]) {
         .then(() => {
           if (entry.url && !entry.controller.signal.aborted) refresh();
         })
-        .catch(() => undefined);
+        .catch(() => {
+          if (entries.get(id) === entry) entries.delete(id);
+        });
     }
   }, [connected, key]);
   return entries;

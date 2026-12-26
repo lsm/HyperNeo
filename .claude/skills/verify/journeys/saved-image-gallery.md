@@ -28,3 +28,8 @@ Use a PNG larger than 4 MiB alongside a small PNG. Check that the large image
 has no artifact reads until its gallery page opens. From the small thumbnail's
 Open preview action, download the complete file and compare its original name
 and bytes with the fixture.
+
+Fail the first thumbnail read on the browser WebSocket without closing it.
+The thumbnail should appear and open without editing the card or reconnecting.
+Fail every read in a fresh browser and check that reads stop after one retry
+per mount and the preview link remains available.
