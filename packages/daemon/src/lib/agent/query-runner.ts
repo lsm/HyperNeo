@@ -2454,8 +2454,12 @@ export class QueryRunner {
         logger.warn(
           `Re-enqueueing user message ${state.snapshotMsg.uuid} for ${options.snapshotRequeueLabel}.`
         );
+        const aheadOfWaiting: [boolean?, { prepend: boolean }?] =
+          options.backoffMs !== undefined && messageQueue.size() > 0
+            ? [false, { prepend: true }]
+            : [];
         messageQueue
-          .enqueueWithId(state.snapshotMsg.uuid, state.snapshotMsg.content)
+          .enqueueWithId(state.snapshotMsg.uuid, state.snapshotMsg.content, ...aheadOfWaiting)
           .catch(() => {});
         this._lastConsumedUserMessage = null;
         this._consumedUserMessages.delete(queryGeneration);
