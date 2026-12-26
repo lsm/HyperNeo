@@ -47,9 +47,6 @@ import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import { readDeliveryReconcile } from '../../storage/repositories/delivery-reconcile-read.ts';
 import type { SendStatus } from '../../storage/repositories/sdk-message-repository.ts';
 import type { OperationRefusal } from '../operations/mcp-adapter.ts';
-import { assembleSessionBriefing } from '../briefings/assemble-session-briefing.ts';
-import type { AuthoredCapabilityContribution } from '../briefings/contribution.ts';
-import { NO_SESSION_SCOPE, type SessionScopeResolver } from '../briefings/scope-resolver.ts';
 import { ErrorCategory, ErrorManager, type StructuredError } from '../error-manager.ts';
 import { runLagPhase } from '../event-loop-activity.ts';
 import type { DaemonInternalEventMap, InternalEventBus } from '../internal-event-bus.ts';
@@ -68,7 +65,6 @@ import {
   resolveCallerIdentity,
 } from '../operations/caller.ts';
 import { createDatabaseOperationCatalog } from '../operations/database-catalog.ts';
-import { operationsCapabilityContribution } from '../operations/door-briefing.ts';
 import { createOperationMcpServer } from '../operations/mcp-server.ts';
 import { readDesktopAppBuild } from '../desktop/app-build.ts';
 import { desktopTodosRead, selectTodoWorkerReportTarget } from '../desktop/opt-in.ts';
@@ -180,7 +176,6 @@ export interface AgentSessionRuntimeOptions {
   getGithubToken?(): Promise<string | null>;
   operationRegistryProvider?: () => OperationRegistry | undefined;
   callerScopeResolver?: CallerScopeResolver;
-  spaceScopeResolver?: SessionScopeResolver;
   autoReplayPendingMessages?: boolean;
 
   loginRecovery?: {
@@ -356,31 +351,13 @@ export class AgentSession
   private operationRegistryProvider?: () => OperationRegistry | undefined;
   private callerScopeResolver: CallerScopeResolver = PLAIN_SESSION_SCOPE;
   private defaultOperationRegistry?: OperationRegistry;
-  private spaceScopeResolver: SessionScopeResolver = NO_SESSION_SCOPE;
-  private attachedCapabilities: readonly AuthoredCapabilityContribution[] = [];
-
-  setSpaceScopeResolver(resolver: SessionScopeResolver): void {
-    this.spaceScopeResolver = resolver;
-  }
-
-  setAttachedCapabilities(capabilities: readonly AuthoredCapabilityContribution[]): void {
-    this.attachedCapabilities = capabilities;
-  }
 
   getGithubToken(): Promise<string | null> {
     return this.runtimeOptions.getGithubToken?.() ?? Promise.resolve(null);
   }
 
-  async getSpaceBriefing(): Promise<string | undefined> {
-    const scope = this.spaceScopeResolver(this.session.id);
-    if (!scope) return undefined;
-    return assembleSessionBriefing({
-      scope: [scope],
-      capabilities: [
-        await this.getOperationsCapabilityContribution(),
-        ...this.attachedCapabilities,
-      ],
-    }).text;
+  async getExtensionPromptText(): Promise<string | undefined> {
+    return this.db.sessionHooks?.systemPromptText?.(this);
   }
 
   setOperationRegistryProvider(provider: OperationRegistryProvider): void {
@@ -395,7 +372,7 @@ export class AgentSession
     this.callerScopeResolver = resolver;
   }
 
-  private resolveOperationRegistry(): OperationRegistry {
+  resolveOperationRegistry(): OperationRegistry {
     return (
       this.operationRegistryProvider?.() ??
       (this.defaultOperationRegistry ??= createDatabaseOperationCatalog(this.db))
@@ -496,15 +473,7 @@ export class AgentSession
       at: Date.now(),
     });
 
-  async getOperationsCapabilityContribution(): Promise<AuthoredCapabilityContribution> {
-    return operationsCapabilityContribution(
-      await this.getOperationMcpServer(),
-      this.resolveOperationRegistry(),
-      { ...this.operationCallerIdentity(), source: 'mcp' }
-    );
-  }
-
-  private operationCallerIdentity() {
+  operationCallerIdentity() {
     return {
       ...resolveCallerIdentity(this.callerScopeResolver, this.session.id),
       profile: this.session.config.toolProfile,
@@ -642,7 +611,6 @@ export class AgentSession
   ) {
     this.operationRegistryProvider = runtimeOptions.operationRegistryProvider;
     this.callerScopeResolver = runtimeOptions.callerScopeResolver ?? PLAIN_SESSION_SCOPE;
-    this.spaceScopeResolver = runtimeOptions.spaceScopeResolver ?? NO_SESSION_SCOPE;
     this.errorManager = new ErrorManager(this.messageHub, this.internalEventBus);
     this.logger = new Logger(`AgentSession ${session.id}`);
 

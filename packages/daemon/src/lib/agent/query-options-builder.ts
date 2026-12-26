@@ -308,7 +308,7 @@ export interface QueryOptionsBuilderContext {
   ): SdkMcpServerConfig | Promise<SdkMcpServerConfig>;
   getNightlyOperationMcpServer?(): SdkMcpServerConfig;
   mcpOAuthProxy?(id: string, name: string): Promise<SdkMcpServerConfig | undefined>;
-  getSpaceBriefing?(): string | undefined | Promise<string | undefined>;
+  getExtensionPromptText?(): string | undefined | Promise<string | undefined>;
   readonly session: Session;
   readonly settingsManager: SettingsManager;
   readonly desktopContextBudget?: DesktopContextBudget;
@@ -563,7 +563,7 @@ export class QueryOptionsBuilder {
 
     const systemPromptConfig = desktop
       ? buildHostAuthoredPrompt(DESKTOP_WORKER_PROMPT)
-      : this.buildSystemPrompt(await this.ctx.getSpaceBriefing?.());
+      : this.buildSystemPrompt(await this.ctx.getExtensionPromptText?.());
     const disallowedTools = this.getDisallowedTools();
     const allowedTools = desktop
       ? [...DESKTOP_WORKER_TOOLS, `mcp__${DESKTOP_MCP_SERVER_NAME}`]
@@ -957,11 +957,11 @@ export class QueryOptionsBuilder {
     return this.ctx.session.workspacePath ?? undefined;
   }
 
-  private buildSystemPrompt(spaceBriefing: string | undefined): Options['systemPrompt'] {
+  private buildSystemPrompt(extensionText: string | undefined): Options['systemPrompt'] {
     const config = this.ctx.session.config;
 
     if (config.systemPrompt !== undefined) {
-      return this.buildCustomSystemPrompt(config.systemPrompt, spaceBriefing);
+      return this.buildCustomSystemPrompt(config.systemPrompt, extensionText);
     }
 
     const legacyToolsConfig = config.tools;
@@ -974,7 +974,7 @@ export class QueryOptionsBuilder {
       };
 
       const append = this.joinSystemPromptAppendParts([
-        spaceBriefing,
+        extensionText,
         this.ctx.session.worktree ? this.getWorktreeIsolationText() : undefined,
       ]);
       if (append) {
@@ -986,7 +986,7 @@ export class QueryOptionsBuilder {
     }
 
     const parts = [
-      spaceBriefing,
+      extensionText,
       this.ctx.session.worktree ? this.getMinimalWorktreePrompt() : undefined,
     ];
     const plain = parts.some((part) => part?.trim()) ? this.joinSystemPromptAppendParts(parts) : '';
@@ -995,13 +995,13 @@ export class QueryOptionsBuilder {
 
   private buildCustomSystemPrompt(
     systemPrompt: SystemPromptConfig,
-    spaceBriefing: string | undefined
+    extensionText: string | undefined
   ): Options['systemPrompt'] {
     if (typeof systemPrompt === 'string') {
       return buildHostAuthoredPrompt(
         this.joinSystemPromptAppendParts([
           systemPrompt,
-          spaceBriefing,
+          extensionText,
           this.ctx.session.worktree ? this.getWorktreeIsolationText() : undefined,
         ])
       );
@@ -1015,7 +1015,7 @@ export class QueryOptionsBuilder {
 
       const append = this.joinSystemPromptAppendParts([
         systemPrompt.append,
-        spaceBriefing,
+        extensionText,
         this.ctx.session.worktree ? this.getWorktreeIsolationText() : undefined,
       ]);
       if (append) {

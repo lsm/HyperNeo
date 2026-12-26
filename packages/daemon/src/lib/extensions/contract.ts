@@ -63,6 +63,7 @@ export interface SessionHooks {
   ): (() => Promise<void>) | undefined;
   policy?(session: Session): SessionPolicy;
   sessionSpaceId?(session: Session): string | undefined;
+  systemPromptText?(session: AgentSession): Promise<string | undefined>;
   liveSession?(sessionId: string): AgentSession | undefined;
   isRuntimeSettingsPreparing?(sessionId: string): boolean;
   readonly ownsSessionEvents?: boolean;
