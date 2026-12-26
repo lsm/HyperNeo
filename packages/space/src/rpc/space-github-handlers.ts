@@ -14,7 +14,7 @@ import { Logger } from '../../../daemon/src/lib/logger.ts';
 import { gatewayFor } from '../../../daemon/src/storage/db-gateway/db-gateway.ts';
 import { gitHubFilterWrites } from '../../../daemon/src/storage/repositories/github-filter-write.ts';
 import { gitHubPollingWrites } from '../../../daemon/src/storage/repositories/github-polling-enabled-write.ts';
-import { gitHubChangedTables } from '../../../daemon/src/storage/repositories/github-scope.ts';
+import { gitHubTablesForScope } from '../../../daemon/src/storage/repositories/github-scope.ts';
 import { gitHubSpaceEnabledWrites } from '../../../daemon/src/storage/repositories/github-space-enabled-write.ts';
 import { gitHubWatchPollingWrite } from '../../../daemon/src/storage/repositories/github-watch-polling-write.ts';
 import { gitHubWatchedConfigWrite } from '../../../daemon/src/storage/repositories/github-watched-config-write.ts';
@@ -22,6 +22,11 @@ import {
   gitHubHookCountRead,
   gitHubWatchedRepoRead,
 } from '../../../daemon/src/storage/repositories/github-watched-repo-read.ts';
+
+function gitHubChangedTables(spaceId: string): string[] {
+  const tables = gitHubTablesForScope(spaceId);
+  return tables ? [tables.watched] : [];
+}
 
 const log = new Logger('space-github-handlers');
 

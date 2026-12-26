@@ -10,7 +10,7 @@ import {
   ensureStage,
   findStage,
 } from '../../../../../space/src/session-resolution/ensure-session';
-import type { SessionTarget } from '../../../../src/lib/session-resolution/target';
+import type { SessionTarget } from '../../../../../space/src/session-resolution/target';
 import { longTermAgentSessionId } from '../../helpers/legacy-agent-session-id';
 
 const SPACE_ID = 'space-1';

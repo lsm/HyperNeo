@@ -140,7 +140,7 @@
     "io": 2
   },
   "packages/daemon/src/lib/external-events/github/github-repository.ts": {
-    "db": 20
+    "db": 4
   },
   "packages/daemon/src/lib/external-events/session-external-event-store.ts": {
     "db": 10
@@ -296,7 +296,7 @@
     "io": 3
   },
   "packages/daemon/src/lib/rpc-handlers/family-operations/drivers.ts": {
-    "io": 17
+    "io": 11
   },
   "packages/daemon/src/lib/rpc-handlers/live-query-handlers.ts": {
     "db": 6
@@ -410,17 +410,14 @@
   "packages/daemon/src/storage/repositories/github-cursor-persist.ts": {
     "db": 2
   },
-  "packages/daemon/src/storage/repositories/github-filter-persist.ts": {
-    "db": 2
-  },
-  "packages/daemon/src/storage/repositories/github-polling-intent-persist.ts": {
+  "packages/daemon/src/storage/repositories/github-scope-flag-persist.ts": {
     "db": 2
   },
   "packages/daemon/src/storage/repositories/github-scope.ts": {
     "db": 10
   },
   "packages/daemon/src/storage/repositories/github-space-enabled-persist.ts": {
-    "db": 4
+    "db": 2
   },
   "packages/daemon/src/storage/repositories/github-space-settings-read.ts": {
     "db": 6
@@ -534,7 +531,7 @@
     "db": 6
   },
   "packages/daemon/src/storage/repositories/sdk-message-repository.ts": {
-    "db": 191
+    "db": 187
   },
   "packages/daemon/src/storage/repositories/sdk-message-status-plan.ts": {
     "db": 15
@@ -641,6 +638,9 @@
   },
   "packages/space/src/external-events/external-event-store.ts": {
     "db": 48
+  },
+  "packages/space/src/github/webhooks/webhook-repo-store.ts": {
+    "db": 16
   },
   "packages/space/src/goals/automation-schedule-sync.ts": {
     "db": 2
@@ -764,6 +764,9 @@
   },
   "packages/space/src/storage/space-repository.ts": {
     "db": 52
+  },
+  "packages/space/src/storage/space-sdk-message-reads.ts": {
+    "db": 4
   },
   "packages/space/src/storage/space-session-event-subscription-repository.ts": {
     "db": 10

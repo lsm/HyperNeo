@@ -9,6 +9,9 @@ import {
   validateIngestEvent,
 } from '../../../../src/lib/external-events/ingest-external-event-pipeline.ts';
 import type { ExternalEvent, StoreResult } from '../../../../src/lib/external-events/types.ts';
+import { registerEventSources } from '../../../../src/lib/external-events/topic-validator.ts';
+
+registerEventSources(['space']);
 
 const OCCURRED_AT = 1_753_600_940_000;
 const PR_URL = 'https://github.com/acme/widgets/pull/42';

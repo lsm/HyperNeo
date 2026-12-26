@@ -70,7 +70,6 @@ import { setupOperationHandlers } from './operation-handlers.ts';
 import type { UpgradeIdentity } from '../pairing/upgrade-auth.ts';
 import type { MessageHub } from '@hyperneo/shared';
 import type { DaemonInternalEventMap, InternalEventBus } from '../internal-event-bus.ts';
-import type { DaemonCommandMap, InternalCommandBus } from '../internal-command-bus.ts';
 import type { SessionManager } from '../session-manager.ts';
 import type { AuthManager } from '../auth-manager.ts';
 import type { SettingsManager } from '../settings-manager.ts';
@@ -127,7 +126,6 @@ export interface RPCHandlerDependencies {
   settingsManager: SettingsManager;
   config: Config;
   internalEventBus: InternalEventBus<DaemonInternalEventMap>;
-  commandBus: InternalCommandBus<DaemonCommandMap>;
   externalEventExtensionManager: ExternalEventExtensionManager;
   externalEventExtensionConfigStore: ExternalEventExtensionConfigStore;
   externalEventExtensionContext: ExternalEventExtensionContext;
@@ -376,7 +374,7 @@ export async function setupRPCHandlers(
       ensureSession: async (target) => {
         const ensure = deps.extensions.sessions.ensureSession;
         if (ensure) return ensure(target);
-        const sessionId = target.kind === 'session' ? target.sessionId : null;
+        const { sessionId } = target;
         return sessionId && (await deps.sessionManager.getSessionAsync(sessionId))
           ? { kind: 'resolved', sessionId, created: false }
           : { kind: 'unresolved', reason: 'Session not found' };
@@ -497,7 +495,7 @@ export async function setupRPCHandlers(
     ensureNeo: () => neoService.openDefault(),
     executionPreparations: () => neoService.packs(),
   };
-  const familyOperations = deps.extensions.describe([
+  const familyOperations = [
     createCodexSetupOperation(deps.codexSetup),
     ...(deps.setupLinkOperation ? [deps.setupLinkOperation] : []),
     createSessionToolActivationOperation({
@@ -533,7 +531,7 @@ export async function setupRPCHandlers(
       (id) => deps.sessionManager.getCachedSession(id),
       () => deps.sessionManager.getOperationRegistry()
     ),
-  ]);
+  ];
   await neoService.attentionClone.recover();
   await neoService.goalRounds.recover();
   await Promise.all(startupTasks);

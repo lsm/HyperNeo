@@ -1,10 +1,8 @@
+import type { WorkflowDeliveryRecord } from '../external-events/delivery-types.ts';
 import type { SDKUserMessage } from '@hyperneo/shared/sdk';
 import type { PendingDigestOutcome } from '../../../daemon/src/lib/messaging/pending-digest.ts';
 import type { ExternalEventEssenceEntry } from '../../../daemon/src/lib/external-events/deferred-event-digest.ts';
-import type {
-  ExternalEventDeliveryRecord,
-  ExternalEventRecord,
-} from '../../../daemon/src/lib/external-events/types.ts';
+import type { ExternalEventRecord } from '../../../daemon/src/lib/external-events/types.ts';
 
 export interface RenderPendingDigestTarget {
   workflowRunId: string;
@@ -41,7 +39,7 @@ export interface RenderPendingDigestSavedDigest {
 
 export interface RenderPendingDigestDeps {
   getExecutionByAgentSessionId(sessionId: string): TurnEndExecutionRef | null;
-  listPendingDeliveries(scope: RenderPendingDigestScope): ExternalEventDeliveryRecord[];
+  listPendingDeliveries(scope: RenderPendingDigestScope): WorkflowDeliveryRecord[];
   ownsCurrentExecution(target: RenderPendingDigestTarget, sessionId: string): boolean;
   isSessionInterruptInProgress(sessionId: string): boolean;
   isTaskAdmissible(taskId: string): boolean;
@@ -87,14 +85,14 @@ export interface RenderPendingDigestInput {
 export interface RenderPendingDigestCtx extends RenderPendingDigestInput {
   deps: RenderPendingDigestDeps;
   execution?: TurnEndExecutionRef;
-  scopedRows?: ExternalEventDeliveryRecord[];
+  scopedRows?: WorkflowDeliveryRecord[];
   target?: RenderPendingDigestTarget;
   consumedDurableEventIds?: Set<string>;
   replayDigestMessage?: SDKUserMessage;
   replayEventIds?: Set<string>;
   digestMembershipEventIds?: Set<string>;
   replayable?: boolean;
-  pendingRows?: ExternalEventDeliveryRecord[];
+  pendingRows?: WorkflowDeliveryRecord[];
   essences?: ExternalEventEssenceEntry[];
   digestText?: string;
   digestMessage?: SDKUserMessage;

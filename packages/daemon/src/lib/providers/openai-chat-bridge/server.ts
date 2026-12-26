@@ -1,6 +1,17 @@
 import { createHttpWsServer, type ServerOptions } from '../../runtime-server/index.js';
 import { collapseDesktopObservations } from '../desktop-observation-collapse.ts';
 import { sendJsonError, sendRetryableUpstreamError } from '../shared/json-error-response.js';
+import {
+  abortOnDisconnect,
+  countTokensResponse,
+  probeResponse,
+  readMessagesRequest,
+  readSseBlocks,
+  retryNormalized,
+  sseResponse,
+  toolChoiceMode,
+  upstreamFailure,
+} from '../shared/openai-bridge.js';
 import type { ThinkingOffEffort } from '@hyperneo/shared';
 import { fitThinking, supportedThinking, thinkingForBudget } from '@hyperneo/shared/thinking';
 import {
@@ -24,11 +35,12 @@ import {
 } from '../provider-anthropic-compat/translator.js';
 import { estimateAnthropicInputTokens } from '../provider-anthropic-compat/token-estimator.js';
 import type { AnthropicErrorType } from '../shared/error-envelope.js';
-import { anthropicErrorTypeForHttpStatus } from '@hyperneo/shared/provider/error-taxonomy';
 import {
   isJsonContentType,
   isOpenAiTransientErrorType,
   normalizeOpenAiUpstreamError,
+  readStringField,
+  tryParseJsonObject,
 } from '../shared/normalize-upstream-error.js';
 import { serverFailureMessage } from '../shared/server-failure.js';
 import { Logger } from '../../logger.js';
@@ -266,18 +278,10 @@ function toOpenAITools(body: AnthropicRequest): OpenAIChatTool[] | undefined {
 
 function toOpenAIToolChoice(body: AnthropicRequest): OpenAIChatRequest['tool_choice'] {
   if (!body.tool_choice) return undefined;
-  switch (body.tool_choice.type) {
-    case 'auto':
-      return 'auto';
-    case 'none':
-      return 'none';
-    case 'any':
-      return 'required';
-    case 'tool':
-      return { type: 'function', function: { name: body.tool_choice.name } };
-    default:
-      return undefined;
+  if (body.tool_choice.type === 'tool') {
+    return { type: 'function', function: { name: body.tool_choice.name } };
   }
+  return toolChoiceMode(body.tool_choice.type);
 }
 
 function buildChatRequest(
@@ -356,32 +360,10 @@ export function normaliseChatBaseUrl(input: string): string {
   return parsed.toString().replace(/\/$/, '');
 }
 
-function parseJsonObject(text: string): Record<string, unknown> | undefined {
-  try {
-    const parsed = JSON.parse(text) as unknown;
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function parseUpstreamError(status: number, text: string): string {
-  const parsed = parseJsonObject(text);
-  const error = parsed?.error;
-  if (error && typeof error === 'object' && !Array.isArray(error)) {
-    const message = (error as Record<string, unknown>).message;
-    if (typeof message === 'string' && message) return message;
-  }
-  return text || `Upstream API request failed with status ${status}`;
-}
-
 function parseSseDataPayload(data: string): OpenAIChatStreamChunk | null {
   const trimmed = data.trim();
   if (!trimmed || trimmed === '[DONE]') return null;
-  const parsed = parseJsonObject(trimmed);
-  return parsed ? (parsed as OpenAIChatStreamChunk) : null;
+  return (tryParseJsonObject(trimmed) as OpenAIChatStreamChunk | undefined) ?? null;
 }
 
 function joinSseDataLines(block: string): string | null {
@@ -400,70 +382,35 @@ async function* readChatStream(
   silenceMs: number
 ): AsyncGenerator<OpenAIChatStreamChunk> {
   const reader = body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-  while (true) {
-    const { value, done } = await within(reader.read(), silenceMs).catch((error: unknown) => {
+  const read = () =>
+    within(reader.read(), silenceMs).catch((error: unknown) => {
       void reader.cancel().catch(() => undefined);
       throw error;
     });
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const blocks = buffer.split(/\r?\n\r?\n/);
-    buffer = blocks.pop() ?? '';
-    for (const block of blocks) {
-      const payload = joinSseDataLines(block);
-      if (payload === null) continue;
-      const chunk = parseSseDataPayload(payload);
-      if (chunk) yield chunk;
-    }
-  }
-  buffer += decoder.decode();
-  if (buffer.length > 0) {
-    const payload = joinSseDataLines(buffer);
-    if (payload !== null) {
-      const chunk = parseSseDataPayload(payload);
-      if (chunk) yield chunk;
-    }
+  for await (const block of readSseBlocks(read)) {
+    const payload = joinSseDataLines(block);
+    if (payload === null) continue;
+    const chunk = parseSseDataPayload(payload);
+    if (chunk) yield chunk;
   }
 }
 
-function chatChunkErrorBody(chunk: OpenAIChatStreamChunk): string | undefined {
-  if (chunk.error) return JSON.stringify({ error: chunk.error });
-  if (!chunk.choices?.length && !chunk.usage) {
-    const flat = chunk as Record<string, unknown>;
-    const message = typeof flat.message === 'string' ? flat.message : undefined;
-    const detail = typeof flat.detail === 'string' ? flat.detail : undefined;
-    const type = typeof flat.type === 'string' ? flat.type : undefined;
-    const rawCode = flat.code;
-    const code =
-      typeof rawCode === 'string'
-        ? rawCode
-        : typeof rawCode === 'number' && Number.isFinite(rawCode)
-          ? String(rawCode)
-          : undefined;
-    const rawStatus = flat.status;
-    const status =
-      typeof rawStatus === 'string'
-        ? rawStatus
-        : typeof rawStatus === 'number' && Number.isFinite(rawStatus)
-          ? String(rawStatus)
-          : undefined;
-    if (
-      message ||
-      detail ||
-      code ||
-      status ||
-      (type !== undefined && isOpenAiTransientErrorType(type))
-    ) {
-      const error: Record<string, unknown> = {};
-      if (message ?? detail) error.message = message ?? detail;
-      if (type) error.type = type;
-      if (code ?? status) error.code = code ?? status;
-      return JSON.stringify({ error });
-    }
-  }
-  return undefined;
+function chatChunkError(chunk: OpenAIChatStreamChunk): { message?: unknown } | undefined {
+  if (chunk.error) return chunk.error;
+  if (chunk.choices?.length || chunk.usage) return undefined;
+  const flat = chunk as Record<string, unknown>;
+  const message = typeof flat.message === 'string' ? flat.message : undefined;
+  const detail = typeof flat.detail === 'string' ? flat.detail : undefined;
+  const type = typeof flat.type === 'string' ? flat.type : undefined;
+  const code = readStringField(flat, 'code');
+  const status = readStringField(flat, 'status');
+  const transient = type !== undefined && isOpenAiTransientErrorType(type);
+  if (!(message || detail || code || status || transient)) return undefined;
+  return {
+    message: (message ?? detail) || undefined,
+    ...(type ? { type } : {}),
+    ...((code ?? status) ? { code: code ?? status } : {}),
+  };
 }
 
 async function streamChatToAnthropic(params: {
@@ -551,16 +498,15 @@ async function streamChatToAnthropic(params: {
     let sawAnyChunk = false;
     for await (const chunk of readChatStream(upstreamResponse.body, silenceMs)) {
       sawAnyChunk = true;
-      const errorBody = chatChunkErrorBody(chunk);
-      if (errorBody) {
-        let errorMessage = 'OpenAI stream error';
-        try {
-          const err = (JSON.parse(errorBody).error ?? {}) as { message?: string };
-          if (typeof err.message === 'string' && err.message) errorMessage = err.message;
-        } catch {}
-        const streamErr = new Error(errorMessage);
-        (streamErr as { upstreamErrorBody?: string }).upstreamErrorBody = errorBody;
-        throw streamErr;
+      const failure = chatChunkError(chunk);
+      if (failure) {
+        const { message } = failure;
+        const streamErr = new Error(
+          typeof message === 'string' && message ? message : 'OpenAI stream error'
+        );
+        throw Object.assign(streamErr, {
+          upstreamErrorBody: JSON.stringify({ error: failure }),
+        });
       }
       if (chunk.usage) {
         finalPromptTokens = chunk.usage.prompt_tokens ?? finalPromptTokens;
@@ -638,10 +584,8 @@ async function streamChatToAnthropic(params: {
           ? 'max_tokens'
           : 'end_turn';
 
-    const textTokens =
-      heuristicOutputText.length > 0 ? Math.ceil(heuristicOutputText.length / 4) : 0;
-    const thinkingTokens =
-      heuristicOutputThinking.length > 0 ? Math.ceil(heuristicOutputThinking.length / 4) : 0;
+    const textTokens = Math.ceil(heuristicOutputText.length / 4);
+    const thinkingTokens = Math.ceil(heuristicOutputThinking.length / 4);
     send(
       messageDeltaSSE(stopReason, {
         inputTokens: finalPromptTokens ?? inputTokens,
@@ -699,7 +643,7 @@ export async function createOpenAIChatBridgeServer(
   const modelContextWindow = config.modelContextWindow;
   const upstreamSilenceMs = config.upstreamSilenceMs ?? UPSTREAM_SILENCE_MS;
 
-  const sessionThinkingConfigs = new Map<string, { thinking: AnthropicRequest['thinking'] }>();
+  const sessionThinkingConfigs = new Map<string, AnthropicRequest['thinking']>();
   const sessionTokenPrefix = `Bearer ${config.sessionTokenPrefix ?? 'custom-endpoint'}:`;
 
   const startServer = (options: ServerOptions) => createMessagesBridgeServer(options, listen);
@@ -714,56 +658,27 @@ export async function createOpenAIChatBridgeServer(
         ? authHeader.slice(sessionTokenPrefix.length)
         : 'default';
 
-      if (url.pathname === '/health' || url.pathname === '/v1/health') return new Response('ok');
-
-      if (url.pathname === '/v1/models' && req.method === 'GET') {
-        return new Response(
-          JSON.stringify({
-            data: [{ id: 'default', type: 'model', display_name: 'Custom OpenAI Endpoint' }],
-          }),
-          { headers: { 'Content-Type': 'application/json' } }
-        );
-      }
+      const probe = probeResponse(req, url.pathname, {
+        data: [{ id: 'default', type: 'model', display_name: 'Custom OpenAI Endpoint' }],
+      });
+      if (probe) return probe;
 
       if (url.pathname === '/v1/messages/count_tokens' && req.method === 'POST') {
-        try {
-          const request = (await req.json()) as AnthropicRequest;
-          const body = config.collapseDesktopObservations?.()
-            ? collapseDesktopObservations(request)
-            : request;
-          return new Response(
-            JSON.stringify({ input_tokens: estimateAnthropicInputTokens(body) }),
-            { headers: { 'Content-Type': 'application/json' } }
-          );
-        } catch {
-          return sendJsonError(400, 'invalid_request_error', 'Bad Request');
-        }
-      }
-
-      if (url.pathname !== '/v1/messages' || req.method !== 'POST') {
-        return sendJsonError(501, 'api_error', 'Not implemented');
-      }
-
-      let body: AnthropicRequest;
-      try {
-        body = (await req.json()) as AnthropicRequest;
-      } catch {
-        return sendJsonError(400, 'invalid_request_error', 'Bad Request: invalid JSON');
-      }
-
-      if (!body.model || !Array.isArray(body.messages)) {
-        return sendJsonError(
-          400,
-          'invalid_request_error',
-          'Missing required fields: model and messages'
+        return countTokensResponse(req, (request) =>
+          estimateAnthropicInputTokens(
+            config.collapseDesktopObservations?.() ? collapseDesktopObservations(request) : request
+          )
         );
       }
+
+      let body = await readMessagesRequest(req, url.pathname);
+      if (body instanceof Response) return body;
 
       if (config.collapseDesktopObservations?.()) body = collapseDesktopObservations(body);
 
-      const sessionThinkingEntry = sessionThinkingConfigs.get(sessionId);
-      if (sessionThinkingEntry?.thinking && (!body.thinking || body.thinking.type === 'adaptive')) {
-        body = { ...body, thinking: sessionThinkingEntry.thinking };
+      const sessionThinking = sessionThinkingConfigs.get(sessionId);
+      if (sessionThinking && (!body.thinking || body.thinking.type === 'adaptive')) {
+        body = { ...body, thinking: sessionThinking };
       }
 
       const chatRequest = buildChatRequest(
@@ -777,13 +692,9 @@ export async function createOpenAIChatBridgeServer(
         thinkingOffEffort
       );
       const inputTokens = estimateAnthropicInputTokens(body);
+      const requestModel = body.model;
 
-      const upstreamAbort = new AbortController();
-      if (req.signal.aborted) {
-        upstreamAbort.abort();
-      } else {
-        req.signal.addEventListener('abort', () => upstreamAbort.abort(), { once: true });
-      }
+      const upstreamAbort = abortOnDisconnect(req.signal);
       const silentUpstream = (error: UpstreamSilenceError): Response => {
         upstreamAbort.abort();
         logger.warn(`openai-chat-bridge: ${error.message}; returning a retryable error`);
@@ -826,18 +737,12 @@ export async function createOpenAIChatBridgeServer(
       if (!upstreamResponse.ok) {
         const text = await readUpstreamText(upstreamResponse);
         if (text instanceof UpstreamSilenceError) return silentUpstream(text);
-        const normalized = normalizeOpenAiUpstreamError(text, upstreamResponse.status);
-        if (normalized) {
-          logger.warn(
-            `openai-chat-bridge: normalized upstream error to retryable ` +
-              `${normalized.type} (${normalized.status}): ${normalized.message.slice(0, 200)}`
-          );
-          return sendRetryableUpstreamError(normalized);
-        }
-        return sendJsonError(
+        return upstreamFailure(
+          logger,
+          'openai-chat-bridge: normalized upstream error',
+          'Upstream API',
           upstreamResponse.status,
-          anthropicErrorTypeForHttpStatus(upstreamResponse.status),
-          parseUpstreamError(upstreamResponse.status, text)
+          text
         );
       }
 
@@ -847,11 +752,11 @@ export async function createOpenAIChatBridgeServer(
         if (bodyText instanceof UpstreamSilenceError) return silentUpstream(bodyText);
         const normalized = normalizeOpenAiUpstreamError(bodyText, upstreamResponse.status);
         if (normalized) {
-          logger.warn(
-            `openai-chat-bridge: normalized 200-with-body upstream error to retryable ` +
-              `${normalized.type} (${normalized.status}): ${normalized.message.slice(0, 200)}`
+          return retryNormalized(
+            logger,
+            'openai-chat-bridge: normalized 200-with-body upstream error',
+            normalized
           );
-          return sendRetryableUpstreamError(normalized);
         }
         upstreamResponse = new Response(bodyText, {
           status: upstreamResponse.status,
@@ -859,28 +764,16 @@ export async function createOpenAIChatBridgeServer(
         });
       }
 
-      const stream = new ReadableStream<Uint8Array>({
-        start(controller) {
-          void streamChatToAnthropic({
-            upstreamResponse,
-            controller,
-            model: body.model,
-            inputTokens,
-            upstreamSilenceMs,
-            ...(modelContextWindow !== undefined ? { modelContextWindow } : {}),
-          });
-        },
-        cancel() {
-          upstreamAbort.abort();
-        },
-      });
-      return new Response(stream, {
-        headers: {
-          'Content-Type': 'text/event-stream',
-          'Cache-Control': 'no-cache',
-          Connection: 'keep-alive',
-        },
-      });
+      return sseResponse(upstreamAbort, (controller) =>
+        streamChatToAnthropic({
+          upstreamResponse,
+          controller,
+          model: requestModel,
+          inputTokens,
+          upstreamSilenceMs,
+          ...(modelContextWindow !== undefined ? { modelContextWindow } : {}),
+        })
+      );
     },
   });
 
@@ -896,7 +789,7 @@ export async function createOpenAIChatBridgeServer(
         sessionThinkingConfigs.delete(sessionId);
         return;
       }
-      sessionThinkingConfigs.set(sessionId, { thinking });
+      sessionThinkingConfigs.set(sessionId, thinking);
     },
     stop: () => {
       sessionThinkingConfigs.clear();

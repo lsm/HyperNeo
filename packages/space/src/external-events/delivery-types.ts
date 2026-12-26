@@ -1,4 +1,7 @@
 import type {
+  ExternalEventDeliveryLogFilters,
+  ExternalEventDeliveryLogRecord,
+  ExternalEventDeliveryRecord,
   ExternalEventDeliveryState,
   ExternalEventState,
 } from '../../../daemon/src/lib/external-events/types.ts';
@@ -18,6 +21,19 @@ export interface DeliveryTarget {
   nodeId: string;
   agentName: string;
 }
+
+export interface WorkflowDeliveryRecord extends ExternalEventDeliveryRecord {
+  workflowRunId: string;
+  taskId: string;
+  nodeId: string;
+}
+
+export interface WorkflowDeliveryLogFilters extends ExternalEventDeliveryLogFilters {
+  workflowRunId?: string;
+  nodeId?: string;
+}
+
+export type WorkflowDeliveryLogRecord = WorkflowDeliveryRecord & ExternalEventDeliveryLogRecord;
 
 export interface DeliveryFailure {
   terminal: boolean;

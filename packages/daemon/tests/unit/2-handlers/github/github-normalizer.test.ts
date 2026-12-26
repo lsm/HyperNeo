@@ -2,18 +2,20 @@ import { describe, expect, it, test } from 'bun:test';
 import {
   mapEventType,
   normalizeGitHubCheckRun,
-  normalizeGitHubCheckSuite,
-  normalizeGitHubDeployment,
-  normalizeGitHubDeploymentStatus,
   normalizeGitHubMergeConflict,
   normalizeGitHubPollingRow,
   normalizeGitHubReview,
-  normalizeGitHubStatus,
-  normalizeGitHubWebhook,
-  normalizeGitHubWebhookEvents,
   toExternalEvent,
   type GitHubPollingRepo,
 } from '../../../../src/lib/external-events/github/github-normalizer';
+import {
+  normalizeGitHubCheckSuite,
+  normalizeGitHubDeployment,
+  normalizeGitHubDeploymentStatus,
+  normalizeGitHubStatus,
+  normalizeGitHubWebhook,
+  normalizeGitHubWebhookEvents,
+} from '../../../../../space/src/github/webhooks/webhook-events';
 
 const watched: GitHubPollingRepo = { owner: 'Acme', repo: 'Widgets' };
 const HEAD_SHA_INITIAL = 'aaa111bbb222ccc333';

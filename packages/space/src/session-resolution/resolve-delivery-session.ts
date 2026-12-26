@@ -1,10 +1,8 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { SessionResolutionDeps } from './deps.ts';
 import { ensureSession } from './ensure-session.ts';
-import type {
-  EnsureSessionOutcome,
-  SessionTarget,
-} from '../../../daemon/src/lib/session-resolution/target.ts';
+import type { EnsureSessionOutcome } from '../../../daemon/src/lib/session-resolution/target.ts';
+import type { SessionTarget } from './target.ts';
 
 export function selectDeliveryTargetStage(
   spaceId: string,

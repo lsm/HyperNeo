@@ -319,7 +319,7 @@ describe('session tool choice changes', () => {
     const input = { sessionId: ID, key: 'skill:scoped' as const, selected: true };
     expect(await changeSessionToolChoice(input, deps)).toEqual({
       ok: false,
-      reason: 'space-required',
+      reason: 'scope-required',
     });
     repo.updateSession(ID, { context: { spaceId: 'space' } });
     expect((await changeSessionToolChoice(input, deps)).ok).toBe(true);
