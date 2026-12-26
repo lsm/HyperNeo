@@ -16,6 +16,7 @@ answers through the `report` tool with `kind: done` and no `remaining`:
 - the next check asks once more and says the reply had no `remaining`, and the first
   reply does not count against that second question, even in the same millisecond;
 - a second such reply blocks the todo with `remaining_unanswered` and tells Neo once;
+- `neo.todo.continue` resumes it, and the next check does not block it again;
 - a later answer with `remaining` still continues or closes the todo, also when it
   arrives during delivery, and the todo keeps its result.
 

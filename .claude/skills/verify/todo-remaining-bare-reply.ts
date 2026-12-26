@@ -149,16 +149,24 @@ try {
   assert.equal(later.told, stuck.told, 'Neo is told once');
   assert.equal(later.inputs.length, 2);
 
+  const continued = await neo({ name: 'neo.todo.continue', input: { todoId: 'lane', message: 'Reply with remaining.' } });
+  assert.equal(JSON.parse(continued.content[0].text).ok, true, continued.content[0].text);
+  new NeoTodoSessionRepository(db).completeFollowUp('lane', { ref, startedAt: Date.now() } as never, null, Date.now());
+  const resumed = await sweep('Neo continues the todo and the message is delivered');
+  assert.equal(resumed.todo.state, 'doing', 'the next check does not block it again');
+  assert.equal(resumed.told, stuck.told);
+  assert.equal(resumed.inputs.length, 3);
+
   await answer('One PR is left.', ['next PR']);
   duringDelivery = () => answer('Merged 2 PRs.', []);
   const more = await sweep('work remains; the final answer arrives while the follow-up is sent');
-  assert.equal(more.inputs.length, 3);
-  assert.match(more.inputs[2].message, /Continue with: next PR/);
+  assert.equal(more.inputs.length, 4);
+  assert.match(more.inputs[3].message, /Continue with: next PR/);
   assert.equal(duringDelivery, null);
   const done = await sweep('the answer sent during delivery closes the todo');
   assert.equal(done.todo.state, 'done');
   assert.equal(done.todo.report, 'Merged 2 PRs.');
-  console.log('PASS: interrupted question resent; another session ignored; same-millisecond retry kept apart; reply during delivery counted; blocked and told Neo once; questions=3');
+  console.log('PASS: interrupted question resent; another session ignored; same-millisecond retry kept apart; reply during delivery counted; blocked and told Neo once, continue kept it going');
 } catch (error) {
   observed.push({ error: String(error) });
   throw error;
