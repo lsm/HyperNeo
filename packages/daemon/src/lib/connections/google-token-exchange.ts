@@ -1,6 +1,7 @@
 import { createRemoteJWKSet, customFetch, jwtVerify } from 'jose';
 import { z } from 'zod';
 import superpipe, { type PipelineAPI } from 'superpipe';
+import { codeToken, type CodeExchange, type CodeToken } from './loopback-login.ts';
 
 type Client = { clientId: string; clientSecret?: string };
 type Success = {
@@ -9,16 +10,6 @@ type Success = {
   email: string;
   tokens: { accessToken: string; refreshToken?: string; expiresAt: number; scopes: string[] };
 };
-const tokenSchema = z.object({
-  access_token: z.string().min(1),
-  refresh_token: z.string().min(1).optional(),
-  expires_in: z.number().positive().max(86400),
-  scope: z.string().max(6000),
-  token_type: z.literal('Bearer'),
-  id_token: z.string().min(1),
-});
-type Token = z.infer<typeof tokenSchema>;
-
 export async function readGoogleTokenJson(body: Response['body']) {
   const reader = body?.getReader();
   if (!reader) throw new Error('Missing token response');
@@ -44,7 +35,7 @@ async function tokenJson(response: Response) {
     await response.body?.cancel();
     throw new Error('Token exchange failed');
   }
-  return tokenSchema.parse(await readGoogleTokenJson(response.body));
+  return codeToken.parse(await readGoogleTokenJson(response.body));
 }
 
 async function requestToken(
@@ -74,7 +65,7 @@ async function requestToken(
 }
 
 async function validateIdentity(
-  token: Token,
+  token: CodeToken,
   nonce: string,
   client: Client,
   fetchImpl: typeof fetch,
@@ -118,12 +109,4 @@ export const exchangeGoogleCode = (superpipe({})('google-login-exchange') as Pip
   .input(['code', 'verifier', 'redirectUri', 'nonce', 'client', 'fetchImpl', 'signal'])
   .pipe(requestToken, ['code', 'verifier', 'redirectUri', 'client', 'fetchImpl', 'signal'], 'token')
   .pipe(validateIdentity, ['token', 'nonce', 'client', 'fetchImpl', 'signal'], 'identity')
-  .endAsync('identity') as (
-  code: string,
-  verifier: string,
-  redirectUri: string,
-  nonce: string,
-  client: Client,
-  fetchImpl: typeof fetch,
-  signal: AbortSignal
-) => Promise<Success>;
+  .endAsync('identity') as CodeExchange<Client, Success>;

@@ -2,7 +2,13 @@ import { decodeProtectedHeader, importJWK, jwtVerify, type JWK } from 'jose';
 import { z } from 'zod';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { readGoogleTokenJson as readBoundedJson } from './google-token-exchange.ts';
-import { startLoopbackLogin, type LoginOutcome } from './loopback-login.ts';
+import {
+  codeToken,
+  startLoopbackLogin,
+  type CodeExchange,
+  type CodeToken,
+  type LoginOutcome,
+} from './loopback-login.ts';
 import { grantedScopes } from './status.ts';
 
 const authority = 'https://login.microsoftonline.com';
@@ -13,15 +19,6 @@ export const microsoftTokenEndpoint = (accountId: string) => ({
   url: `${authority}/${accountId.split('.')[0]}/oauth2/v2.0/token`,
   form: { scope: SCOPES },
 });
-const tokenSchema = z.object({
-  access_token: z.string().min(1),
-  refresh_token: z.string().min(1).optional(),
-  expires_in: z.number().positive().max(86400),
-  scope: z.string().max(6000),
-  token_type: z.literal('Bearer'),
-  id_token: z.string().min(1),
-});
-type Token = z.infer<typeof tokenSchema>;
 const keySet = z.object({
   keys: z
     .array(z.object({ kid: z.string(), issuer: z.string().optional() }).passthrough())
@@ -58,11 +55,11 @@ async function requestToken(
     redirect: 'error',
     signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
   });
-  return tokenSchema.parse(await boundedJson(response));
+  return codeToken.parse(await boundedJson(response));
 }
 
 async function validateIdentity(
-  token: Token,
+  token: CodeToken,
   nonce: string,
   client: Client,
   fetchImpl: typeof fetch,
@@ -110,15 +107,7 @@ const exchangeMicrosoftCode = (superpipe({})('microsoft-login-exchange') as Pipe
   .input(['code', 'verifier', 'redirectUri', 'nonce', 'client', 'fetchImpl', 'signal'])
   .pipe(requestToken, ['code', 'verifier', 'redirectUri', 'client', 'fetchImpl', 'signal'], 'token')
   .pipe(validateIdentity, ['token', 'nonce', 'client', 'fetchImpl', 'signal'], 'identity')
-  .endAsync('identity') as (
-  code: string,
-  verifier: string,
-  redirectUri: string,
-  nonce: string,
-  client: Client,
-  fetchImpl: typeof fetch,
-  signal: AbortSignal
-) => Promise<LoginOutcome>;
+  .endAsync('identity') as CodeExchange<Client, LoginOutcome>;
 
 export async function startMicrosoftLogin(
   client: Client,
