@@ -33,6 +33,7 @@ let mode: Mode = 'accepted';
 const typedKey = 'synthetic-typed-key';
 const observed: string[] = [];
 let successBody: unknown;
+let tenantChallenges = 0;
 let requests: { url: string; keySent: boolean }[] = [];
 let listedModel = '';
 const loopbackFetch = globalThis.fetch;
@@ -41,8 +42,13 @@ globalThis.fetch = Object.assign(
     const url = input instanceof Request ? input.url : String(input);
     if (['127.0.0.1', 'localhost'].includes(new URL(url).hostname)) return loopbackFetch(input, init);
     const headers = new Headers(init?.headers);
-    if (url === 'https://custom-proof.example/v1/models' && !headers.has('x-api-key'))
-      return new Response(null, { status: 401 });
+    if (url === 'https://custom-proof.example/v1/models') {
+      if (headers.get('x-tenant') !== 'proof') return new Response(null, { status: 403 });
+      if (!headers.has('x-api-key')) {
+        tenantChallenges++;
+        return new Response(null, { status: 401 });
+      }
+    }
     if (headers.get('x-api-key') === typedKey || headers.get('authorization') === `Bearer ${typedKey}`) {
       observed.push(url);
       if (mode === 'timeout') throw new DOMException('probe timeout', 'TimeoutError');
@@ -167,6 +173,7 @@ async function checkTypedKeys(call: (method: string, data: unknown) => Promise<u
       name: 'Proof Key Check',
       type: 'anthropic-messages',
       baseUrl: 'https://custom-proof.example/v1',
+      headers: { 'X-Tenant': 'proof' },
       models: [{ id: 'proof-model', name: 'Proof Model' }],
     },
   });
@@ -196,6 +203,7 @@ async function checkTypedKeys(call: (method: string, data: unknown) => Promise<u
     }
     results[providerId] = outcomes;
   }
+  assert.equal(tenantChallenges, modes.length + 1);
   const listAfter = await call('providers.list', {});
   const authAfter = await auth();
   assert.deepEqual(listAfter, listBefore, 'key checks changed provider records');

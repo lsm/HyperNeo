@@ -10,7 +10,8 @@ bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-directory \
 Inspect `provider-key-check.json` for six fresh requests per provider across
 nine built-ins and one custom HTTPS endpoint. Confirm acceptance, refusals
 for 401 and 403, unknown for 500 and timeout, then a fresh acceptance.
-The custom endpoint also challenges anonymous reads before each key is sent.
+The custom endpoint requires the configured tenant header on both the
+anonymous challenge and the request carrying the typed key.
 Provider records and auth status must stay unchanged.
 
 After two reads through Settings' model list RPC, the daemon has a warm cache.
