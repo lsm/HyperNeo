@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import type { Database } from '../../../../src/storage/database';
 import {
   getSDKSessionFilePath,
-  truncateSessionFileAtMessage,
+  removeToolResultFromSessionFile,
   validateAndRepairSDKSession,
   validateSDKSessionFile,
 } from '../../../../src/lib/sdk-session-file-manager';
@@ -107,11 +107,11 @@ describe('validateSDKSessionFile', () => {
     appendFileSync(file, use('late') + result('late'));
     const scan = validateSDKSessionFile(workspace, 's1');
     await new Promise((resolve) => setTimeout(resolve, 0));
-    await truncateSessionFileAtMessage(workspace, 's1', 'a-k30');
+    await removeToolResultFromSessionFile(workspace, 's1', 'u-k30');
     await scan;
-    appendFileSync(file, result('k40'));
+    appendFileSync(file, result('gone'));
     expect((await validateSDKSessionFile(workspace, 's1')).orphanedToolResults).toEqual([
-      { toolUseId: 'k40', messageUuid: 'u-k40', lineIndex: 60 },
+      { toolUseId: 'gone', messageUuid: 'u-gone', lineIndex: 122 },
     ]);
   });
 

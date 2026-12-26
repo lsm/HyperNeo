@@ -92,7 +92,6 @@ import { createVoicePresetOperation } from '../voice/apply-preset-operation.ts';
 import { createVoiceSetPartOperation } from '../voice/set-part-operation.ts';
 import { setupProviderHandlers } from './provider-handlers.ts';
 import { ProviderCredentialManager } from '../credentials/provider-credential-manager.ts';
-import { setupRewindHandlers } from './rewind-handlers.ts';
 import { Logger } from '../logger.ts';
 import { setupDialogHandlers } from './dialog-handlers.ts';
 import { setupQuestionHandlers } from './question-handlers.ts';
@@ -318,8 +317,6 @@ export async function setupRPCHandlers(
     internalEventBus: deps.internalEventBus,
     oxapSettings: deps.oxapSettings,
   });
-
-  setupRewindHandlers(deps.messageHub, deps.sessionManager, deps.internalEventBus);
 
   setupDialogHandlers(deps.messageHub);
 

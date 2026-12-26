@@ -11,9 +11,6 @@
   "packages/daemon/src/lib/agent/npm-package-download.ts": {
     "io": 6
   },
-  "packages/daemon/src/lib/agent/rewind-handler.ts": {
-    "io": 3
-  },
   "packages/daemon/src/lib/agent/sdk-cli-resolver.ts": {
     "io": 26
   },
@@ -537,7 +534,7 @@
     "db": 6
   },
   "packages/daemon/src/storage/repositories/sdk-message-repository.ts": {
-    "db": 205
+    "db": 193
   },
   "packages/daemon/src/storage/repositories/sdk-message-status-plan.ts": {
     "db": 15

@@ -43,14 +43,12 @@ export interface SessionContext {
 }
 
 export interface SessionFeatures {
-  rewind: boolean;
   worktree: boolean;
   archive: boolean;
   sessionInfo: boolean;
 }
 
 export const DEFAULT_WORKER_FEATURES: SessionFeatures = {
-  rewind: true,
   worktree: true,
   archive: true,
   sessionInfo: true,
@@ -58,7 +56,6 @@ export const DEFAULT_WORKER_FEATURES: SessionFeatures = {
 
 /** @public */
 export const DEFAULT_LOBBY_FEATURES: SessionFeatures = {
-  rewind: false,
   worktree: false,
   archive: false,
   sessionInfo: false,
@@ -336,7 +333,6 @@ export interface SessionMetadata {
   resolvedQuestions?: Record<string, ResolvedQuestion>;
   lastSdkCost?: number;
   costBaseline?: number;
-  refusalRewindTargetUuid?: string | null;
   sdkCapabilities?: string[];
   pastSdkSessionIds?: string[];
   oapClearThreadId?: string;

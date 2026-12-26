@@ -3,7 +3,6 @@ import type {
   Query,
   McpSetServersResult,
   ModelInfo as SDKModelInfo,
-  RewindFilesResult,
   SDKControlGetContextUsageResponse,
   SDKControlInterruptResponse,
   SDKControlSetPermissionModeResponse,
@@ -29,7 +28,6 @@ export type QueryLike = AsyncIterable<SDKMessage> & {
   applyFlagSettings?(settings: Parameters<Query['applyFlagSettings']>[0]): Promise<void>;
   setPermissionMode?(mode: string): Promise<SDKControlSetPermissionModeResponse | void>;
   mcpServerStatus?(): Promise<unknown[]>;
-  rewindFiles(userMessageId: string, options?: { dryRun?: boolean }): Promise<RewindFilesResult>;
 };
 
 export const queryCompactionSettings = new WeakMap<

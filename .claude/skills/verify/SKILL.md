@@ -82,8 +82,6 @@ For concurrent Codex status reads, check [project roots per batch](journeys/code
 
 For multi-day block counts, check [the lag event archive](journeys/lag-event-archive.md).
 
-For conversation rewind, follow [the responsiveness and resume point check](journeys/rewind-resume-read.md).
-
 For question removal, follow [Remove an open question](journeys/remove-open-question.md).
 
 For disabled inbox choices, check [card refresh feedback](journeys/inbox-card-refresh.md).

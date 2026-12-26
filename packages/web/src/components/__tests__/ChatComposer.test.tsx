@@ -26,7 +26,6 @@ function baseProps(overrides: Partial<ChatComposerProps> = {}): ChatComposerProp
     isProcessing: false,
     features: {
       worktree: false,
-      rewind: false,
       archive: false,
       sessionInfo: false,
     },

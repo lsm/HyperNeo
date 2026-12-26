@@ -32,7 +32,6 @@ function signal(overrides: Partial<QueryRetryErrorSignal> = {}): QueryRetryError
     errorName: undefined,
     isStartupTimeout: false,
     isConversationNotFound: false,
-    isMessageNotFound: false,
     isTransientConnectionError: false,
     isRetryableProviderError: false,
     isRateLimit: false,
@@ -50,7 +49,6 @@ describe('resolveTerminalMessageHint', () => {
   }> = [
     { signal: { isStartupTimeout: true }, expected: 'startup_timeout' },
     { signal: { isConversationNotFound: true }, expected: 'conversation_not_found' },
-    { signal: { isMessageNotFound: true }, expected: 'message_not_found' },
     {
       signal: { isRetryableProviderError: true },
       env: { attempt: 3, maxProviderRetries: 3 },
@@ -71,15 +69,6 @@ describe('resolveTerminalMessageHint', () => {
     {
       signal: { isStartupTimeout: true, isConversationNotFound: true },
       expected: 'startup_timeout',
-    },
-    {
-      signal: { isConversationNotFound: true, isMessageNotFound: true },
-      expected: 'conversation_not_found',
-    },
-    {
-      signal: { isMessageNotFound: true, isRetryableProviderError: true },
-      env: { attempt: 3, maxProviderRetries: 3 },
-      expected: 'message_not_found',
     },
     {
       signal: { isRetryableProviderError: true, isTransientConnectionError: true },

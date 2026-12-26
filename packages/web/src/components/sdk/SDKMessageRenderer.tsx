@@ -75,8 +75,6 @@ interface Props {
     state: 'submitted' | 'cancelled',
     responses: QuestionDraftResponse[]
   ) => void;
-  onRewind?: (uuid: string) => void;
-  rewindingMessageUuid?: string | null;
   taskContext?: boolean;
   showSubagentMessages?: boolean;
   flattenSubagentTools?: boolean;
@@ -301,8 +299,6 @@ function SDKMessageRendererImpl({
   resolvedQuestions,
   pendingQuestion,
   onQuestionResolved,
-  onRewind,
-  rewindingMessageUuid,
   taskContext,
   showSubagentMessages = false,
   flattenSubagentTools = false,
@@ -395,8 +391,6 @@ function SDKMessageRendererImpl({
         message={sdkMessage}
         sessionInfo={sessionInfo}
         sessionId={sessionId}
-        onRewind={onRewind}
-        rewindingMessageUuid={rewindingMessageUuid}
         showToolResultMessages={showToolResultUserMessages}
         disableDeliveryRetry={disableDeliveryRetry}
       />
@@ -495,8 +489,6 @@ function areMessageRendererPropsEqual(prev: Props, next: Props): boolean {
     prev.resolvedQuestions === next.resolvedQuestions &&
     prev.pendingQuestion === next.pendingQuestion &&
     prev.onQuestionResolved === next.onQuestionResolved &&
-    prev.onRewind === next.onRewind &&
-    prev.rewindingMessageUuid === next.rewindingMessageUuid &&
     prev.taskContext === next.taskContext &&
     prev.showSubagentMessages === next.showSubagentMessages &&
     prev.flattenSubagentTools === next.flattenSubagentTools &&

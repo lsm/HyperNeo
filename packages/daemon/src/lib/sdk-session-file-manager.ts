@@ -14,10 +14,8 @@ import {
   mkdir,
   open,
   readdir,
-  readFile,
   realpath,
   rename,
-  stat,
   unlink,
   type FileHandle,
 } from 'node:fs/promises';
@@ -1004,118 +1002,3 @@ const cleanTranscript = (superpipe({})('provider-switch-history') as PipelineAPI
   previousProvider: string,
   targetProvider: string
 ) => Promise<ProviderSwitchHistoryResult>;
-
-type TranscriptCut = { truncated: boolean; linesRemoved: number; canResume?: boolean };
-
-const truncateTranscript = (superpipe({})('truncate-session-file-at-message') as PipelineAPI)
-  .input(['workspace', 'id', 'checkpoint'])
-  .pipe(transcriptPath, ['workspace', 'id'], 'filePath')
-  .pipe(
-    (filePath: string, checkpoint: { messageUuid: string; resumeUuid?: string }) =>
-      editTranscript(filePath, () => trimCheckpoint(filePath, checkpoint)),
-    ['filePath', 'checkpoint'],
-    'cut'
-  )
-  .endAsync('cut') as (
-  workspace: string,
-  id: string,
-  checkpoint: { messageUuid: string; resumeUuid?: string }
-) => Promise<TranscriptCut>;
-
-export async function truncateSessionFileAtMessage(
-  workspacePath: string,
-  sdkSessionId: string | null | undefined,
-  messageUuid: string,
-  resumeUuid?: string
-): Promise<TranscriptCut> {
-  if (!sdkSessionId) return { truncated: false, linesRemoved: 0 };
-  try {
-    return await truncateTranscript(workspacePath, sdkSessionId, { messageUuid, resumeUuid });
-  } catch {
-    return { truncated: false, linesRemoved: 0 };
-  }
-}
-
-async function trimCheckpoint(
-  filePath: string,
-  { messageUuid, resumeUuid }: { messageUuid: string; resumeUuid?: string }
-): Promise<TranscriptCut> {
-  const handle = await open(filePath, 'r+');
-  try {
-    const before = await handle.stat();
-    const content = await handle.readFile();
-    const lines = content.toString('utf8').split('\n');
-    const truncateIndex = checkpointLine(lines, messageUuid);
-    if (truncateIndex === -1) {
-      return { truncated: false, linesRemoved: 0 };
-    }
-
-    const keptLines = lines.slice(0, truncateIndex);
-    const linesRemoved = lines.length - truncateIndex;
-
-    let offset = 0;
-    for (let i = 0; i < truncateIndex; i++) {
-      offset = content.indexOf(10, offset) + 1;
-    }
-    const current = await stat(filePath);
-    if (
-      before.size !== content.length ||
-      current.dev !== before.dev ||
-      current.ino !== before.ino ||
-      current.size !== before.size ||
-      current.mtimeMs !== before.mtimeMs
-    ) {
-      return { truncated: false, linesRemoved: 0 };
-    }
-    await handle.truncate(offset);
-    invalidateTranscript(filePath);
-    return {
-      truncated: true,
-      linesRemoved,
-      canResume: resumeUuid !== undefined && containsMessage(keptLines, resumeUuid),
-    };
-  } finally {
-    await handle.close();
-  }
-}
-
-export async function messageUuidExistsInSessionFile(
-  workspacePath: string,
-  sdkSessionId: string | null | undefined,
-  messageUuid: string
-): Promise<boolean> {
-  if (!sdkSessionId) return false;
-  try {
-    const path = await transcriptPath(workspacePath, sdkSessionId);
-    return containsMessage((await readFile(path, 'utf-8')).split('\n'), messageUuid);
-  } catch {
-    return false;
-  }
-}
-
-function checkpointLine(lines: string[], messageUuid: string): number {
-  const exact = lines.findIndex(
-    (line) => line.includes(`"uuid":"${messageUuid}"`) || line.includes(`"uuid": "${messageUuid}"`)
-  );
-  return exact === -1 ? lines.findIndex((line) => line.includes(messageUuid)) : exact;
-}
-
-function containsMessage(lines: string[], uuid: string): boolean {
-  for (const line of lines) {
-    if (!line.trim()) {
-      continue;
-    }
-    try {
-      const parsed = JSON.parse(line) as { uuid?: unknown };
-      if (typeof parsed.uuid === 'string') {
-        if (parsed.uuid === uuid) return true;
-        continue;
-      }
-    } catch {}
-
-    for (const match of line.matchAll(/"uuid"\s*:\s*"([^"]+)"/g)) {
-      if (match[1] === uuid) return true;
-    }
-  }
-  return false;
-}

@@ -138,7 +138,6 @@ export interface SessionResumptionSettings {
   resumeSessionAt?: string;
   forkSession?: boolean;
   continue?: boolean;
-  enableFileCheckpointing?: boolean;
 }
 
 export interface SDKConfig

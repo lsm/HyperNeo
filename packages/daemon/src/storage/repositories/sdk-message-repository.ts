@@ -272,8 +272,6 @@ export function buildMessageSearchAdmissionLookupSql(
 			 WHERE sm.id = ?`);
 }
 
-type TimestampComparison = '>' | '>=';
-
 interface SaveSdkMessageInput {
   sessionId: string;
   message: SDKMessage;
@@ -1943,41 +1941,6 @@ export class SDKMessageRepository {
     };
   }
 
-  private deleteMessagesFromTimestamp(
-    sessionId: string,
-    timestamp: number,
-    comparison: TimestampComparison
-  ): number {
-    const isoTimestamp = new Date(timestamp).toISOString();
-    const select = this.db.prepare(
-      `SELECT id, sdk_uuid FROM sdk_messages WHERE session_id = ? AND timestamp ${comparison} ?`
-    );
-    const stmt = this.db.prepare(
-      `DELETE FROM sdk_messages WHERE session_id = ? AND timestamp ${comparison} ?`
-    );
-    let rows: Array<{ id: string; sdk_uuid: string | null }> = [];
-    let badgeChanged = false;
-    this.db.transaction(() => {
-      rows = select.all(sessionId, isoTimestamp) as typeof rows;
-      stmt.run(sessionId, isoTimestamp);
-      badgeChanged = this.applyBadgeUpdate(sessionId, planBadgeRecompute());
-      for (const { sdk_uuid } of rows) {
-        if (sdk_uuid) this.clearDeliveryTurnEnd(sessionId, sdk_uuid);
-      }
-    })();
-    if (badgeChanged) this.notifySessionsChanged(sessionId);
-    for (const row of rows) this.deleteMessageSearchRow(row.id);
-    return rows.length;
-  }
-
-  deleteMessagesAfter(sessionId: string, afterTimestamp: number): number {
-    return this.deleteMessagesFromTimestamp(sessionId, afterTimestamp, '>');
-  }
-
-  deleteMessagesAtAndAfter(sessionId: string, atTimestamp: number): number {
-    return this.deleteMessagesFromTimestamp(sessionId, atTimestamp, '>=');
-  }
-
   getUserMessages(sessionId: string): Array<{ uuid: string; timestamp: number; content: string }> {
     const stmt = this.db.prepare(
       hydrateSdkMessageBodies(
@@ -1999,27 +1962,6 @@ export class SDKMessageRepository {
         content: extractFirstTextBlockContent(message),
       };
     });
-  }
-
-  getUserMessageByUuid(
-    sessionId: string,
-    uuid: string
-  ): { uuid: string; timestamp: number; content: string } | undefined {
-    const row = this.db
-      .prepare(
-        hydrateSdkMessageBodies(
-          `SELECT rowid AS body_seq, timestamp FROM sdk_messages
-         WHERE session_id = ?
-           AND message_type = 'user'
-           AND sdk_uuid = ?
-         ORDER BY timestamp ASC, rowid ASC
-         LIMIT 1`,
-          'body_selection.timestamp ASC, body_selection.body_seq ASC'
-        )
-      )
-      .get(sessionId, uuid) as { sdk_message: string; timestamp: string } | undefined;
-    if (!row) return undefined;
-    return this.parseUserMessageRow(row, uuid);
   }
 
   getStoredPromptsByUuid(sessionId: string, uuid: string): SDKMessage[] {
@@ -2327,13 +2269,6 @@ export class SDKMessageRepository {
     return row != null;
   }
 
-  clearDeliveryTurnEnd(sessionId: string, messageUuid: string): void {
-    if (!this.tableExists('delivery_turn_end')) return;
-    this.db
-      .prepare(`DELETE FROM delivery_turn_end WHERE session_id = ? AND message_uuid = ?`)
-      .run(sessionId, messageUuid);
-  }
-
   private markDeliveryTransitionByUuid(
     sessionId: string,
     uuid: string,
@@ -2551,25 +2486,6 @@ export class SDKMessageRepository {
 
   markDeliveryDeferredByUuid(sessionId: string, uuid: string): string | null {
     return this.markDeliveryTransitionByUuid(sessionId, uuid, 'defer');
-  }
-
-  private parseUserMessageRow(
-    row: { sdk_message: string; timestamp: string },
-    uuid: string
-  ): { uuid: string; timestamp: number; content: string } {
-    const message = JSON.parse(row.sdk_message) as SDKMessage;
-    const timestamp = new Date(row.timestamp).getTime();
-
-    return { uuid, timestamp, content: extractFirstTextBlockContent(message) };
-  }
-
-  countMessagesAfter(sessionId: string, afterTimestamp: number): number {
-    const isoTimestamp = new Date(afterTimestamp).toISOString();
-    const stmt = this.db.prepare(
-      `SELECT COUNT(*) as count FROM sdk_messages WHERE session_id = ? AND timestamp > ?`
-    );
-    const result = stmt.get(sessionId, isoTimestamp) as { count: number };
-    return result.count;
   }
 
   saveHyperNeoActionMessage(sessionId: string, message: HyperNeoActionMessage): string {

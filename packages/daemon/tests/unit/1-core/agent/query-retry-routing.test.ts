@@ -38,7 +38,6 @@ function signal(overrides: Partial<QueryRetryErrorSignal> = {}): QueryRetryError
     errorName: undefined,
     isStartupTimeout: false,
     isConversationNotFound: false,
-    isMessageNotFound: false,
     isTransientConnectionError: false,
     isRetryableProviderError: false,
     isRateLimit: false,
@@ -126,11 +125,6 @@ describe('query-retry-routing', () => {
         category: ErrorCategory.TIMEOUT,
         messageHint: 'startup_timeout',
       },
-    },
-    {
-      name: 'message not found retries on attempt zero',
-      signal: { isMessageNotFound: true },
-      expected: { action: 'message_not_found_retry' },
     },
     {
       name: 'transient connection retries when not interrupted',
@@ -466,17 +460,6 @@ describe('decideQueryRetry', () => {
         messageHint: 'startup_timeout',
       },
       expectedFinalizer: finalizer(),
-    },
-    {
-      name: 'message not found retry arm skips queue clear and terminal handling',
-      signal: { isMessageNotFound: true },
-      expectedRoute: { action: 'message_not_found_retry' },
-      expectedFinalizer: finalizer({
-        skipQueueClear: true,
-        skipCatchIdle: true,
-        skipBeginTerminalIdle: true,
-        skipErrorManager: true,
-      }),
     },
     {
       name: 'transient retry arm skips queue clear and terminal handling',
@@ -993,18 +976,6 @@ describe('decideQueryRetry', () => {
           },
         },
         expectedAction: 'terminal',
-      },
-      {
-        name: 'message not found with abort signal still retries',
-        signal: { isMessageNotFound: true },
-        env: {
-          lifecycle: {
-            processingStatus: 'processing',
-            abortSignalAborted: true,
-            isLimitRecoveryPending: false,
-          },
-        },
-        expectedAction: 'message_not_found_retry',
       },
       {
         name: 'aborted_noop with cleanup suppresses queue clear',

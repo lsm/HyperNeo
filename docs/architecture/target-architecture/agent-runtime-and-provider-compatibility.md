@@ -320,11 +320,6 @@ The gateway should expose fabric commands and events over time:
 | `agentRuntime.session.pendingMessage.remove` | command | Remove a pending message before execution. |
 | `agentRuntime.session.pendingMessage.promote` | command | Promote a pending message into the active turn. |
 | `agentRuntime.session.pendingMessage.defer` | command | Defer a pending message for later execution. |
-| `agentRuntime.session.rewindCheckpoints.list` | query | Read rewind checkpoints for a session. |
-| `agentRuntime.session.rewindPreview.get` | query | Preview a rewind before mutating session state. |
-| `agentRuntime.session.rewind.execute` | command | Execute full-session rewind. |
-| `agentRuntime.session.rewindSelective.preview` | query | Preview selective rewind before deleting chosen messages or files. |
-| `agentRuntime.session.rewindSelective.execute` | command | Execute selective rewind for chosen messages or checkpoints. |
 | `agentRuntime.messages.list` | query | Page persisted SDK transcript messages for reopened sessions. |
 | `agentRuntime.messages.count` | query | Count persisted SDK transcript messages. |
 | `agentRuntime.messages.search` | query | Search persisted message history across sessions. |
@@ -404,13 +399,10 @@ remain MessageHub-backed. `file.read`, `file.list`, and `file.tree` map to works
 contracts and must stay registered until the online file-handler suite and any file clients migrate to the
 target namespace.
 
-The pending-message and rewind contracts preserve current chat controls while the session gateway moves
+The pending-message contracts preserve current chat controls while the session gateway moves
 behind Agent Runtime. The compatibility gateway maps `session.messages.byStatus`,
-`session.messages.countByStatus`, `session.messages.removePending`, `session.messages.promotePending`,
-`rewind.checkpoints`, `rewind.preview`, `rewind.execute`,
-`rewind.previewSelective`, and `rewind.executeSelective` to these target contracts until the UI calls the
-Agent Runtime namespace directly. Selective rewind must keep a dry-run query so callers can inspect
-affected messages and files before executing the destructive mutation.
+`session.messages.countByStatus`, `session.messages.removePending`, and `session.messages.promotePending`
+to these target contracts until the UI calls the Agent Runtime namespace directly.
 
 The persisted-message contracts preserve transcript history independently from live event streaming. The
 compatibility gateway maps `message.sdkMessages`, `message.count`, `message.search`, `session.export`,

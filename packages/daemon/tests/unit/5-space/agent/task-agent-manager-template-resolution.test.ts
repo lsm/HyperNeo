@@ -803,7 +803,6 @@ describe('worker-template spawn payload (ATC-1 pin, feeds slice 7 lock semantics
     expect(init?.skillOverrides).toBeUndefined();
     expect(init?.toolGuards).toBeUndefined();
     expect(init?.features).toEqual({
-      rewind: false,
       worktree: false,
       archive: false,
       sessionInfo: false,

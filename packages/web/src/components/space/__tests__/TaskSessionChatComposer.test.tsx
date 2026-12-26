@@ -187,7 +187,6 @@ it('passes disabled session features to ChatComposer', () => {
   renderComposer();
   expect(lastChatComposerProps?.features).toEqual({
     worktree: false,
-    rewind: false,
     archive: false,
     sessionInfo: false,
   });

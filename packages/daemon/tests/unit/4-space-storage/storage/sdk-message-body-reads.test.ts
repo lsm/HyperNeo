@@ -108,7 +108,6 @@ function reads() {
     statusUuid: repo.getMessageByStatusAndUuid('s', 'consumed', 'human'),
     statusId: repo.getMessageByStatusAndDbId('s', 'consumed', human),
     users: repo.getUserMessages('s'),
-    user: repo.getUserMessageByUuid('s', 'human'),
     prompts: repo.getStoredPromptsByUuid('s', 'human'),
     delivery: repo.getDeliveryContent('s', 'queued'),
   };
