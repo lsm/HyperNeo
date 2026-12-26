@@ -48,7 +48,8 @@ export function NeoDrawer({
   onRefresh: () => void;
   onOpenSession?: (sessionId: string, label?: string) => void;
 }) {
-  const providers = useDrawerProviders(open, connection);
+  const [connectionHelp, setConnectionHelp] = useState(false);
+  const providers = useDrawerProviders(open, connection, () => setConnectionHelp(true));
   const dragFrom = useRef<number | null>(null);
   const [languageFailed, setLanguageFailed] = useState(false);
   const [phoneOpen, setPhoneOpen] = useState(false);
@@ -58,6 +59,7 @@ export function NeoDrawer({
     languageAttempt.current += 1;
     setLanguageFailed(false);
     setPhoneOpen(false);
+    setConnectionHelp(false);
   }, [open]);
   useEffect(() => {
     if (!open || !panel.current) return;
@@ -246,7 +248,7 @@ export function NeoDrawer({
             </select>
           </label>
         </section>
-        <details class="neo-drawer-section" open={connection !== 'connected'}>
+        <details class="neo-drawer-section" open={connectionHelp || connection !== 'connected'}>
           <summary class="neo-drawer-row">{t('drawer.troubleshoot')}</summary>
           <div class="mb-3 flex flex-wrap gap-2">
             <button type="button" class="neo-drawer-action" onClick={onReconnect}>

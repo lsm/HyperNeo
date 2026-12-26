@@ -166,6 +166,7 @@ For provider sign-in in Neo’s drawer, check [codes and local callbacks](journe
 For Neo’s model in the drawer, check [the chat picker and next reply](journeys/drawer-neo-model.md).
 
 For provider keys in Neo’s drawer, check [key entry and reconnect](journeys/drawer-provider-keys.md).
+For the drawer’s localized copy and region changes, check [the provider review](journeys/drawer-provider-review.md).
 
 For checked provider saves, verify [both save calls](journeys/provider-key-save.md).
 

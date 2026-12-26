@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 import { openExternalLink } from '../../lib/external-links.ts';
+import { english, t } from '../../lib/i18n/index.ts';
 import { cn } from '../../lib/utils.ts';
 import { Button } from '../ui/Button.tsx';
 import { FORM_CONTROL_CLASS, FORM_LABEL_CLASS, FormField } from '../ui/FormField.tsx';
@@ -12,6 +13,8 @@ export interface ProviderConnectFormProps {
   onConnect: (input: { apiKey?: string; region?: KimiRegion }) => void;
   onSignIn?: () => void;
   initialRegion?: KimiRegion;
+  onRegionChange?: () => void;
+  inDrawer?: boolean;
   submitLabel?: string;
 }
 
@@ -22,6 +25,8 @@ export function ProviderConnectForm({
   onConnect,
   onSignIn,
   initialRegion = 'china',
+  onRegionChange,
+  inDrawer,
   submitLabel = 'Connect',
 }: ProviderConnectFormProps) {
   const [apiKey, setApiKey] = useState('');
@@ -30,19 +35,20 @@ export function ProviderConnectForm({
   const needsKey = preset.authType === 'api_key';
   const keyUrl = isKimi ? KIMI_REGIONS[region].keyUrl : preset.keyUrl;
   const key = apiKey.trim();
+  const text = inDrawer ? t : english;
 
   return (
     <div class="space-y-5">
       {onSignIn && preset.signIn && (
         <div class="space-y-3">
-          <p class="text-sm text-fg-soft">{preset.signIn.hint}</p>
+          <p class="text-sm text-fg-soft">{text(preset.signIn.hint)}</p>
           <Button
             fullWidth
             onClick={onSignIn}
             loading={busy === 'sign-in'}
             disabled={busy !== null}
           >
-            {preset.signIn.label}
+            {text('providers.signInWith', { name: preset.signIn.name })}
           </Button>
         </div>
       )}
@@ -50,7 +56,7 @@ export function ProviderConnectForm({
       {onSignIn && preset.signIn && needsKey && (
         <div class="flex items-center gap-3 text-xs text-fg-faint">
           <span class="h-px flex-1 bg-line" />
-          or use an API key
+          {text('providers.orKey')}
           <span class="h-px flex-1 bg-line" />
         </div>
       )}
@@ -69,15 +75,19 @@ export function ProviderConnectForm({
         >
           {preset.setup && <p class="text-sm text-fg-soft">{preset.setup}</p>}
           {isKimi && (
-            <FormField label="Account region">
+            <FormField label={text('providers.region')}>
               <select
                 value={region}
-                onChange={(event) => setRegion(event.currentTarget.value as KimiRegion)}
+                disabled={inDrawer && busy !== null}
+                onChange={(event) => {
+                  setRegion(event.currentTarget.value as KimiRegion);
+                  onRegionChange?.();
+                }}
                 class={FORM_CONTROL_CLASS}
               >
                 {Object.entries(KIMI_REGIONS).map(([value, { label }]) => (
                   <option key={value} value={value}>
-                    {label}
+                    {text(label)}
                   </option>
                 ))}
               </select>
@@ -87,7 +97,7 @@ export function ProviderConnectForm({
             <div>
               <div class="flex items-baseline justify-between gap-3">
                 <label for="provider-api-key" class={FORM_LABEL_CLASS}>
-                  API key
+                  {text('providers.key')}
                 </label>
                 {keyUrl && (
                   <button
@@ -95,7 +105,7 @@ export function ProviderConnectForm({
                     onClick={() => openExternalLink(keyUrl)}
                     class="text-xs text-accent hover:underline"
                   >
-                    Get a key
+                    {text('providers.getKey')}
                   </button>
                 )}
               </div>
@@ -103,7 +113,7 @@ export function ProviderConnectForm({
                 id="provider-api-key"
                 type="password"
                 autocomplete="off"
-                placeholder="Paste your key"
+                placeholder={text('providers.pasteKey')}
                 value={apiKey}
                 onInput={(event) => setApiKey(event.currentTarget.value)}
                 class={cn(FORM_CONTROL_CLASS, 'font-mono')}
@@ -119,6 +129,7 @@ export function ProviderConnectForm({
           >
             {needsKey ? submitLabel : `Add ${preset.displayName}`}
           </Button>
+          {inDrawer && needsKey && <p class="text-xs text-fg-muted">{t('providers.storage')}</p>}
         </form>
       )}
 

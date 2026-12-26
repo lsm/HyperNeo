@@ -1,5 +1,6 @@
 import { isDesktopLinkHost, openExternalLink } from '../../lib/external-links.ts';
 import { useState } from 'preact/hooks';
+import { english, locale, t } from '../../lib/i18n/index.ts';
 import { cn } from '../../lib/utils.ts';
 import { Button } from '../ui/Button.tsx';
 import { FORM_CONTROL_CLASS, FORM_LABEL_CLASS } from '../ui/FormField.tsx';
@@ -14,6 +15,7 @@ export interface OAuthFlowState {
 }
 
 interface OAuthSignInProps {
+  inDrawer?: boolean;
   authUrl?: string;
   userCode?: string;
   verificationUri?: string;
@@ -23,6 +25,7 @@ interface OAuthSignInProps {
 }
 
 export function OAuthSignIn({
+  inDrawer,
   authUrl,
   userCode,
   verificationUri,
@@ -34,6 +37,8 @@ export function OAuthSignIn({
   const [callbackInput, setCallbackInput] = useState('');
   const [callbackSubmitting, setCallbackSubmitting] = useState(false);
   const [callbackError, setCallbackError] = useState<string | null>(null);
+  const text = inDrawer ? t : english;
+  const [beforeLink, afterLink] = text('providers.oauth.openOnDevice').split('{url}');
   const device = userCode && verificationUri ? { userCode, verificationUri } : null;
 
   const copyAndOpen = async (target: { userCode: string; verificationUri: string }) => {
@@ -47,6 +52,9 @@ export function OAuthSignIn({
     }
   };
 
+  const callbackFailure = (error?: string) =>
+    (inDrawer && locale.value !== 'en' ? undefined : error) || text('providers.oauth.invalidCode');
+
   const submitCallback = async () => {
     if (!onSubmitCallback || !callbackInput.trim() || callbackSubmitting) return;
     setCallbackSubmitting(true);
@@ -57,9 +65,9 @@ export function OAuthSignIn({
         onComplete();
         return;
       }
-      setCallbackError(response.error || 'That code did not work. Try again.');
+      setCallbackError(callbackFailure(response.error));
     } catch (err) {
-      setCallbackError(err instanceof Error ? err.message : 'That code did not work. Try again.');
+      setCallbackError(callbackFailure(err instanceof Error ? err.message : undefined));
     } finally {
       setCallbackSubmitting(false);
     }
@@ -69,15 +77,16 @@ export function OAuthSignIn({
     <div>
       {device ? (
         <div class="space-y-4">
-          <p class="text-sm text-fg-soft">Enter this code on the sign-in page:</p>
+          <p class="text-sm text-fg-soft">{text('providers.oauth.enterDeviceCode')}</p>
           <code class="block select-all rounded-lg border border-line bg-bg py-4 text-center font-mono text-2xl tracking-[0.2em] text-fg">
             {device.userCode}
           </code>
           <Button fullWidth onClick={() => void copyAndOpen(device)}>
-            Copy code and open page
+            {text('providers.oauth.copyAndOpen')}
           </Button>
           <p class="break-words text-center text-xs text-fg-faint">
-            {copied ? 'Code copied. ' : ''}You can also open{' '}
+            {copied && `${text('providers.oauth.codeCopied')} `}
+            {beforeLink}
             <a
               href={device.verificationUri}
               target="_blank"
@@ -90,8 +99,8 @@ export function OAuthSignIn({
               class="text-accent hover:underline"
             >
               {device.verificationUri}
-            </a>{' '}
-            on any device.
+            </a>
+            {afterLink}
           </p>
         </div>
       ) : (
@@ -99,12 +108,12 @@ export function OAuthSignIn({
           {authUrl && (
             <div class="space-y-3">
               <p class="text-sm text-fg-soft">
-                {onSubmitCallback
-                  ? 'Sign in on the page that opens, then come back with the code it shows.'
-                  : 'Sign in on the page that opens, then come back here.'}
+                {text(
+                  onSubmitCallback ? 'providers.oauth.returnWithCode' : 'providers.oauth.returnHere'
+                )}
               </p>
               <Button fullWidth onClick={() => openExternalLink(authUrl)}>
-                Open sign-in page
+                {text('providers.oauth.openPage')}
               </Button>
             </div>
           )}
@@ -116,14 +125,14 @@ export function OAuthSignIn({
               }}
             >
               <label for="oauth-callback" class={FORM_LABEL_CLASS}>
-                Code from the page
+                {text('providers.oauth.codeLabel')}
               </label>
               <div class="flex gap-2">
                 <input
                   id="oauth-callback"
                   type="text"
                   autocomplete="off"
-                  placeholder="Paste the code"
+                  placeholder={text('providers.oauth.pasteCode')}
                   value={callbackInput}
                   disabled={callbackSubmitting}
                   onInput={(event) => setCallbackInput(event.currentTarget.value)}
@@ -136,7 +145,7 @@ export function OAuthSignIn({
                   loading={callbackSubmitting}
                   disabled={callbackSubmitting || !callbackInput.trim()}
                 >
-                  Finish
+                  {text('providers.oauth.finish')}
                 </Button>
               </div>
               {callbackError && (
@@ -154,12 +163,12 @@ export function OAuthSignIn({
           {!onSubmitCallback && (
             <>
               <Spinner size="xs" />
-              Waiting for you to finish signing in…
+              {text('providers.oauth.waiting')}
             </>
           )}
         </span>
         <Button variant="ghost" size="sm" onClick={onCancel}>
-          Cancel
+          {text('providers.oauth.cancel')}
         </Button>
       </div>
     </div>
