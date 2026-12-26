@@ -46,6 +46,8 @@ For a turn stuck on a confirmation, check [stop then archive](journeys/stale-wai
 For an idle matter reminder, check [stalled ask wake batching](journeys/stalled-ask-wake.md).
 For the goal a new matter is opened with, check [the matter goal](journeys/neo-matter-goal.md).
 
+For desktop call responsiveness, check [audit write contention](journeys/desktop-audit-lock.md).
+
 For desktop action placement, check [worker report validation](journeys/worker-report-action.md).
 
 For a question relayed after the worker stopped, check [the ended turn relay](journeys/worker-question-turn-end.md).
