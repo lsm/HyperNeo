@@ -16,6 +16,8 @@ message ID. Let the normal delivery processor
 dead-letter another expired input and check that Neo gets one more P1 notice.
 Human work sends to Neo and handoffs to ordinary sessions arrive as standalone
 messages. Simulate an unavailable attention target during another send. The
-handoff stays queued and arrives in a P2 round after the target returns and
-Neo settles. The wrapper saves `mailbox-handoffs.json` and removes
+handoff stays queued. After the target returns, settle Neo and check that the
+retry is still held. Advance the proof clock to the ten-minute batch deadline,
+settle again and check the P2 round for the original message ID and text.
+The wrapper saves `mailbox-handoffs.json` and removes
 the isolated daemon data. No model turn or browser is needed.
