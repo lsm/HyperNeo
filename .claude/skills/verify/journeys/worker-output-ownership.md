@@ -26,3 +26,8 @@ separate evidence directory. In `desktop-reopened-worker.json`, check that
 `opening.claimed` and `opening.kept` are both true. The unsandboxed Codex
 opening turn must see both receipts before it writes an object file. Cleanup
 for the previous owner must leave that file intact during startup.
+
+Check all four flags in `races`. Change the object in place after the idle
+scan, then open it for writing during the next sweep. Both attempts must
+leave the file at its original path. Reopen a session through RPC and verify
+cleanup cannot acquire the lease during restore or remove live output afterward.

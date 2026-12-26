@@ -1401,7 +1401,12 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
         return currentAdapters();
       },
     }),
-    createNeoSessionUnarchiveOperation({ ...deps, readBinding }),
+    createNeoSessionUnarchiveOperation({
+      ...deps,
+      readBinding,
+      invalidateArchiveProof: (ref) =>
+        gatewayFor(db()).call(workStartedSessionWrites, 'recordArchived', ref, null),
+    }),
     ...createWorkerOwnershipBackfillOperations(context.deps.db),
     createReadWorkOperation({
       readTurns,

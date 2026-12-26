@@ -108,6 +108,7 @@ try {
   renameSync(backup, join(managed, 'draft'));
   const gateway = app.db.gateway;
   const call = gateway.call.bind(gateway);
+  let lateFd: number | undefined;
   let edited = false;
   let reopeningProtected = false;
   gateway.call = async (...args) => {
@@ -116,6 +117,14 @@ try {
       edited = true;
       writeFileSync(output, 'changed in place');
     }
+    return result;
+  };
+  await sweep();
+  const editKept = edited && existsSync(output) && readFileSync(output, 'utf8') === 'changed in place';
+  gateway.call = async (...args) => {
+    const result = await call(...args);
+    if (args[1] === 'finishedOutputs' && args[3] === builds && lateFd === undefined)
+      lateFd = openSync(output, 'r+');
     if (args[1] === 'exclusiveWorkspace' && args[2] === 'first') {
       const release = tryOutputRemoval();
       reopeningProtected = !release;
@@ -124,14 +133,15 @@ try {
     return result;
   };
   await sweep();
-  const editKept = edited && existsSync(output) && readFileSync(output, 'utf8') === 'changed in place';
+  assert(lateFd !== undefined && existsSync(output), 'late writer lost its file');
+  closeSync(lateFd);
   await rpc('session.unarchive', { sessionId: 'first' });
   gateway.call = call;
   assert.equal(app.db.getSession('first')?.status, 'active');
   await sweep();
   assert.deepEqual({ editKept, reopeningProtected, liveKept: existsSync(output) },
     { editKept: true, reopeningProtected: true, liveKept: true });
-  evidence.races = { editKept, reopeningProtected, liveKept: true };
+  evidence.races = { lateOpenKept: true, editKept, reopeningProtected, liveKept: true };
   await archiveOwner('first');
   await sweep();
   const swiftRemoved = !existsSync(builds) && existsSync(managed);

@@ -287,7 +287,7 @@ class WorkCleanupRepository {
     if (path && this.referenced([path]).length) return [];
     const rows = this.db
       .prepare(`WITH local AS (
-      SELECT w.adapter,w.id,w.kind,w.folder,w.todo_id,w.archived_at,
+      SELECT w.adapter,w.id,w.kind,w.folder,w.todo_id,CASE WHEN w.archive_reason IS NOT NULL THEN w.archived_at END archived_at,
         s.status = 'archived' AND CASE WHEN w.exclusive_workspace IS NOT NULL
           THEN json_extract(s.metadata, '$.exclusiveWorkspaceReleased') = 1
           ELSE json_extract(s.metadata, '$.workerResourcesReleasedAt') = s.archived_at

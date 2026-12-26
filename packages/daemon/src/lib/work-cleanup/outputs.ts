@@ -1,16 +1,23 @@
 import { tryOutputRemoval } from './output-lease.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import { lstat, readFile, readdir, realpath, rmdir, unlink } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { rename, lstat, readFile, readdir, realpath, rmdir, unlink } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 import { identity, registry, receipt, outputs } from './output-ownership.ts';
 import type { Database } from '../../storage/database.ts';
 import { workCleanupReads } from '../../storage/repositories/work-cleanup-worker.ts';
 import type { WorkRef } from '../drivers/types.ts';
 import { folderInUse } from '../drivers/work-placement.ts';
 
+async function missing(path: string) {
+  return lstat(path).then(
+    () => false,
+    (error: NodeJS.ErrnoException) => error.code === 'ENOENT'
+  );
+}
+
 async function disposable(
   path: string,
-  files: Map<string, bigint>,
+  files: Map<string, string>,
   directories: string[]
 ): Promise<boolean> {
   if ((await realpath(path)) !== path) return false;
@@ -28,7 +35,7 @@ async function disposable(
     ) {
       const file = await lstat(child, { bigint: true });
       if (!file.isFile() || file.nlink !== 1n) return false;
-      files.set(child, file.ino);
+      files.set(child, [file.dev, file.ino, file.size, file.mtimeNs, file.ctimeNs].join(':'));
     } else return false;
   }
   directories.push(path);
@@ -50,10 +57,12 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
           try {
             const owner = await readFile(receipt(path), 'utf8');
             if (!owner.startsWith(folder + '\n')) continue;
-            const present = await lstat(path).catch((error: NodeJS.ErrnoException) => {
-              if (error.code === 'ENOENT') return null;
-              throw error;
-            });
+            const present = await lstat(path, { bigint: true }).catch(
+              (error: NodeJS.ErrnoException) => {
+                if (error.code === 'ENOENT') return null;
+                throw error;
+              }
+            );
             if (!present) {
               release = tryOutputRemoval();
               if (!release) continue;
@@ -61,7 +70,7 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
               continue;
             }
             if (owner !== (await identity(folder, path))) continue;
-            const files = new Map<string, bigint>();
+            const files = new Map<string, string>();
             const directories: string[] = [];
             const canonical = await realpath(path);
             if (
@@ -76,15 +85,38 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
               owner !== (await identity(folder, path))
             )
               continue;
-            for (const [file, ino] of files) {
+            const isolated = join(
+              dirname(canonical),
+              '.' + basename(path) + '-' + crypto.randomUUID()
+            );
+            await rename(canonical, isolated);
+            try {
+              const moved = await lstat(isolated, { bigint: true });
               if (
-                (await realpath(file)) !== file ||
-                (await lstat(file, { bigint: true })).ino !== ino
+                !moved.isDirectory() ||
+                moved.dev !== present.dev ||
+                moved.ino !== present.ino ||
+                (await folderInUse(isolated, true))
               )
-                throw new Error('Worker output changed');
-              await unlink(file);
+                continue;
+              const current = new Map<string, string>();
+              const dirs: string[] = [];
+              if (
+                !(await disposable(isolated, current, dirs)) ||
+                current.size !== files.size ||
+                dirs.length !== directories.length ||
+                [...current].some(
+                  ([file, stamp]) => files.get(canonical + file.slice(isolated.length)) !== stamp
+                ) ||
+                !(await finished(path)).includes(folder)
+              )
+                continue;
+              for (const file of current.keys()) await unlink(file);
+              for (const directory of dirs) await rmdir(directory);
+            } finally {
+              if ((await missing(canonical)) && !(await missing(isolated)))
+                await rename(isolated, canonical);
             }
-            for (const directory of directories) await rmdir(directory);
             await unlink(receipt(path));
           } catch {
             continue;
