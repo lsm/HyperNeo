@@ -15,6 +15,16 @@ with a later edit must acknowledge the message and also preserve the edit.
 
 A matching typed clear must preserve staged dictation. A matching composed
 clear removes both parts, and sending the composition with extra text consumes
-only its staged dictation. A matching clear also works on a saved draft that
-exceeds the recovery text limit. Read the visible drafts and replies in
-`draft-clears.json`. The job processor stays stopped, so no model runs.
+only its staged dictation. A matching clear also works for an archived session
+or a saved draft that exceeds the recovery text limit.
+
+To exercise the regular message composer, build the web bundle from the same
+tree (`bun run build --outDir "$WEB_DIST"` in `packages/web`). Use Playwright's
+installed Chromium or set `VERIFY_BROWSER` to a Chromium executable. Put
+Playwright on `NODE_PATH` if it is installed outside the checkout, and pass the
+absolute web bundle directory as the last argument to the proof command above.
+The browser clears the composer while the second client edits. After the
+rejected clear returns, the server must still hold the second client's draft.
+
+Read the visible drafts and replies in `draft-clears.json`. The job processor
+stays stopped, so no model runs.

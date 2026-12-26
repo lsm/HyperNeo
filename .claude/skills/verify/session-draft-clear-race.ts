@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import type { Session } from '../../../packages/shared/src/mod.ts';
 import { DRAFT_CHAR_LIMIT } from '../../../packages/shared/src/utils.ts';
 
-const run = resolve(process.argv[2]);
+const run = resolve(process.argv.at(-1)!);
+const webDist = process.argv.length === 4 ? resolve(process.argv[2]) : null;
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
@@ -17,6 +19,8 @@ const { createDaemonApp } = await import('../../../packages/daemon/src/app.ts');
 const { getConfig } = await import('../../../packages/daemon/src/config.ts');
 const { createLocalSocket } =
   await import('../../../packages/daemon/src/lib/pairing/local-credential.ts');
+const { createWebSocketHandlers } =
+  await import('../../../packages/daemon/src/routes/setup-websocket.ts');
 const { MessageHub, WebSocketClientTransport } = await import('../../../packages/shared/src/mod.ts');
 
 const app = await createDaemonApp({
@@ -137,8 +141,87 @@ try {
   assert.equal((await read()).visible, legacyDraft);
   const legacyClear = { ...(await clear(legacyDraft)), ...(await read()) };
 
-  const receipts = { typedRace, voiceRace, directClear, composedClear, sentRace, sentVoice, legacyClear };
+  let composerRace: Awaited<ReturnType<typeof read>> | undefined;
+  if (webDist) {
+    const front = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      async fetch(request, server) {
+        const refused = await app.guardRequest(request);
+        if (refused) return refused;
+        const { pathname } = new URL(request.url);
+        if (pathname === '/pair' && request.method === 'POST') return app.handlePair(request);
+        if (pathname === '/ws') {
+          if (server.upgrade(request, {
+            data: {
+              connectionSessionId: 'global',
+              device: await app.authenticateUpgrade(request, '127.0.0.1'),
+            },
+          })) return;
+          return new Response('WebSocket upgrade failed', { status: 400 });
+        }
+        const file = Bun.file(join(webDist, pathname.startsWith('/session/') ? 'index.html' : pathname));
+        return await file.exists() ? new Response(file) : new Response('Not found', { status: 404 });
+      },
+      websocket: createWebSocketHandlers(app.transport, app.sessionManager),
+    });
+    const { chromium } = createRequire(import.meta.url)('playwright');
+    const browser = await chromium.launch({ headless: true, executablePath: process.env.VERIFY_BROWSER || undefined });
+    try {
+      const base = `http://127.0.0.1:${front.port}`;
+      const pairing = await clearer.request<{ ok: boolean; code: string }>('operation.invoke', {
+        name: 'device.pair.create',
+        input: { kind: 'human', name: 'Synthetic draft composer' },
+      });
+      assert.equal(pairing.ok, true);
+      const context = await browser.newContext();
+      const paired = await context.request.post(`${base}/pair`, {
+        headers: { origin: base },
+        data: { code: pairing.code, name: 'Synthetic draft composer' },
+      });
+      assert.equal(paired.status(), 200);
+      await type('Draft in composer');
+      const page = await context.newPage();
+      page.setDefaultTimeout(12000);
+      const socket = page.waitForEvent('websocket');
+      await page.goto(`${base}/session/${sessionId}`);
+      const composer = page.locator('textarea').last();
+      await page.waitForFunction(() => [...document.querySelectorAll('textarea')].some(({ value }) => value === 'Draft in composer'));
+      const clearReply = (await socket).waitForEvent('framereceived', {
+        predicate: ({ payload }: { payload: string | Buffer }) => String(payload).includes('"cleared":false'),
+      });
+      composerRace = await race(async () => {
+        await composer.fill('');
+        await clearReply;
+        await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+      }, () => type('Draft from another client'));
+    } finally {
+      await browser.close();
+      front.stop(true);
+    }
+  }
+
+  await type('Archived draft');
+  const archive = await editor.request<{ success: boolean }>('session.archive', { sessionId });
+  assert.equal(archive.success, true);
+  const archivedClear = { ...(await clear('Archived draft')), ...(await read()) };
+
+  const receipts = {
+    typedRace,
+    voiceRace,
+    directClear,
+    composedClear,
+    sentRace,
+    sentVoice,
+    legacyClear,
+    archivedClear,
+    composerRace,
+  };
   writeFileSync(join(run, 'evidence/draft-clears.json'), JSON.stringify(receipts, null, 2));
+  if (webDist) {
+    assert.deepEqual(composerRace, { visible: 'Draft from another client', pending: null });
+    console.log('PASS: regular composer preserved the newer draft after a rejected clear');
+  }
   assert.deepEqual(receipts, {
     typedRace: { cleared: false, visible: 'New draft', pending: null },
     voiceRace: {
@@ -155,8 +238,10 @@ try {
     sentRace: { visible: 'After send', pending: null },
     sentVoice: { visible: 'Keep this', pending: null },
     legacyClear: { cleared: true, visible: null, pending: null },
+    archivedClear: { cleared: true, visible: null, pending: null },
+    composerRace,
   });
-  console.log('PASS: 3 newer drafts preserved and 4 matching clears applied');
+  console.log('PASS: 3 newer drafts preserved and 5 matching clears applied');
 } finally {
   await Promise.all(transports.map((transport) => transport.close()));
   await app.cleanup();
