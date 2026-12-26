@@ -924,7 +924,7 @@ test.each([true, false])(
   }
 );
 
-test('a saved answer is confirmed after five seconds while its delivery continues', async () => {
+test('a saved answer is confirmed within 200 ms while delivery is blocked', async () => {
   const f = await fixture();
   vi.useFakeTimers();
   try {
@@ -958,10 +958,8 @@ test('a saved answer is confirmed after five seconds while its delivery continue
       .then((result) => {
         receipt = result;
       });
-    await vi.advanceTimersByTimeAsync(4_900);
-    expect(receipt).toBeUndefined();
-    expect(f.store.getQuestion(f.question.id)?.answer).toEqual(['Staging']);
     await vi.advanceTimersByTimeAsync(200);
+    expect(f.store.getQuestion(f.question.id)?.answer).toEqual(['Staging']);
     expect(receipt).toMatchObject({ ok: true, accepted: true, jobId: f.question.id });
     expect(steps).toEqual(['told']);
     arrive();
