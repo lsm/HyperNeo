@@ -1,6 +1,5 @@
 import { jobEnqueueWrites } from '../../storage/repositories/job-enqueue-writes.ts';
-import { existsSync } from 'node:fs';
-import { lstat, readdir, realpath, rm, statfs } from 'node:fs/promises';
+import { access, lstat, readdir, realpath, rm, statfs } from 'node:fs/promises';
 import {
   exclusiveWorkerRoot,
   isExclusiveWorkerPath,
@@ -48,6 +47,11 @@ const canonical = (path: string) =>
     if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return path;
     throw error;
   });
+const exists = (path: string) =>
+  access(path).then(
+    () => true,
+    () => false
+  );
 const readDisk = (data: string) => statfs(data);
 const presence = (path: string) =>
   lstat(path).then(
@@ -235,7 +239,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       );
       if (!row.readable) return { owner: 'unreadable', inUse: false, unsaved: false };
       const facts = { owner: row.owner, inUse: false, unsaved: false };
-      if ('keep' in planWorkRelease(facts, Date.now()) || !existsSync(folder)) return facts;
+      if ('keep' in planWorkRelease(facts, Date.now()) || !(await exists(folder))) return facts;
       if (row.ref.adapter === 'hyperneo' && isExclusiveWorkerPath(folder)) {
         const claim = await db.gateway.call(
           workStartedSessionReads,
@@ -278,11 +282,13 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
           ...(await Promise.all(roots.map(list)))
             .flat()
             .filter((folder) => !exclusive.includes(folder)),
-          ...owned
-            .filter(
-              ({ owner, path }) => owner.kind === 'finished_worker' && path && existsSync(path)
+          ...(
+            await Promise.all(
+              owned.map(async ({ owner, path }) =>
+                owner.kind === 'finished_worker' && path && (await exists(path)) ? [path] : []
+              )
             )
-            .flatMap(({ path }) => (path ? [path] : [])),
+          ).flat(),
         ];
         for (const path of [
           ...folders,

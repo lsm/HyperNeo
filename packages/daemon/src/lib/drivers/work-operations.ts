@@ -124,6 +124,7 @@ const WORKER_BUSY_DETAIL = {
 
 export interface WorkVerbDeps {
   adapters(): readonly WorkAdapter[];
+  refreshAdapters?: () => Promise<void>;
   health?: () => Record<string, DriverHealth> | Promise<Record<string, DriverHealth>>;
   usage?: () => Promise<Record<string, PlanUsage>>;
   availableModels?: () => Promise<readonly ModelInfo[]>;
@@ -2245,6 +2246,7 @@ async function listWorkAdapters(
       deps.remote,
       withUsage ? REMOTE_USAGE_TIMEOUT_MS : undefined
     );
+  await deps.refreshAdapters?.();
   const adapters = deps.adapters();
   const requested = adapters.find((entry) => entry.id === startFor);
   const models = async () => {

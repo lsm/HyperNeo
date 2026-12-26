@@ -49,14 +49,8 @@
   "packages/daemon/src/lib/desktop/opt-in.ts": {
     "db": 2
   },
-  "packages/daemon/src/lib/desktop/status-operation.ts": {
-    "io": 1
-  },
-  "packages/daemon/src/lib/desktop/status-watch.ts": {
-    "io": 1
-  },
   "packages/daemon/src/lib/desktop/stop-operation.ts": {
-    "io": 13
+    "io": 8
   },
   "packages/daemon/src/lib/drivers/acp-turns.ts": {
     "io": 1
@@ -113,6 +107,9 @@
     "io": 3
   },
   "packages/daemon/src/lib/drivers/exclusive-worker-workspace.ts": {
+    "io": 1
+  },
+  "packages/daemon/src/lib/drivers/file-presence.ts": {
     "io": 1
   },
   "packages/daemon/src/lib/drivers/find-executable.ts": {
@@ -296,7 +293,7 @@
     "io": 3
   },
   "packages/daemon/src/lib/rpc-handlers/family-operations/drivers.ts": {
-    "io": 11
+    "io": 8
   },
   "packages/daemon/src/lib/rpc-handlers/live-query-handlers.ts": {
     "db": 6
@@ -324,9 +321,6 @@
   },
   "packages/daemon/src/lib/work-cleanup/release.ts": {
     "io": 1
-  },
-  "packages/daemon/src/lib/work-cleanup/runtime.ts": {
-    "io": 2
   },
   "packages/daemon/src/lib/worktree-manager.ts": {
     "io": 10
