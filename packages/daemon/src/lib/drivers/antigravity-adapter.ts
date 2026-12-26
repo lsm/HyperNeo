@@ -245,7 +245,7 @@ export function createAntigravityAdapter(
       archive: 'Antigravity CLI has no ACP operation to archive a conversation.',
     },
     async find(query) {
-      if (query.spaceId) return [];
+      if (query.location) return [];
       const [folders, desktopIds] = await Promise.all([
         readOwnedFolders(ADAPTER),
         readDesktopIds(),

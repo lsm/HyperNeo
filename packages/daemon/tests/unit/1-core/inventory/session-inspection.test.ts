@@ -13,7 +13,7 @@ import {
   createOperationRegistry,
   type OperationCaller,
 } from '../../../../src/lib/operations/registry.ts';
-import type { SpaceSessionMessage } from '../../../../src/lib/session/session-reads.ts';
+import type { SessionMessageSummary } from '../../../../src/lib/session/session-reads.ts';
 import type { SessionInspectionRecord } from '../../../../src/storage/repositories/daemon-inventory-repository.ts';
 
 const input = { sessionId: 'existing:chat', limit: 5, includeArchived: false };
@@ -30,7 +30,7 @@ const row: SessionInspectionRecord = {
   scopeOwned: 0,
   neoBound: 0,
 };
-const message = (index: number): SpaceSessionMessage => ({
+const message = (index: number): SessionMessageSummary => ({
   id: `message:${index}`,
   message_type: 'assistant',
   message_subtype: null,
@@ -205,7 +205,7 @@ describe('ordinary session inspection operation', () => {
     for (const port of Object.values(f.deps)) expect(port).not.toHaveBeenCalled();
     expect(f.registry.get('daemon.session.inspect')?.policy).toEqual({
       safetyClass: 'read',
-      roles: ['neo', 'workflow_worker', 'direct_task_worker', 'long_term_agent'],
+      roles: ['neo', 'agent'],
     });
     expect(
       listOperationSummaries(f.registry, { source: 'mcp', role: 'long_term_agent' }).map(

@@ -12,6 +12,7 @@
     "./sdk-cli-resolver": "./src/lib/agent/sdk-cli-resolver.ts",
     "./lib/agent/sdk-cli-resolver": "./src/lib/agent/sdk-cli-resolver.ts",
     "./lib/config-file": "./src/lib/config-file.ts",
+    "./lib/space-module-loader": "./src/lib/space-module-loader.ts",
     "./lib/data-dir": "./src/lib/data-dir.ts",
     "./lib/relay/relay-account": "./src/lib/relay/relay-account.ts",
     "./lib/relay/relay-device-login": "./src/lib/relay/relay-device-login.ts",

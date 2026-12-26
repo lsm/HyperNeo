@@ -5,7 +5,6 @@ import {
   classifySessionOwnership,
   createSessionRuntimeSettingsReadOperations,
   type RuntimeSettingsReadDependencies,
-  type SessionOwnership,
 } from '../../../../src/lib/session/runtime-settings-read-operation';
 import {
   createOperationRegistry,
@@ -14,6 +13,7 @@ import {
 } from '../../../../src/lib/operations/registry';
 import { listOperationSummaries } from '../../../../src/lib/operations/discovery';
 import { DaemonExtensions } from '../../../../src/lib/extensions/contract';
+import { spaceSessionOwnership } from '../../../../../space/src/session/ownership';
 import { allowsSpaceSessionSettings } from '../../../../../space/src/session-resolution/space-caller-admission';
 import { registerSessionOperations } from '../../../../src/lib/rpc-handlers/family-operations/session';
 import { resolveSessionSpaceId } from '../../../../../space/src/session-resolution/space-caller-scope';
@@ -31,8 +31,8 @@ const policyContext: SpaceMcpSessionPolicyContext = {
 const sessionSpaceId = (session: Session) =>
   resolveSessionSpaceId(session, policyContext) ?? session.context?.spaceId;
 
-const classificationSpaceId = (session: Session) =>
-  (session.context as { spaceId?: string } | undefined)?.spaceId;
+const extensionOwnership = (session: Session) =>
+  spaceSessionOwnership(session, session.context?.spaceId);
 
 function makeSession(overrides: Partial<Session> = {}): Session {
   return {
@@ -81,7 +81,7 @@ function harness(): Harness {
   const deps: RuntimeSettingsReadDependencies = {
     getLiveSession: (id) => h.live.get(id) ?? null,
     getSession: (id) => h.sessions.get(id) ?? null,
-    sessionSpaceId,
+    extensionOwnership,
     allowsAgentCaller: (caller, target, access) =>
       allowsSpaceSessionSettings(caller, target, access, {
         getSession: (id) => h.sessions.get(id) ?? null,
@@ -110,7 +110,7 @@ const settingsOf = (result: Record<string, unknown>) => result.settings as Recor
 
 describe('classifySessionOwnership', () => {
   test('attributes every ownership type', () => {
-    const cases: Array<[Partial<Session>, SessionOwnership]> = [
+    const cases: Array<[Partial<Session>, string]> = [
       [{ id: 'plain' }, 'ordinary'],
       [{ id: 'proj', worktree }, 'project'],
       [{ id: 'w:task:1', type: 'worker' }, 'space-task'],
@@ -118,22 +118,18 @@ describe('classifySessionOwnership', () => {
       [{ id: 'neo:root' }, 'neo'],
     ];
     for (const [overrides, ownership] of cases) {
-      expect(classifySessionOwnership(makeSession(overrides), classificationSpaceId)).toBe(
-        ownership
-      );
+      expect(classifySessionOwnership(makeSession(overrides), extensionOwnership)).toBe(ownership);
     }
   });
 
   test('applies the documented precedence when several markers match', () => {
-    const cases: Array<[Partial<Session>, SessionOwnership]> = [
+    const cases: Array<[Partial<Session>, string]> = [
       [{ id: 'neo:abc', type: 'worker', worktree, context: inSpace('s') }, 'neo'],
       [{ id: 'w:task:9', type: 'worker', worktree, context: inSpace('s') }, 'space-task'],
       [{ id: 'agent-2', worktree, context: inSpace('s') }, 'project'],
     ];
     for (const [overrides, ownership] of cases) {
-      expect(classifySessionOwnership(makeSession(overrides), classificationSpaceId)).toBe(
-        ownership
-      );
+      expect(classifySessionOwnership(makeSession(overrides), extensionOwnership)).toBe(ownership);
     }
   });
 });
@@ -269,6 +265,7 @@ describe('registerSessionOperations wiring', () => {
       id: 'space',
       setup: async () => ({
         sessionSpaceId,
+        sessionOwnership: extensionOwnership,
         liveSession: (id) => live.get(id),
         allowsSessionSettings: (caller, target, access) =>
           allowsSpaceSessionSettings(caller, target, access, {

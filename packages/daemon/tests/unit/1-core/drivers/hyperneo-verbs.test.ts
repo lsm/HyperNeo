@@ -1155,7 +1155,9 @@ describe('hyperneo adapter start and stop', () => {
   test('start refuses a Space, another machine or a missing folder', async () => {
     const start = (request: { place: Record<string, string> }) =>
       adapter().start?.({ title: 't', message: 'm', ...request } as never, from);
-    expect(await start({ place: { machine: 'imac', name: 's', spaceId: 'sp1' } })).toMatchObject({
+    expect(
+      await start({ place: { machine: 'imac', name: 's', location: 'space:sp1' } })
+    ).toMatchObject({
       ok: false,
       reason: 'invalid_place',
     });

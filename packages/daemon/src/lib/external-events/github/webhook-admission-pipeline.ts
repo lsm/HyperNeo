@@ -31,7 +31,7 @@ export interface WebhookAdmissionInput {
 
 export interface WebhookAdmissionContext {
   getGlobalConfig(): Promise<ExternalEventExtensionConfig>;
-  isSpaceEnabled(spaceId: string): boolean;
+  isScopeEnabled(spaceId: string): boolean;
   publishEvent(spaceId: string, event: NormalizedGitHubEvent): Promise<void>;
   storedEventPrNumber(spaceId: string, dedupeKey: string): number | undefined;
 }
@@ -203,7 +203,7 @@ export function perRepoSpaceAdmissionStage(ctx: WebhookAdmissionCtx): WebhookAdm
   const context = ctx.context;
   const repo = ctx.admissionRepo;
   if (!context || !repo) return ctx;
-  const targets = admittedWatchedRepos(ctx.validForRepo, repo, (id) => context.isSpaceEnabled(id));
+  const targets = admittedWatchedRepos(ctx.validForRepo, repo, (id) => context.isScopeEnabled(id));
   if (targets.length === 0) {
     return deny(ctx, { reason: 'admission_empty', deliveryId: ctx.deliveryId });
   }

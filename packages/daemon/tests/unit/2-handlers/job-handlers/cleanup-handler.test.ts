@@ -3,10 +3,11 @@ import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
 import { createCleanupHandler } from '../../../../src/lib/job-handlers/cleanup.handler';
+import { JOB_QUEUE_CLEANUP } from '../../../../src/lib/job-queue-constants';
 import {
-  JOB_QUEUE_CLEANUP,
   LONG_HORIZON_AGENT_REMINDER_FIRE,
-} from '../../../../src/lib/job-queue-constants';
+  SPACE_COMPLETED_JOB_MAX_AGES_MS,
+} from '../../../../../space/src/job-queue-constants';
 import type { Job } from '../../../../src/storage/repositories/job-queue-repository';
 
 function createTestDb(): Database {
@@ -58,7 +59,7 @@ describe('createCleanupHandler', () => {
     db.prepare(`INSERT INTO job_queue
       (id,queue,status,payload,priority,max_retries,retry_count,run_at,created_at,completed_at)
       VALUES ('old-worker-proof','some.queue','completed','{}',0,3,0,?,?,?)`).run(old, old, old);
-    const handler = createCleanupHandler(jobQueue, async () => {
+    const handler = createCleanupHandler(jobQueue, {}, async () => {
       throw new Error('writer unavailable');
     });
     await expect(handler(fakeJob)).rejects.toThrow('writer unavailable');
@@ -94,7 +95,7 @@ describe('createCleanupHandler', () => {
 			VALUES ('recent-completed', 'some.queue', 'completed', '{}', 0, 3, 0, ${recentTime}, ${recentTime}, ${recentTime})
 		`);
 
-    const handler = createCleanupHandler(jobQueue);
+    const handler = createCleanupHandler(jobQueue, SPACE_COMPLETED_JOB_MAX_AGES_MS);
     const result = await handler(fakeJob);
 
     expect(result.deletedJobs).toBe(1);
@@ -112,7 +113,7 @@ describe('createCleanupHandler', () => {
 			VALUES ('old-dead', 'some.queue', 'dead', '{}', 0, 3, 3, ${eightDaysAgo}, ${eightDaysAgo}, ${eightDaysAgo})
 		`);
 
-    const handler = createCleanupHandler(jobQueue);
+    const handler = createCleanupHandler(jobQueue, SPACE_COMPLETED_JOB_MAX_AGES_MS);
     const result = await handler(fakeJob);
 
     expect(result.deletedJobs).toBe(1);
@@ -123,7 +124,7 @@ describe('createCleanupHandler', () => {
   });
 
   it('concurrent cleanup handlers leave exactly one pending successor', async () => {
-    const handler = createCleanupHandler(jobQueue, async () => 0);
+    const handler = createCleanupHandler(jobQueue, {}, async () => 0);
     await Promise.all([handler(fakeJob), handler(fakeJob)]);
     const pending = jobQueue.listJobs({ queue: JOB_QUEUE_CLEANUP, status: 'pending', limit: 10 });
     expect(pending).toHaveLength(1);
@@ -136,7 +137,7 @@ describe('createCleanupHandler', () => {
     });
     bindGateway(db, gateway);
     try {
-      const handler = createCleanupHandler(jobQueue, async () => 0);
+      const handler = createCleanupHandler(jobQueue, {}, async () => 0);
       await expect(handler(fakeJob)).rejects.toThrow('enqueue worker unavailable');
       expect(jobQueue.listJobs({ queue: JOB_QUEUE_CLEANUP, status: 'pending' })).toEqual([]);
     } finally {
@@ -155,7 +156,7 @@ describe('createCleanupHandler', () => {
     db.exec('ANALYZE');
     fill(500, 2000);
 
-    await createCleanupHandler(jobQueue)(fakeJob);
+    await createCleanupHandler(jobQueue, SPACE_COMPLETED_JOB_MAX_AGES_MS)(fakeJob);
 
     expect(db.prepare("SELECT stat FROM sqlite_stat1 WHERE tbl = 'grown'").get()).toEqual({
       stat: '500 1',
@@ -163,7 +164,7 @@ describe('createCleanupHandler', () => {
   });
 
   it('self-schedules the next cleanup job ~1 hour from now', async () => {
-    const handler = createCleanupHandler(jobQueue);
+    const handler = createCleanupHandler(jobQueue, SPACE_COMPLETED_JOB_MAX_AGES_MS);
     const before = Date.now();
     const result = await handler(fakeJob);
     const after = Date.now();
@@ -182,7 +183,7 @@ describe('createCleanupHandler', () => {
   it('does not create duplicate pending cleanup jobs (dedup)', async () => {
     jobQueue.enqueue({ queue: JOB_QUEUE_CLEANUP, payload: {}, runAt: Date.now() + 1000 });
 
-    const handler = createCleanupHandler(jobQueue);
+    const handler = createCleanupHandler(jobQueue, SPACE_COMPLETED_JOB_MAX_AGES_MS);
     await handler(fakeJob);
 
     const pending = jobQueue.listJobs({ queue: JOB_QUEUE_CLEANUP, status: 'pending', limit: 10 });
@@ -197,7 +198,7 @@ describe('createCleanupHandler', () => {
 			VALUES ('old-failed', 'some.queue', 'failed', '{}', 0, 3, 1, ${eightDaysAgo}, ${eightDaysAgo}, ${eightDaysAgo})
 		`);
 
-    const handler = createCleanupHandler(jobQueue);
+    const handler = createCleanupHandler(jobQueue, SPACE_COMPLETED_JOB_MAX_AGES_MS);
     const result = await handler(fakeJob);
 
     expect(result.deletedJobs).toBe(1);
@@ -211,7 +212,7 @@ describe('createCleanupHandler', () => {
 			VALUES ('recent', 'some.queue', 'completed', '{}', 0, 3, 0, ${recentTime}, ${recentTime}, ${recentTime})
 		`);
 
-    const handler = createCleanupHandler(jobQueue);
+    const handler = createCleanupHandler(jobQueue, SPACE_COMPLETED_JOB_MAX_AGES_MS);
     const result = await handler(fakeJob);
 
     expect(result.deletedJobs).toBe(0);
@@ -229,7 +230,7 @@ describe('createCleanupHandler', () => {
 				('old-other-queue', 'some.queue', 'completed', '{}', 0, 3, 0, ${twoHoursAgo}, ${twoHoursAgo}, ${twoHoursAgo})
 		`);
 
-    const handler = createCleanupHandler(jobQueue);
+    const handler = createCleanupHandler(jobQueue, SPACE_COMPLETED_JOB_MAX_AGES_MS);
     const result = await handler(fakeJob);
 
     expect(result.deletedJobs).toBe(1);
@@ -248,7 +249,7 @@ describe('createCleanupHandler', () => {
 				('failed-reminder-scan', '${LONG_HORIZON_AGENT_REMINDER_FIRE}', 'failed', '{}', 0, 3, 1, ${twoHoursAgo}, ${twoHoursAgo}, ${twoHoursAgo})
 		`);
 
-    const handler = createCleanupHandler(jobQueue);
+    const handler = createCleanupHandler(jobQueue, SPACE_COMPLETED_JOB_MAX_AGES_MS);
     const result = await handler(fakeJob);
 
     expect(result.deletedJobs).toBe(0);

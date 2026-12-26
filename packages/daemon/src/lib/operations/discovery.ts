@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { compactNeoDiscovery, CompactDiscoverySchema } from './neo-discovery.ts';
 import { isOperationAdmitted } from './invoke.ts';
 import {
+  admitsCallerRole,
   enabledOperationPacks,
   defineOperation,
   type OperationCaller,
@@ -50,7 +51,7 @@ export function isOperationListed(
   const policy = operation.policy;
   if (!policy) return true;
   if (policy.safetyClass === 'human_only') return false;
-  return !policy.roles || (caller.role !== undefined && policy.roles.includes(caller.role));
+  return !policy.roles || admitsCallerRole(policy.roles, caller.role);
 }
 
 function matchesOperationQuery(

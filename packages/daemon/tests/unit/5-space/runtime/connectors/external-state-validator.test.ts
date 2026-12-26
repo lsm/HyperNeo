@@ -3,8 +3,8 @@ import {
   clearConnectorRegistry,
   registerConnector,
   type ConnectorOp,
-  type ConnectorOutcome,
-} from '../../../../../src/lib/github/connectors/connector.ts';
+} from '../../../../../../space/src/github/connectors/connector.ts';
+import type { ConnectorOutcome } from '../../../../../src/lib/github/connectors/connector.ts';
 import { createExternalStateValidator } from '../../../../../../space/src/github/connectors/external-state-validator.ts';
 import type { HookExecutorContext } from '../../../../../../space/src/hooks/hook-executor';
 

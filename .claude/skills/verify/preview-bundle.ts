@@ -1,3 +1,4 @@
+import './register-space-schema.ts';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, realpathSync, renameSync, writeFileSync } from 'node:fs';

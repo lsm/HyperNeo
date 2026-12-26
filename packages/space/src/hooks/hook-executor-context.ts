@@ -1,5 +1,5 @@
 import type { WorkflowHook, WorkflowRunArtifact } from '@hyperneo/shared';
-import { isConnectorsLayerEnabled } from '../../../daemon/src/lib/github/connectors/connector.ts';
+import { isConnectorsLayerEnabled } from '../settings.ts';
 import { getBuiltInConnectorDeps } from '../github/connectors/production.ts';
 import type { HookActionMeta, HookEngineConfig } from './hook-engine.ts';
 import type { HookExecutorContext } from './hook-executor.ts';

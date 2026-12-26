@@ -10,7 +10,7 @@ import { settleTaskDependents } from '../../../../../space/src/tasks/settle-depe
 import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
 import { SpaceWorktreeRepository } from '../../../../../space/src/storage/space-worktree-repository';
 import { createSpaceTables } from '../../helpers/space-test-db';
-import { bindSpaceTaskLane, DbGateway } from '../../../../src/storage/db-gateway/db-gateway';
+import { bindGateway, DbGateway } from '../../../../src/storage/db-gateway/db-gateway';
 
 describe('SpaceTaskManager', () => {
   let db: Database;
@@ -63,7 +63,7 @@ describe('SpaceTaskManager', () => {
         ops.push(op.name);
         return run(op, args);
       };
-      bindSpaceTaskLane(db, lane);
+      bindGateway(db, lane);
 
       const updated = await manager.updateTask(task.id, { title: 'Renamed' });
 

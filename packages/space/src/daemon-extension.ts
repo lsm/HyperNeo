@@ -11,8 +11,12 @@ import type { SpaceRuntimeService } from './runtime/space-runtime-service.ts';
 import type { SpaceWorktreeManager } from './workspaces/worktree-manager.ts';
 import { JobQueueRepository } from '../../daemon/src/storage/repositories/job-queue-repository.ts';
 import { JobQueueProcessor } from '../../daemon/src/storage/job-queue-processor.ts';
-import { LONG_HORIZON_AGENT_REMINDER_FIRE } from '../../daemon/src/lib/job-queue-constants.ts';
-import { MEMORY_CONSOLIDATION, TASK_SCHEDULE_FIRE } from './job-queue-constants.ts';
+import {
+  LONG_HORIZON_AGENT_REMINDER_FIRE,
+  MEMORY_CONSOLIDATION,
+  SPACE_COMPLETED_JOB_MAX_AGES_MS,
+  TASK_SCHEDULE_FIRE,
+} from './job-queue-constants.ts';
 import type { AgentMemoryRepository } from './storage/agent-memory-repository.ts';
 import {
   createMemoryConsolidationHandler,
@@ -38,6 +42,7 @@ import { createSpaceAdapter, spaceTaskControl } from './drivers/space-adapter.ts
 import type { SessionManager } from '../../daemon/src/lib/session/session-manager.ts';
 import type { TaskAgentManager } from './runtime/task-agent-manager.ts';
 import { hostname } from 'node:os';
+import { SPACE_WORK_NOTES } from '@hyperneo/prompts';
 import type { ReactiveDatabase } from '../../daemon/src/storage/reactive-database.ts';
 import type { SpaceAgentInactivityWatchdogService } from './agents/inactivity-watchdog-service.ts';
 import type { SpaceGoalService } from './goals/service.ts';
@@ -339,6 +344,8 @@ export function createSpaceDaemonExtension(host: DaemonExtensionHost): DaemonExt
     liveQueries: SPACE_LIVE_QUERIES,
     clientEvents: createSpaceClientEvents(sqlite),
     skills: SPACE_SKILLS,
+    completedJobMaxAgesMs: SPACE_COMPLETED_JOB_MAX_AGES_MS,
+    operationNotes: SPACE_WORK_NOTES,
     logs: createSpaceLogEvidence(host.db),
     externalEvents,
     captureMailboxAdmission: (entry) => captureDirectMailboxAdmission(sqlite, entry),

@@ -139,7 +139,7 @@ describe('GitHub source settings with Space off', () => {
   test('saves its settings and creates no Space table', async () => {
     extension.repo.setRepoEnabled(scope, false);
     extension.repo.setFilterCurrentUser(scope, false);
-    expect(extension.repo.isSpaceEnabled(scope)).toBe(false);
+    expect(extension.repo.isScopeEnabled(scope)).toBe(false);
     expect(extension.repo.getFilterCurrentUser(scope)).toBe(false);
     const spaceTables = db
       .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name GLOB 'space*'")

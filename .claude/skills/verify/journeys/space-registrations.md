@@ -1,0 +1,21 @@
+# What Space registers, on and off
+
+Prove that settings, tool text, places, session ownership, caller roles and job retention
+that only Space needs exist only with Space on. No model turn or provider key is needed.
+Run both modes, each with a fresh absolute evidence directory:
+
+```bash
+for mode in on off; do
+  HYPERNEO_SPACE=$mode bash .claude/skills/verify/proof-run.sh "$EVIDENCE-$mode" \
+    .claude/skills/verify/space-registrations.ts
+done
+```
+
+Both `space-registrations.json` files must show `pass: true`.
+
+- On: the four `spaceEvents` settings and `flags.workflowConnectors` are known, the `work.*`
+  tool text names Spaces, `work.find` lists each Space with a `space:<id>` location and
+  narrows to it, `work.start` creates a task there, an agent session reads its own settings
+  through its MCP door as `space-agent`, and cleanup drops a two-hour-old reminder job.
+- Off: those settings are reported as unsupported, the tool text does not name Spaces, the
+  `space` adapter is unknown, and the same job is kept for the ordinary week.

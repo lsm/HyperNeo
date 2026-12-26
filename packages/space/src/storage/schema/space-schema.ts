@@ -6,6 +6,8 @@ import {
   spaceOwnsWorkspace,
   spaceSlotSkillVetoes,
 } from '../space-storage-hooks.ts';
+import { SPACE_ADAPTER_ID, SPACE_ADAPTER_TRAITS } from '../../drivers/space-adapter-traits.ts';
+import { SPACE_CALLER_ROLES } from '../../session-resolution/caller-roles.ts';
 import { SPACE_INVENTORY_SOURCES } from '../space-inventory-sources.ts';
 import type { Database as BunDatabase } from '../../../../daemon/src/storage/sqlite-compat.ts';
 import type { SchemaExtension } from '../../../../daemon/src/storage/schema/extensions.ts';
@@ -282,6 +284,8 @@ function createSpaceIndexes(db: BunDatabase): void {
 
 export const SPACE_SCHEMA: SchemaExtension = {
   id: 'space',
+  workAdapters: { [SPACE_ADAPTER_ID]: SPACE_ADAPTER_TRAITS },
+  callerRoles: SPACE_CALLER_ROLES,
   tables: createSpaceTables,
   indexes: createSpaceIndexes,
   baseline: {

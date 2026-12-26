@@ -1,3 +1,4 @@
+import { workAdapterTraits } from '../../storage/schema/extensions.ts';
 import type { HookCallback } from '@anthropic-ai/claude-agent-sdk';
 import { parseAddress, parseRemoteAddress } from '../mailbox/address.ts';
 
@@ -8,7 +9,7 @@ const CLI_SUFFIX =
   ' --kind <kind> "<text>" (not SendMessage). Choose kind done, blocked, question or failed; use done for a PR milestone. Keep working after you send.';
 
 export function repliesByCommand(adapter: string): boolean {
-  return !['hyperneo', 'space'].includes(adapter);
+  return adapter !== 'hyperneo' && !workAdapterTraits(adapter).reportTool;
 }
 
 export function replyMessageBodyLength(message: string): number {

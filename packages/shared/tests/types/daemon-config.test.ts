@@ -3,6 +3,7 @@ import {
   DAEMON_CONFIG_KEY_CATALOG,
   DEFAULT_DAEMON_CONFIG,
   resolveDaemonConfig,
+  type DaemonConfigFamily,
   type DaemonConfigKeyEntry,
 } from '../../src/types/daemon-config.ts';
 
@@ -31,12 +32,6 @@ const EXPECTED_ENV_BY_FAMILY: Record<string, string[]> = {
     'HYPERNEO_PROVIDER_MAX_RETRIES',
     'HYPERNEO_PROVIDER_RETRY_BASE_DELAY_MS',
     'HYPERNEO_TASK_NOTIFICATION_REQUERY_BASE_DELAY_MS',
-  ],
-  spaceEvents: [
-    'HYPERNEO_EXTERNAL_EVENT_DIGEST_IDLE_DEBOUNCE_MS',
-    'HYPERNEO_EXTERNAL_EVENT_DIGEST_COUNT_CAP',
-    'HYPERNEO_EXTERNAL_EVENT_DIGEST_SAFETY_MS',
-    'HYPERNEO_EXTERNAL_EVENT_RENDER_DRAIN_MS',
   ],
   startup: [
     'HYPERNEO_MAX_SUBSCRIPTIONS_PER_CLIENT',
@@ -89,7 +84,6 @@ const EXPECTED_ENV_BY_FAMILY: Record<string, string[]> = {
     'COPILOT_BUFFER_EXHAUSTION_THRESHOLD',
   ],
   flags: [
-    'HYPERNEO_WORKFLOW_CONNECTORS',
     'HYPERNEO_PAIRING_V2',
     'HYPERNEO_SPACE',
     'HYPERNEO_USE_DEV_PROXY',
@@ -151,7 +145,6 @@ const EXPECTED_RESTART_KEYS = [
   'lagProfile',
   'nativeLagProfile',
   'disableEventLoopWatchdog',
-  'workflowConnectors',
 ];
 
 function entryByKey(key: string): DaemonConfigKeyEntry {
@@ -170,16 +163,15 @@ describe('DAEMON_CONFIG_KEY_CATALOG', () => {
       deliveryPolicy: 3,
       sdkAcp: 5,
       providersMisc: 3,
-      spaceEvents: 4,
       startup: 11,
       server: 7,
       paths: 6,
       logging: 3,
       models: 7,
       providers: 8,
-      flags: 7,
+      flags: 6,
     });
-    expect(DAEMON_CONFIG_KEY_CATALOG).toHaveLength(70);
+    expect(DAEMON_CONFIG_KEY_CATALOG).toHaveLength(65);
   });
 
   it('has globally unique keys and legacy env names', () => {
@@ -220,7 +212,6 @@ describe('DAEMON_CONFIG_KEY_CATALOG', () => {
       default: true,
       appliesAt: 'restart',
     });
-    expect(entryByKey('externalEventDigestCountCap')).toMatchObject({ default: 50 });
   });
 });
 
@@ -238,10 +229,12 @@ describe('DEFAULT_DAEMON_CONFIG', () => {
       lagProfile: false,
       nativeLagProfile: false,
       disableEventLoopWatchdog: false,
-      workflowConnectors: true,
     });
     for (const entry of DAEMON_CONFIG_KEY_CATALOG) {
-      const family = DEFAULT_DAEMON_CONFIG[entry.family] as Record<string, unknown>;
+      const family = DEFAULT_DAEMON_CONFIG[entry.family as DaemonConfigFamily] as Record<
+        string,
+        unknown
+      >;
       expect(family[entry.key]).toBe(entry.default);
     }
   });
@@ -336,34 +329,24 @@ describe('resolveDaemonConfig', () => {
       startup: { disableWorktrees: 0 as unknown as boolean },
     });
     expect(off.startup?.disableWorktrees).toBe(false);
-    const invalid = resolveDaemonConfig({
-      flags: { workflowConnectors: 'nope' as unknown as boolean },
-    });
-    expect(invalid.flags?.workflowConnectors).toBe(true);
   });
 
   it('applies each boolean key legacy string semantics', () => {
     const perKey = resolveDaemonConfig({
-      flags: { workflowConnectors: 'off' as unknown as boolean },
       startup: {
         sqlQueryObservability: 'no' as unknown as boolean,
         disableWorktrees: 'true' as unknown as boolean,
       },
     });
-    expect(perKey.flags?.workflowConnectors).toBe(true);
     expect(perKey.startup?.sqlQueryObservability).toBe(true);
     expect(perKey.startup?.disableWorktrees).toBe(false);
     const recognizedFalse = resolveDaemonConfig({
-      flags: { workflowConnectors: '0' as unknown as boolean },
       startup: { sqlQueryObservability: 'off' as unknown as boolean },
     });
-    expect(recognizedFalse.flags?.workflowConnectors).toBe(false);
     expect(recognizedFalse.startup?.sqlQueryObservability).toBe(false);
     const exactMatch = resolveDaemonConfig({
-      flags: { workflowConnectors: ' 0 ' as unknown as boolean },
       startup: { sqlQueryObservability: ' OFF ' as unknown as boolean },
     });
-    expect(exactMatch.flags?.workflowConnectors).toBe(true);
     expect(exactMatch.startup?.sqlQueryObservability).toBe(false);
   });
 });

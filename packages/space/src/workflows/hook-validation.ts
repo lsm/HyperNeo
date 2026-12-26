@@ -1,9 +1,9 @@
 import type { WorkflowHookAuthorizedCaller, WorkflowNodeInput } from '@hyperneo/shared';
 import {
   getRegisteredConnectorIds,
-  isConnectorsLayerEnabled,
   isRegisteredConnector,
-} from '../../../daemon/src/lib/github/connectors/connector.ts';
+} from '../github/connectors/connector.ts';
+import { isConnectorsLayerEnabled } from '../settings.ts';
 import './built-in-validators/index.ts';
 import {
   getRegisteredBuiltInValidatorIds,

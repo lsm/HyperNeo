@@ -53,6 +53,7 @@ export interface ToolErrorGuardrail {
 export interface SessionHooks {
   policy?(session: Session): SessionPolicy;
   sessionSpaceId?(session: Session): string | undefined;
+  sessionOwnership?(session: Session): string | undefined;
   liveSession?(sessionId: string): AgentSession | undefined;
   isRuntimeSettingsPreparing?(sessionId: string): boolean;
   readonly ownsSessionEvents?: boolean;
@@ -122,6 +123,8 @@ export interface DaemonExtension {
   liveQueries?: ReadonlyMap<string, NamedQuery>;
   clientEvents?: readonly BridgeMapping[];
   skills?: readonly ExtensionSkill[];
+  completedJobMaxAgesMs?: Readonly<Record<string, number>>;
+  operationNotes?: Readonly<Record<string, string>>;
   logs?: ExtensionLogs;
   externalEvents?: ExtensionExternalEvents;
   captureMailboxAdmission?: MailboxDeliveryDeps['captureAdmission'];
@@ -161,6 +164,21 @@ export class DaemonExtensions {
 
   operations(context: FamilyOperationContext): OperationDefinition[] {
     return this.loaded.flatMap((extension) => extension.operations?.(context) ?? []);
+  }
+
+  describe(operations: readonly OperationDefinition[]): OperationDefinition[] {
+    return operations.map((operation) => {
+      const notes = this.loaded.flatMap(
+        (extension) => extension.operationNotes?.[operation.name] ?? []
+      );
+      return notes.length
+        ? { ...operation, description: [operation.description, ...notes].join('\n') }
+        : operation;
+    });
+  }
+
+  completedJobMaxAgesMs(): Record<string, number> {
+    return Object.assign({}, ...this.loaded.map((extension) => extension.completedJobMaxAgesMs));
   }
 
   connect(operations: readonly OperationDefinition[]): void {

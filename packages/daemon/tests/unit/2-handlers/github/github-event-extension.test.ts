@@ -1573,7 +1573,7 @@ describe('GitHubEventExtension', () => {
     });
 
     expect(extension.repo.listWatchedRepos('space-1')).toHaveLength(0);
-    expect(extension.repo.isSpaceEnabled('space-1')).toBe(true);
+    expect(extension.repo.isScopeEnabled('space-1')).toBe(true);
     await extension.stop();
   });
 
@@ -8827,7 +8827,7 @@ describe('GitHubEventExtension — credential store + token RPC', () => {
 
       const stored = extension.repo.getWatchedRepo('space-1', 'acme', 'widgets')!;
       expect(stored.enabled).toBe(true);
-      expect(extension.repo.isSpaceEnabled('space-1')).toBe(true);
+      expect(extension.repo.isScopeEnabled('space-1')).toBe(true);
       const global = await configStore.getGlobalConfig('github');
       expect(global.capabilities.polling).toBe(false);
     } finally {

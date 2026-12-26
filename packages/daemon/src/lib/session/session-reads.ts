@@ -1,7 +1,7 @@
 import { sdkMessageBodyAt } from '../../storage/repositories/sdk-message-body-read.ts';
 import type { Database as BunDatabase } from '../../storage/sqlite-compat.ts';
 
-export interface SpaceSessionMessage {
+export interface SessionMessageSummary {
   id: string;
   message_type: string;
   message_subtype: string | null;
@@ -61,7 +61,7 @@ export function listSessionMessages(
   sessionId: string,
   limit: number,
   before?: string
-): SpaceSessionMessage[] {
+): SessionMessageSummary[] {
   const boundedLimit = Math.min(Math.max(limit, 1), SESSION_MESSAGE_LIMIT_MAX);
   const params: (string | number)[] = [sessionId];
   let beforeClause = '';

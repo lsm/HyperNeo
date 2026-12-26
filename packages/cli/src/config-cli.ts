@@ -1,7 +1,7 @@
 import { renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import {
-  CONFIG_FILE_CATALOG,
+  configFileCatalog,
   configFilePath,
   daemonDbPath,
   explicitKimiRegion,
@@ -55,14 +55,16 @@ function configLines(
     'server.port': flags.port,
     'server.host': flags.host,
   };
-  return CONFIG_FILE_CATALOG.map((entry) => {
+  return configFileCatalog().map((entry) => {
     const path = `${entry.family}.${entry.key}`;
     const flag = flagValues[path];
     const value =
       flag ??
       (path in derived
         ? derived[path]
-        : (resolved.config[entry.family] as Record<string, unknown> | undefined)?.[entry.key]);
+        : (resolved.config as Record<string, Record<string, unknown> | undefined>)[entry.family]?.[
+            entry.key
+          ]);
     const source = flag !== undefined ? 'flag' : resolved.sourceOf[path];
     const shown =
       value === undefined
@@ -88,7 +90,7 @@ const show = (superpipe({})('config-show') as PipelineAPI)
       loadDaemonConfig(
         configFilePath(dataDir),
         env,
-        CONFIG_FILE_CATALOG,
+        configFileCatalog(),
         readConfigText,
         printWarnings
       ),
@@ -122,12 +124,12 @@ function mergePatch(file: Record<string, unknown>, patch: Patch): Record<string,
 
 function migrationLines(plan: Migration, configPath: string): string[] {
   const { patch, withheld, rejected } = plan;
-  const written = CONFIG_FILE_CATALOG.filter(
-    (entry) => patch[entry.family]?.[entry.key] !== undefined
-  ).map(
-    (entry) =>
-      `${entry.family}.${entry.key} = ${JSON.stringify(patch[entry.family][entry.key])}  (from ${entry.legacyEnvName})`
-  );
+  const written = configFileCatalog()
+    .filter((entry) => patch[entry.family]?.[entry.key] !== undefined)
+    .map(
+      (entry) =>
+        `${entry.family}.${entry.key} = ${JSON.stringify(patch[entry.family][entry.key])}  (from ${entry.legacyEnvName})`
+    );
   const skipped = [
     ...(withheld.length
       ? [

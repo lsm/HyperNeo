@@ -1,4 +1,5 @@
 import type { PromptProvenanceInit } from '../../lib/agent/agent-session.ts';
+import type { CallerAccess } from '../../lib/operations/registry.ts';
 import type { DbOp } from '../db-gateway/db-op.ts';
 import type { Database as BunDatabase } from '../sqlite-compat.ts';
 
@@ -33,8 +34,16 @@ export interface ExtensionSessionCondition {
   where: string;
 }
 
+export interface WorkAdapterTraits {
+  readonly directInput?: true;
+  readonly reportTool?: true;
+  readonly workerName?: (title: string) => string;
+}
+
 export interface SchemaExtension {
   id: string;
+  workAdapters?: Readonly<Record<string, WorkAdapterTraits>>;
+  callerRoles?: Readonly<Record<string, readonly CallerAccess[]>>;
   tables(db: BunDatabase): void;
   indexes?(db: BunDatabase): void;
   baseline?: {
@@ -75,6 +84,17 @@ export function registerSchemaExtension(extension: SchemaExtension): void {
 
 export function hasSchemaExtension(id: string): boolean {
   return schemaExtensions.has(id);
+}
+
+export function workAdapterTraits(adapter: string): WorkAdapterTraits {
+  return Object.assign(
+    {},
+    ...[...schemaExtensions.values()].map((extension) => extension.workAdapters?.[adapter])
+  );
+}
+
+export function callerRoleAccess(role: string): readonly CallerAccess[] {
+  return [...schemaExtensions.values()].flatMap((extension) => extension.callerRoles?.[role] ?? []);
 }
 
 export function createExtensionTables(db: BunDatabase): void {

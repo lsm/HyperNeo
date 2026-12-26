@@ -1000,7 +1000,7 @@ async function setupSpaceServices(
   setupSpaceHandlers(
     deps.messageHub,
     deps.spaceManager,
-    (request) => deps.db.runSpaceTaskOp(spaceTaskViews, request),
+    (request) => deps.db.gateway.run(spaceTaskViews, request),
     deps.internalEventBus,
     spaceWorkflowManager,
     deps.sessionManager,
@@ -1280,7 +1280,7 @@ function completeSpaceSetup(
       hasDirectWorkerProvenance: (sessionId) =>
         directTaskExecutionRepo.hasSessionProvenance(sessionId),
       resolveDirectWorker: directTaskWorkerResolver,
-      runOp: deps.db.runSpaceTaskOp,
+      runOp: (op, args) => deps.db.gateway.run(op, args),
       workflowRunRepo: spaceWorkflowRunRepo,
       getWorkflowForRun: (run) => spaceWorkflowManager.getWorkflowForRun(run),
       taskAgentManager,
@@ -1350,7 +1350,7 @@ function completeSpaceSetup(
       hasDirectWorkerProvenance: (sessionId) =>
         directTaskExecutionRepo.hasSessionProvenance(sessionId),
       resolveDirectWorker: directTaskWorkerResolver,
-      runOp: deps.db.runSpaceTaskOp,
+      runOp: (op, args) => deps.db.gateway.run(op, args),
       emitTaskUpdated: async (spaceId, task) => {
         await deps.internalEventBus.publish('space.task.updated', {
           sessionId: 'global',

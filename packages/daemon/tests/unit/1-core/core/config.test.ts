@@ -7,7 +7,10 @@ import { LogLevel } from '@hyperneo/shared';
 import { getConfig } from '../../../../src/config';
 import { getDeliveryConfig, readConfigFamily } from '../../../../src/lib/config-file';
 import { isSpaceEnabled } from '../../../../src/lib/space-module-loader';
-import { isConnectorsLayerEnabled } from '../../../../src/lib/github/connectors/connector';
+import {
+  isConnectorsLayerEnabled,
+  readSpaceEventSettings,
+} from '../../../../../space/src/settings';
 import { computeCopilotBufferTokens } from '../../../../src/lib/providers/anthropic-copilot/context-usage';
 import { KimiProvider } from '../../../../src/lib/providers/kimi-provider';
 
@@ -285,7 +288,7 @@ describe('getConfig', () => {
     getConfig();
     writeFileSync(join(dataDir, 'config.json'), '{}');
     expect(
-      readConfigFamily('spaceEvents', {
+      readSpaceEventSettings({
         HYPERNEO_EXTERNAL_EVENT_DIGEST_SAFETY_MS: '1e3',
         HYPERNEO_EXTERNAL_EVENT_RENDER_DRAIN_MS: '0',
       })

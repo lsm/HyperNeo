@@ -2262,7 +2262,7 @@ export function createClaudeDesktopAdapter(deps: ClaudeDesktopAdapterDeps): Work
         query,
         reused,
         ({ strict }) => (strict ? loadClaudeDesktopRecords(reused, cache, strict) : listed()),
-        query.text && !query.spaceId && deps.searchChats ? await deps.searchChats(query.text) : []
+        query.text && !query.location && deps.searchChats ? await deps.searchChats(query.text) : []
       ),
     sessions: async () => {
       const { readRecords } = deps;

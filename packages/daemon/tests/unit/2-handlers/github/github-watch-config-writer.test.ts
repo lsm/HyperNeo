@@ -195,7 +195,7 @@ describe('watchRepo atomic config writer', () => {
       'setPollingIntent',
       'listAllPollingConfiguredRepos',
       'listWatchedRepos',
-      'isSpaceEnabled',
+      'isScopeEnabled',
       'getPollingIntent',
       'getFilterCurrentUser',
     ] as const)

@@ -257,7 +257,7 @@ export function setupSpaceGitHubHandlers(
     }
     const params = (data ?? {}) as { spaceId?: string };
     const count = await github.runExclusivePoll(() =>
-      params.spaceId ? github.pollSpace(params.spaceId) : github.pollEnabledSpaces()
+      params.spaceId ? github.pollSpace(params.spaceId) : github.pollEnabledScopes()
     );
     if (Date.now() < github.rateLimitedUntil) {
       return { count, skipped: 'rate-limited' as const, retryAt: github.rateLimitedUntil };
@@ -383,7 +383,7 @@ function sourceConfig(github: GitHubEventExtension, spaceId: string) {
   return {
     spaceId,
     source: github.sourceId,
-    enabled: github.repo.isSpaceEnabled(spaceId),
+    enabled: github.repo.isScopeEnabled(spaceId),
     settings: {
       pollingIntent: github.repo.getPollingIntent(spaceId),
       filterCurrentUser: github.repo.getFilterCurrentUser(spaceId),

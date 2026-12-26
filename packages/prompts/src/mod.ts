@@ -207,6 +207,10 @@ import mdmailboxDeliveryFailed from './mailbox/delivery-failed.md' with { type: 
 import mdmessagingReplyProtocol from './messaging/reply-protocol.md' with { type: 'text' };
 import mdmessagingReplyToTarget from './messaging/reply-to-target.md' with { type: 'text' };
 import mdmessagingReplyToTask from './messaging/reply-to-task.md' with { type: 'text' };
+import mdSpaceWorkFind from './space/tools/work.find.md' with { type: 'text' };
+import mdSpaceWorkStart from './space/tools/work.start.md' with { type: 'text' };
+import mdSpaceWorkSend from './space/tools/work.send.md' with { type: 'text' };
+import mdSpaceWorkStatus from './space/tools/work.status.md' with { type: 'text' };
 import mdspaceOperationsDoorListing from './space/operations-door-listing.md' with { type: 'text' };
 import mdToolWorkReconfigure from './neo/tools/work.reconfigure.md' with { type: 'text' };
 import mdToolWorkRename from './neo/tools/work.rename.md' with { type: 'text' };
@@ -823,6 +827,15 @@ export const NEO_TOOL_DESCRIPTIONS: Readonly<Record<string, string>> = Object.fr
     'neo/tools/voice.setPart.md': mdToolVoiceSetPart,
     'neo/tools/voice.testConnection.md': mdToolVoiceTestConnection,
     'neo/tools/voice.testLive.md': mdToolVoiceTestLive,
+  })
+);
+
+export const SPACE_WORK_NOTES: Readonly<Record<string, string>> = Object.freeze(
+  buildPromptRegistry({
+    'space/tools/work.find.md': mdSpaceWorkFind,
+    'space/tools/work.start.md': mdSpaceWorkStart,
+    'space/tools/work.send.md': mdSpaceWorkSend,
+    'space/tools/work.status.md': mdSpaceWorkStatus,
   })
 );
 
