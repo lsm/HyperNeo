@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { localCredentialPath, readLocalCredential } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { DatabaseCore } from '../../../packages/daemon/src/storage/database-core.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { deriveSdkMessageColumns,SDK_MESSAGE_COLUMN_TYPES } from '../../../packages/daemon/src/storage/sdk-message-columns.ts';
@@ -125,7 +126,8 @@ if(mode==='seed') {
       const at=performance.now();
       try {
         if(!ws || ws.readyState!==WebSocket.OPEN) {
-          ws=activeWs=new WebSocket(`ws://127.0.0.1:${port}/ws`);
+          if(!existsSync(localCredentialPath())) throw new Error('Not ready');
+          ws=activeWs=new WebSocket(`ws://127.0.0.1:${port}/ws`,{headers:{authorization:`Bearer ${readLocalCredential()}`}} as never);
           await new Promise<void>((done,fail)=>{ws!.onopen=()=>done();ws!.onerror=()=>fail(new Error('Not ready'));});
         }
         const id=crypto.randomUUID();
