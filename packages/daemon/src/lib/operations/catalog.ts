@@ -34,31 +34,46 @@ export interface MessagingOperationDependencies {
   workerReport?: SessionReportHandler;
 }
 
+const operationNotes = new Map<string, Readonly<Record<string, string>>>();
+
+export function contributeOperationNotes(id: string, notes: Readonly<Record<string, string>>) {
+  operationNotes.set(id, notes);
+}
+
+function withNotes(operation: OperationDefinition): OperationDefinition {
+  const notes = [...operationNotes.values()].flatMap((entry) => entry[operation.name] ?? []);
+  return notes.length
+    ? { ...operation, description: [operation.description, ...notes].join('\n') }
+    : operation;
+}
+
 export function createDaemonOperationCatalog(
   jobQueue: JobQueueRepository,
   messaging: MessagingOperationDependencies,
   extra: readonly OperationDefinition[] = []
 ): OperationRegistry {
-  const registry: OperationRegistry = createOperationRegistry([
-    ...createHandoffOperations(messaging.sessionStatus),
-    createSendMessageOperation(
-      jobQueue,
-      messaging.sessionStatus,
-      createRemoteSendForwarder(remoteDaemons),
-      messaging.resolveMessageAgent,
-      messaging.sessionTitle,
-      messaging.sessionSent,
-      messaging.isNeo,
-      messaging.workerReport,
-      messaging.inNeoProject
-    ),
-    createSdkDownloadOperation(),
-    createAttachDaemonOperation(remoteDaemons),
-    createProbeDaemonOperation(remoteDaemons),
-    createListDaemonsOperation(remoteDaemons),
-    createDetachDaemonOperation(remoteDaemons),
-    ...extra,
-    ...createDiscoveryOperations(() => registry),
-  ]);
+  const registry: OperationRegistry = createOperationRegistry(
+    [
+      ...createHandoffOperations(messaging.sessionStatus),
+      createSendMessageOperation(
+        jobQueue,
+        messaging.sessionStatus,
+        createRemoteSendForwarder(remoteDaemons),
+        messaging.resolveMessageAgent,
+        messaging.sessionTitle,
+        messaging.sessionSent,
+        messaging.isNeo,
+        messaging.workerReport,
+        messaging.inNeoProject
+      ),
+      createSdkDownloadOperation(),
+      createAttachDaemonOperation(remoteDaemons),
+      createProbeDaemonOperation(remoteDaemons),
+      createListDaemonsOperation(remoteDaemons),
+      createDetachDaemonOperation(remoteDaemons),
+      ...extra,
+      ...createDiscoveryOperations(() => registry),
+    ].map(withNotes)
+  );
   return registry;
 }

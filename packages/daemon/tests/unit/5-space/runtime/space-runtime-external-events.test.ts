@@ -11,6 +11,7 @@ import { SpaceRuntimeService } from '../../../../../space/src/runtime/space-runt
 import { renderEventBlock } from '../../../../src/lib/external-events/deferred-event-digest';
 import { essenceEntryFromExternalEvent } from '../../../../src/lib/external-events/event-essence-entry';
 import { ExternalEventService } from '../../../../src/lib/external-events/external-event-service';
+import { registerEventSources } from '../../../../src/lib/external-events/topic-validator';
 import { ExternalEventStore } from '../../../../../space/src/external-events/external-event-store';
 import { ExternalEventQueueMetrics } from '../../../../../space/src/external-events/queue-health-metrics';
 import type {
@@ -43,6 +44,7 @@ import { seedUnifiedAgentMirror } from '../../helpers/seed-unified-agent';
 import { createSpaceTables } from '../../helpers/space-test-db';
 
 setDefaultTimeout(10_000);
+registerEventSources(['space']);
 
 const SPACE_ID = 'space-runtime-events';
 const AGENT_ID = 'agent-runtime-events';

@@ -128,7 +128,7 @@ function resolveChoices(
       : input.denied?.includes(def.key)
         ? 'policy-denied'
         : def.needsExtensionScope && !input.session.context?.spaceId
-          ? 'space-required'
+          ? 'scope-required'
           : !saved?.selected
             ? 'off'
             : def.key.startsWith('mcp:') &&

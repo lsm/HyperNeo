@@ -45,7 +45,12 @@ export function validateGlobPattern(pattern: string): ValidationResult {
   return { valid: true };
 }
 
-export const KNOWN_SOURCES: ReadonlySet<string> = new Set<string>(['github', 'space']);
+const knownSources = new Set<string>(['github']);
+export const KNOWN_SOURCES: ReadonlySet<string> = knownSources;
+
+export function registerEventSources(sources: readonly string[]): void {
+  for (const source of sources) knownSources.add(source);
+}
 
 export function validateLiteralTopic(topic: string): ValidationResult {
   const globCheck = validateGlobPattern(topic);
