@@ -36,18 +36,21 @@ function serverFailure(
   return { type: 'api_error', status: own, message: serverFailureMessage(detail, own) };
 }
 
-function tryParseJsonObject(text: string): Record<string, unknown> | undefined {
+export function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+export function tryParseJsonObject(text: string): Record<string, unknown> | undefined {
   try {
-    const parsed = JSON.parse(text) as unknown;
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : undefined;
+    return asRecord(JSON.parse(text));
   } catch {
     return undefined;
   }
 }
 
-function readStringField(
+export function readStringField(
   obj: Record<string, unknown> | undefined,
   key: string
 ): string | undefined {

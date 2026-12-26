@@ -4,6 +4,7 @@ import { Database } from '../../../../src/storage/sqlite-compat';
 import { GitHubEventExtensionRepository } from '../../../../src/lib/external-events/github/github-repository';
 import { createSpaceGitHubTables } from '../../../../../space/src/storage/schema/space-github';
 import { persistGitHubFilterCurrentUser } from '../../../../src/storage/repositories/github-filter-persist';
+import { persistGitHubSpaceEnabled } from '../../../../src/storage/repositories/github-space-enabled-persist';
 import { persistGitHubPollingIntent } from '../../../../src/storage/repositories/github-polling-intent-persist';
 import { persistGitHubWatchedRepoUpdate } from '../../../../src/storage/repositories/github-watched-update-persist';
 import {
@@ -56,6 +57,17 @@ describe('GitHub column writes', () => {
         args: ['synthetic-space', 1, 41, 41],
       },
     ]);
+  });
+
+  test('enabled upsert keeps its statement text', () => {
+    expect(persistGitHubSpaceEnabled(db, 'synthetic-space', false, 41)).toBe(1);
+    expect(runs[0]).toEqual({
+      sql: `INSERT INTO space_github_source_settings (space_id, enabled, created_at, updated_at)
+				 VALUES (?, ?, ?, ?)
+				 ON CONFLICT(space_id) DO UPDATE SET enabled = excluded.enabled, updated_at = excluded.updated_at`,
+      args: ['synthetic-space', 0, 41, 41],
+    });
+    expect(runs).toHaveLength(2);
   });
 
   const identity = { spaceId: 'synthetic-space', owner: 'OwnerZ', repo: 'repo-z' };

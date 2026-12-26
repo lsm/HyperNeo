@@ -417,7 +417,7 @@
     "db": 10
   },
   "packages/daemon/src/storage/repositories/github-space-enabled-persist.ts": {
-    "db": 4
+    "db": 2
   },
   "packages/daemon/src/storage/repositories/github-space-settings-read.ts": {
     "db": 6
