@@ -43,6 +43,32 @@ describe('createAntigravityAdapter.find', () => {
     vi.unstubAllEnvs();
   });
 
+  it('closes without listing if the peer only supports loading sessions', async () => {
+    peer.request.mockResolvedValueOnce({
+      result: { protocolVersion: 1, agentCapabilities: { loadSession: true } },
+    });
+    await expect(adapter.find(query)).rejects.toThrow(
+      'This Antigravity CLI version does not advertise ACP session discovery.'
+    );
+    expect(peer.request).toHaveBeenCalledTimes(1);
+    expect(peer.close).toHaveBeenCalledOnce();
+  });
+
+  it('rejects the entire page if a session has a relative folder', async () => {
+    peer.request.mockResolvedValueOnce(handshake).mockResolvedValueOnce({
+      result: {
+        sessions: [
+          { sessionId: 'valid', cwd: '/work' },
+          { sessionId: 'invalid', cwd: 'relative' },
+        ],
+      },
+    });
+    await expect(adapter.find(query)).rejects.toThrow(
+      'Antigravity returned an invalid ACP session list.'
+    );
+    expect(peer.close).toHaveBeenCalledOnce();
+  });
+
   it('filters across pages, groups and orders the matches, and closes the process', async () => {
     peer.request
       .mockResolvedValueOnce(handshake)

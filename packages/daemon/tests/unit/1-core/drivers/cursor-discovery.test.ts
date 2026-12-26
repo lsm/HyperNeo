@@ -26,6 +26,17 @@ describe('Cursor CLI discovery', () => {
     vi.resetAllMocks();
   });
 
+  it('closes without listing if the peer only supports loading sessions', async () => {
+    peer.request.mockResolvedValueOnce({
+      result: { protocolVersion: 1, agentCapabilities: { loadSession: true } },
+    });
+    await expect(adapter.find(query)).rejects.toThrow(
+      'Cursor CLI does not support ACP session listing.'
+    );
+    expect(peer.request).toHaveBeenCalledTimes(1);
+    expect(peer.close).toHaveBeenCalledOnce();
+  });
+
   it('counts matching sessions toward the limit and searches later pages by title or exact ID', async () => {
     function pages() {
       peer.request

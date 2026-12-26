@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, isAbsolute, join, normalize } from 'node:path';
+import { basename, join, normalize } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type {
@@ -10,7 +10,11 @@ import type {
 import { ProcessJsonRpcTransport } from '../process-json-rpc.ts';
 import { buildSafeProcessEnv } from '../safe-process-env.ts';
 import { finishedTurns, readTurnCursor } from './antigravity-desktop-history.ts';
-import { createAntigravityHistory } from './antigravity-history.ts';
+import {
+  AcpListCapability,
+  AcpSessionPage,
+  createAntigravityHistory,
+} from './antigravity-history.ts';
 import { createAntigravityStart } from './antigravity-start.ts';
 import type { FindQuery, PlaceGroup, WorkAdapter, WorkSessionFact } from './types.ts';
 import { reject } from './work-operations.ts';
@@ -18,22 +22,7 @@ import { reject } from './work-operations.ts';
 const ADAPTER = 'antigravity-cli';
 const MAX_PAGES = 10;
 const DISCOVERY_TIMEOUT_MS = 15_000;
-const ListCapability = z.object({
-  protocolVersion: z.literal(1),
-  agentCapabilities: z.object({ sessionCapabilities: z.object({ list: z.object({}) }) }),
-});
-const SessionPage = z.object({
-  sessions: z.array(
-    z.object({
-      sessionId: z.string().min(1),
-      cwd: z.string().refine(isAbsolute),
-      title: z.string().nullish(),
-      updatedAt: z.string().nullish(),
-    })
-  ),
-  nextCursor: z.string().nullish(),
-});
-type Session = z.infer<typeof SessionPage>['sessions'][number] & { folder?: string };
+type Session = z.infer<typeof AcpSessionPage>['sessions'][number] & { folder?: string };
 type ReadOwnedFolders = (adapter: string) => Promise<readonly [id: string, folder: string][]>;
 type ReadSteps = (read: AntigravityStepsRead) => Promise<AntigravitySteps | null>;
 const ConversationId = z.uuid();
@@ -53,7 +42,7 @@ async function listSessions(
     throw new Error(`Antigravity rejected ${method} (${response.error.code}).`);
   };
   const initialized = await request('initialize', { protocolVersion: 1, clientCapabilities: {} });
-  if (!ListCapability.safeParse(initialized).success)
+  if (!AcpListCapability.safeParse(initialized).success)
     throw new Error('This Antigravity CLI version does not advertise ACP session discovery.');
   const sessions = new Map<string, Session>();
   const seenCursors = new Set<string>();
@@ -61,7 +50,7 @@ async function listSessions(
   const text = query.text?.toLowerCase();
   let cursor: string | undefined;
   for (let page = 0; page < MAX_PAGES; page += 1) {
-    const result = SessionPage.safeParse(await request('session/list', { cwd: folder, cursor }));
+    const result = AcpSessionPage.safeParse(await request('session/list', { cwd: folder, cursor }));
     if (!result.success) throw new Error('Antigravity returned an invalid ACP session list.');
     for (const session of result.data.sessions) {
       if (desktopIds.has(session.sessionId)) continue;
