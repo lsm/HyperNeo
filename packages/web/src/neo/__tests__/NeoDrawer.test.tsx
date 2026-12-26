@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NeoDrawer } from '../NeoDrawer.tsx';
 import { palette, setPalette, setTheme, themeSetting, resolveTheme } from '../../lib/theme.ts';
-import { applyLanguage, locale } from '../../lib/i18n/index.ts';
+import { applyLanguage, locale, t } from '../../lib/i18n/index.ts';
 
 const { invoke, hub, getKeyConnection, listProviders, listProviderAuthStatus, deleteProvider } =
   vi.hoisted(() => ({
@@ -394,8 +394,8 @@ describe('NeoDrawer provider settings', () => {
   const open = async () => {
     invoke.mockResolvedValue({ ok: true, pending: [] });
     const view = drawer();
-    fireEvent.click(await screen.findByText('AI providers'));
-    await screen.findByText('Add a provider');
+    fireEvent.click(await screen.findByText(t('providers.title')));
+    await screen.findByText(t('providers.more'));
     return view;
   };
   const submit = () => {
@@ -519,6 +519,23 @@ describe('NeoDrawer provider settings', () => {
       expect(createProvider).not.toHaveBeenCalled();
     }
   );
+  it('shows a localized retry message when GitHub sign-in fails', async () => {
+    locale.value = 'zh-Hans';
+    loginProvider.mockResolvedValue({ success: true, authUrl: 'https://example.com' });
+    createProvider.mockResolvedValue({ success: true });
+    await open();
+    fireEvent.click(screen.getByText('GitHub Copilot'));
+    fireEvent.click(screen.getByText('Sign in with GitHub'));
+    await screen.findByText('Cancel');
+    listProviderAuthStatus.mockResolvedValue({
+      providers: [{ id: 'anthropic-copilot', signIn: 'failed' }],
+    });
+    const alert = await screen.findByRole('alert', {}, { timeout: 5000 });
+    expect(alert.textContent).toContain('GitHub Copilot');
+    expect(alert.textContent).toContain(t('live.tryAgain'));
+    expect(alert.textContent).not.toContain('sign-in did not finish');
+    expect(screen.getByText('Sign in with GitHub')).toBeTruthy();
+  });
   it('directs remote ChatGPT users to the daemon computer', async () => {
     await open();
     fireEvent.click(screen.getByText('ChatGPT'));
