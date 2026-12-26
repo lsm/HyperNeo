@@ -59,7 +59,7 @@ try {
     after: [],
     instruction: 'Look at the roof.',
     named: { workKind: 'general' },
-    check: { pack: 'core', kind: 'human_confirmed' },
+    check: { pack: 'core', kind: 'evidence', params: { url: 'https://example.com/proof' } },
   });
   await call('neo.todo.edit', { todoId: todo.todo?.id ?? 'missing', addUrls: ['https://example.com/a'] });
   await call('neo.matter.settle', { matterId, status: 'done', outcome: 'Synthetic' });
