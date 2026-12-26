@@ -254,17 +254,17 @@ export async function createDriverSession(
   prepared?: { sessionId: string; projectPath: string },
   workerTemplate?: string,
   permissionMode?: SessionConfig['permissionMode'],
-  exclusiveWorkspace?: true
+  exclusiveWorkspace?: true | 'auto'
 ): Promise<string> {
   const gitRoot = inPlace
     ? null
     : (await sessionManager.getWorktreeManager().detectGitSupport(workspacePath)).gitRoot;
   const placement = planWorkPlacement(await checkoutAt(gitRoot));
-  if (
+  const sourceRoot =
     exclusiveWorkspace &&
-    (placement.kind !== 'worktree' ||
-      realpathSync.native(workspacePath) !== realpathSync.native(placement.repo))
-  )
+    placement.kind === 'worktree' &&
+    realpathSync.native(workspacePath) === realpathSync.native(placement.repo);
+  if (exclusiveWorkspace === true && !sourceRoot)
     throw new ExclusiveWorkspaceError('Choose the source repository root for exclusive work.');
   const desktop = workerTemplate === DESKTOP_WORKER_TEMPLATE_KEY;
   if (workerTemplate && !desktop) throw new Error(`Unknown worker template ${workerTemplate}.`);
@@ -286,7 +286,7 @@ export async function createDriverSession(
         ? { sessionId: prepared.sessionId, executionProjectPath: prepared.projectPath }
         : {}),
       worktreeMode: placement.kind === 'worktree' ? 'worktree' : 'direct',
-      ...(exclusiveWorkspace ? { exclusiveWorkspace } : {}),
+      ...(sourceRoot ? { exclusiveWorkspace } : {}),
       toolProfile: desktop ? 'desktop' : 'worker',
       ...(desktop ? { workerTemplate } : {}),
       ...(config || thinkingLevel || templateConfig || permissionMode

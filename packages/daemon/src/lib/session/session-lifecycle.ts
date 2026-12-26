@@ -108,7 +108,7 @@ export interface CreateSessionParams {
   harness?: Session['config']['harness'];
   worktreeBaseBranch?: string;
   worktreeMode?: 'worktree' | 'direct';
-  exclusiveWorkspace?: true;
+  exclusiveWorkspace?: true | 'auto';
   detectGit?: false;
   title?: string;
   sessionId?: string;
@@ -224,7 +224,9 @@ export class SessionLifecycle {
     const harness = selectSessionEngine(
       params.harness ?? engineForProvider(provider, providerRecord)
     );
-    if (params.exclusiveWorkspace && (!shouldCreateWorktree || !isGitRepo || harness !== 'sdk'))
+    const canOwnWorkspace = shouldCreateWorktree && isGitRepo && harness === 'sdk';
+    const exclusiveWorkspace = params.exclusiveWorkspace && canOwnWorkspace ? true : undefined;
+    if (params.exclusiveWorkspace === true && !canOwnWorkspace)
       throw new ExclusiveWorkspaceError(
         'Exclusive work needs a new linked worktree and the Claude SDK.'
       );
@@ -270,7 +272,7 @@ export class SessionLifecycle {
     let worktreeMetadata: WorktreeMetadata | undefined;
     let sessionWorkspacePath: string | null = baseWorkspacePath ?? null;
     const initialBranchName =
-      shouldSkipAutoTitle && !params.exclusiveWorkspace
+      shouldSkipAutoTitle && !exclusiveWorkspace
         ? generateBranchName(providedTitle!, sessionId)
         : `session/${sessionId}`;
 
@@ -281,7 +283,7 @@ export class SessionLifecycle {
           baseWorkspacePath,
           initialBranchName,
           params.worktreeBaseBranch || 'HEAD',
-          params.exclusiveWorkspace
+          exclusiveWorkspace
         );
 
         if (result) {
@@ -396,7 +398,7 @@ export class SessionLifecycle {
         enforceWorkspaceOwnership: true,
         ownershipPath: baseWorkspacePath ?? undefined,
       };
-      if (params.exclusiveWorkspace && worktreeMetadata) {
+      if (exclusiveWorkspace && worktreeMetadata) {
         const folder = realpathSync.native(worktreeMetadata.worktreePath);
         const { dev, ino } = lstatSync(folder, { bigint: true });
         options.exclusiveWorkspace = { folder, identity: `${dev}:${ino}` };

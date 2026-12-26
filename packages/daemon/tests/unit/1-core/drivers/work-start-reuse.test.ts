@@ -62,7 +62,9 @@ function harness(
   const events: string[] = [];
   const messages: string[] = [];
   const started: string[] = [];
-  const requestedStarts: Array<Pick<StartRequest, 'provider' | 'model' | 'effort'>> = [];
+  const requestedStarts: Array<
+    Pick<StartRequest, 'provider' | 'model' | 'effort' | 'exclusiveWorkspace'>
+  > = [];
   const unusable: WorkRef[] = [];
   const waiting: string[] = [];
   const compaction = config && 'compact' in config ? config.compact : true;
@@ -111,6 +113,7 @@ function harness(
     start: async (request) => {
       started.push(request.title);
       requestedStarts.push({
+        ...(request.exclusiveWorkspace ? { exclusiveWorkspace: request.exclusiveWorkspace } : {}),
         provider: request.provider,
         model: request.model,
         effort: request.effort,
@@ -249,6 +252,22 @@ function harness(
   };
   return { start, sent, events, started, requestedStarts, unusable, messages, waiting, registry };
 }
+
+describe('work.start checkout ownership', () => {
+  test.each([
+    { adapter: 'hyperneo', todoId: 'task', expected: 'auto' },
+    { adapter: 'hyperneo', todoId: undefined, expected: undefined },
+    { adapter: 'claude-desktop', todoId: 'task', expected: undefined },
+  ])(
+    'selects ownership for a fresh local todo worker (%j)',
+    async ({ adapter, todoId, expected }) => {
+      const run = harness([], [], { adapter });
+      const result = await run.start(neo, false, { todoId });
+      expect(result.ok).toBe(true);
+      expect(run.requestedStarts.map((start) => start.exclusiveWorkspace)).toEqual([expected]);
+    }
+  );
+});
 
 describe('work.start session reuse preference', () => {
   test.each([
