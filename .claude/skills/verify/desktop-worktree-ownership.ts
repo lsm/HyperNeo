@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -46,7 +46,7 @@ git(source, 'push', '-qu', 'origin', 'dev');
 const codexHome = join(run, 'codex');
 mkdirSync(codexHome);
 const codexState = join(codexHome, 'state_5.sqlite');
-const codexDb = new Database(codexState);
+let codexDb = new Database(codexState);
 let codexOpen = true;
 codexDb.exec('PRAGMA journal_mode = WAL');
 codexDb.exec(`CREATE TABLE projects (id TEXT, name TEXT, updated_at_ms INTEGER);
@@ -56,6 +56,9 @@ codexDb.exec(`CREATE TABLE projects (id TEXT, name TEXT, updated_at_ms INTEGER);
 const codexRollout = join(run, 'rollout.jsonl');
 writeFileSync(codexRollout, '');
 let codexDirectory = '';
+const retentionCases = ['dirty', 'unpushed'] as const;
+const retained = new Map<string, string>();
+const lockedAtArchive = new Map<string, boolean>();
 const codexServer = async () => ({
   call: async (method: string, params: Record<string, unknown>) => {
     if (method === 'model/list')
@@ -78,8 +81,15 @@ const codexServer = async () => ({
         .run(codexDirectory, Date.now(), codexRollout);
       return { thread: { id: 'codex-proof' }, model: 'proof-model', reasoningEffort: 'medium' };
     }
-    if (method === 'thread/archive')
+    if (method === 'thread/archive') {
+      const id = String(params.threadId);
+      const folder = retained.get(id);
+      if (folder) {
+        lockedAtArchive.set(id, git(source, 'worktree', 'list', '--porcelain').toString()
+          .split('\n\n').some((entry) => entry.startsWith(`worktree ${folder}\n`) && /^locked\b/m.test(entry)));
+      }
       codexDb.prepare('UPDATE threads SET archived = 1 WHERE id = ?').run(String(params.threadId));
+    }
     if (method === 'thread/unarchive')
       codexDb.prepare('UPDATE threads SET archived = 0 WHERE id = ?').run(String(params.threadId));
     return {};
@@ -375,8 +385,48 @@ try {
     assert.equal(row.exists, false);
   }
   assert(existsSync(source));
+  codexDb = new Database(codexState);
+  codexOpen = true;
+  const retention = [];
+  for (const id of retentionCases) {
+    const directory = join(run, 'codex-worktrees', id);
+    git(source, 'worktree', 'add', '--quiet', '--detach', directory, 'HEAD');
+    const draft = join(directory, 'draft.txt');
+    if (id === 'dirty') writeFileSync(draft, 'synthetic draft\n');
+    else git(directory, 'commit', '--allow-empty', '-qm', 'Unpublished change');
+    const head = git(directory, 'rev-parse', 'HEAD').toString();
+    codexDb.prepare("INSERT INTO threads VALUES (?, '', '', '', ?, 'vscode', 0, ?, ?)")
+      .run(id, directory, Date.now(), codexRollout);
+    retained.set(id, directory);
+    const ref = { adapter: codex.id, id };
+    await app.db.gateway.call(workStartedSessionWrites, 'recordStarted', ref, directory, {
+      startedBy: 'proof', machine, folder: source, checkout: directory, harness: codex.id,
+    });
+    const result = await archive.execute({ ref }, caller) as { ok: boolean; value?: unknown };
+    assert(result.ok, JSON.stringify(result));
+    const receipt = WorkArchivedSchema.parse(result.value);
+    assert.equal(receipt.archived, true);
+    assert.equal(receipt.worktree?.removed, false);
+    assert.match(receipt.worktree?.reason ?? '', id === 'dirty' ? /uncommitted/ : /unpushed/);
+    assert(existsSync(directory));
+    const nativeCleanup = spawnSync('git', ['worktree', 'remove', '--force', '--', directory], {
+      cwd: source, encoding: 'utf8',
+    });
+    assert.equal(nativeCleanup.error, undefined);
+    retention.push({
+      id, lockedAtArchive: lockedAtArchive.get(id), nativeCleanupExitCode: nativeCleanup.status,
+      nativeCleanupRefusedByLock: /locked work(?:ing )?tree/.test(nativeCleanup.stderr),
+      headPreserved: existsSync(directory) && git(directory, 'rev-parse', 'HEAD').toString() === head,
+      draftPreserved: id !== 'dirty' || (existsSync(draft) && readFileSync(draft, 'utf8') === 'synthetic draft\n'),
+    });
+  }
+  sweepEvidence.codexRetention = retention;
+  assert.deepEqual(retention.map(({ id, ...observations }) => observations), retentionCases.map(() => ({
+    lockedAtArchive: true, nativeCleanupExitCode: 128, nativeCleanupRefusedByLock: true,
+    headPreserved: true, draftPreserved: true,
+  })));
   console.log(
-    'PASS: removed 2 published Desktop worktrees, pruned 2 pins after publication, and kept the folders in 7 protected archive or sweep cases.'
+    'PASS: removed 2 published Desktop worktrees, pruned 2 pins after publication, and kept the folders in 9 protected archive or sweep cases.'
   );
 } finally {
   mkdirSync(join(run, 'evidence'), { recursive: true });
