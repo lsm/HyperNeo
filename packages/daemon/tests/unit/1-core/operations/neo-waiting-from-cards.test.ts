@@ -1,3 +1,5 @@
+import { NEO_ANSWER_JOB } from '../../../../src/storage/repositories/neo-question-answer-repository.ts';
+import type { JobHandler } from '../../../../src/storage/job-queue-processor.ts';
 import type { MessageHub } from '@hyperneo/shared';
 import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
 import { z } from 'zod';
@@ -29,6 +31,7 @@ const options = ['Staging', 'Production'];
 let db: Awaited<ReturnType<typeof createTestDb>>;
 let service: ReturnType<typeof createNeoService>;
 let registry: ReturnType<typeof createOperationRegistry>;
+let deliverAnswer: JobHandler;
 let received: { ref: WorkRef; message: string }[];
 let workerStatus: 'done' | 'running' | 'stopped';
 
@@ -51,7 +54,9 @@ beforeEach(async () => {
     new InternalEventBus<DaemonInternalEventMap>()
   );
   registry = createOperationRegistry([
-    ...createNeoOperations(service),
+    ...createNeoOperations(service, (handler) => {
+      deliverAnswer = handler;
+    }),
     defineOperation({
       ...boundary,
       name: 'work.status',
@@ -111,8 +116,14 @@ const invoke = (name: string, input: unknown, caller: typeof neo | typeof human 
   invokeOperation(registry, name, input, caller);
 const readTodo = () => invoke('neo.todo.read', { todoId });
 const readCard = (questionId: string) => invoke('neo.question.get', { questionId }, human);
-const answerCard = (questionId: string, answer: string | string[]) =>
-  invoke('neo.question.answer', { questionId, answer }, human);
+const answerCard = async (questionId: string, answer: string | string[]) => {
+  const result = await invoke('neo.question.answer', { questionId, answer }, human);
+  const jobs = db.getJobQueueRepo();
+  const [job] = jobs.dequeue(NEO_ANSWER_JOB);
+  await deliverAnswer(job);
+  jobs.complete(job.id);
+  return result;
+};
 const cardWait = { state: 'blocked', blockedBy: 'waiting', wait: { since: expect.any(Number) } };
 
 function openCard(id: string) {

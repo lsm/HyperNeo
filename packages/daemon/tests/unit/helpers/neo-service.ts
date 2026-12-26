@@ -22,10 +22,20 @@ export function createNeoService(...args: Parameters<typeof createBareNeoService
   return service;
 }
 
-export function createNeoOperations(service: NeoService) {
+export function createNeoOperations(
+  service: NeoService,
+  register?: Parameters<typeof createCoreNeoOperations>[5]
+) {
   return [
     ...service.packOperations,
-    ...createCoreNeoOperations(service, codingProjectIdentity, readCodingTodoWorker),
+    ...createCoreNeoOperations(
+      service,
+      codingProjectIdentity,
+      readCodingTodoWorker,
+      undefined,
+      undefined,
+      register
+    ),
   ];
 }
 

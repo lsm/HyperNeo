@@ -53,7 +53,7 @@ for (const phase of ['initial', 'reopen']) {
       undefined,
       { gateway: gatewayFor(db), changed: () => {} }
 ),
-      ...createNeoQuestionOperations(store, unexpected),
+      ...createNeoQuestionOperations(store, () => {}),
       ...createNeoTodoOperations(store, sessions, controls, () => packs, () => null),
       ...createNeoMatterReadOperations(store, () => [], admit, project),
       ...createNeoDoneTodosOperations(store, sessions, () => [], admit, project),

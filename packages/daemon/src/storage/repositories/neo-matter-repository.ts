@@ -42,7 +42,7 @@ import type { LanguageSetting } from '@hyperneo/shared/types/settings';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { renderAddress } from '../../lib/mailbox/address.ts';
 import { enqueueMailboxEntry } from '../../lib/mailbox/enqueue.ts';
-import { createMailboxEntry } from '../../lib/mailbox/entry.ts';
+import { createMailboxEntry, type MailboxEntry } from '../../lib/mailbox/entry.ts';
 import { decideNeoMatterLifecycle } from '../../lib/neo/matter-lifecycle.ts';
 import { neoDerivedId } from '../../lib/neo/derived-id.ts';
 import { neoTodoRepository, type NeoTodoJudgement } from '../../lib/neo/pack-contract.ts';
@@ -75,7 +75,7 @@ import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { ReactiveDatabase } from '../reactive-database.ts';
 import { neoInputText, type NeoUnansweredInput } from '../../lib/neo/plan-context.ts';
 import type { Database } from '../sqlite-compat.ts';
-import { JobQueueRepository } from './job-queue-repository.ts';
+import { type Job, JobQueueRepository } from './job-queue-repository.ts';
 import {
   NEO_ADVISORY_QUESTION,
   readOpenMatterLifecycleFacts,
@@ -1805,22 +1805,7 @@ export class NeoMatterRepository {
     if (!owner) return null;
     const retired = this.retireQuestion(current, evidence, null, now);
     if (!retired) return null;
-    const to = { kind: 'session' as const, sessionId: owner };
-    const entry = createMailboxEntry({
-      to,
-      origin: renderAddress(to),
-      messageUuid: `neo-question-retired:${current.id}`,
-      message: {
-        type: 'user',
-        parent_tool_use_id: null,
-        inputKind: 'system',
-        neoWakeEvent: true,
-        message: {
-          role: 'user',
-          content: notice.replace(/\s+/g, ' '),
-        },
-      },
-    });
+    const entry = this.questionNotice(owner, `neo-question-retired:${current.id}`, notice);
     if (owner === roundTarget) {
       new NeoWakeQueueRepository(this.db).holdOnce(
         entry,
@@ -1837,9 +1822,46 @@ export class NeoMatterRepository {
       );
       return retired;
     }
+    this.enqueueQuestionNotice(entry);
+    return retired;
+  }
+
+  notifyFailedApproval(job: Job): void {
+    const { questionId, answer } = job.payload;
+    if (answer === undefined || typeof questionId !== 'string') return;
+    const card = this.getQuestion(questionId);
+    if (card?.state !== 'open' || !card.sessionId) return;
+    this.enqueueQuestionNotice(
+      this.questionNotice(
+        card.sessionId,
+        `neo-approval-failed:${job.id}`,
+        `Question ${card.id} remains open. Tell the human a fresh answer is required because verification failed. Reason: ${job.error}`
+      )
+    );
+  }
+
+  private enqueueQuestionNotice(entry: MailboxEntry): void {
     const queued = enqueueMailboxEntry(new JobQueueRepository(this.db), entry);
     if (queued.kind === 'rejected') throw new Error(queued.reason);
-    return retired;
+  }
+
+  private questionNotice(owner: string, messageUuid: string, notice: string) {
+    const to = { kind: 'session' as const, sessionId: owner };
+    return createMailboxEntry({
+      to,
+      origin: renderAddress(to),
+      messageUuid,
+      message: {
+        type: 'user',
+        parent_tool_use_id: null,
+        inputKind: 'system',
+        neoWakeEvent: true,
+        message: {
+          role: 'user',
+          content: notice.replace(/\s+/g, ' '),
+        },
+      },
+    });
   }
 
   getQuestion(id: string): (NeoQuestion & { inputMessageId?: string }) | null {
