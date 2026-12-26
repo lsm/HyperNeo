@@ -1533,34 +1533,35 @@ async function selectIdleWorker(
       continue;
     }
     reuseHolds.add(key);
-    let status;
+    let releaseOnExit = true;
+    const releaseHold = () => {
+      if (!releaseOnExit) return;
+      releaseOnExit = false;
+      reuseHolds.delete(key);
+    };
+    const deferRelease = () => {
+      setTimeout(() => reuseHolds.delete(key), REUSE_HOLD_MS).unref?.();
+      releaseOnExit = false;
+    };
     try {
-      status = await adapter.status?.(work.ref).catch(() => null);
-    } catch (error) {
-      reuseHolds.delete(key);
-      throw error;
-    }
-    const identity = status?.ok ? status.value : null;
-    if (adapter.status && identity?.status !== 'done') {
-      reuseHolds.delete(key);
-      if (prior?.id === work.ref.id && (identity || isBusyRefusal(status)) && todoId) {
-        const queued = (await deps.todoWorker?.wait(todoId, work.ref, input.message)) ?? 'none';
-        return reject('worker_busy', WORKER_BUSY_DETAIL[queued], true);
+      const status = await adapter.status?.(work.ref).catch(() => null);
+      const identity = status?.ok ? status.value : null;
+      if (adapter.status && identity?.status !== 'done') {
+        releaseHold();
+        if (prior?.id === work.ref.id && (identity || isBusyRefusal(status)) && todoId) {
+          const queued = (await deps.todoWorker?.wait(todoId, work.ref, input.message)) ?? 'none';
+          return reject('worker_busy', WORKER_BUSY_DETAIL[queued], true);
+        }
+        continue;
       }
-      continue;
-    }
-    const seen = await recordedIdentity(adapter, work.ref, identity, deps);
-    if (requested && !identityMatches(requested, seen, adapter.id)) {
-      reuseHolds.delete(key);
-      continue;
-    }
-    const selected =
-      input.provenance || requested
-        ? { ...work, model: identity?.model, effort: identity?.effort }
-        : work;
-    const claimed = deps.claimWorker
-      ? await deps
-          .claimWorker(
+      const seen = await recordedIdentity(adapter, work.ref, identity, deps);
+      if (requested && !identityMatches(requested, seen, adapter.id)) continue;
+      const selected =
+        input.provenance || requested
+          ? { ...work, model: identity?.model, effort: identity?.effort }
+          : work;
+      const claimed = deps.claimWorker
+        ? await deps.claimWorker(
             work.ref,
             todoId,
             role,
@@ -1568,85 +1569,78 @@ async function selectIdleWorker(
             seen.identity?.effort,
             context?.shares[role]?.shareWith
           )
-          .catch((error: unknown) => {
-            reuseHolds.delete(key);
-            throw error;
-          })
-      : true;
-    if (!claimed) {
-      reuseHolds.delete(key);
-      if (prior?.id === work.ref.id && todoId) {
-        const queued = (await deps.todoWorker?.wait(todoId, work.ref, input.message)) ?? 'none';
-        return reject('worker_busy', WORKER_BUSY_DETAIL[queued], true);
+        : true;
+      if (!claimed) {
+        releaseHold();
+        if (prior?.id === work.ref.id && todoId) {
+          const queued = (await deps.todoWorker?.wait(todoId, work.ref, input.message)) ?? 'none';
+          return reject('worker_busy', WORKER_BUSY_DETAIL[queued], true);
+        }
+        continue;
       }
-      continue;
-    }
-    let clean = planCleanWorker({
-      sameTodo: !todoId || prior?.id === work.ref.id || canShare(work.ref.id),
-      named: false,
-      started: true,
-      sameMatter: sameMatter(work.ref.id),
-      released: false,
-      otherTodo: false,
-      canCompact: !!adapter.compact,
-    });
-    if (clean.action === 'compact') {
-      const confirmed = await compactBeforeReuse(
-        { ref: work.ref, sameMatter: true, compact: adapter.compact },
-        caller,
-        deps.warn ?? (() => {})
-      );
-      if (!confirmed) clean = { action: 'fresh', reason: 'not_confirmed' };
-      else if (relayedTodoId) {
-        setTimeout(() => reuseHolds.delete(key), REUSE_HOLD_MS).unref?.();
-        return { ok: true, value: selected, pendingReuse: confirmed };
-      } else if (todoId)
-        await deps.recordWorkerReuse?.(todoId, {
-          worker: work.ref,
-          result: 'compacted',
-          ...confirmed,
-        });
-    }
-    if (clean.action === 'fresh') {
-      if (todoId) {
+      let clean = planCleanWorker({
+        sameTodo: !todoId || prior?.id === work.ref.id || canShare(work.ref.id),
+        named: false,
+        started: true,
+        sameMatter: sameMatter(work.ref.id),
+        released: false,
+        otherTodo: false,
+        canCompact: !!adapter.compact,
+      });
+      if (clean.action === 'compact') {
+        const confirmed = await compactBeforeReuse(
+          { ref: work.ref, sameMatter: true, compact: adapter.compact },
+          caller,
+          deps.warn ?? (() => {})
+        );
+        if (!confirmed) clean = { action: 'fresh', reason: 'not_confirmed' };
+        else if (relayedTodoId) {
+          deferRelease();
+          return { ok: true, value: selected, pendingReuse: confirmed };
+        } else if (todoId)
+          await deps.recordWorkerReuse?.(todoId, {
+            worker: work.ref,
+            result: 'compacted',
+            ...confirmed,
+          });
+      }
+      if (clean.action === 'fresh') {
+        if (todoId) {
+          await deps.unclaimWorker?.(todoId, work.ref, input.role);
+          await deps.recordWorkerReuse?.(todoId, {
+            worker: work.ref,
+            result: 'fresh',
+            reason: clean.reason,
+          });
+        }
+        const index = sameMatterCandidates.indexOf(chosen);
+        if (index >= 0) sameMatterCandidates.splice(index, 1);
+        continue;
+      }
+      const closed = closedTodoRefusal(todoId, caller, deps);
+      if (closed && todoId) {
+        releaseHold();
         await deps.unclaimWorker?.(todoId, work.ref, input.role);
-        await deps.recordWorkerReuse?.(todoId, {
-          worker: work.ref,
-          result: 'fresh',
-          reason: clean.reason,
-        });
+        return closed;
       }
-      reuseHolds.delete(key);
-      const index = sameMatterCandidates.indexOf(chosen);
-      if (index >= 0) sameMatterCandidates.splice(index, 1);
-      continue;
-    }
-    const closed = closedTodoRefusal(todoId, caller, deps);
-    if (closed && todoId) {
-      reuseHolds.delete(key);
-      await deps.unclaimWorker?.(todoId, work.ref, input.role);
-      return closed;
-    }
-    const message = reuseMessage(input, from, work.ref, identity);
-    const sent = await (async () => {
+      const message = reuseMessage(input, from, work.ref, identity);
       if (inputId) await deps.workInputs?.retarget?.(inputId, work.ref);
-      return adapter.send!(work.ref, message, { from, caller });
-    })().catch((error: unknown) => {
-      reuseHolds.delete(key);
-      throw error;
-    });
-    if (sent.ok) {
-      setTimeout(() => reuseHolds.delete(key), REUSE_HOLD_MS).unref?.();
-      return reusedWork(selected, sent.value);
+      const sent = await adapter.send!(work.ref, message, { from, caller });
+      if (sent.ok) {
+        deferRelease();
+        return reusedWork(selected, sent.value);
+      }
+      releaseHold();
+      const passed = canReplaceWorker(sent);
+      if (passed && inputId) await deps.workInputs?.retarget?.(inputId, null);
+      if (sent.notSent && todoId) await deps.unclaimWorker?.(todoId, work.ref, input.role);
+      await deps.markUnusable?.(work.ref, sent.reason);
+      if (passed) continue;
+      const reported = await reportUncertainWorkSend(sent, { ref: work.ref, message }, from, deps);
+      return reported.ok ? sent : reported;
+    } finally {
+      releaseHold();
     }
-    reuseHolds.delete(key);
-    const passed = canReplaceWorker(sent);
-    if (passed && inputId) await deps.workInputs?.retarget?.(inputId, null);
-    if (sent.notSent && todoId) await deps.unclaimWorker?.(todoId, work.ref, input.role);
-    await deps.markUnusable?.(work.ref, sent.reason);
-    if (passed) continue;
-    const reported = await reportUncertainWorkSend(sent, { ref: work.ref, message }, from, deps);
-    return reported.ok ? sent : reported;
   }
   if (busy && input.todoId && deps.todoWorker) {
     const status = await adapter.status?.(busy.work.ref).catch(() => null);
