@@ -30,7 +30,7 @@ import { sameLiveUtterance } from '../../lib/neo/live-voice-utterance.ts';
 
 const NEO_HUMAN_DELIVERY_PRIORITY = 1;
 
-type Row = { sequence: number; payloadJson: string; createdAt: string };
+export type Row = { sequence: number; payloadJson: string; createdAt: string };
 export type NeoConversationAskImageRow = {
   requestId?: string;
   index: number;
@@ -45,13 +45,34 @@ type IntakePrompt = SDKUserMessage & {
   previewContext?: NeoPreviewReference;
   humanContent?: SDKUserMessage['message']['content'];
 };
-const columns = 'sequence, payload_json AS payloadJson, created_at AS createdAt';
+export const columns = 'sequence, payload_json AS payloadJson, created_at AS createdAt';
 const page = z.object({
   conversationId: z.uuid(),
   after: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
   limit: z.number().int().min(1).max(100),
   before: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional(),
 });
+
+export function admitPage(input: unknown) {
+  const parsed = page.safeParse(input);
+  return parsed.success ? { value: parsed.data } : { reason: null };
+}
+
+export function pageRows(
+  db: Database,
+  table: 'neo_conversation_asks' | 'neo_publications',
+  input: z.infer<typeof page>
+): Row[] {
+  return db
+    .prepare(
+      input.before === undefined
+        ? `SELECT ${columns} FROM ${table}
+      WHERE conversation_id = ? AND sequence > ? ORDER BY sequence LIMIT ?`
+        : `SELECT * FROM (SELECT ${columns} FROM ${table}
+      WHERE conversation_id = ? AND sequence < ? ORDER BY sequence DESC LIMIT ?) ORDER BY sequence`
+    )
+    .all(input.conversationId, input.before ?? input.after, input.limit) as Row[];
+}
 
 export function decodeNeoConversationAsk(row: Row): NeoConversationAsk {
   const parsed = admitNeoConversationAsk(JSON.parse(row.payloadJson));
@@ -91,27 +112,10 @@ const append = (superpipe({})('neo-conversation-ask-append') as PipelineAPI)
 
 const read = (superpipe({})('neo-conversation-ask-page') as PipelineAPI)
   .input(['input', 'db'])
-  .pipe(
-    (input: unknown) => {
-      const parsed = page.safeParse(input);
-      return parsed.success ? { value: parsed.data } : { reason: null };
-    },
-    'input',
-    'result:asks'
-  )
+  .pipe(admitPage, 'input', 'result:asks')
   .pipe(
     (db: Database, input: z.infer<typeof page>) =>
-      (
-        db
-          .prepare(
-            input.before === undefined
-              ? `SELECT ${columns} FROM neo_conversation_asks
-      WHERE conversation_id = ? AND sequence > ? ORDER BY sequence LIMIT ?`
-              : `SELECT * FROM (SELECT ${columns} FROM neo_conversation_asks
-      WHERE conversation_id = ? AND sequence < ? ORDER BY sequence DESC LIMIT ?) ORDER BY sequence`
-          )
-          .all(input.conversationId, input.before ?? input.after, input.limit) as Row[]
-      ).map(decodeNeoConversationAsk),
+      pageRows(db, 'neo_conversation_asks', input).map(decodeNeoConversationAsk),
     ['db', 'asks'],
     'asks'
   )

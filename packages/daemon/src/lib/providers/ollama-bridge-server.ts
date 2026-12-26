@@ -252,6 +252,35 @@ async function streamOllamaToAnthropic(params: {
   let finalOutputTokens: number | undefined;
   let finalDoneReason: string | undefined;
 
+  const consume = (line: string) => {
+    const chunk = parseJsonLine(line);
+    if (!chunk) return;
+    if (chunk.error) throw new Error(chunk.error);
+    const text = chunk.message?.content ?? '';
+    if (text) {
+      if (!startedText) {
+        send(contentBlockStartTextSSE(nextBlockIndex));
+        startedText = true;
+      }
+      outputText += text;
+      send(textDeltaSSE(nextBlockIndex, text));
+    }
+    for (const toolCall of chunk.message?.tool_calls ?? []) {
+      if (startedText) {
+        send(contentBlockStopSSE(nextBlockIndex));
+        startedText = false;
+        nextBlockIndex += 1;
+      }
+      emittedToolUse = emitToolCall({ send, toolCall, index: nextBlockIndex }) || emittedToolUse;
+      nextBlockIndex += 1;
+    }
+    if (chunk.done) {
+      finalPromptTokens = chunk.prompt_eval_count;
+      finalOutputTokens = chunk.eval_count;
+      finalDoneReason = chunk.done_reason;
+    }
+  };
+
   try {
     send(
       messageStartSSE(`msg_ollama_${Math.random().toString(36).slice(2, 12)}`, model, inputTokens)
@@ -267,63 +296,9 @@ async function streamOllamaToAnthropic(params: {
       buffer += decoder.decode(value, { stream: true });
       const lines = buffer.split(/\r?\n/);
       buffer = lines.pop() ?? '';
-      for (const line of lines) {
-        const chunk = parseJsonLine(line);
-        if (!chunk) continue;
-        if (chunk.error) throw new Error(chunk.error);
-        const text = chunk.message?.content ?? '';
-        if (text) {
-          if (!startedText) {
-            send(contentBlockStartTextSSE(nextBlockIndex));
-            startedText = true;
-          }
-          outputText += text;
-          send(textDeltaSSE(nextBlockIndex, text));
-        }
-        for (const toolCall of chunk.message?.tool_calls ?? []) {
-          if (startedText) {
-            send(contentBlockStopSSE(nextBlockIndex));
-            startedText = false;
-            nextBlockIndex += 1;
-          }
-          emittedToolUse =
-            emitToolCall({ send, toolCall, index: nextBlockIndex }) || emittedToolUse;
-          nextBlockIndex += 1;
-        }
-        if (chunk.done) {
-          finalPromptTokens = chunk.prompt_eval_count;
-          finalOutputTokens = chunk.eval_count;
-          finalDoneReason = chunk.done_reason;
-        }
-      }
+      for (const line of lines) consume(line);
     }
-    const tail = parseJsonLine(buffer);
-    if (tail) {
-      if (tail.error) throw new Error(tail.error);
-      const text = tail.message?.content ?? '';
-      if (text) {
-        if (!startedText) {
-          send(contentBlockStartTextSSE(nextBlockIndex));
-          startedText = true;
-        }
-        outputText += text;
-        send(textDeltaSSE(nextBlockIndex, text));
-      }
-      for (const toolCall of tail.message?.tool_calls ?? []) {
-        if (startedText) {
-          send(contentBlockStopSSE(nextBlockIndex));
-          startedText = false;
-          nextBlockIndex += 1;
-        }
-        emittedToolUse = emitToolCall({ send, toolCall, index: nextBlockIndex }) || emittedToolUse;
-        nextBlockIndex += 1;
-      }
-      if (tail.done) {
-        finalPromptTokens = tail.prompt_eval_count;
-        finalOutputTokens = tail.eval_count;
-        finalDoneReason = tail.done_reason;
-      }
-    }
+    consume(buffer);
     if (startedText) {
       send(contentBlockStopSSE(nextBlockIndex));
     } else if (!emittedToolUse) {
