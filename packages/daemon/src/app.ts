@@ -595,32 +595,19 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     const jobQueue = new JobQueueRepository(db.getDatabase());
     const { jobQueueMaxConcurrent, messageDeliveryMaxConcurrent } =
       getDeliveryConfig().deliveryPolicy;
-    const jobProcessor = new JobQueueProcessor(jobQueue, {
-      db: db.gateway,
-      pollIntervalMs: 1000,
-      maxConcurrent: jobQueueMaxConcurrent,
-      staleThresholdMs: 5 * 60 * 1000,
-    });
+    const createJobProcessor = (maxConcurrent: number, settlementGraceMs?: number) =>
+      new JobQueueProcessor(jobQueue, {
+        db: db.gateway,
+        pollIntervalMs: 1000,
+        maxConcurrent,
+        staleThresholdMs: 5 * 60 * 1000,
+        settlementGraceMs,
+      });
+    const jobProcessor = createJobProcessor(jobQueueMaxConcurrent);
     const transcriptRefreshStop = new AbortController();
-    const driverRefreshProcessor = new JobQueueProcessor(jobQueue, {
-      db: db.gateway,
-      pollIntervalMs: 1000,
-      maxConcurrent: 2,
-      staleThresholdMs: 5 * 60 * 1000,
-    });
-    const mailboxExpireProcessor = new JobQueueProcessor(jobQueue, {
-      db: db.gateway,
-      pollIntervalMs: 1000,
-      maxConcurrent: 1,
-      staleThresholdMs: 5 * 60 * 1000,
-    });
-    const messageDeliveryProcessor = new JobQueueProcessor(jobQueue, {
-      db: db.gateway,
-      pollIntervalMs: 1000,
-      maxConcurrent: messageDeliveryMaxConcurrent,
-      staleThresholdMs: 5 * 60 * 1000,
-      settlementGraceMs: 35_000,
-    });
+    const driverRefreshProcessor = createJobProcessor(2);
+    const mailboxExpireProcessor = createJobProcessor(1);
+    const messageDeliveryProcessor = createJobProcessor(messageDeliveryMaxConcurrent, 35_000);
     jobProcessor.setChangeNotifier(() => {});
     driverRefreshProcessor.setChangeNotifier(() => {});
     mailboxExpireProcessor.setChangeNotifier(() => {});
