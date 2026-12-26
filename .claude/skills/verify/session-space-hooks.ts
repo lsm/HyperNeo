@@ -70,6 +70,34 @@ try {
   await hub.request('session.archive', { sessionId: stray, confirmed: true });
   assert.equal(app.db.getSession(stray)?.status, 'archived');
 
+  const nested = async () => {
+    const parent = await plain();
+    const child = await app.sessionManager.createSession({
+      workspacePath: join(run, 'workspace'),
+      parentSessionId: parent,
+      config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off', queryMode: 'manual' },
+    });
+    return { parent, child };
+  };
+  for (const [method, done] of [
+    ['session.archive', 'archived'],
+    ['session.delete', undefined],
+  ] as const) {
+    const flat = await nested();
+    const refused = await hub.request<{ reason?: string }>(method, {
+      sessionId: flat.parent,
+      confirmed: true,
+    });
+    assert.equal(refused.reason, 'has_clones');
+    await hub.request(method, { sessionId: flat.parent, confirmed: true, children: 'flatten' });
+    assert.equal(app.db.getSession(flat.parent)?.status, done);
+    assert.equal(app.db.getSession(flat.child)?.status, 'active');
+    assert(!app.db.getSession(flat.child)?.parentSessionId, `${method} left the child nested`);
+    const cascade = await nested();
+    await hub.request(method, { sessionId: cascade.parent, confirmed: true, children: 'cascade' });
+    assert.equal(app.db.getSession(cascade.child)?.status, done);
+  }
+
   if (on) {
     const { id: spaceId } = await hub.request<{ id: string }>('space.create', {
       name: 'Workshop',
@@ -122,6 +150,19 @@ try {
       assert(announced.slice(before).includes(spaceId), `${method} sent no space.updated`);
     }
     evidence.membersAfter = members().length;
+    const third = await member();
+    await hub.request('spaceAgentV2.delete', { id: agent.id, spaceId, children: 'flatten' });
+    const { agents } = await hub.request<{ agents: { id: string; sessionId: string | null }[] }>(
+      'spaceAgentV2.list',
+      { spaceId }
+    );
+    const owner = agents.find(({ sessionId }) => sessionId === third);
+    assert(owner, 'flattening did not turn the child into a Space agent');
+    const flattened = app.db.getSession(third)!;
+    assert(!flattened.parentSessionId, 'the new agent chat is still nested');
+    assert.equal(flattened.metadata.promptProvenance?.source, 'flattened_clone');
+    assert.equal(flattened.metadata.promptProvenance?.agentId, owner.id);
+    evidence.flattenedIntoAgent = true;
   }
   evidence.pass = true;
   console.log(`PASS: sessions delete and archive with Space ${evidence.space}`);

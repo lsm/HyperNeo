@@ -17,6 +17,7 @@ import type { createNeoCodingReaders } from '../neo/packs/runtime.ts';
 import type { FamilyOperationContext } from '../rpc-handlers/family-operations/context.ts';
 import type { RPCHandlerDependencies } from '../rpc-handlers/index.ts';
 import type { NamedQuery } from '../rpc-handlers/live-query-handlers.ts';
+import type { CloneCascadeDependencies } from '../session/clone-cascade.ts';
 import type { SessionHandlerDeps } from '../rpc-handlers/session-handlers.ts';
 import type { WorkAdapter } from '../drivers/types.ts';
 import type { WorkChatMatch } from '../../storage/work-chat-search.ts';
@@ -73,7 +74,7 @@ export interface SessionHooks {
     access: 'read' | 'write'
   ): boolean;
   ensureSession?: SessionHandlerDeps['ensureSession'];
-  resolveClones?: SessionHandlerDeps['resolveClones'];
+  beforeDetach?: CloneCascadeDependencies['beforeDetach'];
   primaryAgentFor?: SessionHandlerDeps['primaryAgentFor'];
   indexedSession?(sessionId: string): AgentSession | undefined;
   isHeldByLimit?(sessionId: string): boolean;

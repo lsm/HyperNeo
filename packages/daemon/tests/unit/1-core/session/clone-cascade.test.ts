@@ -1,10 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import type { Session, SpaceLongHorizonAgent } from '@hyperneo/shared';
+import type { Session } from '@hyperneo/shared';
 import {
   createResolveClones,
   type CloneCascadeDependencies,
 } from '../../../../src/lib/session/clone-cascade';
-import { nameClonedAgent } from '../../../../../space/src/agents/agent-identity.ts';
 
 function child(id: string, title = id): Session {
   const now = new Date().toISOString();
@@ -28,44 +27,20 @@ function child(id: string, title = id): Session {
   } as Session;
 }
 
-const OWNER = {
-  id: 'agent-1',
-  spaceId: 'space-1',
-  handle: 'lead',
-  displayName: 'Lead',
-  status: 'active',
-  sessionId: 'parent',
-  instructions: 'Be helpful.',
-  autonomyLevel: 3,
-  model: 'claude-sonnet-5',
-  thinkingLevel: 'low',
-  provider: 'anthropic',
-  settingSources: null,
-  toolPermissions: { tools: ['Read'] },
-} as SpaceLongHorizonAgent;
-
 interface Harness {
   children: Session[];
-  owner: SpaceLongHorizonAgent | null;
-  agents: SpaceLongHorizonAgent[];
   detached: string[];
   archived: string[];
   deleted: string[];
-  created: Array<Record<string, unknown>>;
-  stamped: Array<{ sessionId: string; agentId?: string; source: string }>;
   deps: CloneCascadeDependencies;
 }
 
 function makeHarness(overrides: Partial<Harness> = {}): Harness {
   const h: Harness = {
     children: [child('c1', 'First clone'), child('c2', 'Second clone')],
-    owner: null,
-    agents: [],
     detached: [],
     archived: [],
     deleted: [],
-    created: [],
-    stamped: [],
     deps: {} as CloneCascadeDependencies,
     ...overrides,
   };
@@ -73,20 +48,6 @@ function makeHarness(overrides: Partial<Harness> = {}): Harness {
     listChildren: (parentId) => (parentId === 'parent' ? h.children : []),
     detach: async (id) => {
       h.detached.push(id);
-    },
-    agents: {
-      agentOwning: () => h.owner,
-      listAgents: () => h.agents,
-      nameAgent: nameClonedAgent,
-      createAgent: (params) => {
-        h.created.push(params);
-        const agent = { ...OWNER, ...params, id: `agent-${h.created.length}` };
-        h.agents = [...h.agents, agent];
-        return agent;
-      },
-      stampProvenance: async (sessionId, provenance) => {
-        h.stamped.push({ sessionId, agentId: provenance.agentId, source: provenance.source });
-      },
     },
     archiveChild: async (id) => {
       h.archived.push(id);
@@ -139,61 +100,24 @@ describe('resolveClones', () => {
     expect(h.archived).toEqual(['g1', 'c1']);
   });
 
-  test('flatten only detaches when Space agents are not available', async () => {
-    const h = makeHarness({ owner: OWNER });
-    const { agents: _agents, ...deps } = h.deps;
-    expect(await createResolveClones(deps)('parent', 'flatten', 'archive')).toBeNull();
-    expect(h.detached).toEqual(['c1', 'c2']);
-    expect(h.created).toEqual([]);
-  });
-
-  test('flatten detaches the clones of a plain session', async () => {
+  test('flatten detaches every clone', async () => {
     const h = makeHarness();
     expect(await createResolveClones(h.deps)('parent', 'flatten', 'archive')).toBeNull();
     expect(h.detached).toEqual(['c1', 'c2']);
-    expect(h.created).toEqual([]);
-  });
-
-  test('flatten turns the clones of a Space agent into agents that own them', async () => {
-    const h = makeHarness({ owner: OWNER, agents: [OWNER] });
-    expect(await createResolveClones(h.deps)('parent', 'flatten', 'delete')).toBeNull();
-    expect(h.created).toHaveLength(2);
-    expect(h.created[0]).toMatchObject({
-      spaceId: 'space-1',
-      handle: 'first-clone',
-      displayName: 'First clone',
-      sessionId: 'c1',
-      instructions: 'Be helpful.',
-      model: 'claude-sonnet-5',
-      toolPermissions: { tools: ['Read'] },
-    });
-    expect(h.stamped).toEqual([
-      { sessionId: 'c1', agentId: 'agent-1', source: 'flattened_clone' },
-      { sessionId: 'c2', agentId: 'agent-2', source: 'flattened_clone' },
-    ]);
-    expect(h.detached).toEqual(['c1', 'c2']);
+    expect(h.archived).toEqual([]);
     expect(h.deleted).toEqual([]);
   });
 
-  test('flattened display names never collide and never end up empty', async () => {
-    const h = makeHarness({
-      owner: OWNER,
-      agents: [OWNER, { ...OWNER, id: 'x', handle: 'taken', displayName: 'Fix login' }],
-      children: [child('c1', 'Fix login'), child('c2', '   ')],
-    });
-    await createResolveClones(h.deps)('parent', 'flatten', 'archive');
-    expect(h.created[0]?.displayName).toBe('Fix login (2)');
-    expect(h.created[1]?.displayName).toBe(h.created[1]?.handle);
-  });
-
-  test('flattened handles never collide with existing agents', async () => {
-    const h = makeHarness({
-      owner: OWNER,
-      agents: [OWNER, { ...OWNER, id: 'x', handle: 'first-clone' }],
-      children: [child('c1', 'First clone')],
-    });
-    await createResolveClones(h.deps)('parent', 'flatten', 'archive');
-    expect(h.created[0]?.handle).not.toBe('first-clone');
-    expect(h.created[0]?.handle).toMatch(/^first-clone/);
+  test('flatten runs beforeDetach for each clone while it is still attached', async () => {
+    const h = makeHarness();
+    const seen: unknown[] = [];
+    const beforeDetach = async (parentId: string, clone: Session) => {
+      seen.push([parentId, clone.id, [...h.detached]]);
+    };
+    await createResolveClones({ ...h.deps, beforeDetach })('parent', 'flatten', 'delete');
+    expect(seen).toEqual([
+      ['parent', 'c1', []],
+      ['parent', 'c2', ['c1']],
+    ]);
   });
 });
