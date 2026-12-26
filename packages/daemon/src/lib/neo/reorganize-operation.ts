@@ -1,6 +1,5 @@
 import { neoToolDescription } from '@hyperneo/prompts';
 import type { NeoBinding } from '@hyperneo/shared/types/neo-context';
-import type { NeoAsk } from '@hyperneo/shared/types/neo-snapshot';
 import { z } from 'zod';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
@@ -14,17 +13,6 @@ import {
 import { NEO_INBOX_ID } from './inbox.ts';
 
 const Input = z.object({ apply: z.boolean().optional() }).default({});
-const Stayed = z.object({
-  askId: z.string(),
-  reason: z.enum([
-    'waiting_on_human',
-    'changed',
-    'stays_main',
-    'in_place',
-    'one_off',
-    'handoff_failed',
-  ]),
-});
 const Result = z.union([
   z.object({ ok: z.literal(false), reason: z.literal('main_neo_only') }),
   z.object({
@@ -41,9 +29,7 @@ const Result = z.union([
     cleanupFailed: z.array(z.object({ projectId: z.string(), reason: z.string() })),
   }),
 ]);
-type Stay = z.infer<typeof Stayed>;
 type Outcome = z.infer<typeof Result>;
-type Project = { projectId: string; sessionId: string };
 
 export interface NeoReorganizeRuntime {
   getBinding(sessionId: string): Promise<NeoBinding | null>;
@@ -63,21 +49,6 @@ export function admitNeoReorganizer(
     (caller.source === 'mcp' && binding?.kind === 'neo')
     ? { value: true }
     : { reason: { ok: false, reason: 'main_neo_only' } };
-}
-
-export type NeoRouted = { choice: { projectId: string; sessionId: string } | null };
-
-export function requireNeoAskProject(
-  ask: NeoAsk,
-  routed: NeoRouted
-): { value: Project } | { reason: Stay } {
-  const choice = routed.choice;
-  const home = ask.projectId === null ? null : 'in_place';
-  if (!choice) return { reason: { askId: ask.id, reason: home ?? 'stays_main' } };
-  if (choice.projectId === NEO_INBOX_ID)
-    return { reason: { askId: ask.id, reason: home ?? 'one_off' } };
-  if (choice.projectId === ask.projectId) return { reason: { askId: ask.id, reason: 'in_place' } };
-  return { value: { projectId: choice.projectId, sessionId: choice.sessionId } };
 }
 
 export type NeoReorganized = {
