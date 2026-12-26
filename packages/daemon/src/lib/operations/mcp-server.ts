@@ -95,6 +95,11 @@ const DesktopInvocation = z.looseObject({
   args: z.record(z.string(), z.unknown()),
   effect: z.unknown().optional(),
 });
+const READ_AND_RETRY = new Set([
+  'action_target_required',
+  'action_ui_tree_revision_required',
+  'target_unverified',
+]);
 type WorkerAsk = { kind: string; app: string; call: { tool: string; args: object } };
 
 function refusedAsk(
@@ -193,8 +198,16 @@ export function registerOperationMcpTools(
             action: { ...action, summary },
           },
         }));
-        if (!('isError' in receipt)) refused = undefined;
-        return receipt;
+        if (!('isError' in receipt)) {
+          refused = undefined;
+          return receipt;
+        }
+        const reason = receipt.content[0].text;
+        return READ_AND_RETRY.has(reason)
+          ? failure(
+              `${reason}: no request was sent. Read the window, do the input again with the element_token and ui_tree_revision from that read, then ask again. If its target is gone, bring it back first.`
+            )
+          : receipt;
       }
     );
   if (descriptionRole === 'desktop') {
