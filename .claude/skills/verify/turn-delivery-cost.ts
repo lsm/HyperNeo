@@ -57,6 +57,15 @@ try {
   }]});
   await snapshot();
   const start = performance.now();
+  let last = start;
+  let maxGapMs = 0;
+  const tick = () => {
+    const now = performance.now();
+    maxGapMs = Math.max(maxGapMs, now - last);
+    last = now;
+  };
+  const timer = setInterval(tick, 10);
+  timer.unref();
   const pending = gateway.call(codingTurnPrReads, 'mentions', [url]);
   const page = timed(snapshot());
   const result = await pending;
@@ -68,8 +77,11 @@ try {
   const own = await gateway.call(codingTurnPrReads, 'own', 'task');
   const ownMs = performance.now() - ownStart;
   assert.deepEqual(own.map(turn => turn.id), ['turn']);
-  Object.assign(report, { mentionsMs, ownMs, snapshotMs });
+  clearInterval(timer);
+  tick();
+  Object.assign(report, { mentionsMs, ownMs, snapshotMs, maxGapMs });
   console.log('timings', JSON.stringify(report));
+  assert(maxGapMs < 1000);
   assert(Math.max(mentionsMs, ownMs) < 250);
 } finally {
   socket?.close();

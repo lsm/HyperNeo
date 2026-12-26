@@ -34,11 +34,6 @@ import {
   planCodingTurnUrls,
 } from './turn-owner.ts';
 
-type Delivery = ReturnType<WorkDeliveryInputRepository['list']>[number];
-
-const deliveryRef = ({ outcome, target }: Delivery) =>
-  (outcome as { ref?: WorkRef } | null)?.ref ?? ('ref' in target ? target.ref : null);
-
 type AttachmentCandidate = {
   id: string;
   ref: WorkRef;
@@ -108,10 +103,7 @@ export class CodingTurnPrRepository {
   own(todoId: string): CodingTurn[] {
     const bound = this.boundRef(todoId);
     const refs = new Map([
-      ...this.deliveries.list(todoId).flatMap((row) => {
-        const ref = deliveryRef(row);
-        return ref ? [[JSON.stringify(ref), ref] as const] : [];
-      }),
+      ...this.deliveries.workerRefs(todoId).map((ref) => [JSON.stringify(ref), ref] as const),
       ...(bound ? [[JSON.stringify(bound), bound] as const] : []),
     ]);
     if (!refs.size) return [];

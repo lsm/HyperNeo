@@ -5,7 +5,7 @@ import { defineDbOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
 import { WorkDeliveryInputRepository } from './work-delivery-input-repository.ts';
 
-type Delivery = ReturnType<WorkDeliveryInputRepository['list']>[number];
+type Delivery = ReturnType<WorkDeliveryInputRepository['ownership']>[number];
 
 const deliveryTodo = ({ todoId, target }: Delivery) => todoId ?? target.noticeTodoId;
 
@@ -66,7 +66,7 @@ export function readTurnTodoFacts(
   ref: WorkRef,
   workerCompactions = readWorkerCompactions(db)
 ): TurnTodoFacts {
-  const rows = new WorkDeliveryInputRepository(db).list(ref);
+  const rows = new WorkDeliveryInputRepository(db).ownership(ref);
   const keys: Record<string, string[]> = {};
   for (const row of rows) {
     const todoId = deliveryTodo(row);

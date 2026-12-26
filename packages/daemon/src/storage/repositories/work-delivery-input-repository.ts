@@ -18,15 +18,24 @@ type InputRow = {
   observedAt: number | null;
 };
 
+const matchesWorker = (column: 'outcome' | 'target') =>
+  `json_extract(${column}, '$.ref.adapter') = ?1
+        AND json_extract(${column}, '$.ref.id') = ?2 AND json_extract(${column}, '$.ref.daemon') IS ?3`;
+
 const SELECT = `SELECT id, todo_id AS todoId, origin_session_id AS originSessionId,
   target, message, accepted_at AS acceptedAt, deadline_at AS deadlineAt,
   json_remove(outcome, '$.reopen') AS outcome, observed_at AS observedAt, rowid AS seq FROM work_delivery_inputs`;
 
-function readInput({ seq: _seq, ...row }: InputRow & { seq: number }) {
+function readInput<T extends Pick<InputRow, 'target' | 'outcome'> & { seq: number }>({
+  seq: _seq,
+  target,
+  outcome,
+  ...row
+}: T) {
   return {
     ...row,
-    target: JSON.parse(row.target) as Target,
-    outcome: row.outcome ? (JSON.parse(row.outcome) as Outcome) : null,
+    target: JSON.parse(target) as Target,
+    outcome: outcome ? (JSON.parse(outcome) as Outcome) : null,
   };
 }
 
@@ -129,17 +138,36 @@ export class WorkDeliveryInputRepository {
     return gatewayFor(this.db).run(recordWorkDeliveryOutcome, { id, outcome, now });
   }
 
+  workerRefs(todoId: string): WorkRef[] {
+    const rows = this.db
+      .prepare(`SELECT DISTINCT
+      COALESCE(json_extract(outcome, '$.ref'), json_extract(target, '$.ref')) AS ref
+      FROM work_delivery_inputs WHERE todo_id = ? ORDER BY accepted_at, rowid`)
+      .all(todoId) as { ref: string | null }[];
+    return rows.flatMap(({ ref }) => (ref ? [JSON.parse(ref) as WorkRef] : []));
+  }
+
+  ownership(ref: WorkRef) {
+    const rows = this.db
+      .prepare(`SELECT todo_id AS todoId, target, json_remove(outcome, '$.reopen') AS outcome,
+      rowid AS seq FROM work_delivery_inputs
+      WHERE (${matchesWorker('outcome')}) OR (${matchesWorker('target')})
+      ORDER BY accepted_at, rowid`)
+      .all(ref.adapter, ref.id, ref.daemon ?? null) as (Pick<
+      InputRow,
+      'todoId' | 'target' | 'outcome'
+    > & { seq: number })[];
+    return rows.map(readInput);
+  }
+
   list(scope: string | WorkRef, { includeNotices = false } = {}) {
-    const names = (column: 'outcome' | 'target') =>
-      `${SELECT} WHERE json_extract(${column}, '$.ref.adapter') = ?1
-        AND json_extract(${column}, '$.ref.id') = ?2 AND json_extract(${column}, '$.ref.daemon') IS ?3`;
     const attributedNotice = includeNotices
       ? " OR (todo_id IS NULL AND json_extract(target, '$.noticeTodoId') = ?1)"
       : '';
     const sql =
       typeof scope === 'string'
         ? `${SELECT} WHERE todo_id = ?1${attributedNotice} ORDER BY acceptedAt, seq`
-        : `${names('outcome')} UNION ${names('target')} ORDER BY acceptedAt, seq`;
+        : `${SELECT} WHERE ${matchesWorker('outcome')} UNION ${SELECT} WHERE ${matchesWorker('target')} ORDER BY acceptedAt, seq`;
     const params =
       typeof scope === 'string' ? [scope] : [scope.adapter, scope.id, scope.daemon ?? null];
     return (this.db.prepare(sql).all(...params) as (InputRow & { seq: number })[]).map(readInput);
