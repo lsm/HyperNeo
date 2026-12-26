@@ -3,8 +3,8 @@ import { createServer, type IncomingMessage, type ServerResponse, type Server } 
 import type { AddressInfo } from 'node:net';
 import { isAbsolute, normalize } from 'node:path';
 import {
-  approveAll,
   type CopilotClient,
+  type CopilotSession,
   type MessageOptions,
   type ModelInfo,
   type SessionConfig,
@@ -20,6 +20,8 @@ import {
 } from './prompt.js';
 import { createVisionGate, omittedImageText } from './vision.js';
 import { ConversationManager } from './conversation.js';
+import { sharedSessionConfig } from './session-config.js';
+import type { ToolBridgeRegistry } from './tool-bridge.js';
 import {
   createReasoningSupport,
   reasoningEffortForLevel,
@@ -135,46 +137,63 @@ function buildPlainSessionConfig(
   reasoningEffort?: ReasoningEffort
 ): SessionConfig {
   return {
-    clientName: 'neokai-anthropic-copilot',
-    model,
-    streaming: true,
+    ...sharedSessionConfig({
+      model,
+      systemMessage,
+      cwd,
+      reasoningEffort,
+      userInputAnswer: 'User input is not available. Ask your question in your response instead.',
+      logger,
+    }),
     infiniteSessions: { enabled: true },
-    workingDirectory: cwd,
-    ...(reasoningEffort ? { reasoningEffort } : {}),
     availableTools: [],
-    ...(systemMessage
-      ? { systemMessage: { mode: 'replace' as const, content: systemMessage } }
-      : {}),
-    onPermissionRequest: approveAll,
-    onUserInputRequest: () =>
-      Promise.resolve({
-        answer: 'User input is not available. Ask your question in your response instead.',
-        wasFreeform: true,
-      }),
-    hooks: {
-      onPreToolUse: () => Promise.resolve({ permissionDecision: 'allow' as const }),
-      onPostToolUse: () => {},
-      onErrorOccurred: (input) => {
-        const errorMsg = typeof input.error === 'string' ? input.error : String(input.error);
-        logger.warn(
-          `SDK error (${input.errorContext}, recoverable=${String(input.recoverable)}): ${errorMsg}`
-        );
-        const isQuotaError =
-          errorMsg.includes('402') ||
-          errorMsg.toLowerCase().includes('no quota') ||
-          errorMsg.toLowerCase().includes('quota exceeded') ||
-          errorMsg.toLowerCase().includes('insufficient_quota');
-        if (
-          !isQuotaError &&
-          input.recoverable &&
-          (input.errorContext === 'model_call' || input.errorContext === 'tool_execution')
-        ) {
-          return { errorHandling: 'retry' as const, retryCount: 2 };
-        }
-        return undefined;
-      },
-    },
   };
+}
+
+async function readJsonBody(
+  req: IncomingMessage,
+  res: ServerResponse
+): Promise<{ body: unknown } | undefined> {
+  let bodyText: string;
+  try {
+    bodyText = await readBody(req);
+  } catch (err) {
+    const status = (err as { code?: number }).code === 413 ? 413 : 400;
+    sendJsonError(
+      res,
+      status,
+      status === 413 ? 'request_too_large' : 'invalid_request_error',
+      status === 413 ? 'Request body exceeds 10 MB limit' : 'Failed to read request body'
+    );
+    return undefined;
+  }
+
+  try {
+    return { body: JSON.parse(bodyText) };
+  } catch {
+    sendJsonError(res, 400, 'invalid_request_error', 'Request body must be valid JSON');
+    return undefined;
+  }
+}
+
+function sendInvalidRequest(res: ServerResponse, err: unknown, fallback: string): void {
+  sendJsonError(res, 400, 'invalid_request_error', err instanceof Error ? err.message : fallback);
+}
+
+function onUnhandled(res: ServerResponse, handler: string): (err: unknown) => void {
+  return (err) => {
+    logger.error(`Unhandled error in ${handler}:`, err);
+    if (!res.headersSent) {
+      sendJsonError(res, 500, 'api_error', 'Internal server error');
+    }
+  };
+}
+
+interface NewTurn {
+  session: CopilotSession;
+  registry?: ToolBridgeRegistry;
+  complete: () => void;
+  release: () => Promise<void>;
 }
 
 async function handleMessages(
@@ -188,27 +207,9 @@ async function handleMessages(
   visionGate: ReturnType<typeof createVisionGate>,
   thinkingFor: (sessionId: string) => string | undefined
 ): Promise<void> {
-  let bodyText: string;
-  try {
-    bodyText = await readBody(req);
-  } catch (err) {
-    const status = (err as { code?: number }).code === 413 ? 413 : 400;
-    sendJsonError(
-      res,
-      status,
-      status === 413 ? 'request_too_large' : 'invalid_request_error',
-      status === 413 ? 'Request body exceeds 10 MB limit' : 'Failed to read request body'
-    );
-    return;
-  }
-
-  let body: unknown;
-  try {
-    body = JSON.parse(bodyText);
-  } catch {
-    sendJsonError(res, 400, 'invalid_request_error', 'Request body must be valid JSON');
-    return;
-  }
+  const parsed = await readJsonBody(req, res);
+  if (!parsed) return;
+  const { body } = parsed;
 
   if (!isAnthropicRequest(body)) {
     sendJsonError(
@@ -236,12 +237,7 @@ async function handleMessages(
     try {
       continuation = manager.findContinuation(body.messages);
     } catch (err) {
-      sendJsonError(
-        out,
-        400,
-        'invalid_request_error',
-        err instanceof Error ? err.message : 'Invalid tool result content'
-      );
+      sendInvalidRequest(out, err, 'Invalid tool result content');
       return;
     }
     if (continuation) {
@@ -250,24 +246,9 @@ async function handleMessages(
       let pendingImages;
       try {
         pendingImages = lastMessage ? messageTopLevelImages(lastMessage) : [];
-      } catch (err) {
-        sendJsonError(
-          out,
-          400,
-          'invalid_request_error',
-          err instanceof Error ? err.message : 'Invalid image content'
-        );
-        return;
-      }
-      try {
         collectImages(body.messages);
       } catch (err) {
-        sendJsonError(
-          out,
-          400,
-          'invalid_request_error',
-          err instanceof Error ? err.message : 'Invalid image content'
-        );
+        sendInvalidRequest(out, err, 'Invalid image content');
         return;
       }
       const deliveredImages = [...toolResults.flatMap((r) => r.images ?? []), ...pendingImages];
@@ -338,12 +319,7 @@ async function handleMessages(
   try {
     images = collectImages(body.messages);
   } catch (err) {
-    sendJsonError(
-      out,
-      400,
-      'invalid_request_error',
-      err instanceof Error ? err.message : 'Invalid image content'
-    );
+    sendInvalidRequest(out, err, 'Invalid image content');
     return;
   }
   const fit = await visionGate(body.model, images);
@@ -363,12 +339,7 @@ async function handleMessages(
       text: omittedImageText(fit.limit),
     });
   } catch (err) {
-    sendJsonError(
-      out,
-      400,
-      'invalid_request_error',
-      err instanceof Error ? err.message : 'Prompt formatting failed'
-    );
+    sendInvalidRequest(out, err, 'Prompt formatting failed');
     return;
   }
 
@@ -381,63 +352,40 @@ async function handleMessages(
     level === undefined
       ? undefined
       : reasoningEffortForLevel(level, await reasoningSupport(body.model));
-  if (hasTools) {
-    await handleNewToolConversation(
-      req,
-      out,
-      body,
-      client,
-      manager,
-      contextUsageStore,
-      systemMessage,
-      prompt,
-      requestCwd,
-      reasoningEffort,
-      attachments
-    );
-  } else {
-    await handlePlainRequest(
-      req,
-      out,
-      body,
-      client,
-      contextUsageStore,
-      systemMessage,
-      prompt,
-      requestCwd,
-      reasoningEffort,
-      attachments
-    );
-  }
-}
-
-async function handleNewToolConversation(
-  req: IncomingMessage,
-  res: ServerResponse,
-  body: AnthropicRequest,
-  client: CopilotClient,
-  manager: ConversationManager,
-  contextUsageStore: ContextUsageStore,
-  systemMessage: string | undefined,
-  prompt: string,
-  cwd: string,
-  reasoningEffort?: ReasoningEffort,
-  attachments?: MessageOptions['attachments']
-): Promise<void> {
-  let conv;
+  let turn: NewTurn;
   try {
-    conv = await manager.createConversation(
-      client,
-      body.model,
-      systemMessage,
-      body.tools!,
-      cwd,
-      reasoningEffort
-    );
+    if (hasTools) {
+      const conv = await manager.createConversation(
+        client,
+        body.model,
+        systemMessage,
+        body.tools!,
+        requestCwd,
+        reasoningEffort
+      );
+      turn = {
+        session: conv.session,
+        registry: conv.registry,
+        complete: () => manager.cleanupConversation(conv),
+        release: () => manager.releaseConversation(conv),
+      };
+    } else {
+      const session = await client.createSession(
+        buildPlainSessionConfig(body.model, systemMessage, requestCwd, reasoningEffort)
+      );
+      turn = {
+        session,
+        complete: () => {},
+        release: async () => {
+          session.disconnect().catch(() => {});
+        },
+      };
+    }
   } catch (err) {
-    logger.error(`Failed to create tool conversation for model '${body.model}':`, err);
+    const kind = hasTools ? 'tool conversation' : 'Copilot session';
+    logger.error(`Failed to create ${kind} for model '${body.model}':`, err);
     sendJsonError(
-      res,
+      out,
       500,
       'api_error',
       `Failed to create session for model '${body.model}'. ${err instanceof Error ? err.message : 'Internal error'}`
@@ -447,83 +395,27 @@ async function handleNewToolConversation(
 
   try {
     const outcome = await runSessionStreaming(
-      conv.session,
+      turn.session,
       prompt,
       body.model,
       req,
-      res,
-      conv.registry,
+      out,
+      turn.registry,
       () => {},
       (systemMessage ?? '') + prompt,
       {
         store: contextUsageStore,
-        requestKey: requestUsageKey(req, cwd, body.model),
+        requestKey: requestUsageKey(req, requestCwd, body.model),
         outputTokenLimit: body.max_tokens,
       },
       attachments
     );
-    if (outcome.kind === 'completed') {
-      manager.cleanupConversation(conv);
-    }
+    if (outcome.kind === 'completed') turn.complete();
   } catch (err) {
     logger.error('Streaming failed:', err);
-    await manager.releaseConversation(conv);
-    if (!res.headersSent) {
-      sendJsonError(res, 500, 'api_error', err instanceof Error ? err.message : 'Internal error');
-    }
-  }
-}
-
-async function handlePlainRequest(
-  req: IncomingMessage,
-  res: ServerResponse,
-  body: AnthropicRequest,
-  client: CopilotClient,
-  contextUsageStore: ContextUsageStore,
-  systemMessage: string | undefined,
-  prompt: string,
-  cwd: string,
-  reasoningEffort?: ReasoningEffort,
-  attachments?: MessageOptions['attachments']
-): Promise<void> {
-  const sessionConfig = buildPlainSessionConfig(body.model, systemMessage, cwd, reasoningEffort);
-
-  let session;
-  try {
-    session = await client.createSession(sessionConfig);
-  } catch (err) {
-    logger.error(`Failed to create Copilot session for model '${body.model}':`, err);
-    sendJsonError(
-      res,
-      500,
-      'api_error',
-      `Failed to create session for model '${body.model}'. ${err instanceof Error ? err.message : 'Internal error'}`
-    );
-    return;
-  }
-
-  try {
-    await runSessionStreaming(
-      session,
-      prompt,
-      body.model,
-      req,
-      res,
-      undefined,
-      () => {},
-      (systemMessage ?? '') + prompt,
-      {
-        store: contextUsageStore,
-        requestKey: requestUsageKey(req, cwd, body.model),
-        outputTokenLimit: body.max_tokens,
-      },
-      attachments
-    );
-  } catch (err) {
-    logger.error('Streaming failed:', err);
-    session.disconnect().catch(() => {});
-    if (!res.headersSent) {
-      sendJsonError(res, 500, 'api_error', err instanceof Error ? err.message : 'Internal error');
+    await turn.release();
+    if (!out.headersSent) {
+      sendJsonError(out, 500, 'api_error', err instanceof Error ? err.message : 'Internal error');
     }
   }
 }
@@ -534,27 +426,9 @@ async function handleCountTokens(
   contextUsageStore: ContextUsageStore,
   cwd: string
 ): Promise<void> {
-  let bodyText: string;
-  try {
-    bodyText = await readBody(req);
-  } catch (err) {
-    const status = (err as { code?: number }).code === 413 ? 413 : 400;
-    sendJsonError(
-      res,
-      status,
-      status === 413 ? 'request_too_large' : 'invalid_request_error',
-      status === 413 ? 'Request body exceeds 10 MB limit' : 'Failed to read request body'
-    );
-    return;
-  }
-
-  let body: unknown;
-  try {
-    body = JSON.parse(bodyText);
-  } catch {
-    sendJsonError(res, 400, 'invalid_request_error', 'Request body must be valid JSON');
-    return;
-  }
+  const parsed = await readJsonBody(req, res);
+  if (!parsed) return;
+  const { body } = parsed;
 
   if (!isCountTokensRequest(body)) {
     sendJsonError(res, 400, 'invalid_request_error', 'Missing required fields: model, messages');
@@ -616,12 +490,7 @@ export function startEmbeddedServer(
         reasoningSupport,
         visionGate,
         thinkingFor
-      ).catch((err: unknown) => {
-        logger.error('Unhandled error in handleMessages:', err);
-        if (!res.headersSent) {
-          sendJsonError(res, 500, 'api_error', 'Internal server error');
-        }
-      });
+      ).catch(onUnhandled(res, 'handleMessages'));
       return;
     }
 
@@ -629,22 +498,14 @@ export function startEmbeddedServer(
       method === 'POST' &&
       (url === '/v1/messages/count_tokens' || url.startsWith('/v1/messages/count_tokens?'))
     ) {
-      handleCountTokens(req, res, contextUsageStore, cwd).catch((err: unknown) => {
-        logger.error('Unhandled error in handleCountTokens:', err);
-        if (!res.headersSent) {
-          sendJsonError(res, 500, 'api_error', 'Internal server error');
-        }
-      });
+      handleCountTokens(req, res, contextUsageStore, cwd).catch(
+        onUnhandled(res, 'handleCountTokens')
+      );
       return;
     }
 
     if (method === 'GET' && (url === '/v1/models' || url.startsWith('/v1/models?'))) {
-      handleModels(res, client).catch((err: unknown) => {
-        logger.error('Unhandled error in handleModels:', err);
-        if (!res.headersSent) {
-          sendJsonError(res, 500, 'api_error', 'Internal server error');
-        }
-      });
+      handleModels(res, client).catch(onUnhandled(res, 'handleModels'));
       return;
     }
 
