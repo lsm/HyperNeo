@@ -138,8 +138,6 @@ try {
     config: { queryMode: 'manual' },
     metadata,
   });
-  const initialHome = await invoke<{ ok: boolean; path: string }>('neo.home.init');
-  assert(initialHome.ok && initialHome.path === defaultRoot, JSON.stringify(initialHome));
   const initialPlaces = await findFolders();
   assert(initialPlaces.some((group) => group.place.folder === defaultRoot));
   assert.equal(
@@ -165,15 +163,6 @@ try {
     config: { queryMode: 'manual' },
     metadata,
   });
-  const movedHome = await invoke<{ ok: boolean; path: string }>('neo.home.init');
-  assert(movedHome.ok && movedHome.path === relocatedRoot, JSON.stringify(movedHome));
-  writeFileSync(join(relocatedRoot, 'proof.md'), 'Relocated Neo root document.\n');
-  const read = await invoke<{ ok: boolean; path: string; content: string }>('neo.home.read', {
-    path: 'proof.md',
-  });
-  assert(read.ok && read.path === 'proof.md', JSON.stringify(read));
-  assert.equal(read.content, 'Relocated Neo root document.\n');
-
   const movedPlaces = await findFolders();
   const folded = movedPlaces.find((group) => group.place.folder === relocatedRoot);
   const leftBehind = movedPlaces.find(
@@ -186,10 +175,8 @@ try {
   const storedRoot = app!.db.getSession(root);
   assert.equal(storedRoot?.workspacePath, relocatedRoot);
 
-  evidence.defaultRoot = { home: initialHome.path, folded: true };
+  evidence.defaultRoot = { folded: true };
   evidence.relocatedRoot = {
-    home: movedHome.path,
-    read: join(relocatedRoot, read.path),
     foldedWorkers: folded!.work.length,
     leftBehindFolder: leftBehind!.place.folder,
     projectTitles: projects.map((project) => project.title),

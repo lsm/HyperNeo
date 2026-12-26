@@ -1,112 +1,114 @@
 import type { ModelInfo } from '@hyperneo/shared';
 
-export const MODEL_CONTEXT_WINDOWS = {
-  'gpt-6.1-sol': 1050000,
-  'gpt-6-sol': 1050000,
-  'gpt-6-astra': 1050000,
-  'gpt-6-luna': 1050000,
-  'gpt-5.6-sol': 1050000,
-  'gpt-5.6-terra': 1050000,
-  'gpt-5.6-luna': 1050000,
-  'gpt-5.5': 1050000,
-  'gpt-5.3-codex': 400000,
-  'gpt-5.4': 1050000,
-  'gpt-5.4-mini': 400000,
-} as const;
+const LARGE_WINDOW = { contextWindow: 1050000, backendContextWindow: 872000 };
 
-export type CodexBridgeModelId = keyof typeof MODEL_CONTEXT_WINDOWS;
-
-const CODEX_MODEL_ALIASES = {
-  'codex-6.1-sol': 'gpt-6.1-sol',
-  'codex-6-sol': 'gpt-6-sol',
-  'codex-6-astra': 'gpt-6-astra',
-  'codex-6-luna': 'gpt-6-luna',
-  codex: 'gpt-5.3-codex',
-  'codex-5.4': 'gpt-5.4',
-  'codex-5.5': 'gpt-5.5',
-  'codex-latest': 'gpt-5.6-sol',
-  'codex-5.6': 'gpt-5.6-sol',
-  'codex-5.6-sol': 'gpt-5.6-sol',
-  'codex-5.6-terra': 'gpt-5.6-terra',
-  'codex-5.6-luna': 'gpt-5.6-luna',
-  'codex-mini': 'gpt-5.6-luna',
-  'codex-5.4-mini': 'gpt-5.4-mini',
-} as const satisfies Record<string, CodexBridgeModelId>;
-
-const CODEX_MODEL_DETAILS = {
+const CODEX_MODELS = {
   'gpt-6.1-sol': {
     name: 'GPT-6.1 Sol',
-    alias: 'codex-6.1-sol',
-    description: 'GPT-6.1 Sol',
-    releaseDate: '',
+    aliases: ['codex-6.1-sol'],
+    ...LARGE_WINDOW,
   },
   'gpt-6-sol': {
     name: 'GPT-6 Sol',
-    alias: 'codex-6-sol',
-    description: 'GPT-6 Sol',
-    releaseDate: '',
+    aliases: ['codex-6-sol'],
+    ...LARGE_WINDOW,
   },
   'gpt-6-astra': {
     name: 'GPT-6 Astra',
-    alias: 'codex-6-astra',
-    description: 'GPT-6 Astra',
-    releaseDate: '',
+    aliases: ['codex-6-astra'],
+    ...LARGE_WINDOW,
   },
   'gpt-6-luna': {
     name: 'GPT-6 Luna',
-    alias: 'codex-6-luna',
-    description: 'GPT-6 Luna',
-    releaseDate: '',
+    aliases: ['codex-6-luna'],
+    ...LARGE_WINDOW,
   },
   'gpt-5.6-sol': {
     name: 'GPT-5.6 Sol',
-    alias: 'codex-latest',
-    description: 'GPT-5.6 Sol · Flagship reasoning/coding model with Ultra mode',
+    aliases: ['codex-latest', 'codex-5.6', 'codex-5.6-sol'],
+    ...LARGE_WINDOW,
+    tagline: 'Flagship reasoning/coding model with Ultra mode',
     releaseDate: '2026-07-09',
   },
   'gpt-5.6-terra': {
     name: 'GPT-5.6 Terra',
-    alias: 'codex-5.6-terra',
-    description: 'GPT-5.6 Terra · Balanced GPT-5.5-level coding model',
+    aliases: ['codex-5.6-terra'],
+    ...LARGE_WINDOW,
+    tagline: 'Balanced GPT-5.5-level coding model',
     releaseDate: '2026-07-09',
   },
   'gpt-5.6-luna': {
     name: 'GPT-5.6 Luna',
-    alias: 'codex-mini',
-    description: 'GPT-5.6 Luna · Fast and efficient for high-volume workloads',
+    aliases: ['codex-mini', 'codex-5.6-luna'],
+    ...LARGE_WINDOW,
+    tagline: 'Fast and efficient for high-volume workloads',
     releaseDate: '2026-07-09',
   },
   'gpt-5.5': {
     name: 'GPT-5.5',
-    alias: 'codex-5.5',
-    description: 'GPT-5.5 · Frontier agentic coding model',
+    aliases: ['codex-5.5'],
+    contextWindow: 1050000,
+    backendContextWindow: 272000,
+    tagline: 'Frontier agentic coding model',
     releaseDate: '2026-04-01',
   },
   'gpt-5.3-codex': {
     name: 'GPT-5.3 Codex',
-    alias: 'codex',
-    description: 'GPT-5.3 Codex · Best for coding and complex reasoning',
+    aliases: ['codex'],
+    contextWindow: 400000,
+    backendContextWindow: 272000,
+    tagline: 'Best for coding and complex reasoning',
     releaseDate: '2025-12-01',
   },
   'gpt-5.4': {
     name: 'GPT-5.4',
-    alias: 'codex-5.4',
-    description: 'GPT-5.4 · Frontier agentic coding model',
+    aliases: ['codex-5.4'],
+    contextWindow: 1050000,
+    backendContextWindow: 272000,
+    tagline: 'Frontier agentic coding model',
     releaseDate: '2026-01-01',
   },
   'gpt-5.4-mini': {
     name: 'GPT-5.4 Mini',
-    alias: 'codex-5.4-mini',
-    description: 'GPT-5.4 Mini · Fast and efficient for simpler tasks',
+    aliases: ['codex-5.4-mini'],
+    contextWindow: 400000,
+    backendContextWindow: 128000,
+    tagline: 'Fast and efficient for simpler tasks',
     releaseDate: '2026-01-01',
   },
 } as const satisfies Record<
-  CodexBridgeModelId,
-  { name: string; alias: string; description: string; releaseDate: string }
+  string,
+  {
+    name: string;
+    aliases: readonly [string, ...string[]];
+    contextWindow: number;
+    backendContextWindow: number;
+    tagline?: string;
+    releaseDate?: string;
+  }
 >;
 
+export type CodexBridgeModelId = keyof typeof CODEX_MODELS;
+
+const CODEX_MODEL_IDS = Object.keys(CODEX_MODELS) as CodexBridgeModelId[];
+
+function byModelId<T>(value: (id: CodexBridgeModelId) => T): Record<CodexBridgeModelId, T> {
+  return Object.fromEntries(CODEX_MODEL_IDS.map((id) => [id, value(id)])) as Record<
+    CodexBridgeModelId,
+    T
+  >;
+}
+
+export const MODEL_CONTEXT_WINDOWS: Readonly<Record<CodexBridgeModelId, number>> = byModelId(
+  (id) => CODEX_MODELS[id].contextWindow
+);
+
+const CODEX_MODEL_ALIASES: Record<string, CodexBridgeModelId> = Object.fromEntries(
+  CODEX_MODEL_IDS.flatMap((id) => CODEX_MODELS[id].aliases.map((alias) => [alias, id]))
+);
+
 export function resolveCodexBridgeModelId(modelId: string): CodexBridgeModelId | undefined {
-  const aliased = CODEX_MODEL_ALIASES[modelId as keyof typeof CODEX_MODEL_ALIASES];
+  const aliased = CODEX_MODEL_ALIASES[modelId];
   const resolved = aliased ?? modelId;
   if (resolved in MODEL_CONTEXT_WINDOWS) {
     return resolved as CodexBridgeModelId;
@@ -119,63 +121,29 @@ export function getModelContextWindow(modelId: string): number | undefined {
   return resolved ? MODEL_CONTEXT_WINDOWS[resolved] : undefined;
 }
 
-const CODEX_BACKEND_CONTEXT_WINDOW_OVERRIDES: Partial<Record<CodexBridgeModelId, number>> = {
-  'gpt-6.1-sol': 872000,
-  'gpt-6-sol': 872000,
-  'gpt-6-astra': 872000,
-  'gpt-6-luna': 872000,
-  'gpt-5.6-sol': 872000,
-  'gpt-5.6-terra': 872000,
-  'gpt-5.6-luna': 872000,
-  'gpt-5.5': 272000,
-  'gpt-5.3-codex': 272000,
-  'gpt-5.4': 272000,
-  'gpt-5.4-mini': 128000,
-};
-
 export function codexBackendContextWindow(modelId: string): number | undefined {
   const resolved = resolveCodexBridgeModelId(modelId);
-  if (!resolved) return undefined;
-  return CODEX_BACKEND_CONTEXT_WINDOW_OVERRIDES[resolved] ?? MODEL_CONTEXT_WINDOWS[resolved];
+  return resolved ? CODEX_MODELS[resolved].backendContextWindow : undefined;
 }
 
-function getProviderAliases(id: CodexBridgeModelId, primaryAlias: string): string[] {
-  return Object.entries(CODEX_MODEL_ALIASES)
-    .filter(([, target]) => target === id)
-    .map(([alias]) => alias)
-    .filter((alias) => alias !== primaryAlias);
-}
-
-export const CODEX_TO_SDK_MODEL: Record<CodexBridgeModelId, string> = {
-  'gpt-6.1-sol': 'gpt-6.1-sol',
-  'gpt-6-sol': 'gpt-6-sol',
-  'gpt-6-astra': 'gpt-6-astra',
-  'gpt-6-luna': 'gpt-6-luna',
-  'gpt-5.6-sol': 'gpt-5.6-sol',
-  'gpt-5.6-terra': 'gpt-5.6-terra',
-  'gpt-5.6-luna': 'gpt-5.6-luna',
-  'gpt-5.5': 'gpt-5.5',
-  'gpt-5.3-codex': 'gpt-5.3-codex',
-  'gpt-5.4': 'gpt-5.4',
-  'gpt-5.4-mini': 'gpt-5.4-mini',
-};
+export const CODEX_TO_SDK_MODEL: Record<CodexBridgeModelId, string> = byModelId((id) => id);
 
 export function getCodexBridgeModelInfos(): ModelInfo[] {
-  return (Object.keys(MODEL_CONTEXT_WINDOWS) as CodexBridgeModelId[]).map((id) => {
-    const details = CODEX_MODEL_DETAILS[id];
-    const providerAliases = getProviderAliases(id, details.alias);
+  return CODEX_MODEL_IDS.map((id) => {
+    const model: { name: string; tagline?: string; releaseDate?: string } = CODEX_MODELS[id];
+    const [alias, ...providerAliases] = CODEX_MODELS[id].aliases;
     return {
       id,
-      name: details.name,
-      alias: details.alias,
-      sdkModelIds: [CODEX_TO_SDK_MODEL[id]].filter(Boolean),
+      name: model.name,
+      alias,
+      sdkModelIds: [CODEX_TO_SDK_MODEL[id]],
       ...(providerAliases.length > 0 ? { providerAliases } : {}),
       family: 'gpt',
       provider: 'anthropic-codex',
       contextWindow: MODEL_CONTEXT_WINDOWS[id],
       preferContextWindowMetadata: true,
-      description: details.description,
-      releaseDate: details.releaseDate,
+      description: model.tagline ? `${model.name} · ${model.tagline}` : model.name,
+      releaseDate: model.releaseDate ?? '',
       available: true,
     };
   });

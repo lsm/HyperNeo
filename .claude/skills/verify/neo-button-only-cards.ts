@@ -6,7 +6,6 @@ import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { codexSetupQuestion } from '../../../packages/daemon/src/lib/drivers/codex-setup-question.ts';
 import { neoDerivedId } from '../../../packages/daemon/src/lib/neo/derived-id.ts';
-import { reportHomeConflict } from '../../../packages/daemon/src/lib/neo/home/conflicts.ts';
 import { proposalQuestionId } from '../../../packages/daemon/src/lib/neo/proposal.ts';
 import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
@@ -135,21 +134,6 @@ try {
     noLabel: null, yesLabel: null, todos: [],
   }, Date.now());
   await codex.open(legacyCodex);
-  const local = 'a'.repeat(40), remote = 'b'.repeat(40);
-  const conflict = reportHomeConflict(
-    {
-      ok: false,
-      conflict: {
-        id: neoDerivedId(JSON.stringify([join(data, 'Neo'), local, remote])),
-        subject: { local, remote, paths: ['notes.md'], diverged: false, excerpt: 'Synthetic excerpt' },
-        document: `File: "notes.md"\n\nLocal (${local})\nFirst version\n\nRemote (${remote})\nSecond version`,
-      },
-    },
-    store,
-    sessionId
-  );
-  const homeRepo = seed('legacy-home-repository');
-  db.prepare("INSERT INTO neo_home_github (id, question_id, state) VALUES (1, ?, 'proposed')").run(homeRepo.id);
   const marked = await neo('neo.question.ask', { ...input, buttonOnly: true });
   assert.equal(marked.question?.cause, 'card-button-only');
   const rule = await neo('neo.rule.ask', { requestId: 'rule', add: ['Synthetic rule.'] });
@@ -169,18 +153,15 @@ try {
     marked: marked.question?.id,
     codex: codexId,
     legacyCodex,
-    conflict: conflict.questionId,
-    repository: homeRepo.id,
     rule: rule.questionId,
     preference: preference.questionId,
     proposal: seed(proposalQuestionId(askId)).id,
     relay: seed('relay', { cause: 'relay-session-proposal' }).id,
     archive: seed('archive', { archive: { refs: [{ adapter: 'hyperneo', id: 'synthetic-old-session' }] } }).id,
-    homeSave: seed('home-save', { confirm: { path: 'direction.md', sha256: 'a'.repeat(64) } }).id,
   };
   const send = (questionId: string, requestId: string, content: string) =>
     human('neo.message.send', { sessionId, requestId, content, replyTo: { kind: 'question', id: questionId } });
-  const standaloneCases = new Set(['codex', 'conflict', 'rule', 'preference']);
+  const standaloneCases = new Set(['codex', 'rule', 'preference']);
   for (const [name, questionId] of Object.entries(cases)) {
     assert(questionId, name);
     const card = store.getQuestion(questionId)!;
@@ -220,7 +201,7 @@ try {
   const savedPreference = await human('pack.preferences.get', setting);
   evidence.push({ name: 'applied preference', savedPreference });
   assert.equal(savedPreference.preference?.value, 'ci_only');
-  console.log('PASS: all four producers returned owner-only button receipts; the reused Codex card settled its legacy ask.');
+  console.log('PASS: all three producers returned owner-only button receipts; the reused Codex card settled its legacy ask.');
   const ordinary = await neo('neo.question.ask', { ...input, text: 'Choose an ordinary option' });
   const questionId = ordinary.question!.id;
   for (const words of ['1', 'Apply', 'Which teams?']) {

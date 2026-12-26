@@ -118,7 +118,6 @@ import { neoProjectCleanupWrites } from '../repositories/neo-project-cleanup-wri
 import { sessionMcpListRead } from '../repositories/session-mcp-list.ts';
 import { appMcpRegistryRead } from '../repositories/app-mcp-server-repository.ts';
 import { toolDefaultTransitions } from '../repositories/tool-default-transition.ts';
-import { reserveNeoHomeProjects } from '../repositories/neo-home-reservation.ts';
 import {
   neoTodoSessionReads,
   neoTodoSessionWrites,
@@ -326,7 +325,6 @@ import { sessionNativeIdReads } from '../repositories/session-native-ids-worker.
 import { neoConversationPageReads } from '../repositories/neo-conversation-page-worker.ts';
 import { neoTimelinePageReads } from '../repositories/neo-timeline-page.ts';
 import { githubWatchReads } from '../../lib/neo/packs/coding/github-watch-db.ts';
-import { homeGithubProposalRead } from '../../lib/neo/packs/coding/home/github-proposal.ts';
 import { codingPrRowReads } from '../../lib/neo/packs/coding/pr-rows-worker.ts';
 import { neoPublicationPageWrites } from '../repositories/neo-publication-page-db.ts';
 import {
@@ -416,7 +414,6 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     neoProjectForgetWrites,
     projectSessionPathsReads,
     neoProjectCleanupWrites,
-    reserveNeoHomeProjects,
     neoTodoSessionReads,
     neoTurnTold,
     neoAttentionTold,
@@ -619,7 +616,6 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     neoConversationPageReads,
     neoTimelinePageReads,
     githubWatchReads,
-    homeGithubProposalRead,
     codingPrRowReads,
     neoPublicationPageWrites,
     pairingApproveWrite,
