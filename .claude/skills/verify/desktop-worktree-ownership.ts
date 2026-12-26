@@ -540,12 +540,50 @@ try {
     { id: 'related-refusal', rejection: 'busy', sent: true, locked: true, archived: true },
   ]);
   assert.equal(lockedAtArchive.get('guardian-review'), true);
+  const metadataCases = [];
+  for (const id of ['moved-repository', 'plain-folder', 'invalid-lock']) {
+    const directory = join(run, 'codex-worktrees', id);
+    if (id === 'moved-repository') {
+      const repository = join(run, 'soon-to-move');
+      git(run, 'init', '-q', repository);
+      git(repository, '-c', 'user.name=Proof', '-c', 'user.email=proof@example.com',
+        'commit', '--allow-empty', '-qm', 'Synthetic repository');
+      git(repository, 'worktree', 'add', '--quiet', '--detach', directory, 'HEAD');
+      renameSync(repository, join(run, 'moved'));
+    } else if (id === 'plain-folder') {
+      mkdirSync(directory);
+    } else {
+      git(source, 'worktree', 'add', '--quiet', '--detach', directory, 'HEAD');
+      const gitDir = git(directory, 'rev-parse', '--absolute-git-dir').toString().trim();
+      mkdirSync(join(gitDir, 'locked'));
+    }
+    const draft = join(directory, 'draft.txt');
+    writeFileSync(draft, 'synthetic draft\n');
+    archiveFolders.set(id, directory);
+    codexDb.prepare("INSERT INTO threads VALUES (?, '', '', '', ?, 'vscode', 0, ?, ?)")
+      .run(id, directory, Date.now(), codexRollout);
+    const result = await hub.request<Result<WorkArchived>>('operation.invoke', {
+      name: archive.name, input: { ref: { adapter: codex.id, id } },
+    });
+    metadataCases.push({
+      id, outcome: result.ok ? 'ok' : result.reason, sent: lockedAtArchive.has(id),
+      archived: codexDb.prepare('SELECT archived FROM threads WHERE id = ?').get(id)?.archived === 1,
+      removed: result.ok ? result.value.worktree?.removed : null,
+      draftPreserved: existsSync(draft) && readFileSync(draft, 'utf8') === 'synthetic draft\n',
+    });
+  }
+  sweepEvidence.codexArchiveGitMetadata = metadataCases;
+  assert.deepEqual(metadataCases, [
+    { id: 'moved-repository', outcome: 'ok', sent: true, archived: true, removed: false, draftPreserved: true },
+    { id: 'plain-folder', outcome: 'ok', sent: true, archived: true, removed: false, draftPreserved: true },
+    { id: 'invalid-lock', outcome: 'unreachable', sent: false, archived: false, removed: null, draftPreserved: true },
+  ]);
   sweepEvidence.loggedRemovals = removals;
   assert.equal(removals.length, 2);
   for (const { directory } of evidence)
     assert(removals.some((message) => message.includes(directory) && message.includes('verified published Desktop worktree')));
   console.log(
-    'PASS: logged 2 released Desktop worktrees, kept 3 Codex worktrees, and checked 6 archive failures.'
+    'PASS: logged 2 released Desktop worktrees, kept 3 Codex worktrees, and checked 6 archive failures and 3 Git metadata cases.'
   );
 } finally {
   mkdirSync(join(run, 'evidence'), { recursive: true });
