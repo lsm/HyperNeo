@@ -22,6 +22,8 @@ Have the refusing GitHub stub delay a matching open pull request head by another
    the card stays open with no answer. Check for one final warning with the
    question ID, job ID and failure reason. Restore the matching head and press
    again. The new receipt must arrive within 200 ms and lead to one answer.
-5. Run [proposal answers in chat](standalone-proposal-answer-records.md). Check
+5. Change the stored approval check before starting the processor. Require
+   one failed attempt, no approval and an open card that accepts a fresh press.
+6. Run [proposal answers in chat](standalone-proposal-answer-records.md). Check
    that each pressed button becomes a single read-only answer and only the
    approved proposal opens a matter.

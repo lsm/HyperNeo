@@ -46,6 +46,7 @@ import type {
   NeoQuestionDraft,
   NeoCardReplyContext,
 } from '../../storage/repositories/neo-ask-todo-repository.ts';
+import { DeadLetterImmediatelyError } from '../../storage/job-queue-processor.ts';
 import type { Job } from '../../storage/repositories/job-queue-repository.ts';
 import { requireLocalUser } from '../operations/caller.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
@@ -1822,7 +1823,9 @@ export function createNeoQuestionOperations(
               policy?.kind !== 'standalone' ||
               !isDeepStrictEqual(current.retireWhen, payload.check)
             )
-              throw new Error('card_policy_changed: retry with the current policy.');
+              throw new DeadLetterImmediatelyError(
+                'card_policy_changed: retry with the current policy.'
+              );
             const saved = saveAnswer(current, pending.answer);
             if ('reason' in saved) throw new Error(saved.reason.reason);
             return saved.value.question;
