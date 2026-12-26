@@ -1,10 +1,10 @@
-import { isProviderNotRegisteredMessage } from '../providers/session-provider-env-pipeline.ts';
-import { ErrorCategory } from '../error-manager.ts';
-import superpipe, { type PipelineAPI } from 'superpipe';
 import {
   type ProviderHoldReason,
   providerHoldReason,
 } from '@hyperneo/shared/provider/error-taxonomy';
+import superpipe, { type PipelineAPI } from 'superpipe';
+import { ErrorCategory } from '../error-manager.ts';
+import { isProviderNotRegisteredMessage } from '../providers/session-provider-env-pipeline.ts';
 import type { LimitRetryHint } from './limit-error-classifier.ts';
 
 export type QueryRetryProviderFamily = 'anthropic' | 'provider';
@@ -288,18 +288,6 @@ export function classifyQueryRetryHold(
   return 'none';
 }
 
-function makeFinalizer(overrides: Partial<QueryRetryFinalizer>): QueryRetryFinalizer {
-  return {
-    skipQueueClear: false,
-    skipStop: false,
-    skipCatchIdle: false,
-    skipFinalizerIdle: () => false,
-    skipBeginTerminalIdle: false,
-    skipErrorManager: false,
-    ...overrides,
-  };
-}
-
 function limitRecoveryInFlight(env: QueryRetryEnvironment): boolean {
   return (
     env.recoveryState.rateLimitCooldownScheduled ||
@@ -308,188 +296,75 @@ function limitRecoveryInFlight(env: QueryRetryEnvironment): boolean {
   );
 }
 
-function skipIdleDueToRecovery(env: QueryRetryEnvironment): boolean {
-  return limitRecoveryInFlight(env);
-}
-
 function skipFinalizerIdleDueToLifecycle(env: QueryRetryEnvironment): boolean {
   return (
     env.lifecycle.isLimitRecoveryPending || env.lifecycle.processingStatus === 'rate_limit_cooldown'
   );
 }
 
-const skipFinalizerIdleAlways = () => true;
+const RUN_ALL: QueryRetryFinalizer = {
+  skipQueueClear: false,
+  skipStop: false,
+  skipCatchIdle: false,
+  skipFinalizerIdle: () => false,
+  skipBeginTerminalIdle: false,
+  skipErrorManager: false,
+};
+const NO_REPORT = { ...RUN_ALL, skipBeginTerminalIdle: true, skipErrorManager: true };
+const QUIET_UNLESS_RECOVERING = {
+  ...NO_REPORT,
+  skipCatchIdle: true,
+  skipFinalizerIdle: limitRecoveryInFlight,
+};
+const RETRY = { ...NO_REPORT, skipQueueClear: true, skipCatchIdle: true };
+const HELD = { ...RETRY, skipFinalizerIdle: () => true };
+
+const FINALIZERS: Record<QueryRetryRoute['action'], QueryRetryFinalizer> = {
+  startup_timeout_retry: RETRY,
+  transient_retry: RETRY,
+  claude_auth_retry: RETRY,
+  stream_stall_retry: RETRY,
+  provider_backoff: RETRY,
+  turn_ended_redeliver: RETRY,
+  network_pause: HELD,
+  cleanup_noop: HELD,
+  superseded_noop: { ...HELD, skipStop: true },
+  expected_recovery_noop: { ...RETRY, skipFinalizerIdle: limitRecoveryInFlight },
+  aborted_noop: QUIET_UNLESS_RECOVERING,
+  turn_ended_noop: NO_REPORT,
+  api_validation: { ...RUN_ALL, skipFinalizerIdle: limitRecoveryInFlight, skipErrorManager: true },
+  terminal: { ...RUN_ALL, skipFinalizerIdle: skipFinalizerIdleDueToLifecycle },
+  rate_limit_handoff: { ...HELD, skipQueueClear: false },
+};
 
 function resolveFinalizer(
   route: QueryRetryRoute,
   env: QueryRetryEnvironment,
-  errorSignal?: QueryRetryErrorSignal
+  errorSignal: QueryRetryErrorSignal
 ): { route: QueryRetryRoute; finalizer: QueryRetryFinalizer } {
-  const handoff = env.rateLimitHandoffResult ?? null;
   if (route.action === 'rate_limit_handoff') {
-    if (handoff === 'accepted') {
-      return {
-        route,
-        finalizer: makeFinalizer({
-          skipCatchIdle: true,
-          skipFinalizerIdle: skipFinalizerIdleAlways,
-          skipBeginTerminalIdle: true,
-          skipErrorManager: true,
-        }),
-      };
-    }
-    if (handoff === 'thrown') {
-      return {
-        route,
-        finalizer: makeFinalizer({
-          skipCatchIdle: true,
-          skipFinalizerIdle: skipIdleDueToRecovery,
-          skipBeginTerminalIdle: true,
-          skipErrorManager: true,
-        }),
-      };
-    }
+    const handoff = env.rateLimitHandoffResult;
+    if (handoff === 'thrown') return { route, finalizer: QUIET_UNLESS_RECOVERING };
     if (handoff === 'declined') {
-      if (errorSignal && isQueryInterrupted(errorSignal, env.lifecycle)) {
-        return {
-          route: { action: 'aborted_noop' },
-          finalizer: makeFinalizer({
-            skipCatchIdle: true,
-            skipFinalizerIdle: skipIdleDueToRecovery,
-            skipBeginTerminalIdle: true,
-            skipErrorManager: true,
-          }),
-        };
-      }
+      if (isQueryInterrupted(errorSignal, env.lifecycle))
+        return { route: { action: 'aborted_noop' }, finalizer: QUIET_UNLESS_RECOVERING };
       const nonHandoffEnv: QueryRetryEnvironment = { ...env, hasRateLimitHandoff: false };
-      const recomputedRoute = errorSignal
-        ? classifyQueryRetryRoute({ errorSignal, env: nonHandoffEnv })
-        : ({
-            action: 'terminal',
-            category: ErrorCategory.RATE_LIMIT,
-            messageHint: undefined,
-          } as QueryRetryRoute);
-      return resolveFinalizer(recomputedRoute, nonHandoffEnv, errorSignal);
+      return resolveFinalizer(
+        classifyQueryRetryRoute({ errorSignal, env: nonHandoffEnv }),
+        nonHandoffEnv,
+        errorSignal
+      );
     }
-    return {
-      route,
-      finalizer: makeFinalizer({
-        skipCatchIdle: true,
-        skipFinalizerIdle: skipFinalizerIdleAlways,
-        skipBeginTerminalIdle: true,
-        skipErrorManager: true,
-      }),
-    };
   }
-
-  switch (route.action) {
-    case 'superseded_noop':
-      return {
-        route,
-        finalizer: makeFinalizer({
-          skipQueueClear: true,
-          skipStop: true,
-          skipCatchIdle: true,
-          skipFinalizerIdle: skipFinalizerIdleAlways,
-          skipBeginTerminalIdle: true,
-          skipErrorManager: true,
-        }),
-      };
-    case 'cleanup_noop':
-      if (env.isSuperseded) {
-        return {
-          route: { action: 'superseded_noop' },
-          finalizer: makeFinalizer({
-            skipQueueClear: true,
-            skipStop: true,
-            skipCatchIdle: true,
-            skipFinalizerIdle: skipFinalizerIdleAlways,
-            skipBeginTerminalIdle: true,
-            skipErrorManager: true,
-          }),
-        };
-      }
-      return {
-        route,
-        finalizer: makeFinalizer({
-          skipQueueClear: true,
-          skipCatchIdle: true,
-          skipFinalizerIdle: skipFinalizerIdleAlways,
-          skipBeginTerminalIdle: true,
-          skipErrorManager: true,
-        }),
-      };
-    case 'aborted_noop':
-      return {
-        route,
-        finalizer: makeFinalizer({
-          skipCatchIdle: true,
-          skipFinalizerIdle: skipIdleDueToRecovery,
-          skipBeginTerminalIdle: true,
-          skipErrorManager: true,
-        }),
-      };
-    case 'network_pause':
-      return {
-        route,
-        finalizer: makeFinalizer({
-          skipQueueClear: true,
-          skipCatchIdle: true,
-          skipFinalizerIdle: skipFinalizerIdleAlways,
-          skipBeginTerminalIdle: true,
-          skipErrorManager: true,
-        }),
-      };
-    case 'turn_ended_noop':
-      return {
-        route,
-        finalizer: makeFinalizer({ skipBeginTerminalIdle: true, skipErrorManager: true }),
-      };
-    case 'expected_recovery_noop':
-      return {
-        route,
-        finalizer: makeFinalizer({
-          skipQueueClear: true,
-          skipCatchIdle: true,
-          skipFinalizerIdle: skipIdleDueToRecovery,
-          skipBeginTerminalIdle: true,
-          skipErrorManager: true,
-        }),
-      };
-    case 'api_validation':
-      return {
-        route,
-        finalizer: makeFinalizer({
-          skipCatchIdle: env.recoveryState.rateLimitCooldownScheduled,
-          skipFinalizerIdle: skipIdleDueToRecovery,
-          skipErrorManager: true,
-        }),
-      };
-    case 'terminal':
-      return {
-        route,
-        finalizer: makeFinalizer({
-          skipFinalizerIdle: skipFinalizerIdleDueToLifecycle,
-        }),
-      };
-    case 'startup_timeout_retry':
-    case 'turn_ended_redeliver':
-    case 'transient_retry':
-    case 'claude_auth_retry':
-    case 'stream_stall_retry':
-    case 'provider_backoff':
-      return {
-        route,
-        finalizer: makeFinalizer({
-          skipQueueClear: true,
-          skipCatchIdle: true,
-          skipBeginTerminalIdle: true,
-          skipErrorManager: true,
-        }),
-      };
-    default:
-      return { route, finalizer: makeFinalizer({}) };
-  }
+  const resolved: QueryRetryRoute =
+    route.action === 'cleanup_noop' && env.isSuperseded ? { action: 'superseded_noop' } : route;
+  const finalizer = FINALIZERS[resolved.action];
+  if (resolved.action !== 'api_validation') return { route: resolved, finalizer };
+  const { rateLimitCooldownScheduled } = env.recoveryState;
+  return {
+    route: resolved,
+    finalizer: { ...finalizer, skipCatchIdle: rateLimitCooldownScheduled },
+  };
 }
 
 export function classifyQueryRetryArm(input: QueryRetryRouteInput): QueryRetryRoute {

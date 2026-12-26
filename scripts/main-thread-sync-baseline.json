@@ -145,12 +145,6 @@
   "packages/daemon/src/lib/external-events/session-external-event-store.ts": {
     "db": 10
   },
-  "packages/daemon/src/lib/file-index.ts": {
-    "io": 3
-  },
-  "packages/daemon/src/lib/file-manager.ts": {
-    "io": 2
-  },
   "packages/daemon/src/lib/github/gh-lookup-helpers.ts": {
     "io": 3
   },

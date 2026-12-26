@@ -1,0 +1,1783 @@
+[
+  {
+    "keys": [
+      "deliveryId",
+      "dedupeKey",
+      "source",
+      "eventType",
+      "action",
+      "repoOwner",
+      "repoName",
+      "entityId",
+      "prNumber",
+      "prUrl",
+      "actor",
+      "actorType",
+      "initiatorLogin",
+      "body",
+      "summary",
+      "externalUrl",
+      "externalId",
+      "commentId",
+      "nodeId",
+      "occurredAt",
+      "rawPayload",
+      "payload"
+    ],
+    "event": {
+      "deliveryId": "d1",
+      "dedupeKey": "acme/widgets:issue_comment:101:created",
+      "source": "webhook",
+      "eventType": "issue_comment",
+      "action": "created",
+      "repoOwner": "Acme",
+      "repoName": "Widgets",
+      "entityId": "7",
+      "prNumber": 7,
+      "prUrl": "https://github.com/Acme/Widgets/pull/7",
+      "actor": "dev",
+      "actorType": "User",
+      "body": "hi\n there",
+      "summary": "PR #7 comment by dev: hi there",
+      "externalUrl": "https://github.com/Acme/Widgets/pull/7",
+      "externalId": "issue_comment:101:created",
+      "commentId": "101",
+      "nodeId": "C_1",
+      "occurredAt": 1767323045000,
+      "rawPayload": {
+        "repository": {
+          "name": "Widgets",
+          "full_name": "Acme/Widgets",
+          "owner": {
+            "login": "Acme"
+          }
+        },
+        "sender": {
+          "login": "dev",
+          "type": "User"
+        },
+        "action": "created",
+        "issue": {
+          "number": 7,
+          "pull_request": {
+            "url": "u"
+          }
+        },
+        "comment": {
+          "id": 101,
+          "node_id": "C_1",
+          "body": "hi\n there",
+          "user": {
+            "login": "dev",
+            "type": "User"
+          },
+          "updated_at": "2026-01-02T03:04:05Z"
+        }
+      },
+      "payload": {
+        "title": "PR #7 comment",
+        "commentId": "101",
+        "commentNodeId": "C_1",
+        "replyHandle": {
+          "kind": "issue_comment",
+          "commentId": "101"
+        }
+      }
+    }
+  },
+  {
+    "keys": [
+      "deliveryId",
+      "dedupeKey",
+      "source",
+      "eventType",
+      "action",
+      "repoOwner",
+      "repoName",
+      "entityId",
+      "prNumber",
+      "prUrl",
+      "actor",
+      "actorType",
+      "initiatorLogin",
+      "body",
+      "summary",
+      "externalUrl",
+      "externalId",
+      "commentId",
+      "nodeId",
+      "occurredAt",
+      "rawPayload",
+      "payload"
+    ],
+    "event": {
+      "deliveryId": "d1",
+      "dedupeKey": "acme/widgets:issue_comment:101:deleted",
+      "source": "webhook",
+      "eventType": "issue_comment",
+      "action": "deleted",
+      "repoOwner": "Acme",
+      "repoName": "Widgets",
+      "entityId": "7",
+      "prNumber": 7,
+      "prUrl": "https://github.com/Acme/Widgets/pull/7",
+      "actor": "dev",
+      "actorType": "User",
+      "initiatorLogin": "dev",
+      "body": "hi\n there",
+      "summary": "PR #7 comment by dev: hi there",
+      "externalUrl": "https://github.com/Acme/Widgets/pull/7",
+      "externalId": "issue_comment:101:deleted",
+      "commentId": "101",
+      "nodeId": "C_1",
+      "occurredAt": 1767323045000,
+      "rawPayload": {
+        "repository": {
+          "name": "Widgets",
+          "full_name": "Acme/Widgets",
+          "owner": {
+            "login": "Acme"
+          }
+        },
+        "sender": {
+          "login": "dev",
+          "type": "User"
+        },
+        "action": "deleted",
+        "issue": {
+          "number": 7,
+          "pull_request": {
+            "url": "u"
+          }
+        },
+        "comment": {
+          "id": 101,
+          "node_id": "C_1",
+          "body": "hi\n there",
+          "user": {
+            "login": "dev",
+            "type": "User"
+          },
+          "updated_at": "2026-01-02T03:04:05Z"
+        }
+      },
+      "payload": {
+        "title": "PR #7 comment",
+        "commentId": "101",
+        "commentNodeId": "C_1",
+        "replyHandle": {
+          "kind": "issue_comment",
+          "commentId": "101"
+        }
+      }
+    }
+  },
+  {
+    "keys": [
+      "deliveryId",
+      "dedupeKey",
+      "source",
+      "eventType",
+      "action",
+      "repoOwner",
+      "repoName",
+      "entityId",
+      "prNumber",
+      "prUrl",
+      "actor",
+      "actorType",
+      "initiatorLogin",
+      "body",
+      "summary",
+      "externalUrl",
+      "externalId",
+      "commentId",
+      "nodeId",
+      "occurredAt",
+      "rawPayload",
+      "payload"
+    ],
+    "event": {
+      "deliveryId": "d1",
+      "dedupeKey": "acme/widgets:review:3:submitted",
+      "source": "webhook",
+      "eventType": "pull_request_review",
+      "action": "submitted",
+      "repoOwner": "Acme",
+      "repoName": "Widgets",
+      "entityId": "7",
+      "prNumber": 7,
+      "prUrl": "https://github.com/Acme/Widgets/pull/7",
+      "actor": "dev",
+      "actorType": "User",
+      "body": "",
+      "summary": "PR #7 review submitted by dev",
+      "externalUrl": "https://github.com/Acme/Widgets/pull/7",
+      "externalId": "review:3:submitted",
+      "commentId": "",
+      "nodeId": "",
+      "occurredAt": 1767323045000,
+      "rawPayload": {
+        "repository": {
+          "name": "Widgets",
+          "full_name": "Acme/Widgets",
+          "owner": {
+            "login": "Acme"
+          }
+        },
+        "sender": {
+          "login": "dev",
+          "type": "User"
+        },
+        "action": "submitted",
+        "pull_request": {
+          "id": 11,
+          "number": 7,
+          "node_id": "PR_1",
+          "title": "T",
+          "state": "open",
+          "updated_at": "2026-01-02T03:04:05Z"
+        },
+        "review": {
+          "id": 3,
+          "user": {
+            "login": "dev",
+            "type": "User"
+          },
+          "submitted_at": "2026-01-02T03:04:05Z"
+        }
+      },
+      "payload": {
+        "title": "PR #7 review submitted",
+        "reviewId": "3",
+        "reviewNodeId": "",
+        "state": "",
+        "reviewer": "dev",
+        "reviewerBot": false,
+        "submittedAt": "2026-01-02T03:04:05Z"
+      }
+    }
+  },
+  {
+    "keys": [
+      "deliveryId",
+      "dedupeKey",
+      "source",
+      "eventType",
+      "action",
+      "repoOwner",
+      "repoName",
+      "entityId",
+      "prNumber",
+      "prUrl",
+      "actor",
+      "actorType",
+      "initiatorLogin",
+      "body",
+      "summary",
+      "externalUrl",
+      "externalId",
+      "commentId",
+      "nodeId",
+      "occurredAt",
+      "rawPayload",
+      "payload"
+    ],
+    "event": {
+      "deliveryId": "d1",
+      "dedupeKey": "acme/widgets:review_comment:101:created",
+      "source": "webhook",
+      "eventType": "pull_request_review_comment",
+      "action": "created",
+      "repoOwner": "Acme",
+      "repoName": "Widgets",
+      "entityId": "7",
+      "prNumber": 7,
+      "prUrl": "https://github.com/Acme/Widgets/pull/7",
+      "actor": "dev",
+      "actorType": "User",
+      "body": "hi\n there",
+      "summary": "PR #7 inline review comment by dev: hi there",
+      "externalUrl": "https://github.com/Acme/Widgets/pull/7",
+      "externalId": "review_comment:101:created",
+      "commentId": "101",
+      "nodeId": "C_1",
+      "occurredAt": 1767323045000,
+      "rawPayload": {
+        "repository": {
+          "name": "Widgets",
+          "full_name": "Acme/Widgets",
+          "owner": {
+            "login": "Acme"
+          }
+        },
+        "sender": {
+          "login": "dev",
+          "type": "User"
+        },
+        "action": "created",
+        "pull_request": {
+          "id": 11,
+          "number": 7,
+          "node_id": "PR_1",
+          "title": "T",
+          "state": "open",
+          "updated_at": "2026-01-02T03:04:05Z"
+        },
+        "comment": {
+          "id": 101,
+          "node_id": "C_1",
+          "body": "hi\n there",
+          "user": {
+            "login": "dev",
+            "type": "User"
+          },
+          "updated_at": "2026-01-02T03:04:05Z"
+        }
+      },
+      "payload": {
+        "title": "PR #7 inline review comment",
+        "commentId": "101",
+        "commentNodeId": "C_1",
+        "replyHandle": {
+          "kind": "pull_request_review_comment",
+          "commentId": "101"
+        },
+        "path": "",
+        "side": "",
+        "startSide": "",
+        "originalSide": ""
+      }
+    }
+  },
+  {
+    "keys": [
+      "deliveryId",
+      "dedupeKey",
+      "source",
+      "eventType",
+      "action",
+      "repoOwner",
+      "repoName",
+      "entityId",
+      "prNumber",
+      "prUrl",
+      "actor",
+      "actorType",
+      "initiatorLogin",
+      "body",
+      "summary",
+      "externalUrl",
+      "externalId",
+      "commentId",
+      "nodeId",
+      "occurredAt",
+      "rawPayload",
+      "payload"
+    ],
+    "event": {
+      "deliveryId": "d1",
+      "dedupeKey": "acme/widgets:pull_request_review_thread:RT_1:resolved:d1",
+      "source": "webhook",
+      "eventType": "pull_request_review_thread",
+      "action": "resolved",
+      "repoOwner": "Acme",
+      "repoName": "Widgets",
+      "entityId": "7",
+      "prNumber": 7,
+      "prUrl": "https://github.com/Acme/Widgets/pull/7",
+      "actor": "dev",
+      "actorType": "User",
+      "body": "hi\n there",
+      "summary": "PR #7 review thread resolved by dev: hi there",
+      "externalUrl": "https://github.com/Acme/Widgets/pull/7",
+      "externalId": "pull_request_review_thread:RT_1:resolved:d1",
+      "commentId": "101",
+      "nodeId": "RT_1",
+      "occurredAt": 1767323045000,
+      "rawPayload": {
+        "repository": {
+          "name": "Widgets",
+          "full_name": "Acme/Widgets",
+          "owner": {
+            "login": "Acme"
+          }
+        },
+        "sender": {
+          "login": "dev",
+          "type": "User"
+        },
+        "action": "resolved",
+        "pull_request": {
+          "id": 11,
+          "number": 7,
+          "node_id": "PR_1",
+          "title": "T",
+          "state": "open",
+          "updated_at": "2026-01-02T03:04:05Z"
+        },
+        "thread": {
+          "node_id": "RT_1",
+          "comments": [
+            {
+              "id": 101,
+              "node_id": "C_1",
+              "body": "hi\n there",
+              "user": {
+                "login": "dev",
+                "type": "User"
+              },
+              "updated_at": "2026-01-02T03:04:05Z"
+            }
+          ]
+        }
+      },
+      "payload": {
+        "title": "PR #7 review thread resolved",
+        "threadId": "RT_1",
+        "resolveHandle": {
+          "kind": "pull_request_review_thread",
+          "threadId": "RT_1"
+        },
+        "commentNodeId": "C_1",
+        "replyHandle": {
+          "kind": "pull_request_review_comment",
+          "commentId": "101"
+        },
+        "path": "",
+        "side": "",
+        "startSide": "",
+        "originalSide": ""
+      }
+    }
+  },
+  {
+    "keys": [
+      "deliveryId",
+      "dedupeKey",
+      "source",
+      "eventType",
+      "action",
+      "repoOwner",
+      "repoName",
+      "entityId",
+      "prNumber",
+      "prUrl",
+      "actor",
+      "actorType",
+      "initiatorLogin",
+      "body",
+      "summary",
+      "externalUrl",
+      "externalId",
+      "commentId",
+      "nodeId",
+      "occurredAt",
+      "rawPayload",
+      "payload"
+    ],
+    "event": {
+      "deliveryId": "d1",
+      "dedupeKey": "acme/widgets:pull_request:11:opened:d1",
+      "source": "webhook",
+      "eventType": "pull_request",
+      "action": "opened",
+      "repoOwner": "Acme",
+      "repoName": "Widgets",
+      "entityId": "7",
+      "prNumber": 7,
+      "prUrl": "https://github.com/Acme/Widgets/pull/7",
+      "actor": "dev",
+      "actorType": "User",
+      "body": "",
+      "summary": "PR #7 opened by dev",
+      "externalUrl": "https://github.com/Acme/Widgets/pull/7",
+      "externalId": "pull_request:11:opened:d1",
+      "commentId": "",
+      "nodeId": "PR_1",
+      "occurredAt": 1767323045000,
+      "rawPayload": {
+        "repository": {
+          "name": "Widgets",
+          "full_name": "Acme/Widgets",
+          "owner": {
+            "login": "Acme"
+          }
+        },
+        "sender": {
+          "login": "dev",
+          "type": "User"
+        },
+        "action": "opened",
+        "pull_request": {
+          "id": 11,
+          "number": 7,
+          "node_id": "PR_1",
+          "title": "T",
+          "state": "open",
+          "updated_at": "2026-01-02T03:04:05Z"
+        }
+      },
+      "payload": {
+        "title": "T",
+        "state": "open",
+        "headSha": ""
+      }
+    }
+  },
+  {
+    "keys": [
+      "deliveryId",
+      "dedupeKey",
+      "source",
+      "eventType",
+      "action",
+      "repoOwner",
+      "repoName",
+      "entityId",
+      "prNumber",
+      "prUrl",
+      "actor",
+      "actorType",
+      "body",
+      "summary",
+      "externalUrl",
+      "externalId",
+      "commentId",
+      "nodeId",
+      "occurredAt",
+      "rawPayload",
+      "payload"
+    ],
+    "event": {
+      "deliveryId": "d1",
+      "dedupeKey": "acme/widgets:check_run:5:failure",
+      "source": "webhook",
+      "eventType": "check_run",
+      "action": "failed",
+      "repoOwner": "Acme",
+      "repoName": "Widgets",
+      "entityId": "7",
+      "prNumber": 7,
+      "prUrl": "https://github.com/Acme/Widgets/pull/7",
+      "actor": "dev",
+      "actorType": "User",
+      "body": "ci concluded with failure",
+      "summary": "PR #7 check failed by dev: ci concluded with failure",
+      "externalUrl": "https://github.com/Acme/Widgets/pull/7",
+      "externalId": "check_run:5:failure",
+      "commentId": "",
+      "nodeId": "",
+      "occurredAt": 1767323045000,
+      "rawPayload": {
+        "repository": {
+          "name": "Widgets",
+          "full_name": "Acme/Widgets",
+          "owner": {
+            "login": "Acme"
+          }
+        },
+        "sender": {
+          "login": "dev",
+          "type": "User"
+        },
+        "action": "completed",
+        "check_run": {
+          "id": 5,
+          "status": "completed",
+          "conclusion": "failure",
+          "head_sha": "abc",
+          "updated_at": "2026-01-02T03:04:05Z",
+          "pull_requests": [
+            {
+              "number": 7
+            },
+            {
+              "number": 8
+            }
+          ],
+          "name": "ci",
+          "completed_at": "2026-01-02T03:04:05Z",
+          "app": {
+            "slug": "x",
+            "login": "app"
+          }
+        }
+      },
+      "payload": {
+        "checkName": "ci",
+        "conclusion": "failure",
+        "runUrl": "https://github.com/Acme/Widgets/pull/7"
+      }
+    }
+  },
+  {
+    "keys": [
+      "deliveryId",
+      "dedupeKey",
+      "source",
+      "eventType",
+      "action",
+      "repoOwner",
+      "repoName",
+      "entityId",
+      "prNumber",
+      "prUrl",
+      "actor",
+      "actorType",
+      "body",
+      "summary",
+      "externalUrl",
+      "externalId",
+      "commentId",
+      "nodeId",
+      "occurredAt",
+      "rawPayload",
+      "payload"
+    ],
+    "event": {
+      "deliveryId": "d1",
+      "dedupeKey": "acme/widgets:check_suite:5:failure:2026-01-02T03:04:05Z",
+      "source": "webhook",
+      "eventType": "check_suite",
+      "action": "failed",
+      "repoOwner": "Acme",
+      "repoName": "Widgets",
+      "entityId": "7",
+      "prNumber": 7,
+      "prUrl": "https://github.com/Acme/Widgets/pull/7",
+      "actor": "dev",
+      "actorType": "User",
+      "body": "check suite concluded with failure",
+      "summary": "PR #7 check suite failed by dev: check suite concluded with failure",
+      "externalUrl": "https://github.com/Acme/Widgets/pull/7",
+      "externalId": "check_suite:5:failure:2026-01-02T03:04:05Z",
+      "commentId": "",
+      "nodeId": "",
+      "occurredAt": 1767323045000,
+      "rawPayload": {
+        "repository": {
+          "name": "Widgets",
+          "full_name": "Acme/Widgets",
+          "owner": {
+            "login": "Acme"
+          }
+        },
+        "sender": {
+          "login": "dev",
+          "type": "User"
+        },
+        "action": "completed",
+        "check_suite": {
+          "id": 5,
+          "status": "completed",
+          "conclusion": "failure",
+          "head_sha": "abc",
+          "updated_at": "2026-01-02T03:04:05Z",
+          "pull_requests": [
+            {
+              "number": 7
+            },
+            {
+              "number": 8
+            }
+          ]
+        }
+      },
+      "payload": {
+        "suiteId": 5,
+        "conclusion": "failure",
+        "headSha": "abc",
+        "app": ""
+      }
+    }
+  },
+  {
+    "keys": [
+      "deliveryId",
+      "dedupeKey",
+      "source",
+      "eventType",
+      "action",
+      "repoOwner",
+      "repoName",
+      "entityId",
+      "prNumber",
+      "prUrl",
+      "actor",
+      "actorType",
+      "body",
+      "summary",
+      "externalUrl",
+      "externalId",
+      "commentId",
+      "nodeId",
+      "occurredAt",
+      "rawPayload",
+      "payload"
+    ],
+    "event": {
+      "deliveryId": "d1",
+      "dedupeKey": "acme/widgets:branch_protection_rule:release/*:edited:d1",
+      "source": "webhook",
+      "eventType": "branch_protection_rule",
+      "action": "edited",
+      "repoOwner": "Acme",
+      "repoName": "Widgets",
+      "entityId": "release--",
+      "prNumber": 0,
+      "prUrl": "https://github.com/Acme/Widgets",
+      "actor": "dev",
+      "actorType": "User",
+      "body": "admin_enforced",
+      "summary": "Branch protection rule \"release/*\" edited by dev: admin_enforced",
+      "externalUrl": "https://github.com/Acme/Widgets/settings/branches",
+      "externalId": "branch_protection_rule:release/*:edited:d1",
+      "commentId": "",
+      "nodeId": "",
+      "occurredAt": 1767323045000,
+      "rawPayload": {
+        "repository": {
+          "name": "Widgets",
+          "full_name": "Acme/Widgets",
+          "owner": {
+            "login": "Acme"
+          }
+        },
+        "sender": {
+          "login": "dev",
+          "type": "User"
+        },
+        "action": "edited",
+        "rule": {
+          "id": 2,
+          "name": "release/*",
+          "updated_at": "2026-01-02T03:04:05Z"
+        },
+        "changes": {
+          "admin_enforced": {}
+        }
+      },
+      "payload": {
+        "title": "Branch protection rule \"release/*\" edited",
+        "ruleId": "2",
+        "ruleName": "release/*",
+        "changedFields": ["admin_enforced"]
+      }
+    }
+  },
+  {
+    "keys": [
+      "deliveryId",
+      "dedupeKey",
+      "source",
+      "eventType",
+      "action",
+      "repoOwner",
+      "repoName",
+      "entityId",
+      "prNumber",
+      "prUrl",
+      "actor",
+      "actorType",
+      "body",
+      "summary",
+      "externalUrl",
+      "externalId",
+      "commentId",
+      "nodeId",
+      "occurredAt",
+      "rawPayload",
+      "payload"
+    ],
+    "event": {
+      "deliveryId": "d1",
+      "dedupeKey": "acme/widgets:merge_group:7:abc:checks_requested",
+      "source": "webhook",
+      "eventType": "merge_group",
+      "action": "checks_requested",
+      "repoOwner": "Acme",
+      "repoName": "Widgets",
+      "entityId": "7",
+      "prNumber": 7,
+      "prUrl": "https://github.com/Acme/Widgets/pull/7",
+      "actor": "dev",
+      "actorType": "User",
+      "body": "",
+      "summary": "PR #7 entered the merge queue",
+      "externalUrl": "https://github.com/Acme/Widgets/pull/7",
+      "externalId": "merge_group:7:abc:checks_requested",
+      "commentId": "",
+      "nodeId": "",
+      "occurredAt": 1767323045000,
+      "rawPayload": {
+        "repository": {
+          "name": "Widgets",
+          "full_name": "Acme/Widgets",
+          "owner": {
+            "login": "Acme"
+          }
+        },
+        "sender": {
+          "login": "dev",
+          "type": "User"
+        },
+        "action": "checks_requested",
+        "merge_group": {
+          "head_sha": "abc",
+          "head_ref": "q/pr-7-abc",
+          "head_commit": {
+            "id": "abc",
+            "timestamp": "2026-01-02T03:04:05Z"
+          }
+        }
+      },
+      "payload": {
+        "headSha": "abc",
+        "headRef": "q/pr-7-abc",
+        "baseRef": "",
+        "baseSha": "",
+        "headCommitId": "abc"
+      }
+    }
+  },
+  {
+    "keys": [
+      "deliveryId",
+      "dedupeKey",
+      "source",
+      "eventType",
+      "action",
+      "repoOwner",
+      "repoName",
+      "entityId",
+      "prNumber",
+      "prUrl",
+      "actor",
+      "actorType",
+      "body",
+      "summary",
+      "externalUrl",
+      "externalId",
+      "commentId",
+      "nodeId",
+      "occurredAt",
+      "rawPayload",
+      "payload"
+    ],
+    "event": {
+      "deliveryId": "d1",
+      "dedupeKey": "acme/widgets:check_run:5:failure",
+      "source": "webhook",
+      "eventType": "check_run",
+      "action": "failed",
+      "repoOwner": "Acme",
+      "repoName": "Widgets",
+      "entityId": "7",
+      "prNumber": 7,
+      "prUrl": "https://github.com/Acme/Widgets/pull/7",
+      "actor": "dev",
+      "actorType": "User",
+      "body": "ci concluded with failure",
+      "summary": "PR #7 check failed by dev: ci concluded with failure",
+      "externalUrl": "https://github.com/Acme/Widgets/pull/7",
+      "externalId": "check_run:5:failure",
+      "commentId": "",
+      "nodeId": "",
+      "occurredAt": 1767323045000,
+      "rawPayload": {
+        "repository": {
+          "name": "Widgets",
+          "full_name": "Acme/Widgets",
+          "owner": {
+            "login": "Acme"
+          }
+        },
+        "sender": {
+          "login": "dev",
+          "type": "User"
+        },
+        "action": "completed",
+        "check_run": {
+          "id": 5,
+          "status": "completed",
+          "conclusion": "failure",
+          "head_sha": "abc",
+          "updated_at": "2026-01-02T03:04:05Z",
+          "pull_requests": [
+            {
+              "number": 7
+            },
+            {
+              "number": 8
+            }
+          ],
+          "name": "ci",
+          "completed_at": "2026-01-02T03:04:05Z",
+          "app": {
+            "slug": "x",
+            "login": "app"
+          }
+        }
+      },
+      "payload": {
+        "checkName": "ci",
+        "conclusion": "failure",
+        "runUrl": "https://github.com/Acme/Widgets/pull/7"
+      }
+    }
+  },
+  {
+    "keys": [
+      "deliveryId",
+      "dedupeKey",
+      "source",
+      "eventType",
+      "action",
+      "repoOwner",
+      "repoName",
+      "entityId",
+      "prNumber",
+      "prUrl",
+      "actor",
+      "actorType",
+      "body",
+      "summary",
+      "externalUrl",
+      "externalId",
+      "commentId",
+      "nodeId",
+      "occurredAt",
+      "rawPayload",
+      "payload"
+    ],
+    "event": {
+      "deliveryId": "d1",
+      "dedupeKey": "acme/widgets:check_run:5:failure:8",
+      "source": "webhook",
+      "eventType": "check_run",
+      "action": "failed",
+      "repoOwner": "Acme",
+      "repoName": "Widgets",
+      "entityId": "8",
+      "prNumber": 8,
+      "prUrl": "https://github.com/Acme/Widgets/pull/8",
+      "actor": "dev",
+      "actorType": "User",
+      "body": "ci concluded with failure",
+      "summary": "PR #8 check failed by dev: ci concluded with failure",
+      "externalUrl": "https://github.com/Acme/Widgets/pull/8",
+      "externalId": "check_run:5:failure:8",
+      "commentId": "",
+      "nodeId": "",
+      "occurredAt": 1767323045000,
+      "rawPayload": {
+        "repository": {
+          "name": "Widgets",
+          "full_name": "Acme/Widgets",
+          "owner": {
+            "login": "Acme"
+          }
+        },
+        "sender": {
+          "login": "dev",
+          "type": "User"
+        },
+        "action": "completed",
+        "check_run": {
+          "id": 5,
+          "status": "completed",
+          "conclusion": "failure",
+          "head_sha": "abc",
+          "updated_at": "2026-01-02T03:04:05Z",
+          "pull_requests": [
+            {
+              "number": 7
+            },
+            {
+              "number": 8
+            }
+          ],
+          "name": "ci",
+          "completed_at": "2026-01-02T03:04:05Z",
+          "app": {
+            "slug": "x",
+            "login": "app"
+          }
+        }
+      },
+      "payload": {
+        "checkName": "ci",
+        "conclusion": "failure",
+        "runUrl": "https://github.com/Acme/Widgets/pull/8"
+      }
+    }
+  },
+  {
+    "keys": [
+      "deliveryId",
+      "dedupeKey",
+      "source",
+      "eventType",
+      "action",
+      "repoOwner",
+      "repoName",
+      "entityId",
+      "prNumber",
+      "prUrl",
+      "actor",
+      "actorType",
+      "initiatorLogin",
+      "body",
+      "summary",
+      "externalUrl",
+      "externalId",
+      "commentId",
+      "nodeId",
+      "occurredAt",
+      "rawPayload",
+      "payload"
+    ],
+    "event": {
+      "deliveryId": "poll:issue_comment:101:2026-01-02T03:04:05Z",
+      "dedupeKey": "acme/widgets:issue_comment:101:2026-01-02T03:04:05Z",
+      "source": "polling",
+      "eventType": "issue_comment",
+      "action": "polled",
+      "repoOwner": "Acme",
+      "repoName": "Widgets",
+      "entityId": "7",
+      "prNumber": 7,
+      "prUrl": "https://github.com/Acme/Widgets/pull/7",
+      "actor": "dev",
+      "actorType": "User",
+      "body": "hi\n there",
+      "summary": "PR #7 issue_comment by dev: hi there",
+      "externalUrl": "https://github.com/Acme/Widgets/pull/7#c",
+      "externalId": "issue_comment:101:2026-01-02T03:04:05Z",
+      "commentId": "101",
+      "nodeId": "C_1",
+      "occurredAt": 1767323045000,
+      "rawPayload": {
+        "id": 101,
+        "node_id": "C_1",
+        "body": "hi\n there",
+        "user": {
+          "login": "dev",
+          "type": "User"
+        },
+        "updated_at": "2026-01-02T03:04:05Z",
+        "html_url": "https://github.com/Acme/Widgets/pull/7#c",
+        "issue_url": "https://api.github.com/repos/Acme/Widgets/issues/7"
+      },
+      "payload": {
+        "title": "PR comment",
+        "commentId": "101",
+        "commentNodeId": "C_1",
+        "replyHandle": {
+          "kind": "issue_comment",
+          "commentId": "101"
+        }
+      }
+    }
+  },
+  {
+    "keys": [
+      "deliveryId",
+      "dedupeKey",
+      "source",
+      "eventType",
+      "action",
+      "repoOwner",
+      "repoName",
+      "entityId",
+      "prNumber",
+      "prUrl",
+      "actor",
+      "actorType",
+      "initiatorLogin",
+      "body",
+      "summary",
+      "externalUrl",
+      "externalId",
+      "commentId",
+      "nodeId",
+      "occurredAt",
+      "rawPayload",
+      "payload"
+    ],
+    "event": {
+      "deliveryId": "poll:pull_request_review_comment:101:2026-01-02T03:04:05Z",
+      "dedupeKey": "acme/widgets:pull_request_review_comment:101:2026-01-02T03:04:05Z",
+      "source": "polling",
+      "eventType": "pull_request_review_comment",
+      "action": "polled",
+      "repoOwner": "Acme",
+      "repoName": "Widgets",
+      "entityId": "7",
+      "prNumber": 7,
+      "prUrl": "https://github.com/Acme/Widgets/pull/7",
+      "actor": "dev",
+      "actorType": "User",
+      "body": "hi\n there",
+      "summary": "PR #7 pull_request_review_comment by dev: hi there",
+      "externalUrl": "https://github.com/Acme/Widgets/pull/7",
+      "externalId": "pull_request_review_comment:101:2026-01-02T03:04:05Z",
+      "commentId": "101",
+      "nodeId": "C_1",
+      "occurredAt": 1767323045000,
+      "rawPayload": {
+        "id": 101,
+        "node_id": "C_1",
+        "body": "hi\n there",
+        "user": {
+          "login": "dev",
+          "type": "User"
+        },
+        "updated_at": "2026-01-02T03:04:05Z",
+        "url": "https://api.github.com/repos/Acme/Widgets/pulls/7/comments/101",
+        "html_url": ""
+      },
+      "payload": {
+        "title": "Inline review comment",
+        "commentId": "101",
+        "commentNodeId": "C_1",
+        "replyHandle": {
+          "kind": "pull_request_review_comment",
+          "commentId": "101"
+        },
+        "path": "",
+        "side": "",
+        "startSide": "",
+        "originalSide": ""
+      }
+    }
+  },
+  {
+    "keys": [
+      "deliveryId",
+      "dedupeKey",
+      "source",
+      "eventType",
+      "action",
+      "repoOwner",
+      "repoName",
+      "entityId",
+      "prNumber",
+      "prUrl",
+      "actor",
+      "actorType",
+      "initiatorLogin",
+      "body",
+      "summary",
+      "externalUrl",
+      "externalId",
+      "commentId",
+      "nodeId",
+      "occurredAt",
+      "rawPayload",
+      "payload"
+    ],
+    "event": {
+      "deliveryId": "poll:pull_request:11:abc",
+      "dedupeKey": "acme/widgets:pull_request:11:abc",
+      "source": "polling",
+      "eventType": "pull_request",
+      "action": "polled",
+      "repoOwner": "Acme",
+      "repoName": "Widgets",
+      "entityId": "7",
+      "prNumber": 7,
+      "prUrl": "https://github.com/Acme/Widgets/pull/7",
+      "actor": "dev",
+      "actorType": "User",
+      "initiatorLogin": "",
+      "body": "",
+      "summary": "PR #7 pull_request by dev: T",
+      "externalUrl": "https://github.com/Acme/Widgets/pull/7",
+      "externalId": "pull_request:11:abc",
+      "commentId": "",
+      "nodeId": "PR_1",
+      "occurredAt": 1767323045000,
+      "rawPayload": {
+        "id": 11,
+        "number": 7,
+        "node_id": "PR_1",
+        "title": "T",
+        "state": "open",
+        "updated_at": "2026-01-02T03:04:05Z",
+        "user": {
+          "login": "dev",
+          "type": "User"
+        },
+        "head": {
+          "sha": "abc"
+        },
+        "url": "https://api.github.com/repos/Acme/Widgets/pulls/7"
+      },
+      "payload": {
+        "title": "T",
+        "state": "open",
+        "headSha": "abc",
+        "merged": false
+      }
+    }
+  },
+  {
+    "keys": [
+      "deliveryId",
+      "dedupeKey",
+      "source",
+      "eventType",
+      "action",
+      "repoOwner",
+      "repoName",
+      "entityId",
+      "prNumber",
+      "prUrl",
+      "actor",
+      "actorType",
+      "body",
+      "summary",
+      "externalUrl",
+      "externalId",
+      "commentId",
+      "nodeId",
+      "occurredAt",
+      "rawPayload",
+      "payload"
+    ],
+    "event": {
+      "deliveryId": "d1",
+      "dedupeKey": "acme/widgets:check_run:5:failure",
+      "source": "polling",
+      "eventType": "check_run",
+      "action": "failed",
+      "repoOwner": "Acme",
+      "repoName": "Widgets",
+      "entityId": "7",
+      "prNumber": 7,
+      "prUrl": "https://github.com/Acme/Widgets/pull/7",
+      "actor": "app",
+      "actorType": "User",
+      "body": "failure",
+      "summary": "PR #7 check ci failure",
+      "externalUrl": "https://github.com/Acme/Widgets/pull/7",
+      "externalId": "check_run:5:failure",
+      "commentId": "",
+      "nodeId": "",
+      "occurredAt": 1767323045000,
+      "rawPayload": {
+        "id": 5,
+        "status": "completed",
+        "conclusion": "failure",
+        "head_sha": "abc",
+        "updated_at": "2026-01-02T03:04:05Z",
+        "pull_requests": [
+          {
+            "number": 7
+          },
+          {
+            "number": 8
+          }
+        ],
+        "name": "ci",
+        "completed_at": "2026-01-02T03:04:05Z",
+        "app": {
+          "slug": "x",
+          "login": "app"
+        }
+      },
+      "payload": {
+        "checkRunId": 5,
+        "name": "ci",
+        "checkName": "ci",
+        "conclusion": "failure",
+        "status": "completed",
+        "headSha": "abc",
+        "runUrl": "https://github.com/Acme/Widgets/pull/7"
+      }
+    }
+  },
+  {
+    "keys": [
+      "deliveryId",
+      "dedupeKey",
+      "source",
+      "eventType",
+      "action",
+      "repoOwner",
+      "repoName",
+      "entityId",
+      "prNumber",
+      "prUrl",
+      "actor",
+      "actorType",
+      "body",
+      "summary",
+      "externalUrl",
+      "externalId",
+      "commentId",
+      "nodeId",
+      "occurredAt",
+      "rawPayload",
+      "payload"
+    ],
+    "event": {
+      "deliveryId": "d1",
+      "dedupeKey": "acme/widgets:status:4:failure:7",
+      "source": "webhook",
+      "eventType": "status",
+      "action": "failure",
+      "repoOwner": "Acme",
+      "repoName": "Widgets",
+      "entityId": "7",
+      "prNumber": 7,
+      "prUrl": "https://github.com/Acme/Widgets/pull/7",
+      "actor": "dev",
+      "actorType": "User",
+      "body": "ci failure",
+      "summary": "PR #7 status failure (ci) by dev",
+      "externalUrl": "https://github.com/Acme/Widgets/pull/7",
+      "externalId": "status:4:failure:7",
+      "commentId": "",
+      "nodeId": "",
+      "occurredAt": 1767323045000,
+      "rawPayload": {},
+      "payload": {
+        "state": "failure",
+        "description": "",
+        "targetUrl": "",
+        "context": "ci",
+        "sha": "abc",
+        "statusId": 4
+      }
+    }
+  },
+  {
+    "keys": [
+      "deliveryId",
+      "dedupeKey",
+      "source",
+      "eventType",
+      "action",
+      "repoOwner",
+      "repoName",
+      "entityId",
+      "prNumber",
+      "prUrl",
+      "actor",
+      "actorType",
+      "body",
+      "summary",
+      "externalUrl",
+      "externalId",
+      "commentId",
+      "nodeId",
+      "occurredAt",
+      "rawPayload",
+      "payload"
+    ],
+    "event": {
+      "deliveryId": "d1",
+      "dedupeKey": "acme/widgets:deployment:6:created:7",
+      "source": "webhook",
+      "eventType": "deployment",
+      "action": "created",
+      "repoOwner": "Acme",
+      "repoName": "Widgets",
+      "entityId": "7",
+      "prNumber": 7,
+      "prUrl": "https://github.com/Acme/Widgets/pull/7",
+      "actor": "dev",
+      "actorType": "User",
+      "body": "deployment to prod",
+      "summary": "PR #7 deployment to prod created by dev",
+      "externalUrl": "https://github.com/Acme/Widgets/pull/7",
+      "externalId": "deployment:6:created:7",
+      "commentId": "",
+      "nodeId": "",
+      "occurredAt": 1767323045000,
+      "rawPayload": {},
+      "payload": {
+        "deploymentId": 6,
+        "environment": "prod",
+        "ref": "",
+        "sha": "",
+        "task": "",
+        "description": "",
+        "creator": "dev"
+      }
+    }
+  },
+  {
+    "keys": [
+      "deliveryId",
+      "dedupeKey",
+      "source",
+      "eventType",
+      "action",
+      "repoOwner",
+      "repoName",
+      "entityId",
+      "prNumber",
+      "prUrl",
+      "actor",
+      "actorType",
+      "body",
+      "summary",
+      "externalUrl",
+      "externalId",
+      "commentId",
+      "nodeId",
+      "occurredAt",
+      "rawPayload",
+      "payload"
+    ],
+    "event": {
+      "deliveryId": "d1",
+      "dedupeKey": "acme/widgets:deployment_status:9:success:7",
+      "source": "webhook",
+      "eventType": "deployment_status",
+      "action": "success",
+      "repoOwner": "Acme",
+      "repoName": "Widgets",
+      "entityId": "7",
+      "prNumber": 7,
+      "prUrl": "https://github.com/Acme/Widgets/pull/7",
+      "actor": "dev",
+      "actorType": "User",
+      "body": "deployment success",
+      "summary": "PR #7 deployment_status success by dev",
+      "externalUrl": "https://github.com/Acme/Widgets/pull/7",
+      "externalId": "deployment_status:9:success:7",
+      "commentId": "",
+      "nodeId": "",
+      "occurredAt": 1767323045000,
+      "rawPayload": {},
+      "payload": {
+        "deploymentStatusId": 9,
+        "state": "success",
+        "webhookAction": "created",
+        "environment": "",
+        "description": "",
+        "targetUrl": "",
+        "environmentUrl": "",
+        "logUrl": "",
+        "ref": "",
+        "sha": "",
+        "creator": "dev"
+      }
+    }
+  },
+  {
+    "keys": [
+      "deliveryId",
+      "dedupeKey",
+      "source",
+      "eventType",
+      "action",
+      "repoOwner",
+      "repoName",
+      "entityId",
+      "prNumber",
+      "prUrl",
+      "actor",
+      "actorType",
+      "body",
+      "summary",
+      "externalUrl",
+      "externalId",
+      "commentId",
+      "nodeId",
+      "occurredAt",
+      "rawPayload",
+      "payload"
+    ],
+    "event": {
+      "deliveryId": "d1",
+      "dedupeKey": "acme/widgets:merge_group:7:abc:destroyed",
+      "source": "webhook",
+      "eventType": "merge_group",
+      "action": "destroyed",
+      "repoOwner": "Acme",
+      "repoName": "Widgets",
+      "entityId": "7",
+      "prNumber": 7,
+      "prUrl": "https://github.com/Acme/Widgets/pull/7",
+      "actor": "dev",
+      "actorType": "User",
+      "body": "",
+      "summary": "PR #7 merge group destroyed",
+      "externalUrl": "https://github.com/Acme/Widgets/pull/7",
+      "externalId": "merge_group:7:abc:destroyed",
+      "commentId": "",
+      "nodeId": "",
+      "occurredAt": 1767323045000,
+      "rawPayload": {},
+      "payload": {
+        "headSha": "abc",
+        "headRef": "q/pr-7-abc",
+        "baseRef": "",
+        "baseSha": "",
+        "headCommitId": ""
+      }
+    }
+  },
+  {
+    "keys": [
+      "deliveryId",
+      "dedupeKey",
+      "source",
+      "eventType",
+      "action",
+      "repoOwner",
+      "repoName",
+      "entityId",
+      "prNumber",
+      "prUrl",
+      "actor",
+      "actorType",
+      "body",
+      "summary",
+      "externalUrl",
+      "externalId",
+      "commentId",
+      "nodeId",
+      "occurredAt",
+      "rawPayload",
+      "payload"
+    ],
+    "event": {
+      "deliveryId": "poll:reaction:12",
+      "dedupeKey": "acme/widgets:reaction:12",
+      "source": "polling",
+      "eventType": "reaction",
+      "action": "added",
+      "repoOwner": "Acme",
+      "repoName": "Widgets",
+      "entityId": "7",
+      "prNumber": 7,
+      "prUrl": "https://github.com/Acme/Widgets/pull/7",
+      "actor": "dev",
+      "actorType": "User",
+      "body": "+1",
+      "summary": "PR #7 reaction +1 by dev",
+      "externalUrl": "https://github.com/Acme/Widgets/pull/7",
+      "externalId": "reaction:12",
+      "commentId": "",
+      "nodeId": "",
+      "occurredAt": 1767323045000,
+      "rawPayload": {
+        "id": 12,
+        "user": {
+          "login": "dev",
+          "type": "User"
+        },
+        "content": "+1",
+        "created_at": "2026-01-02T03:04:05Z"
+      },
+      "payload": {
+        "type": "reaction",
+        "content": "+1",
+        "user": "dev",
+        "userType": "User",
+        "createdAt": "2026-01-02T03:04:05Z",
+        "prNumber": 7,
+        "repo": "Acme/Widgets"
+      }
+    }
+  },
+  {
+    "keys": [
+      "deliveryId",
+      "dedupeKey",
+      "source",
+      "eventType",
+      "action",
+      "repoOwner",
+      "repoName",
+      "entityId",
+      "prNumber",
+      "prUrl",
+      "actor",
+      "actorType",
+      "initiatorLogin",
+      "body",
+      "summary",
+      "externalUrl",
+      "externalId",
+      "commentId",
+      "nodeId",
+      "occurredAt",
+      "rawPayload",
+      "payload"
+    ],
+    "event": {
+      "deliveryId": "d1",
+      "dedupeKey": "acme/widgets:merge_conflict:7:conflict:1",
+      "source": "polling",
+      "eventType": "pull_request",
+      "action": "merge_conflict",
+      "repoOwner": "Acme",
+      "repoName": "Widgets",
+      "entityId": "7",
+      "prNumber": 7,
+      "prUrl": "https://github.com/Acme/Widgets/pull/7",
+      "actor": "unknown",
+      "actorType": "User",
+      "initiatorLogin": "",
+      "body": "",
+      "summary": "PR #7 has merge conflicts with the base branch",
+      "externalUrl": "https://github.com/Acme/Widgets/pull/7",
+      "externalId": "merge_conflict:7:conflict:1",
+      "commentId": "",
+      "nodeId": "PR_1",
+      "occurredAt": 1767323045000,
+      "rawPayload": {
+        "id": 11,
+        "number": 7,
+        "node_id": "PR_1",
+        "title": "T",
+        "state": "open",
+        "updated_at": "2026-01-02T03:04:05Z"
+      },
+      "payload": {
+        "title": "PR #7 has merge conflicts with the base branch",
+        "state": "conflicting",
+        "mergeable": false,
+        "mergeableState": "s",
+        "headSha": ""
+      }
+    }
+  },
+  {
+    "keys": [
+      "deliveryId",
+      "dedupeKey",
+      "source",
+      "eventType",
+      "action",
+      "repoOwner",
+      "repoName",
+      "entityId",
+      "prNumber",
+      "prUrl",
+      "actor",
+      "actorType",
+      "initiatorLogin",
+      "body",
+      "summary",
+      "externalUrl",
+      "externalId",
+      "commentId",
+      "nodeId",
+      "occurredAt",
+      "rawPayload",
+      "payload"
+    ],
+    "event": {
+      "deliveryId": "d1",
+      "dedupeKey": "acme/widgets:merge_conflict:7:resolved:1",
+      "source": "polling",
+      "eventType": "pull_request",
+      "action": "merge_conflict_resolved",
+      "repoOwner": "Acme",
+      "repoName": "Widgets",
+      "entityId": "7",
+      "prNumber": 7,
+      "prUrl": "https://github.com/Acme/Widgets/pull/7",
+      "actor": "unknown",
+      "actorType": "User",
+      "initiatorLogin": "",
+      "body": "",
+      "summary": "PR #7 merge conflicts with the base branch resolved",
+      "externalUrl": "https://github.com/Acme/Widgets/pull/7",
+      "externalId": "merge_conflict:7:resolved:1",
+      "commentId": "",
+      "nodeId": "PR_1",
+      "occurredAt": 1767323045000,
+      "rawPayload": {
+        "id": 11,
+        "number": 7,
+        "node_id": "PR_1",
+        "title": "T",
+        "state": "open",
+        "updated_at": "2026-01-02T03:04:05Z"
+      },
+      "payload": {
+        "title": "PR #7 merge conflicts with the base branch resolved",
+        "state": "clean",
+        "mergeable": true,
+        "mergeableState": "s",
+        "headSha": ""
+      }
+    }
+  },
+  {
+    "keys": [
+      "deliveryId",
+      "dedupeKey",
+      "source",
+      "eventType",
+      "action",
+      "repoOwner",
+      "repoName",
+      "entityId",
+      "prNumber",
+      "prUrl",
+      "actor",
+      "actorType",
+      "body",
+      "summary",
+      "externalUrl",
+      "externalId",
+      "commentId",
+      "nodeId",
+      "occurredAt",
+      "rawPayload",
+      "payload"
+    ],
+    "event": {
+      "deliveryId": "poll:review:3",
+      "dedupeKey": "acme/widgets:review:3:submitted",
+      "source": "polling",
+      "eventType": "pull_request_review",
+      "action": "submitted",
+      "repoOwner": "Acme",
+      "repoName": "Widgets",
+      "entityId": "7",
+      "prNumber": 7,
+      "prUrl": "https://github.com/Acme/Widgets/pull/7",
+      "actor": "dev",
+      "actorType": "User",
+      "body": "ok",
+      "summary": "PR #7 review APPROVED by dev: ok",
+      "externalUrl": "https://github.com/Acme/Widgets/pull/7",
+      "externalId": "review:3:submitted",
+      "commentId": "",
+      "nodeId": "",
+      "occurredAt": 1767323045000,
+      "rawPayload": {
+        "id": 3,
+        "state": "approved",
+        "user": {
+          "login": "dev",
+          "type": "User"
+        },
+        "body": "ok",
+        "submitted_at": "2026-01-02T03:04:05Z"
+      },
+      "payload": {
+        "title": "PR #7 review APPROVED",
+        "reviewId": "3",
+        "reviewNodeId": "",
+        "state": "APPROVED",
+        "reviewer": "dev",
+        "reviewerType": "User",
+        "reviewerBot": false,
+        "submittedAt": "2026-01-02T03:04:05Z"
+      }
+    }
+  }
+]

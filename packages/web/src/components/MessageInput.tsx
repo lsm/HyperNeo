@@ -9,7 +9,6 @@ import type {
   MessageDeliveryMode,
   MessageImage,
   ModelInfo,
-  ReferenceMention,
   SessionFeatures,
   SessionConfig,
   SessionType,
@@ -24,7 +23,6 @@ import {
   useModal,
   useModelSwitcher,
   isVoiceRecordingSupported,
-  useReferenceAutocomplete,
   useVoiceRecorder,
   type RegisterFileDropTarget,
   type VoiceRecording,
@@ -80,15 +78,6 @@ import { PendingVoiceAudioTray } from './voice/PendingVoiceAudioTray.tsx';
 import { QueuePreviewTray, type QueuePreviewMessage } from './QueuePreviewTray.tsx';
 import { ContentContainer } from './ui/ContentContainer.tsx';
 import { isCoarsePointer } from '../neo/useCoarsePointer.ts';
-
-export function replaceActiveAtQuery(content: string, type: string, id: string): string {
-  const replacement = `@ref{${type}:${id}} `;
-  const match = content.match(/((?:^|\s))@(\S*)$/);
-  if (!match) return content;
-  const prefix = match[1];
-  const matchStart = content.length - match[0].length;
-  return content.slice(0, matchStart) + prefix + replacement;
-}
 
 const NON_JOINING_BOUNDARY = /[\s\p{P}]/u;
 function isNonJoiningBoundary(char: string): boolean {
@@ -361,22 +350,6 @@ export default function MessageInput({
   const commandAutocomplete = useCommandAutocomplete({
     content,
     onSelect: handleCommandSelect,
-    store,
-  });
-
-  const handleReferenceSelect = useCallback(
-    (reference: ReferenceMention) => {
-      const updated = replaceActiveAtQuery(content, reference.type, reference.id);
-      if (updated === content) return;
-      setContent(updated);
-      textareaInputRef.current?.focus();
-    },
-    [content, setContent]
-  );
-
-  const referenceAutocomplete = useReferenceAutocomplete({
-    content,
-    onSelect: handleReferenceSelect,
     store,
   });
 
@@ -1189,7 +1162,6 @@ export default function MessageInput({
     ]
   );
 
-  const refHandleKeyDown = referenceAutocomplete.handleKeyDown;
   const cmdHandleKeyDown = commandAutocomplete.handleKeyDown;
 
   const handleKeyDown = useCallback(
@@ -1222,10 +1194,6 @@ export default function MessageInput({
         }
       }
 
-      if (refHandleKeyDown(e)) {
-        return;
-      }
-
       if (cmdHandleKeyDown(e)) {
         return;
       }
@@ -1250,7 +1218,6 @@ export default function MessageInput({
       }
     },
     [
-      refHandleKeyDown,
       cmdHandleKeyDown,
       handleSubmit,
       agentWorking,
@@ -1389,21 +1356,12 @@ export default function MessageInput({
               onAgentMentionSelect={handleAgentMentionSelect}
               onAgentMentionClose={handleAgentMentionClose}
               showCommandAutocomplete={
-                !showAgentMentionAutocomplete &&
-                commandAutocomplete.showAutocomplete &&
-                !referenceAutocomplete.showAutocomplete
+                !showAgentMentionAutocomplete && commandAutocomplete.showAutocomplete
               }
               filteredCommands={commandAutocomplete.filteredCommands}
               selectedCommandIndex={commandAutocomplete.selectedIndex}
               onCommandSelect={commandAutocomplete.handleSelect}
               onCommandClose={commandAutocomplete.close}
-              showReferenceAutocomplete={
-                !showAgentMentionAutocomplete && referenceAutocomplete.showAutocomplete
-              }
-              referenceResults={referenceAutocomplete.results}
-              selectedReferenceIndex={referenceAutocomplete.selectedIndex}
-              onReferenceSelect={referenceAutocomplete.handleSelect}
-              onReferenceClose={referenceAutocomplete.close}
               isAgentWorking={agentWorking}
               onQueue={
                 supportsQueueDelivery

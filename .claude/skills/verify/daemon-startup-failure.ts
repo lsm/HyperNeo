@@ -7,7 +7,7 @@ import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { Database } from '../../../packages/daemon/src/storage/database.ts';
 import { JobQueueProcessor } from '../../../packages/daemon/src/storage/job-queue-processor.ts';
 import { SessionManager } from '../../../packages/daemon/src/lib/session-manager.ts';
-import { FileIndex } from '../../../packages/daemon/src/lib/file-index.ts';
+import { LiveQueryEngine } from '../../../packages/daemon/src/storage/live-query.ts';
 import { SKILL_VALIDATE } from '../../../packages/daemon/src/lib/job-queue-constants.ts';
 
 const run = resolve(process.argv[2]);
@@ -34,10 +34,10 @@ try {
     const register = JobQueueProcessor.prototype.register;
     const start = JobQueueProcessor.prototype.start;
     const serve = Bun.serve;
-    const dispose = FileIndex.prototype.dispose;
+    const dispose = LiveQueryEngine.prototype.dispose;
     const cleanup = SessionManager.prototype.cleanup;
     let stalledSession: SessionManager | undefined;
-    const disposeSpy = spyOn(FileIndex.prototype, 'dispose').mockImplementation(function (this: FileIndex) {
+    const disposeSpy = spyOn(LiveQueryEngine.prototype, 'dispose').mockImplementation(function (this: LiveQueryEngine) {
       dispose.call(this);
       if (stage === 'cleanup-rejects') throw new Error('Synthetic cleanup failure');
     });

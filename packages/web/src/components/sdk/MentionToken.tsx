@@ -1,9 +1,7 @@
-import type { JSX } from 'preact';
 import { memo } from 'preact/compat';
 import { useState, useCallback, useRef } from 'preact/hooks';
 import { cn } from '../../lib/utils.ts';
-import { useMessageHub } from '../../hooks/useMessageHub.ts';
-import type { ReferenceType, ReferenceMetadata, ResolvedReference } from '@hyperneo/shared';
+import type { ReferenceType, ReferenceMetadata } from '@hyperneo/shared';
 import { REFERENCE_PATTERN } from '@hyperneo/shared';
 
 const TYPE_STYLES: Record<ReferenceType, { pill: string; label: string }> = {
@@ -17,49 +15,12 @@ const TYPE_STYLES: Record<ReferenceType, { pill: string; label: string }> = {
   },
 };
 
-function renderResolvedContent(resolved: ResolvedReference): JSX.Element {
-  switch (resolved.type) {
-    case 'file': {
-      const d = resolved.data as {
-        path: string;
-        size: number;
-        binary: boolean;
-        truncated: boolean;
-      };
-      return (
-        <div>
-          <div class="font-medium text-fg font-mono text-xs truncate">{d.path}</div>
-          <div class="text-xs text-fg-muted mt-0.5">
-            {d.binary ? 'Binary file' : `${Math.round(d.size / 1024)} KB`}
-            {d.truncated && ' (truncated)'}
-          </div>
-        </div>
-      );
-    }
-    case 'folder': {
-      const d = resolved.data as { path: string; entries: Array<{ name: string }> };
-      return (
-        <div>
-          <div class="font-medium text-fg font-mono text-xs truncate">{d.path}</div>
-          <div class="text-xs text-fg-muted mt-0.5">{d.entries.length} entries</div>
-        </div>
-      );
-    }
-    default: {
-      return <div class="text-xs text-fg-muted">Unknown reference type</div>;
-    }
-  }
-}
-
 export interface MentionTokenProps {
   refType: ReferenceType;
   id: string;
   displayText: string;
   status?: string;
-  sessionId?: string;
 }
-
-type LoadState = 'idle' | 'loading' | 'loaded' | 'error';
 
 interface PopoverPos {
   top: number;
@@ -67,40 +28,23 @@ interface PopoverPos {
   below: boolean;
 }
 
-function MentionTokenBase({ refType, id, displayText, status, sessionId }: MentionTokenProps) {
+function MentionTokenBase({ refType, id, displayText, status }: MentionTokenProps) {
   const [isHovered, setIsHovered] = useState(false);
-  const [loadState, setLoadState] = useState<LoadState>('idle');
-  const [resolvedData, setResolvedData] = useState<ResolvedReference | null>(null);
   const [popoverPos, setPopoverPos] = useState<PopoverPos>({ top: 0, left: 0, below: false });
   const tokenRef = useRef<HTMLSpanElement>(null);
-  const { callIfConnected } = useMessageHub();
 
   const typeStyle = TYPE_STYLES[refType];
 
-  const isNotFound = status === 'not_found' || (loadState === 'loaded' && resolvedData === null);
+  const isNotFound = status === 'not_found';
 
-  const handleMouseEnter = useCallback(async () => {
+  const handleMouseEnter = useCallback(() => {
     if (tokenRef.current) {
       const rect = tokenRef.current.getBoundingClientRect();
       const below = rect.top < 160;
       setPopoverPos({ top: below ? rect.bottom : rect.top, left: rect.left, below });
     }
     setIsHovered(true);
-
-    if (loadState === 'idle' && sessionId) {
-      setLoadState('loading');
-      try {
-        const result = await callIfConnected<{ resolved: ResolvedReference | null }>(
-          'reference.resolve',
-          { sessionId, type: refType, id }
-        );
-        setResolvedData(result?.resolved ?? null);
-        setLoadState('loaded');
-      } catch {
-        setLoadState('error');
-      }
-    }
-  }, [loadState, sessionId, refType, id, callIfConnected]);
+  }, []);
 
   const handleMouseLeave = useCallback(() => {
     setIsHovered(false);
@@ -143,17 +87,9 @@ function MentionTokenBase({ refType, id, displayText, status, sessionId }: Menti
           role="tooltip"
           data-testid="mention-token-popover"
         >
-          {loadState === 'loading' && <div class="text-xs text-fg-muted">Loading...</div>}
-          {loadState === 'loaded' && resolvedData && renderResolvedContent(resolvedData)}
-          {loadState === 'loaded' && !resolvedData && (
-            <div class="text-xs text-fg-muted">Not found</div>
-          )}
-          {loadState === 'error' && <div class="text-xs text-danger">Failed to load</div>}
-          {loadState === 'idle' && (
-            <div class="text-xs text-fg-muted">
-              {refType}/{id}
-            </div>
-          )}
+          <div class="text-xs text-fg-muted">
+            {refType}/{id}
+          </div>
         </div>
       )}
     </span>

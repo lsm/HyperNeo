@@ -31,7 +31,6 @@ const EXPECTED_ENV_BY_FAMILY: Record<string, string[]> = {
     'HYPERNEO_PROVIDER_MAX_RETRIES',
     'HYPERNEO_PROVIDER_RETRY_BASE_DELAY_MS',
     'HYPERNEO_TASK_NOTIFICATION_REQUERY_BASE_DELAY_MS',
-    'HYPERNEO_FILE_INDEX_POLL_MS',
   ],
   spaceEvents: [
     'HYPERNEO_EXTERNAL_EVENT_DIGEST_IDLE_DEBOUNCE_MS',
@@ -170,7 +169,7 @@ describe('DAEMON_CONFIG_KEY_CATALOG', () => {
       deliveryTiming: 6,
       deliveryPolicy: 3,
       sdkAcp: 5,
-      providersMisc: 4,
+      providersMisc: 3,
       spaceEvents: 4,
       startup: 11,
       server: 7,
@@ -180,7 +179,7 @@ describe('DAEMON_CONFIG_KEY_CATALOG', () => {
       providers: 8,
       flags: 7,
     });
-    expect(DAEMON_CONFIG_KEY_CATALOG).toHaveLength(71);
+    expect(DAEMON_CONFIG_KEY_CATALOG).toHaveLength(70);
   });
 
   it('has globally unique keys and legacy env names', () => {

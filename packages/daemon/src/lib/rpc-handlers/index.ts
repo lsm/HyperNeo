@@ -99,8 +99,6 @@ import type { JobQueueRepository } from '../../storage/repositories/job-queue-re
 import type { JobQueueProcessor } from '../../storage/job-queue-processor.ts';
 import { setupLiveQueryHandlers } from './live-query-handlers.ts';
 import { readLiveSessionList } from '../../storage/repositories/session-list-live-read.ts';
-import { setupReferenceHandlers } from './reference-handlers.ts';
-import type { FileIndex } from '../file-index.ts';
 import { LiveQueryEngine } from '../../storage/live-query.ts';
 import { registerAppMcpHandlers, setupAppMcpHandlers } from './app-mcp-handlers.ts';
 import { registerSkillHandlers } from './skill-handlers.ts';
@@ -144,7 +142,6 @@ export interface RPCHandlerDependencies {
     typeof import('../connections/mcp-oauth-operations.ts').createMcpOAuthOperations
   >['operations'];
   oxapSettings?: OxapSettingsDeps;
-  fileIndex: FileIndex;
 }
 
 import type { OxapSettingsDeps } from '../oxap/oxap-settings.ts';
@@ -324,12 +321,6 @@ export async function setupRPCHandlers(
   setupDialogHandlers(deps.messageHub);
 
   setupQuestionHandlers(deps.messageHub, deps.sessionManager, deps.internalEventBus);
-
-  setupReferenceHandlers(deps.messageHub, {
-    sessionManager: deps.sessionManager,
-    workspaceRoot: deps.config.workspaceRoot,
-    fileIndex: deps.fileIndex,
-  });
 
   const unsubLiveQuery = setupLiveQueryHandlers(
     deps.messageHub,
