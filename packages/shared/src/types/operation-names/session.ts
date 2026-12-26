@@ -1,7 +1,5 @@
 export const SESSION_OPERATION_NAMES = [
   'context.self.handoff',
-  'session.clone.return',
-  'session.clone.spawn',
   'session.get',
   'session.interrupt',
   'session.list',

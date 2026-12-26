@@ -34,7 +34,6 @@ interface SessionStatusBarProps {
   provider?: string;
   thinkingLevel?: Thinking;
   onThinkingLevelChange?: (level: Thinking) => Promise<void> | void;
-  coordinatorSwitching?: boolean;
   isRecovering?: boolean;
 }
 
@@ -57,7 +56,6 @@ export default function SessionStatusBar({
   provider,
   thinkingLevel: thinkingLevelProp,
   onThinkingLevelChange,
-  coordinatorSwitching = false,
   isRecovering = false,
 }: SessionStatusBarProps) {
   const [connState, setConnState] = useState<ConnectionState>(connectionState.value);
@@ -125,7 +123,7 @@ export default function SessionStatusBar({
           harness={harness ?? 'sdk'}
           provider={provider}
           loading={modelLoading}
-          disabled={modelLocked || modelSwitching || coordinatorSwitching || isRecovering}
+          disabled={modelLocked || modelSwitching || isRecovering}
           busy={modelSwitching}
           thinkingLevel={thinkingLevel}
           thinkingOptions={options}

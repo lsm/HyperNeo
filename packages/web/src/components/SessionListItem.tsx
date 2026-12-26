@@ -29,7 +29,6 @@ export default function SessionListItem({
   displayTitle,
   nested = false,
 }: SessionListItemProps) {
-  const returnedAt = session.metadata?.clone?.returnedAt;
   const isClone =
     !!session.parentSessionId &&
     !session.id.startsWith('neo:') &&
@@ -146,16 +145,6 @@ export default function SessionListItem({
           </div>
         )
       }
-    >
-      {isClone && returnedAt && (
-        <span
-          class="flex-shrink-0 text-xs text-fg-faint"
-          data-testid="session-clone-returned"
-          title={`Returned ${returnedAt}`}
-        >
-          ✓
-        </span>
-      )}
-    </ConversationRow>
+    />
   );
 }

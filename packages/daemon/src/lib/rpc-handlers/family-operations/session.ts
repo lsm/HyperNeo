@@ -1,6 +1,4 @@
 import type { OperationDefinition } from '../../operations/registry.ts';
-import { createSpawnSessionCloneOperation } from '../../session/clone-operations.ts';
-import { createReturnSessionCloneOperation } from '../../session/clone-return-operation.ts';
 import { createSetSessionParentOperation } from '../../session/parent-operation.ts';
 import { createSessionRuntimeSettingsOperations } from '../../session/runtime-settings-operations.ts';
 import { engineForProvider } from '../../agent/session-engine.ts';
@@ -13,34 +11,6 @@ export function registerSessionOperations(context: FamilyOperationContext): Oper
   const sessionSpaceId = (session: Session) => hooks.sessionSpaceId?.(session);
   const getLiveSession = (sessionId: string) =>
     hooks.liveSession?.(sessionId) ?? context.deps.sessionManager.getCachedSession(sessionId);
-  const spawn = createSpawnSessionCloneOperation({
-    getSession,
-    copyRefusal: async (parent) => {
-      if (hooks.copyRefusal) return hooks.copyRefusal(parent);
-      return parent.context?.spaceId ? 'Only a Space agent session can be cloned' : null;
-    },
-    isGitRepo: async (workspacePath) =>
-      (await context.deps.sessionManager.getWorktreeManager().detectGitSupport(workspacePath))
-        .isGitRepo,
-    createSession: (params) => context.deps.sessionManager.createSession(params),
-    copied: async (parent, sessionId) => hooks.copied?.(parent, sessionId),
-    jobQueue: context.deps.jobQueue,
-  });
-  const returnToParent = createReturnSessionCloneOperation({
-    getSession,
-    reportRefusal: async (parent) => (await hooks.reportRefusal?.(parent)) ?? null,
-    getSessionStatus: (sessionId) => getLiveSession(sessionId)?.getProcessingState().status ?? '',
-    markReturned: async (sessionId, returnedAt) => {
-      const current = context.deps.db.getSession(sessionId);
-      if (!current) return;
-      await context.deps.db.updateSession(sessionId, {
-        metadata: { ...current.metadata, clone: { returnedAt } },
-      });
-    },
-    getDatabase: () => context.deps.db.getDatabase(),
-    getSdkMessageRepo: () => context.deps.db.getSDKMessageRepo(),
-    jobQueue: context.deps.jobQueue,
-  });
   const moveSession = createSetSessionParentOperation({
     getSession,
     listChildren: (sessionId) => context.deps.db.listChildSessions(sessionId),
@@ -55,8 +25,6 @@ export function registerSessionOperations(context: FamilyOperationContext): Oper
     },
   });
   return [
-    spawn,
-    returnToParent,
     moveSession,
     ...createSessionRuntimeSettingsOperations({
       getLiveSession: (sessionId) => getLiveSession(sessionId) ?? null,

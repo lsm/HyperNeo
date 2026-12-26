@@ -137,7 +137,6 @@ describe('SessionStatusBar', () => {
   it.each([
     ['switching models', { modelSwitching: true }],
     ['recovering', { isRecovering: true }],
-    ['switching coordinator mode', { coordinatorSwitching: true }],
   ])('disables the picker while %s', (_label, overrides) => {
     const { container } = renderBar(overrides);
     const picker = container.querySelector('button[aria-label="Choose model and thinking"]');

@@ -98,7 +98,7 @@ test('matching materialized kickoff permits startup and receipt remains required
   db.exec('DELETE FROM direct_task_kickoff_dispatches');
   expect(check).toThrow('executor activation admission');
 });
-test.each(['stop', 'paused', 'deleted', 'pointer', 'workspace', 'coordinator', 'intent'] as const)(
+test.each(['stop', 'paused', 'deleted', 'pointer', 'workspace', 'intent'] as const)(
   '%s during asynchronous startup invalidates the captured owner',
   (change) => {
     activate();
@@ -113,8 +113,6 @@ test.each(['stop', 'paused', 'deleted', 'pointer', 'workspace', 'coordinator', '
       sessions.updateSession(input.sessionId, { workspacePath: '/other' });
       live = { ...live, workspacePath: '/other' };
     }
-    if (change === 'coordinator')
-      live = { ...live, config: { ...live.config, coordinatorMode: true } };
     if (change === 'intent')
       db.prepare('UPDATE direct_task_kickoff_intents SET entry = ? WHERE attempt_id = ?').run(
         JSON.stringify({ ...entry, id: createUlid() }),

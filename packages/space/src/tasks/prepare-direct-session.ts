@@ -72,8 +72,7 @@ function matchesDirectSessionIdentity(session: Session, candidate: DirectPrepara
     session.type === 'worker' &&
     session.context?.taskId === candidate.task.id &&
     session.context.spaceId === candidate.task.spaceId &&
-    session.workspacePath === candidate.workspacePath &&
-    !session.config.coordinatorMode
+    session.workspacePath === candidate.workspacePath
   );
 }
 

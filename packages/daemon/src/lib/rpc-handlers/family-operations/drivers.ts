@@ -273,7 +273,6 @@ export async function createDriverSession(
     ? {
         systemPrompt: undefined,
         sdkToolsPreset: [],
-        coordinatorMode: false,
         allowedTools: [...DESKTOP_WORKER_TOOLS],
         disallowedTools: deriveWorkerDisallowedTools(DESKTOP_WORKER_TOOLS),
         settingSources: [],

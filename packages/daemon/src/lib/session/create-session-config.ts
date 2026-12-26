@@ -24,7 +24,6 @@ export const CREATE_SESSION_CONFIG_FIELD_POLICY: Record<
   thinkingLevel: 'derived',
   autoCompactPercent: 'carried',
   autoCompactWindow: 'carried',
-  coordinatorMode: 'derived',
   sandbox: 'derived',
   settingSources: 'derived',
 
