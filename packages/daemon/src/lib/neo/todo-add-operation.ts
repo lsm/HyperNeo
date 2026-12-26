@@ -34,7 +34,8 @@ import type {
   ResolvedNeoTodoDraft,
 } from './todo-operations.ts';
 
-export type NeoTodoDestination = { ask: NeoAsk } | { placement: NeoTodoPlacementWrite };
+export type NeoTodoDestination =
+  { ask: NeoAsk; goal?: string } | { placement: NeoTodoPlacementWrite };
 type AddInput = z.infer<typeof NeoTodoDraftSchema> & {
   askId?: string;
   input?: string;
@@ -187,7 +188,7 @@ async function admitNeoTodo(
     return recordNeoTodo(store, sessions, controls, destination, draft, packs);
   }
   const input = {
-    ...('ask' in destination ? { askId: destination.ask.id } : destination),
+    ...('ask' in destination ? { askId: destination.ask.id, goal: destination.goal } : destination),
     todoId: crypto.randomUUID(),
     scheduledTodo,
     routingRefusal,
@@ -428,29 +429,23 @@ export function wireNeoTodoAdd(
         ask: NeoAsk,
         placement: NeoTodoPlacementWrite | null,
         input: AddInput,
-        caller: OperationCaller
+        caller: OperationCaller,
+        binding: NeoInputBinding
       ) =>
         recordNeoTodoAdmission(
           store,
           sessions,
           controls,
-          placement ? { placement } : { ask },
+          placement
+            ? { placement }
+            : { ask, goal: 'value' in binding ? binding.value.doneWhen : undefined },
           draft,
           packs(),
           input.rankingId,
           caller.source === 'internal' ? caller.scheduledTodo : undefined,
           input.routingRefusal
         ),
-      ['outcome', 'ask', 'placement', 'selected', 'caller'],
-      'outcome'
-    )
-    .pipe(
-      async (result: Result, binding: NeoInputBinding, ask: NeoAsk) => {
-        if (result.ok && 'value' in binding && binding.value.doneWhen)
-          await store.editMatter(ask, 'done_when', binding.value.doneWhen, Date.now());
-        return result;
-      },
-      ['outcome', 'binding', 'ask'],
+      ['outcome', 'ask', 'placement', 'selected', 'caller', 'binding'],
       'outcome'
     )
     .pipe(

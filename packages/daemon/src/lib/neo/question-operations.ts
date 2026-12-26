@@ -1609,8 +1609,11 @@ export function createNeoQuestionOperations(
       (
         plan: QuestionPlan & { replaced: NeoQuestion | null; verified: string | null },
         reply: { context: NeoCardReplyContext | null; mutationId: string },
-        input: Bound
+        input: Bound,
+        binding: NeoInputBinding<{ standalone: StandaloneInput }>
       ): QuestionReceipt | Rejection => {
+        const goal =
+          'value' in binding && 'matterId' in binding.value ? binding.value.doneWhen : undefined;
         let reason = 'question_closed: the question to replace is no longer open.';
         const question = store.writeCardReply(reply.context, reply.mutationId, () => {
           const decision = cardScope(input, plan.ask?.id);
@@ -1651,13 +1654,27 @@ export function createNeoQuestionOperations(
             reason = QUESTION_HELD;
             return null;
           }
+          const taken = goal && store.matterGoalRefusal(plan.ask!.id, goal);
+          if (taken) {
+            reason = taken;
+            return null;
+          }
           const id = reply.mutationId;
           const draft = input.standalone
             ? { ...plan.draft, inputMessageId: input.standalone.inputMessageId }
             : plan.draft;
-          return plan.replaced
+          const written = plan.replaced
             ? replaceHumanCard(store, plan.replaced, id, draft, Date.now())
             : openHumanCard(store, id, input.standalone ?? plan.ask!.id, draft, Date.now());
+          if (written && goal)
+            store.commitMatterEdit(
+              plan.ask!.id,
+              plan.ask!.sessionId,
+              'done_when',
+              goal,
+              Date.now()
+            );
+          return written;
         });
         if (question && reply.context) publicationChanged(reply.context.conversationId);
         return question
@@ -1668,7 +1685,7 @@ export function createNeoQuestionOperations(
             }
           : { ok: false, reason };
       },
-      ['outcome', 'reply', 'input'],
+      ['outcome', 'reply', 'input', 'binding'],
       'outcome'
     )
     .pipe(
@@ -1678,21 +1695,6 @@ export function createNeoQuestionOperations(
         return result;
       },
       ['outcome', 'input'],
-      'outcome'
-    )
-    .pipe(
-      async (
-        result: QuestionReceipt | Rejection,
-        binding: NeoInputBinding<{ standalone: StandaloneInput }>
-      ) => {
-        const goal = 'value' in binding && 'matterId' in binding.value ? binding.value : null;
-        if (result.ok && goal?.doneWhen) {
-          const matter = store.getMatter(goal.matterId);
-          if (matter) await store.editMatter(matter, 'done_when', goal.doneWhen, Date.now());
-        }
-        return result;
-      },
-      ['outcome', 'binding'],
       'outcome'
     )
     .endAsync('outcome') as (

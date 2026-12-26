@@ -54,9 +54,14 @@ function setup() {
   const controls = {
     resolveTarget: async (ref) => ({ value: ref }),
     advance: () => advance(),
-    identity: async () => undefined,
   } as NeoTodoControls;
   let advance = async () => {};
+  let meanwhile = async () => {};
+  const beforeCardWrite = (run: () => Promise<unknown>) => {
+    meanwhile = async () => {
+      await run();
+    };
+  };
   const failAdvance = () => {
     advance = async () => {
       throw new Error('worker start failed');
@@ -89,7 +94,10 @@ function setup() {
       undefined,
       undefined,
       undefined,
-      undefined,
+      async () => {
+        await meanwhile();
+        return null;
+      },
       undefined,
       undefined,
       reads
@@ -122,13 +130,13 @@ function setup() {
       text: 'Which page?',
       options: ['Landing', 'Docs'],
       retireWhen: { pack: 'core', kind: 'human_confirmed', params: { questionId: 'q' } },
-      sourcePlan: null,
+      sourcePlan: 'https://example.com/plan',
       ...input,
     });
   const goals = () => store.listOpenMatters().map((matter) => matter.doneWhen ?? null);
   const accept = (questionId: string) =>
     store.answerQuestion(store.getQuestion(questionId)!, 'yes', 'button', 2);
-  return { db, store, human, add, ask, propose, goals, accept, failAdvance };
+  return { db, store, human, add, ask, propose, goals, accept, failAdvance, beforeCardWrite };
 }
 
 describe('the goal of a new matter', () => {
@@ -200,13 +208,17 @@ describe('the goal of a new matter', () => {
   test('a question racing a todo cannot replace its goal', async () => {
     const f = setup();
     const input = f.human('Launch it');
-    const results = await Promise.all([
-      f.add({ input, sourcePlan: null, goal }),
-      f.ask({ input, goal: 'Other' }),
-    ]);
-    expect(results.filter((result) => result.ok)).toHaveLength(1);
-    expect(results.find((result) => !result.ok)!.reason).toStartWith('goal_taken:');
-    expect(f.goals()).toEqual([results[0].ok ? goal : 'Other']);
+    f.beforeCardWrite(() => f.add({ input, goal, plan: true }));
+    const asked = await f.ask({ input, goal: 'Other' });
+    expect(asked.reason).toStartWith('goal_taken:');
+    expect(f.goals()).toEqual([goal]);
+    f.db.close();
+  });
+
+  test('a question that opens a matter saves its goal with the card', async () => {
+    const f = setup();
+    expect(await f.ask({ input: f.human('Launch it'), goal })).toMatchObject({ ok: true });
+    expect(f.goals()).toEqual([goal]);
     f.db.close();
   });
 

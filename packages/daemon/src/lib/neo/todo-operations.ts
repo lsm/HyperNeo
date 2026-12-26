@@ -365,6 +365,9 @@ function writeNeoTodo(
       : todos.placeTodo(destination.placement, packs, now);
   if ('reason' in placed) return placed.reason;
   const { ask, after, opens } = placed.value;
+  const goal = 'ask' in destination ? destination.goal : undefined;
+  const taken = goal && todos.matterGoalRefusal(ask.id, goal);
+  if (taken) return { ok: false, reason: taken };
   const planned = planNeoTodoDraft({ ...input, after }, packs);
   if ('reason' in planned) return planned.reason;
   const draft = planned.value;
@@ -400,6 +403,7 @@ function writeNeoTodo(
   const unfinished = neoTodoBindRefusal(draft.target, family, dependsOn);
   if (unfinished) return { ok: false, reason: unfinished };
   if (opens) todos.openMatter(ask);
+  if (goal) todos.commitMatterEdit(ask.id, ask.sessionId, 'done_when', goal, now);
   const inserted = todos.addTodo(id, ask.id, { ...draft, dependsOn, approvedAt: now }, now, repo);
   const added = draft.target
     ? recordNeoTodoTarget(todos, sessions, inserted, draft.target, now)

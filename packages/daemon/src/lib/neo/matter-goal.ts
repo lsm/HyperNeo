@@ -12,3 +12,6 @@ export const NEO_GOAL_REQUIRED =
 
 export const NEO_GOAL_UNUSED =
   'goal_unused: this call opens no new matter, so leave goal out. Set or change an open matter’s goal with neo.matter.doneWhen.';
+
+export const NEO_GOAL_TAKEN =
+  'goal_taken: another call opened this matter first without this goal; nothing was written. Set or change it with neo.matter.doneWhen.';
