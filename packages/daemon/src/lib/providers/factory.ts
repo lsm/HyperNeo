@@ -69,16 +69,10 @@ export function disableBuiltInProvidersWithoutEnabledRecord(records: ProviderRec
   }
 }
 
-const CORE_PROVIDER_IDS = ['anthropic'];
-
-function hasCoreProviders(registry: ProviderRegistry): boolean {
-  return CORE_PROVIDER_IDS.every((id) => registry.has(id));
-}
-
 export function initializeProviders(): ProviderRegistry {
   const registry = getProviderRegistry();
 
-  if (initialized && hasCoreProviders(registry)) {
+  if (initialized && registry.has('anthropic')) {
     return registry;
   }
 
@@ -87,7 +81,7 @@ export function initializeProviders(): ProviderRegistry {
   }
 
   if (!disabledBuiltInProviderIds.has(COPILOT_PROVIDER_ID)) {
-    registerCopilotProvider(registry, false);
+    void registerLoadedCopilotProvider(registry, false);
   }
 
   initialized = true;
@@ -225,10 +219,6 @@ function registerIfMissing(registry: ProviderRegistry, provider: Provider): void
   }
 }
 
-function registerCopilotProvider(registry: ProviderRegistry, force: boolean): void {
-  void registerLoadedCopilotProvider(registry, force);
-}
-
 export async function waitForOptionalProviderRegistration(
   registry?: ProviderRegistry,
   force = false
@@ -241,7 +231,7 @@ export async function ensureBuiltInProviderRegistered(providerId: string): Promi
   if (registry.has(providerId)) return;
   markBuiltInProviderEnabled(providerId);
   if (providerId === COPILOT_PROVIDER_ID) {
-    registerCopilotProvider(registry, true);
+    void registerLoadedCopilotProvider(registry, true);
     await waitForOptionalProviderRegistration(registry);
     return;
   }
@@ -253,15 +243,12 @@ async function registerLoadedCopilotProvider(
   registry: ProviderRegistry,
   force = false
 ): Promise<void> {
-  if (registry.has('anthropic-copilot')) return;
-  if (disabledBuiltInProviderIds.has('anthropic-copilot')) return;
+  const skip = () =>
+    registry.has(COPILOT_PROVIDER_ID) || disabledBuiltInProviderIds.has(COPILOT_PROVIDER_ID);
+  if (skip()) return;
 
   const providerModule = await loadCopilotProviderModule(force);
-  if (
-    providerModule &&
-    !registry.has('anthropic-copilot') &&
-    !disabledBuiltInProviderIds.has('anthropic-copilot')
-  ) {
+  if (providerModule && !skip()) {
     registerIfMissing(registry, new providerModule.AnthropicToCopilotBridgeProvider(process.cwd()));
   }
 }
@@ -270,9 +257,8 @@ type CopilotProviderModule = typeof import('./anthropic-copilot/index.js');
 
 const COPILOT_IMPORT_RETRY_BACKOFF_MS = 60_000;
 
-const defaultCopilotModuleImporter = async (): Promise<CopilotProviderModule> => {
-  return import('./anthropic-copilot/index.js');
-};
+const defaultCopilotModuleImporter = (): Promise<CopilotProviderModule> =>
+  import('./anthropic-copilot/index.js');
 
 let importCopilotProviderModule = defaultCopilotModuleImporter;
 

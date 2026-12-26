@@ -405,7 +405,7 @@
     "db": 8
   },
   "packages/daemon/src/storage/repositories/device-pairing-repository.ts": {
-    "db": 58
+    "db": 54
   },
   "packages/daemon/src/storage/repositories/github-cursor-persist.ts": {
     "db": 2
@@ -420,7 +420,7 @@
     "db": 2
   },
   "packages/daemon/src/storage/repositories/github-space-settings-read.ts": {
-    "db": 6
+    "db": 2
   },
   "packages/daemon/src/storage/repositories/github-watched-insert-persist.ts": {
     "db": 2

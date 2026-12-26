@@ -5,14 +5,10 @@ import type { Database } from '../sqlite-compat.ts';
 import { upsertGitHubWatchedRepo } from './github-watched-upsert-persist.ts';
 import { persistGitHubPollingIntent } from './github-polling-intent-persist.ts';
 import { listGitHubWatchedRepos } from './github-watched-repos-read.ts';
+import { requireSpaceId as requirePollingSpace } from './github-scope.ts';
 
 type Input = { spaceId: string; enabled: boolean };
-export function requirePollingSpace(spaceId: string): string {
-  if (!spaceId || spaceId.trim().length === 0 || spaceId !== spaceId.trim()) {
-    throw new Error('Space id must be non-empty and must not include edge whitespace');
-  }
-  return spaceId;
-}
+export { requirePollingSpace };
 export function selectPollingTargets(repos: GitHubWatchedRepo[], enabled: boolean) {
   return repos.filter((repo) => !(enabled && repo.webhookEnabled && repo.webhookSecret));
 }
