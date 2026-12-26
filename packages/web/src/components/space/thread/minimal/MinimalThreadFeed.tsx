@@ -246,7 +246,7 @@ function RosterEntry({ entry, isLatest }: { entry: ActiveRosterEntry; isLatest: 
         data-status={entry.status}
       >
         <span class="shrink-0" aria-hidden="true">
-          <PulseDot color="#f59e0b" />
+          <PulseDot color="var(--live-dot, #f59e0b)" />
         </span>
         <span class={`${bodyClass} italic`}>{statusText}</span>
       </div>
@@ -786,7 +786,7 @@ function CompactBoundaryTurn({
     <div class="w-full rounded-lg border border-yellow-300/50 bg-warning/10 px-3 py-2 text-warning-soft shadow-sm shadow-yellow-950/20 dark:border-yellow-400/30">
       <div class="flex items-center justify-between gap-3">
         <div class="flex items-center gap-2 min-w-0">
-          <span class="h-2 w-2 rounded-full bg-yellow-300 shadow-[0_0_10px_rgba(253,224,71,0.65)]" />
+          <span class="h-2 w-2 rounded-full bg-yellow-300 shadow-[0_0_10px_color-mix(in_srgb,var(--color-yellow-300)_65%,transparent)]" />
           <span class="text-xs font-semibold uppercase tracking-[0.16em] text-warning-soft">
             Compact Boundary
           </span>

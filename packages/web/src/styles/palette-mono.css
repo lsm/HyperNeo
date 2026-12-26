@@ -8,6 +8,7 @@ html[data-palette="mono"] {
   --mono-soft: light-dark(#666666, #989898);
   --mono-rule: light-dark(#bdbdbd, #545454);
   --compact-line: var(--mono-rule);
+  --live-dot: var(--mono-mid);
 }
 
 html[data-palette="mono"],
