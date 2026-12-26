@@ -8,9 +8,9 @@ import type { AgentSession } from '../agent/agent-session.ts';
 export async function resolveMailboxSession(
   sessionId: string,
   sessionManager: Pick<SessionManager, 'getCachedSession' | 'getSessionAsync'> | null,
-  taskAgentManager: { getSubSession(sessionId: string): AgentSession | undefined } | null
+  indexedSession: ((sessionId: string) => AgentSession | undefined) | undefined
 ) {
-  const indexed = taskAgentManager?.getSubSession(sessionId);
+  const indexed = indexedSession?.(sessionId);
   if (indexed && sessionManager?.getCachedSession(sessionId) === indexed) {
     const data = indexed.getSessionData();
     if (data.status === 'ended') return null;

@@ -127,14 +127,16 @@ import type { RPCHandlerDependencies } from '../../../daemon/src/lib/rpc-handler
 import type { ExternalEventService } from '../../../daemon/src/lib/external-events/external-event-service.ts';
 import type { ExternalEventStore } from '../external-events/external-event-store.ts';
 import type { ExternalEventDeliveryState } from '../../../daemon/src/lib/external-events/types.ts';
-import type { SpaceRpcHost } from '../../../daemon/src/lib/rpc-handlers/space-rpc.ts';
+import type {
+  ExtensionCoreCalls,
+  SessionHooks,
+} from '../../../daemon/src/lib/extensions/contract.ts';
 import { createSpaceSessionRunHooks } from '../runtime/session-run-hooks.ts';
 import { createSpaceSessionRemoval } from '../session-resolution/session-removal.ts';
 import type { FamilyOperationContext } from '../../../daemon/src/lib/rpc-handlers/family-operations/context.ts';
 import { collectSpaceFamilyOperations, createSpaceScopeHooks } from './family-operations/space.ts';
 import { setupSpaceMcpHandlers } from './space-mcp-handlers.ts';
 import { archiveAgentSessions } from './space-agent-v2-handlers.ts';
-import type { SessionTarget } from '../../../daemon/src/lib/session-resolution/target.ts';
 import type { SpaceManager } from '../managers/space-manager.ts';
 import type { SpaceLongHorizonAgent } from '@hyperneo/shared';
 import type { OperationRegistry } from '../../../daemon/src/lib/operations/registry.ts';
@@ -1457,7 +1459,7 @@ function completeSpaceSetup(
   return spaceOperationRegistryProvider;
 }
 
-export async function createSpaceRpc(deps: SpaceRpcDependencies, host: SpaceRpcHost) {
+export async function createSpaceRpc(deps: SpaceRpcDependencies, core: ExtensionCoreCalls) {
   setupSpaceExternalEventHandlers(deps);
   setupSpaceMcpHandlers(
     deps.messageHub,
@@ -1470,17 +1472,7 @@ export async function createSpaceRpc(deps: SpaceRpcDependencies, host: SpaceRpcH
   const services = await setupSpaceServices(deps, {
     spaceOperationRegistryProvider: () => registryProvider(),
   });
-  deps.extensions.register({
-    id: 'space',
-    sessions: createSpaceSessionRunHooks(
-      deps.db.getDatabase(),
-      services.spaceTaskRepo,
-      services.nodeExecutionRepo,
-      services.longHorizonAgentRepo,
-      deps.internalEventBus
-    ),
-  });
-  const agents = setupSpaceTaskAgents(deps, services, host);
+  const agents = setupSpaceTaskAgents(deps, services, core);
   const { taskAgentManager, directTaskExecutionRepo, directTaskWorkerResolver } = agents;
   const family = {
     deps,
@@ -1524,7 +1516,26 @@ export async function createSpaceRpc(deps: SpaceRpcDependencies, host: SpaceRpcH
         ? archiveAgentSessions(services.spaceAgentV2Deps, agent.sessionId)
         : Promise.resolve({ ok: true as const }),
   };
-  deps.extensions.register({ id: 'space', sessions: createSpaceScopeHooks(family) });
+  const sessions: SessionHooks = {
+    ...createSpaceSessionRunHooks(
+      deps.db.getDatabase(),
+      services.spaceTaskRepo,
+      services.nodeExecutionRepo,
+      services.longHorizonAgentRepo,
+      deps.internalEventBus
+    ),
+    ...createSpaceScopeHooks(family),
+    ensureSession: (target) => ensureSession(target, agents.sessionResolutionDeps()),
+    resolveClones: services.resolveClones,
+    primaryAgentFor: (sessionId) => {
+      const agent = services.spaceAgentRepo.getBySessionId(sessionId);
+      return agent ? { id: agent.id, displayName: agent.displayName } : null;
+    },
+    indexedSession: (sessionId) => taskAgentManager.getSubSession(sessionId),
+    isHeldByLimit: (sessionId) => taskAgentManager.isSessionHeldByTaskRateLimit(sessionId),
+    cooldownRetryAt: (sessionId) => taskAgentManager.getRestoredRateLimitRetryAt(sessionId),
+    trackedRootPids: () => taskAgentManager.getTrackedAgentRootPidsSplit(),
+  };
   return {
     services: {
       agentMemoryRepo: services.agentMemoryRepo,
@@ -1536,29 +1547,20 @@ export async function createSpaceRpc(deps: SpaceRpcDependencies, host: SpaceRpcH
       spaceAgentInactivityWatchdog: services.spaceAgentInactivityWatchdog,
       cancelInactivityWatchdog: services.cancelInactivityWatchdog,
     },
-    ensureSession: (target: SessionTarget) => ensureSession(target, agents.sessionResolutionDeps()),
-    resolveClones: services.resolveClones,
-    primaryAgentFor: (sessionId: string) => {
-      const agent = services.spaceAgentRepo.getBySessionId(sessionId);
-      return agent ? { id: agent.id, displayName: agent.displayName } : null;
-    },
-    familyOperations: (core: FamilyOperationContext) =>
-      collectSpaceFamilyOperations({ ...core, ...family }),
-    complete: (
-      familyOperations: readonly OperationDefinition[],
-      handleWorkerQuestion: SessionReportHandler,
-      readPrState: (prUrl: string) => ReturnType<CodingPrStateReader>
-    ) => {
+    sessions,
+    operations: (context: FamilyOperationContext) =>
+      collectSpaceFamilyOperations({ ...context, ...family }),
+    connect: (familyOperations: readonly OperationDefinition[]) => {
       registryProvider = completeSpaceSetup(
         deps,
         services,
         agents,
         familyOperations,
-        handleWorkerQuestion,
-        readPrState
+        core.handleWorkerQuestion,
+        core.readPrState
       );
     },
-    stop: async () => {
+    dispose: async () => {
       await services.stopInactivityRunNow();
       await services.spaceRuntimeService.stop();
     },

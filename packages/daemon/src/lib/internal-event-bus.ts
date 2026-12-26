@@ -1,5 +1,4 @@
 import type { GlobalSettings } from '@hyperneo/shared';
-import type { SpaceClientEvents, SpaceEvents } from '../../../space/src/internal-events.ts';
 import type { ExternalEventPublishedPayload } from './external-events/external-event-service.ts';
 
 export interface HandlerFailure {
@@ -294,6 +293,8 @@ interface ClientForwardingEvents {
   'providers.changed': { sessionId: string };
 }
 
+export interface ExtensionEvents {}
+
 export type DaemonInternalEventMap = Record<string, InternalEventBusPayload> &
   AgentControlEvents &
   ClientForwardingEvents &
@@ -301,8 +302,7 @@ export type DaemonInternalEventMap = Record<string, InternalEventBusPayload> &
   ExternalEventEvents &
   SessionEvents &
   ApiConnectionEvents &
-  SpaceEvents &
-  SpaceClientEvents;
+  ExtensionEvents;
 
 export function createDaemonInternalEventBus(): InternalEventBus<DaemonInternalEventMap> {
   return new InternalEventBus<DaemonInternalEventMap>();

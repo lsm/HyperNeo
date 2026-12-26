@@ -1,6 +1,5 @@
 import { getDataDir } from './data-dir.ts';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { access, cp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { NEO_PACK_SKILLS } from '@hyperneo/prompts';
 import { createLogger, generateUUID, isBuiltinSkillConfig } from '@hyperneo/shared';
@@ -21,6 +20,7 @@ import type { Database } from '../storage/database.ts';
 import type { ToolDefaultMutation } from '../storage/repositories/tool-default-transition.ts';
 import { writeToolDefaults } from './tools/write-tool-defaults.ts';
 import { SKILL_VALIDATE } from './job-queue-constants.ts';
+import type { ExtensionSkill } from './extensions/contract.ts';
 import { BUILTIN_MCP_SERVERS, BUILTIN_SKILLS, type BuiltinSkill } from './builtins.ts';
 import {
   defaultBuiltinSkillPluginRoot,
@@ -107,13 +107,6 @@ const SKILL_FETCH_MAX_FILES = 100;
 
 const log = createLogger('hyperneo:daemon:skills-manager');
 
-const BUILTIN_SKILL_ASSET_DIRS: Record<string, string> = {
-  'space-coordination': join(
-    dirname(fileURLToPath(import.meta.url)),
-    '../../../space/src/skills/space-coordination'
-  ),
-};
-
 export function validateCommandName(commandName: string): void {
   if (!commandName || commandName.trim() === '') {
     throw new Error('commandName must not be empty');
@@ -139,7 +132,8 @@ export class SkillsManager {
     private repo: SkillRepository,
     private appMcpServerRepo: AppMcpServerRepository,
     private defaults: Pick<Database, 'gateway'>,
-    jobQueue?: JobQueueRepository
+    jobQueue?: JobQueueRepository,
+    private extensionSkills: readonly ExtensionSkill[] = []
   ) {
     if (jobQueue) this.jobQueue = jobQueue;
   }
@@ -389,7 +383,7 @@ export class SkillsManager {
   }
 
   async initializeBuiltins(): Promise<void> {
-    for (const def of BUILTIN_SKILLS) {
+    for (const def of [...BUILTIN_SKILLS, ...this.extensionSkills]) {
       await this.upsertBuiltinSkill(def);
     }
   }
@@ -533,7 +527,7 @@ export class SkillsManager {
       }
       return;
     }
-    const sourceDir = BUILTIN_SKILL_ASSET_DIRS[commandName];
+    const sourceDir = this.extensionSkills.find((s) => s.commandName === commandName)?.assets;
     if (!sourceDir) return;
 
     const destDir = join(skillsRoot, commandName);

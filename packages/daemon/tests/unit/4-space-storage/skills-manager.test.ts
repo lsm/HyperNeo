@@ -15,6 +15,8 @@ import { createSpaceTables } from '../helpers/space-test-db.ts';
 import { DbGateway } from '../../../src/storage/db-gateway/db-gateway.ts';
 import { noOpReactiveDb } from '../../helpers/reactive-database';
 import type { AppSkill } from '@hyperneo/shared';
+import type { ExtensionSkill } from '../../../src/lib/extensions/contract';
+import { SPACE_SKILLS } from '../../../../space/src/skills/index';
 
 function makeDb(): BunDatabase {
   const db = new BunDatabase(':memory:');
@@ -31,10 +33,19 @@ function makeMcpRepo(db: BunDatabase): AppMcpServerRepository {
   return new AppMcpServerRepository(db, noOpReactiveDb);
 }
 
-function makeManager(db: BunDatabase): { mgr: SkillsManager; mcpRepo: AppMcpServerRepository } {
+function makeManager(
+  db: BunDatabase,
+  extensionSkills: readonly ExtensionSkill[] = SPACE_SKILLS
+): { mgr: SkillsManager; mcpRepo: AppMcpServerRepository } {
   const mcpRepo = makeMcpRepo(db);
   const skillRepo = makeRepo(db);
-  const mgr = new SkillsManager(skillRepo, mcpRepo, { gateway: new DbGateway(':memory:', db) });
+  const mgr = new SkillsManager(
+    skillRepo,
+    mcpRepo,
+    { gateway: new DbGateway(':memory:', db) },
+    undefined,
+    extensionSkills
+  );
   return { mgr, mcpRepo };
 }
 
@@ -917,6 +928,15 @@ describe('SkillsManager', () => {
     expect(names).toContain('space-coordination');
     const packs = builtIns.filter((s) => s.name.endsWith('-pack'));
     expect(packs.map((s) => [s.name, s.enabled])).toEqual([['coding-pack', false]]);
+  });
+
+  test('initializeBuiltins leaves the coordination skill out without its extension', async () => {
+    const { mgr: bare } = makeManager(db, []);
+    await bare.initializeBuiltins();
+
+    const names = bare.listSkills().map((s) => s.name);
+    expect(names).toContain('playwright');
+    expect(names).not.toContain('space-coordination');
   });
 
   test('ensureBuiltinPluginWrappers leaves a user-installed skill with a pack name alone', async () => {

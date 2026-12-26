@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import type { MessageHub } from '@hyperneo/shared';
 import type { Database } from '../../../../src/storage/sqlite-compat.ts';
 import type { WorkAdapter } from '../../../../src/lib/drivers/types.ts';
 import type { OperationDefinition } from '../../../../src/lib/operations/registry.ts';
@@ -9,18 +8,17 @@ import {
 } from '../../../../src/lib/extensions/contract.ts';
 
 const db = { name: 'db' } as unknown as Database;
-const hub = { name: 'hub' } as unknown as MessageHub;
+const context = {} as never;
 
 describe('DaemonExtensions', () => {
   it('runs each slot of a registered extension in registration order', async () => {
     const calls: string[] = [];
-    const extensions = new DaemonExtensions(db, hub);
+    const extensions = new DaemonExtensions(db);
     const operation = { name: 'a.read' } as unknown as OperationDefinition;
     const adapter = { id: 'b-adapter' } as unknown as WorkAdapter;
     extensions.register({
       id: 'a',
       schema: (database) => calls.push(`schema a ${database === db}`),
-      rpc: (messageHub) => calls.push(`rpc a ${messageHub === hub}`),
       operations: () => [operation],
       start: () => void calls.push('start a'),
       stop: () => void calls.push('stop a'),
@@ -34,15 +32,8 @@ describe('DaemonExtensions', () => {
     });
     await extensions.start();
     await extensions.stop();
-    expect(calls).toEqual([
-      'schema a true',
-      'rpc a true',
-      'start a',
-      'start b',
-      'stop b',
-      'stop a',
-    ]);
-    expect(extensions.operations()).toEqual([operation]);
+    expect(calls).toEqual(['schema a true', 'start a', 'start b', 'stop b', 'stop a']);
+    expect(extensions.operations(context)).toEqual([operation]);
     expect(extensions.adapters({ searchChats: async () => [] })).toEqual([adapter]);
     expect(extensions.manifest()).toEqual({
       extensions: [
@@ -57,7 +48,7 @@ describe('DaemonExtensions.stop', () => {
   it('stops every extension and reports the ones that failed', async () => {
     const stopped: string[] = [];
     const failure = new Error('stop failed');
-    const extensions = new DaemonExtensions(db, hub);
+    const extensions = new DaemonExtensions(db);
     extensions.register({ id: 'a', stop: () => void stopped.push('a') });
     extensions.register({
       id: 'b',
@@ -74,7 +65,7 @@ describe('DaemonExtensions.stop', () => {
 describe('DaemonExtensions.stop timing', () => {
   it('runs the last extension stop hook up to its first await before stop returns', async () => {
     let flagged = false;
-    const extensions = new DaemonExtensions(db, hub);
+    const extensions = new DaemonExtensions(db);
     extensions.register({ id: 'core' });
     extensions.register({
       id: 'space',
@@ -91,25 +82,101 @@ describe('DaemonExtensions.stop timing', () => {
 
 describe('DaemonExtensions.sessions', () => {
   it('has no hooks without an extension', () => {
-    expect(new DaemonExtensions(db, hub).sessions).toEqual({});
+    expect(new DaemonExtensions(db).sessions).toEqual({});
   });
 
-  it('serves hooks registered early and lists that extension once, in its last place', () => {
-    const extensions = new DaemonExtensions(db, hub);
+  it('fills the object sessions already hold once each extension is set up', async () => {
+    const extensions = new DaemonExtensions(db);
     const held = extensions.sessions;
+    const deps = { name: 'deps' } as never;
+    const core = { name: 'core' } as never;
+    const seen: unknown[] = [];
     const policy = () => ({ role: 'r', owner: 'o', isWorkflowWorker: false });
     const sessionSpaceId = () => 'space-1';
-    extensions.register({ id: 'space', sessions: { policy } });
-    extensions.register({ id: 'neo' });
-    extensions.register({ id: 'space', sessions: { sessionSpaceId } });
-    extensions.register({ id: 'space', webRoutes: [{ path: '/s', label: 'S' }] });
-    expect(held).toEqual({ policy, sessionSpaceId });
-    expect(extensions.manifest()).toEqual({
-      extensions: [
-        { id: 'neo', webRoutes: [] },
-        { id: 'space', webRoutes: [{ path: '/s', label: 'S' }] },
-      ],
+    extensions.register({ id: 'bare' });
+    extensions.register({
+      id: 'a',
+      setup: async (...args) => {
+        seen.push(args);
+        return { policy };
+      },
     });
+    extensions.register({ id: 'b', setup: async () => ({ sessionSpaceId }) });
+    expect(held).toEqual({});
+    await extensions.setup(deps, core);
+    expect(held).toEqual({ policy, sessionSpaceId });
+    expect(seen).toEqual([[deps, core]]);
+  });
+});
+
+describe('DaemonExtensions contributions', () => {
+  it('has nothing to add without an extension', async () => {
+    const extensions = new DaemonExtensions(db);
+    expect(extensions.liveQueries().size).toBe(0);
+    expect(extensions.clientEvents()).toEqual([]);
+    expect(extensions.skills()).toEqual([]);
+    expect(extensions.externalEvents).toBeUndefined();
+    expect(extensions.captureMailboxAdmission({} as never)).toBeUndefined();
+    expect(extensions.services()).toEqual({});
+    await extensions.ready();
+    await extensions.flushLogs();
+  });
+
+  it('collects what each extension adds', () => {
+    const extensions = new DaemonExtensions(db);
+    const query = { sql: 'SELECT 1' } as never;
+    const event = { event: 'a.made' } as never;
+    const skill = { name: 'a-skill' } as never;
+    const externalEvents = { store: {} } as never;
+    const admission = () => 'admit' as const;
+    extensions.register({ id: 'bare', captureMailboxAdmission: () => undefined });
+    extensions.register({
+      id: 'a',
+      liveQueries: new Map([['a.query', query]]),
+      clientEvents: [event],
+      skills: [skill],
+      externalEvents,
+      captureMailboxAdmission: () => admission,
+      services: () => ({ spaceManager: 'manager' }) as never,
+    });
+    expect([...extensions.liveQueries()]).toEqual([['a.query', query]]);
+    expect(extensions.clientEvents()).toEqual([event]);
+    expect(extensions.skills()).toEqual([skill]);
+    expect(extensions.externalEvents).toBe(externalEvents);
+    expect(extensions.captureMailboxAdmission({} as never)).toBe(admission);
+    expect(extensions.services()).toEqual({ spaceManager: 'manager' });
+  });
+
+  it('forwards logs, finished operations and the later shutdown steps', async () => {
+    const calls: unknown[] = [];
+    const extensions = new DaemonExtensions(db);
+    extensions.register({ id: 'bare' });
+    extensions.register({
+      id: 'a',
+      logs: {
+        capture: (event) => calls.push(['log', event]),
+        flush: async () => void calls.push('flush'),
+      },
+      connect: (operations) => calls.push(['connect', operations]),
+      ready: async () => calls.push('ready'),
+      stopSessions: () => void calls.push('stopSessions'),
+      dispose: () => void calls.push('dispose'),
+    });
+    const event = { level: 'warn' } as never;
+    extensions.captureLog(event);
+    await extensions.flushLogs();
+    extensions.connect([]);
+    await extensions.ready();
+    await extensions.stopSessions();
+    await extensions.dispose();
+    expect(calls).toEqual([
+      ['log', event],
+      'flush',
+      ['connect', []],
+      'ready',
+      'stopSessions',
+      'dispose',
+    ]);
   });
 });
 
@@ -117,7 +184,7 @@ describe('DaemonExtensions.adapters', () => {
   it('builds each extension adapter once with the host search and reuses it', () => {
     const searchChats = async () => [];
     const hosts: unknown[] = [];
-    const extensions = new DaemonExtensions(db, hub);
+    const extensions = new DaemonExtensions(db);
     extensions.register({
       id: 'space',
       adapters: (host) => {
@@ -135,7 +202,7 @@ describe('DaemonExtensions.adapters', () => {
 
 describe('createDaemonExtensionsOperation', () => {
   it('lists only the extensions loaded in this daemon', async () => {
-    const extensions = new DaemonExtensions(db, hub);
+    const extensions = new DaemonExtensions(db);
     extensions.register({ id: 'space' });
     const operation = createDaemonExtensionsOperation(extensions);
     expect(operation.name).toBe('daemon.extensions');

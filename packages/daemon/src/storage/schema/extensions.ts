@@ -1,5 +1,5 @@
-import { readConfigFamily } from '../../lib/config-file.ts';
 import type { PromptProvenanceInit } from '../../lib/agent/agent-session.ts';
+import type { DbOp } from '../db-gateway/db-op.ts';
 import type { Database as BunDatabase } from '../sqlite-compat.ts';
 
 export interface ExtensionGitHubTables {
@@ -23,6 +23,7 @@ export interface SchemaExtension {
   sessionSkillVetoes?(db: BunDatabase, provenance: PromptProvenanceInit): string[];
   workspaceSources?(db: BunDatabase): { path: string; label: string }[];
   githubTables?: ExtensionGitHubTables;
+  operations?: ReadonlyMap<string, DbOp<never, unknown>>;
 }
 
 const schemaExtensions = new Map<string, SchemaExtension>();
@@ -78,8 +79,12 @@ export function extensionGitHubTables(): ExtensionGitHubTables[] {
   return [...schemaExtensions.values()].flatMap((extension) => extension.githubTables ?? []);
 }
 
-export function isSpaceEnabled(): boolean {
-  return readConfigFamily('flags').space;
+export function extensionDbOperation(name: string): DbOp<never, unknown> | undefined {
+  for (const { operations } of schemaExtensions.values()) {
+    const op = operations?.get(name);
+    if (op) return op;
+  }
+  return undefined;
 }
 
 export function schemaTableExists(db: BunDatabase, table: string): boolean {

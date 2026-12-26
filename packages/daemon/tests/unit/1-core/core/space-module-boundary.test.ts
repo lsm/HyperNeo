@@ -14,7 +14,7 @@ describe('daemon bundle without Space', () => {
         { stdio: 'pipe' }
       );
       const bundle = readFileSync(join(dir, 'app.js'), 'utf8');
-      expect(bundle).toContain('loadSpaceDaemonModule');
+      expect(bundle).toContain('loadExtensionModules');
       for (const name of ['createSpaceRpc', 'class TaskAgentManager', 'class SpaceRuntimeService'])
         expect(bundle).not.toContain(name);
     } finally {

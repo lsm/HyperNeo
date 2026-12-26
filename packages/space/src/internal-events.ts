@@ -251,3 +251,7 @@ export interface SpaceClientEvents {
   };
   'spaceWorkflow.deleted': { sessionId: string; spaceId: string; workflowId: string };
 }
+
+declare module '../../daemon/src/lib/internal-event-bus.ts' {
+  interface ExtensionEvents extends SpaceEvents, SpaceClientEvents {}
+}

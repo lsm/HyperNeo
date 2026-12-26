@@ -30,7 +30,10 @@ import { TaskScheduleRepository } from './storage/task-schedule-repository.ts';
 import { SpaceRepository } from './storage/space-repository.ts';
 import { SpaceTaskRepository } from './storage/space-task-repository.ts';
 import { SpaceGoalRepository } from './storage/space-goal-repository.ts';
-import type { DaemonExtension } from '../../daemon/src/lib/extensions/contract.ts';
+import type {
+  DaemonExtension,
+  DaemonExtensionHost,
+} from '../../daemon/src/lib/extensions/contract.ts';
 import { createSpaceAdapter, spaceTaskControl } from './drivers/space-adapter.ts';
 import type { SessionManager } from '../../daemon/src/lib/session/session-manager.ts';
 import type { TaskAgentManager } from './runtime/task-agent-manager.ts';
@@ -40,10 +43,30 @@ import type { SpaceAgentInactivityWatchdogService } from './agents/inactivity-wa
 import type { SpaceGoalService } from './goals/service.ts';
 import type { GoalAutomationService } from './goals/automation-service.ts';
 import type { GitHubEventExtension } from '../../daemon/src/lib/external-events/github/github-event-extension.ts';
-import type { ExternalEventExtensionContext } from '../../daemon/src/lib/external-events/types.ts';
+import type { ExternalEventService } from '../../daemon/src/lib/external-events/external-event-service.ts';
+import type { ExternalEventStore } from './external-events/external-event-store.ts';
 import { setupSpaceGitHubHandlers } from './rpc/space-github-handlers.ts';
+import { createSpaceRpc } from './rpc/space-setup.ts';
+import { createSpaceClientEvents } from './client-events.ts';
+import { createSpaceExternalEvents } from './external-event-wiring.ts';
+import { createSpaceLogEvidence } from './evolution/daemon-log-evidence.ts';
+import { SPACE_LIVE_QUERIES } from './live-query/registry.ts';
+import { SPACE_SKILLS } from './skills/index.ts';
+import { createSpaceDefaultOperations } from './tasks/catalog-operations.ts';
+import { captureDirectMailboxAdmission } from './tasks/direct-mailbox-admission.ts';
 
-interface SpaceDaemonExtensionDeps {
+declare module '../../daemon/src/lib/extensions/contract.ts' {
+  interface ExtensionServices {
+    externalEventStore?: ExternalEventStore;
+    externalEventService?: ExternalEventService;
+    spaceManager?: SpaceManager;
+    spaceRuntimeService?: SpaceRuntimeService;
+    taskAgentManager?: TaskAgentManager;
+    spaceWorktreeManager?: SpaceWorktreeManager;
+  }
+}
+
+interface SpaceLifecycleDeps {
   db: Database;
   reactiveDb: ReactiveDatabase;
   jobQueue: JobQueueRepository;
@@ -53,7 +76,6 @@ interface SpaceDaemonExtensionDeps {
   spaceWorktreeManager: SpaceWorktreeManager;
   spaceAgentInactivityWatchdog: SpaceAgentInactivityWatchdogService;
   spaceRuntimeService: SpaceRuntimeService;
-  spaceRuntimeReadyPromise: Promise<unknown>;
   spaceGoalService: SpaceGoalService;
   goalAutomationService: GoalAutomationService;
   cancelInactivityWatchdog: () => void;
@@ -62,11 +84,9 @@ interface SpaceDaemonExtensionDeps {
   sessionManager: Pick<SessionManager, 'getOperationRegistry'>;
   taskAgentManager: TaskAgentManager;
   agentMemoryRepo: AgentMemoryRepository;
-  githubEventExtension: GitHubEventExtension;
-  externalEventExtensionContext: ExternalEventExtensionContext;
 }
 
-export function createSpaceDaemonExtension({
+function createSpaceLifecycle({
   db,
   reactiveDb,
   jobQueue,
@@ -76,7 +96,6 @@ export function createSpaceDaemonExtension({
   spaceWorktreeManager,
   spaceAgentInactivityWatchdog,
   spaceRuntimeService,
-  spaceRuntimeReadyPromise,
   spaceGoalService,
   goalAutomationService,
   cancelInactivityWatchdog,
@@ -85,9 +104,7 @@ export function createSpaceDaemonExtension({
   sessionManager,
   taskAgentManager,
   agentMemoryRepo,
-  githubEventExtension,
-  externalEventExtensionContext,
-}: SpaceDaemonExtensionDeps): DaemonExtension {
+}: SpaceLifecycleDeps): Required<Pick<DaemonExtension, 'start' | 'stop' | 'adapters'>> {
   let reaperTimer: ReturnType<typeof setInterval> | null = null;
   let inactivityWatchdogTimer: ReturnType<typeof setInterval> | null = null;
   let inactivityScan: Promise<void> | null = null;
@@ -261,7 +278,7 @@ export function createSpaceDaemonExtension({
         return run;
       };
       let inactivitySpaceRuntimeReady = false;
-      void spaceRuntimeReadyPromise.then(() => {
+      void spaceRuntimeService.ready().then(() => {
         inactivitySpaceRuntimeReady = true;
         if (!inactivityShutdownStarted) {
           void scanInactivityWatchdog();
@@ -292,9 +309,6 @@ export function createSpaceDaemonExtension({
     }
   };
   return {
-    id: 'space',
-    rpc: (hub) =>
-      setupSpaceGitHubHandlers(hub, githubEventExtension, externalEventExtensionContext),
     start,
     stop,
     adapters: ({ searchChats }) => [
@@ -310,5 +324,67 @@ export function createSpaceDaemonExtension({
         }),
       }),
     ],
+  };
+}
+
+export function createSpaceDaemonExtension(host: DaemonExtensionHost): DaemonExtension {
+  const sqlite = host.db.getDatabase();
+  const spaceManager = new SpaceManager(sqlite, host.reactiveDb);
+  const externalEvents = createSpaceExternalEvents(sqlite, host.reactiveDb, host.internalEventBus);
+  let rpc: Awaited<ReturnType<typeof createSpaceRpc>> | undefined;
+  let lifecycle: ReturnType<typeof createSpaceLifecycle> | undefined;
+  return {
+    id: 'space',
+    defaultOperations: createSpaceDefaultOperations,
+    liveQueries: SPACE_LIVE_QUERIES,
+    clientEvents: createSpaceClientEvents(sqlite),
+    skills: SPACE_SKILLS,
+    logs: createSpaceLogEvidence(host.db),
+    externalEvents,
+    captureMailboxAdmission: (entry) => captureDirectMailboxAdmission(sqlite, entry),
+    setup: async (deps, core) => {
+      rpc = await createSpaceRpc(
+        {
+          ...deps,
+          spaceManager,
+          externalEventStore: externalEvents.store,
+          externalEventService: externalEvents.service,
+        },
+        core
+      );
+      setupSpaceGitHubHandlers(
+        deps.messageHub,
+        deps.externalEventExtensionManager.getExtension('github') as GitHubEventExtension,
+        deps.externalEventExtensionContext
+      );
+      lifecycle = createSpaceLifecycle({
+        ...host,
+        ...rpc.services,
+        jobQueue: deps.jobQueue,
+        jobProcessor: deps.jobProcessor,
+        sessionManager: deps.sessionManager,
+        spaceManager,
+      });
+      return rpc.sessions;
+    },
+    operations: (context) => rpc?.operations(context) ?? [],
+    connect: (operations) => rpc?.connect(operations),
+    services: () => ({
+      externalEventStore: externalEvents.store,
+      externalEventService: externalEvents.service,
+      spaceManager,
+      spaceRuntimeService: rpc?.services.spaceRuntimeService,
+      taskAgentManager: rpc?.services.taskAgentManager,
+      spaceWorktreeManager: rpc?.services.spaceWorktreeManager,
+    }),
+    ready: async () => {
+      await rpc?.services.spaceRuntimeService.ready();
+      host.logInfo('[Daemon] Space runtime startup provisioning complete');
+    },
+    start: () => lifecycle?.start(),
+    stop: () => lifecycle?.stop(),
+    stopSessions: () => rpc?.services.taskAgentManager.cleanupAll(),
+    dispose: () => rpc?.dispose(),
+    adapters: (adapterHost) => lifecycle?.adapters(adapterHost) ?? [],
   };
 }
