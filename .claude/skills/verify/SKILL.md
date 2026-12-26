@@ -25,6 +25,8 @@ into its isolated child environment and CLI subprocesses.
 Use Node 24 for focused Vitest contracts, matching CI. Keep the pinned Bun on
 PATH for daemon proof subprocesses.
 
+For message search maintenance, check [backup completeness](journeys/search-maintenance-backup.md).
+
 For the shared search and usage refresh, follow [transcript refresh](journeys/transcript-refresh.md).
 
 For the usage table on model ranking, check [the usage table result](journeys/usage-table-rank.md).
