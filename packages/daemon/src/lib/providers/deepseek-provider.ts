@@ -14,6 +14,7 @@ import type { RemoteModel } from './shared/model-list.js';
 import { mergeDiscoveredModels } from './shared/discovery-cache.js';
 import { deepseekBalances } from './deepseek-balance.ts';
 import { anthropicSdkConfig, singleModelEnv } from './shared/sdk-config.js';
+import { staticModels } from './static-models.ts';
 
 export class DeepSeekProvider extends CuratedModelsProvider implements Provider {
   readonly id = 'deepseek';
@@ -34,34 +35,31 @@ export class DeepSeekProvider extends CuratedModelsProvider implements Provider 
   static readonly BALANCE_URL = 'https://api.deepseek.com/user/balance';
   static readonly DEFAULT_MODEL = 'deepseek-v4-pro';
 
-  static readonly MODELS: ModelInfo[] = [
+  static readonly MODELS: ModelInfo[] = staticModels(
     {
-      id: 'deepseek-v4-pro',
-      name: 'DeepSeek V4 Pro',
-      alias: 'deepseek-pro',
       family: 'deepseek',
       provider: 'deepseek',
       contextWindow: 1_000_000,
       preferContextWindowMetadata: true,
-      description: 'DeepSeek V4 Pro · Flagship reasoning model',
-      releaseDate: '2026-04-24',
-      available: true,
-      thinkingModes: 'granular',
     },
-    {
-      id: 'deepseek-v4-flash',
-      name: 'DeepSeek V4 Flash',
-      alias: 'deepseek-flash',
-      family: 'deepseek',
-      provider: 'deepseek',
-      contextWindow: 1_000_000,
-      preferContextWindowMetadata: true,
-      description: 'DeepSeek V4 Flash · Fast, cost-efficient reasoning model',
-      releaseDate: '2026-04-24',
-      available: true,
-      thinkingModes: 'granular',
-    },
-  ];
+    [
+      {
+        id: 'deepseek-v4-pro',
+        name: 'DeepSeek V4 Pro',
+        alias: 'deepseek-pro',
+        description: 'DeepSeek V4 Pro · Flagship reasoning model',
+        releaseDate: '2026-04-24',
+      },
+      {
+        id: 'deepseek-v4-flash',
+        name: 'DeepSeek V4 Flash',
+        alias: 'deepseek-flash',
+        description: 'DeepSeek V4 Flash · Fast, cost-efficient reasoning model',
+        releaseDate: '2026-04-24',
+      },
+    ],
+    { thinkingModes: 'granular' }
+  );
 
   private static readonly DISCOVERED_MODEL_CONTEXT_WINDOW = 128_000;
 
@@ -81,13 +79,10 @@ export class DeepSeekProvider extends CuratedModelsProvider implements Provider 
   async getModels(): Promise<ModelInfo[]> {
     const apiKey = this.getApiKey();
     if (!apiKey) return this.mergeCuratedModels(DeepSeekProvider.MODELS);
-    let models: ModelInfo[];
-    try {
-      const discovered = await this.listRemoteModels({ discoveryOnly: true });
-      models = discovered.length ? discovered : this.mergeCuratedModels(DeepSeekProvider.MODELS);
-    } catch {
-      models = this.mergeCuratedModels(DeepSeekProvider.MODELS);
-    }
+    const discovered = await this.listRemoteModels({ discoveryOnly: true }).catch(() => []);
+    const models = discovered.length
+      ? discovered
+      : this.mergeCuratedModels(DeepSeekProvider.MODELS);
     await this.verifyCredentials({
       baseUrl: DeepSeekProvider.BASE_URL,
       apiKey,
@@ -117,7 +112,7 @@ export class DeepSeekProvider extends CuratedModelsProvider implements Provider 
           }
         }
         const remoteIds = new Set(models.map((model) => model.id.toLowerCase()));
-        const discovered = mergeDiscoveredModels(
+        return mergeDiscoveredModels(
           [],
           models
             .filter((model) => this.ownsModel(model.id))
@@ -134,7 +129,6 @@ export class DeepSeekProvider extends CuratedModelsProvider implements Provider 
               })
             )
         );
-        return discovered;
       },
       finishFresh: (discovered) =>
         options.discoveryOnly || discovered.length
@@ -193,8 +187,7 @@ export class DeepSeekProvider extends CuratedModelsProvider implements Provider 
   }
 
   buildSdkConfig(modelId: string, sessionConfig?: ProviderSessionConfig): ProviderSdkConfig {
-    const apiKey = sessionConfig?.apiKey || this.getApiKey();
-    if (!apiKey) throw new Error('DeepSeek API key not configured');
+    const apiKey = this.requireApiKey(undefined, sessionConfig?.apiKey);
 
     const routingModelId =
       DeepSeekProvider.resolveModelId(modelId) ?? DeepSeekProvider.DEFAULT_MODEL;

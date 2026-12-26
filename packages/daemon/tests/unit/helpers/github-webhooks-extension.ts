@@ -14,7 +14,7 @@ export class GitHubEventExtension extends DaemonGitHubEventExtension {
     let webhooks: GitHubWebhooks | undefined;
     super(db, token, {
       ...options,
-      delivery: (host) => (webhooks = new GitHubWebhooks(host, options.autoReconcileWebhooks)),
+      delivery: (host) => (webhooks = new GitHubWebhooks(host, db, options.autoReconcileWebhooks)),
     });
     this.webhooks = webhooks!;
   }

@@ -399,4 +399,29 @@ describe('OpenRouterProvider', () => {
     await expect(discovery).rejects.toThrow('credentials changed during model discovery');
     expect((provider as unknown as Record<string, unknown>)['modelCache']).toBeNull();
   });
+
+  it.each([200, 502])(
+    'fails a model load that crosses a credential change (HTTP %i)',
+    async (status) => {
+      process.env.OPENROUTER_API_KEY = 'sk-or-test';
+      let release: () => void = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const fetchMock = mock(async () => {
+        await held;
+        return new Response(JSON.stringify({ data: [] }), { status });
+      }) as unknown as typeof fetch;
+      const provider = new OpenRouterProvider(process.env, fetchMock);
+
+      const load = provider.getModels();
+      provider.setCredentials({ type: 'api_key', apiKey: 'sk-or-replacement' });
+      release();
+
+      await expect(load).rejects.toThrow(
+        status === 200 ? 'credentials changed during model discovery' : 'returned HTTP 502'
+      );
+      expect((provider as unknown as Record<string, unknown>)['modelCache']).toBeNull();
+    }
+  );
 });

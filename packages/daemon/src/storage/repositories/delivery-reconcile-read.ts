@@ -1,10 +1,14 @@
 import { defineDbOp } from '../db-gateway/db-op.ts';
 import { JobQueueRepository } from './job-queue-repository.ts';
-import { SDKMessageRepository, type SendStatus } from './sdk-message-repository.ts';
+import {
+  SDKMessageRepository,
+  type SendStatus,
+  type UserMessageId,
+} from './sdk-message-repository.ts';
 
 export type DeliveryReconcileRows = {
   active: string[];
-  messages: Array<{ dbId: string; uuid: string | undefined; timestamp: number }>;
+  messages: UserMessageId[];
 };
 
 export const readDeliveryReconcile = defineDbOp<

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   KNOWN_SOURCES,
+  registerEventSources,
   validateGlobPattern,
   validateLiteralTopic,
   validateSource,
@@ -142,7 +143,9 @@ describe('validateSource', () => {
 });
 
 describe('KNOWN_SOURCES', () => {
-  test('contains github', () => {
-    expect(KNOWN_SOURCES.has('github')).toBe(true);
+  test('contains only github until an extension registers its own', () => {
+    expect([...KNOWN_SOURCES]).toEqual(['github']);
+    registerEventSources(['test-source']);
+    expect([...KNOWN_SOURCES]).toEqual(['github', 'test-source']);
   });
 });

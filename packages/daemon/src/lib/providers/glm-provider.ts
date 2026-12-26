@@ -13,6 +13,7 @@ import { ApiKeyProvider } from './shared/api-key-provider.ts';
 import { mergeDiscoveredModels } from './shared/discovery-cache.js';
 import { glmUsageWindows } from './glm-usage.ts';
 import { anthropicSdkConfig, singleModelEnv } from './shared/sdk-config.js';
+import { staticModels } from './static-models.ts';
 
 export class GlmProvider extends ApiKeyProvider implements Provider {
   readonly id = 'glm';
@@ -33,117 +34,80 @@ export class GlmProvider extends ApiKeyProvider implements Provider {
   static readonly MODEL_LIST_URL = 'https://open.bigmodel.cn/api/paas/v4/models';
   static readonly USAGE_URL = 'https://open.bigmodel.cn/api/monitor/usage/quota/limit';
 
-  static readonly MODELS: ModelInfo[] = [
-    {
-      id: 'glm-5',
-      name: 'GLM-5',
-      alias: 'glm',
-      family: 'glm',
-      provider: 'glm',
-      contextWindow: 200000,
-      preferContextWindowMetadata: true,
-      description: "GLM-5 · Zhipu AI's Next-Generation Frontier Model",
-      releaseDate: '2026-02-11',
-      available: true,
-    },
-    {
-      id: 'glm-5.1',
-      name: 'GLM-5.1',
-      alias: 'glm-5.1',
-      family: 'glm',
-      provider: 'glm',
-      contextWindow: 200000,
-      preferContextWindowMetadata: true,
-      description: 'GLM-5.1 · Enhanced reasoning and instruction following',
-      releaseDate: '2026-04-08',
-      available: true,
-    },
-    {
-      id: 'glm-5.2[1m]',
-      name: 'GLM-5.2',
-      alias: 'glm-5.2',
-      family: 'glm',
-      provider: 'glm',
-      contextWindow: 1_000_000,
-      preferContextWindowMetadata: true,
-      description: 'GLM-5.2 · 1M context window, recommended thinking mode "max"',
-      releaseDate: '2026-06-10',
-      available: true,
-    },
-    {
-      id: 'glm-5.3[1m]',
-      name: 'GLM-5.3',
-      alias: 'glm-5.3',
-      family: 'glm',
-      provider: 'glm',
-      contextWindow: 1_000_000,
-      preferContextWindowMetadata: true,
-      description: 'GLM-5.3 · 1M context window, post-trained for long-horizon coding',
-      releaseDate: '2026-08-14',
-      available: true,
-    },
-    {
-      id: 'glm-5.4[1m]',
-      name: 'GLM-5.4',
-      alias: 'glm-5.4',
-      family: 'glm',
-      provider: 'glm',
-      contextWindow: 1_000_000,
-      preferContextWindowMetadata: true,
-      description: 'GLM-5.4 · 1M context window, image input and function calling',
-      releaseDate: '2026-11-23',
-      available: true,
-    },
-    {
-      id: 'glm-5.3-flash[1m]',
-      name: 'GLM-5.3-Flash',
-      alias: 'glm-5.3-flash',
-      family: 'glm',
-      provider: 'glm',
-      contextWindow: 1_000_000,
-      preferContextWindowMetadata: true,
-      description:
-        'GLM-5.3-Flash · 1M context window, natively multimodal MoE (320B-A18B), formerly Ox Alpha',
-      releaseDate: '2026-08-26',
-      available: true,
-    },
-    {
-      id: 'glm-5-turbo',
-      name: 'GLM-5-Turbo',
-      alias: 'glm-5-turbo',
-      family: 'glm',
-      provider: 'glm',
-      contextWindow: 200000,
-      preferContextWindowMetadata: true,
-      description: 'GLM-5-Turbo · Optimized for long-chain agent tasks and tool calling',
-      releaseDate: '2026-03-15',
-      available: true,
-    },
-    {
-      id: 'glm-5v-turbo',
-      name: 'GLM-5V-Turbo',
-      alias: 'glm-5v-turbo',
-      family: 'glm',
-      provider: 'glm',
-      contextWindow: 200000,
-      preferContextWindowMetadata: true,
-      description: 'GLM-5V-Turbo · Vision-capable turbo model optimized for multimodal agent tasks',
-      releaseDate: '2026-05-01',
-      available: true,
-    },
-    {
-      id: 'glm-4.7',
-      name: 'GLM-4.7',
-      alias: 'glm-4.7',
-      family: 'glm',
-      provider: 'glm',
-      contextWindow: 200000,
-      preferContextWindowMetadata: true,
-      description: 'GLM-4.7 · Zhipu AI high-performance model',
-      releaseDate: '2025-12-01',
-      available: true,
-    },
-  ];
+  static readonly MODELS: ModelInfo[] = staticModels(
+    { family: 'glm', provider: 'glm', contextWindow: 200000, preferContextWindowMetadata: true },
+    [
+      {
+        id: 'glm-5',
+        name: 'GLM-5',
+        alias: 'glm',
+        description: "GLM-5 · Zhipu AI's Next-Generation Frontier Model",
+        releaseDate: '2026-02-11',
+      },
+      {
+        id: 'glm-5.1',
+        name: 'GLM-5.1',
+        alias: 'glm-5.1',
+        description: 'GLM-5.1 · Enhanced reasoning and instruction following',
+        releaseDate: '2026-04-08',
+      },
+      {
+        id: 'glm-5.2[1m]',
+        name: 'GLM-5.2',
+        alias: 'glm-5.2',
+        contextWindow: 1_000_000,
+        description: 'GLM-5.2 · 1M context window, recommended thinking mode "max"',
+        releaseDate: '2026-06-10',
+      },
+      {
+        id: 'glm-5.3[1m]',
+        name: 'GLM-5.3',
+        alias: 'glm-5.3',
+        contextWindow: 1_000_000,
+        description: 'GLM-5.3 · 1M context window, post-trained for long-horizon coding',
+        releaseDate: '2026-08-14',
+      },
+      {
+        id: 'glm-5.4[1m]',
+        name: 'GLM-5.4',
+        alias: 'glm-5.4',
+        contextWindow: 1_000_000,
+        description: 'GLM-5.4 · 1M context window, image input and function calling',
+        releaseDate: '2026-11-23',
+      },
+      {
+        id: 'glm-5.3-flash[1m]',
+        name: 'GLM-5.3-Flash',
+        alias: 'glm-5.3-flash',
+        contextWindow: 1_000_000,
+        description:
+          'GLM-5.3-Flash · 1M context window, natively multimodal MoE (320B-A18B), formerly Ox Alpha',
+        releaseDate: '2026-08-26',
+      },
+      {
+        id: 'glm-5-turbo',
+        name: 'GLM-5-Turbo',
+        alias: 'glm-5-turbo',
+        description: 'GLM-5-Turbo · Optimized for long-chain agent tasks and tool calling',
+        releaseDate: '2026-03-15',
+      },
+      {
+        id: 'glm-5v-turbo',
+        name: 'GLM-5V-Turbo',
+        alias: 'glm-5v-turbo',
+        description:
+          'GLM-5V-Turbo · Vision-capable turbo model optimized for multimodal agent tasks',
+        releaseDate: '2026-05-01',
+      },
+      {
+        id: 'glm-4.7',
+        name: 'GLM-4.7',
+        alias: 'glm-4.7',
+        description: 'GLM-4.7 · Zhipu AI high-performance model',
+        releaseDate: '2025-12-01',
+      },
+    ]
+  );
 
   private static readonly DISCOVERED_CONTEXT_WINDOW_BY_BASE_ID: Record<string, number> = {
     'glm-4.5': 128_000,
@@ -210,9 +174,8 @@ export class GlmProvider extends ApiKeyProvider implements Provider {
   }
 
   private static contextWindowForBaseId(baseId: string): number {
-    const staticModel = GlmProvider.staticModelForBaseId(baseId);
-    if (staticModel) return staticModel.contextWindow;
     return (
+      GlmProvider.staticModelForBaseId(baseId)?.contextWindow ??
       GlmProvider.DISCOVERED_CONTEXT_WINDOW_BY_BASE_ID[baseId] ??
       GlmProvider.DISCOVERED_MODEL_CONTEXT_WINDOW
     );
@@ -238,7 +201,7 @@ export class GlmProvider extends ApiKeyProvider implements Provider {
   }
 
   ownsModel(modelId: string): boolean {
-    return modelId === 'glm-5' || modelId.toLowerCase().startsWith('glm-');
+    return modelId.toLowerCase().startsWith('glm-');
   }
 
   getModelForTier(_tier: ModelTier): string | undefined {
@@ -250,16 +213,11 @@ export class GlmProvider extends ApiKeyProvider implements Provider {
   }
 
   buildSdkConfig(modelId: string, sessionConfig?: ProviderSessionConfig): ProviderSdkConfig {
-    const apiKey = sessionConfig?.apiKey || this.getApiKey();
-    if (!apiKey) {
-      throw new Error('Z.ai API key not configured');
-    }
+    const apiKey = this.requireApiKey(undefined, sessionConfig?.apiKey);
 
     const baseUrl = sessionConfig?.baseUrl || GlmProvider.BASE_URL;
 
-    const normalisedModelId = modelId.toLowerCase();
-
-    const baseModelId = normalisedModelId.replace(/(\[1m\])+$/, '');
+    const baseModelId = GlmProvider.baseModelId(modelId);
     const routingBaseModelId = baseModelId.startsWith('glm-') ? baseModelId : 'glm-5-turbo';
     const contextWindow = GlmProvider.contextWindowForBaseId(routingBaseModelId);
     const routingModelId =

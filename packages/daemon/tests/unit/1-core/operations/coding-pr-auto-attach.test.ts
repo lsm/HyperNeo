@@ -4,6 +4,8 @@ import { createTables, runMigrations } from '../../../../src/storage/schema/inde
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
 import { recordWorkTurns } from '../../../../src/storage/repositories/work-turn-repository.ts';
+import { neoRemainingKey } from '../../../../src/lib/neo/todo-remaining.ts';
+import { neoPlanCheckReads } from '../../../../src/storage/repositories/neo-plan-check-worker.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
 import {
   CodingPrLedgerRepository,
@@ -90,6 +92,17 @@ test('the sole doing coding todo records its produced PR through addUrls', () =>
   );
   ledger.assignOwners(ledger.ownerFacts());
   expect(todos.getTodo('owner')!.check?.params.urls).toEqual([url]);
+});
+
+test('attaching a PR keeps the question its doer already answered', () => {
+  const owner = add('owner');
+  db.prepare("UPDATE neo_todos SET remaining_json = ? WHERE id = 'owner'").run(
+    JSON.stringify({ asked: { key: neoRemainingKey(owner) } })
+  );
+  ledger.assignOwners(ledger.ownerFacts());
+  expect(new neoPlanCheckReads.Repository(db).remaining('owner')!.remaining).toMatchObject({
+    asked: { key: neoRemainingKey(todos.getTodo('owner')!) },
+  });
 });
 
 test('a completed prior binding does not hide the sole active todo', () => {

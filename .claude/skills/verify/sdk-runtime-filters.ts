@@ -1,3 +1,4 @@
+import { hasConsumedTaskInputForSession } from '../../../packages/space/src/storage/space-sdk-message-reads.ts';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { strictEqual, ok } from 'node:assert';
 import { createHash } from 'node:crypto';
@@ -82,7 +83,7 @@ try {
       status: () => repo.getUserMessagesByStatus(sid, 'consumed', 20),
       human: () => repo.lastHumanPromptAt(sid),
       restart: () => repo.readRestartRecoveryEvidence(sid),
-      task: () => repo.hasConsumedTaskInputForSession(sid, 'absent-task'),
+      task: () => hasConsumedTaskInputForSession(observed, sid, 'absent-task'),
       action: () => repo.hasUnresolvedHyperNeoAction(sid, 'absent-action'),
     };
     phase = 'queries';

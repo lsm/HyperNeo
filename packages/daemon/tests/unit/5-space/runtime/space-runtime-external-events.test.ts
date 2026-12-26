@@ -1,3 +1,5 @@
+import { listUserMessagesByUuidPrefix } from '../../../../../space/src/storage/space-sdk-message-reads.ts';
+import type { WorkflowDeliveryRecord } from '../../../../../space/src/external-events/delivery-types.ts';
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import type {
   NodeExecutionStatus,
@@ -11,13 +13,10 @@ import { SpaceRuntimeService } from '../../../../../space/src/runtime/space-runt
 import { renderEventBlock } from '../../../../src/lib/external-events/deferred-event-digest';
 import { essenceEntryFromExternalEvent } from '../../../../src/lib/external-events/event-essence-entry';
 import { ExternalEventService } from '../../../../src/lib/external-events/external-event-service';
+import { registerEventSources } from '../../../../src/lib/external-events/topic-validator';
 import { ExternalEventStore } from '../../../../../space/src/external-events/external-event-store';
 import { ExternalEventQueueMetrics } from '../../../../../space/src/external-events/queue-health-metrics';
-import type {
-  ExternalEvent,
-  ExternalEventDeliveryRecord,
-} from '../../../../src/lib/external-events/types';
-import { createInternalCommandBus } from '../../../../src/lib/internal-command-bus';
+import type { ExternalEvent } from '../../../../src/lib/external-events/types';
 import { createDaemonInternalEventBus } from '../../../../src/lib/internal-event-bus';
 import { SpaceManager } from '../../../../../space/src/managers/space-manager';
 import { SpaceWorkflowManager } from '../../../../../space/src/workflows/workflow-manager';
@@ -43,6 +42,7 @@ import { seedUnifiedAgentMirror } from '../../helpers/seed-unified-agent';
 import { createSpaceTables } from '../../helpers/space-test-db';
 
 setDefaultTimeout(10_000);
+registerEventSources(['space']);
 
 const SPACE_ID = 'space-runtime-events';
 const AGENT_ID = 'agent-runtime-events';
@@ -204,8 +204,6 @@ describe('SpaceRuntime external event subscriptions', () => {
   let runtime: SpaceRuntime;
   let eventStore: ExternalEventStore;
   let eventService: ExternalEventService;
-  let injected: Array<{ sessionId: string; message: string; deliveryMode?: string }>;
-  let injectShouldFail: boolean;
   let longHorizonMessages: Array<{ agentId: string; message: string; idempotencyKey?: string }>;
   let tam: MockTaskAgentManager;
   let bus: ReturnType<typeof createDaemonInternalEventBus>;
@@ -282,23 +280,9 @@ describe('SpaceRuntime external event subscriptions', () => {
     nodeExecutionRepo = new NodeExecutionRepository(db);
     workflowManager = new SpaceWorkflowManager(new SpaceWorkflowRepository(db));
     bus = createDaemonInternalEventBus();
-    const commandBus = createInternalCommandBus();
     eventStore = new ExternalEventStore(db);
     eventService = new ExternalEventService(eventStore, bus);
-    injected = [];
-    injectShouldFail = false;
     longHorizonMessages = [];
-    commandBus.register('agent.message.inject', async (command) => {
-      injected.push({
-        sessionId: command.sessionId,
-        message: command.message,
-        deliveryMode: command.deliveryMode,
-      });
-      if (injectShouldFail) {
-        return { ok: false, error: 'recoverable injection failure' };
-      }
-      return { ok: true };
-    });
     tam = new MockTaskAgentManager();
     artifactRepo = new WorkflowRunArtifactRepository(db);
     artifactProfile = new CodingArtifactProfile({ db, artifactRepo });
@@ -315,7 +299,6 @@ describe('SpaceRuntime external event subscriptions', () => {
       artifactRepo,
       artifactProfile,
       internalEventBus: bus,
-      commandBus,
       externalEventStore: eventStore,
       taskAgentManager: tam as never,
       deliverLongHorizonExternalEvent: async ({ agentId, message, idempotencyKey }) => {
@@ -1146,7 +1129,6 @@ describe('SpaceRuntime external event subscriptions', () => {
       artifactRepo,
       artifactProfile,
       internalEventBus: bus,
-      commandBus: createInternalCommandBus(),
       externalEventStore: eventStore,
       taskAgentManager: tam as never,
     });
@@ -1180,7 +1162,6 @@ describe('SpaceRuntime external event subscriptions', () => {
       artifactRepo,
       artifactProfile,
       internalEventBus: bus,
-      commandBus: createInternalCommandBus(),
       externalEventStore: eventStore,
       taskAgentManager: tam as never,
     });
@@ -1244,7 +1225,6 @@ describe('SpaceRuntime external event subscriptions', () => {
       const event = immediateEvent();
       await eventService.publish(event);
 
-      expect(injected).toHaveLength(0);
       const record = eventStore.getById(event.id)!;
       expect(record.event.urgency).toBe('immediate');
       expect(record.state).toBe('delivered');
@@ -1289,7 +1269,6 @@ describe('SpaceRuntime external event subscriptions', () => {
       const states = events.map((event) => eventStore.listDeliveries(event.id)[0]!.state);
       expect(states.filter((state) => state === 'delivered')).toHaveLength(10);
       expect(states.filter((state) => state === 'pending')).toHaveLength(1);
-      expect(injected).toHaveLength(0);
     });
 
     test('a deferred immediate dispatch schedules a follow-up digest pull', async () => {
@@ -2285,7 +2264,6 @@ describe('SpaceRuntime external event subscriptions', () => {
       setEnv('HYPERNEO_EXTERNAL_EVENT_DIGEST_IDLE_DEBOUNCE_MS', '50');
       setEnv('HYPERNEO_EXTERNAL_EVENT_DIGEST_COUNT_CAP', '100');
       setEnv('HYPERNEO_EXTERNAL_EVENT_DIGEST_SAFETY_MS', '10000');
-      injectShouldFail = true;
       db.exec(`
         CREATE TABLE IF NOT EXISTS job_queue (
           id TEXT PRIMARY KEY,
@@ -2569,9 +2547,9 @@ describe('SpaceRuntime external event subscriptions', () => {
 
       const digestUuid = digestRows('session-shared-event')[0]!.sdk_uuid;
       const messages = new SDKMessageRepository(db);
-      const digestRow = messages
-        .listUserMessagesByUuidPrefix('session-shared-event', 'digest-')
-        .find((row) => row.uuid === digestUuid)!;
+      const digestRow = listUserMessagesByUuidPrefix(db, 'session-shared-event', 'digest-').find(
+        (row) => row.uuid === digestUuid
+      )!;
       messages.updateMessageStatus([digestRow.dbId], 'consumed');
 
       const settledDeadline = Date.now() + 5000;
@@ -3774,8 +3752,6 @@ describe('SpaceRuntime external event subscriptions', () => {
         artifactRepo,
         artifactProfile,
         internalEventBus: bus,
-        commandBus: (runtime as unknown as { config: { commandBus: unknown } }).config
-          .commandBus as never,
         externalEventStore: eventStore,
         taskAgentManager: tam as never,
       });
@@ -3866,7 +3842,6 @@ describe('SpaceRuntime external event subscriptions', () => {
       await eventService.publish(event);
       await runtime.executeTick();
 
-      expect(injected).toHaveLength(0);
       expect(eventStore.getById(event.id)?.state).toBe('published');
     });
 
@@ -4219,8 +4194,6 @@ describe('SpaceRuntime external event subscriptions', () => {
         taskRepo,
         nodeExecutionRepo,
         internalEventBus: bus,
-        commandBus: (runtime as unknown as { config: { commandBus: unknown } }).config
-          .commandBus as never,
         externalEventStore: eventStore,
         taskAgentManager: tam as never,
       });
@@ -4363,8 +4336,6 @@ describe('SpaceRuntime external event subscriptions', () => {
         taskRepo,
         nodeExecutionRepo,
         internalEventBus: bus,
-        commandBus: (runtime as unknown as { config: { commandBus: unknown } }).config
-          .commandBus as never,
         externalEventStore: eventStore,
         taskAgentManager: tam as never,
       });
@@ -4695,7 +4666,7 @@ describe('SpaceRuntime external event subscriptions', () => {
         });
       };
       const store = eventStore as unknown as {
-        listPendingDeliveries: (workflowRunId?: string) => ExternalEventDeliveryRecord[];
+        listPendingDeliveries: (workflowRunId?: string) => WorkflowDeliveryRecord[];
       };
       const originalList = store.listPendingDeliveries.bind(eventStore);
       store.listPendingDeliveries = () => {
@@ -4828,8 +4799,6 @@ describe('SpaceRuntime external event subscriptions', () => {
         taskRepo,
         nodeExecutionRepo,
         internalEventBus: bus,
-        commandBus: (runtime as unknown as { config: { commandBus: unknown } }).config
-          .commandBus as never,
         externalEventStore: eventStore,
         longHorizonAgentRepo: repo,
         subscriptionRepo: new SpaceAgentSubscriptionRepository(db, new SpaceAgentRepository(db)),

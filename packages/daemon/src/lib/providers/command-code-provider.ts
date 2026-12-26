@@ -326,8 +326,7 @@ export class CommandCodeProvider extends ApiKeyProvider implements Provider {
   }
 
   buildSdkConfig(modelId: string, sessionConfig?: ProviderSessionConfig): ProviderSdkConfig {
-    const apiKey = sessionConfig?.apiKey || this.getApiKey();
-    if (!apiKey) throw new Error('Command Code API key not configured');
+    const apiKey = this.requireApiKey(undefined, sessionConfig?.apiKey);
     const model = this.entryFor(modelId);
     return anthropicSdkConfig({
       ...this.routeFor(model, apiKey, sessionConfig),

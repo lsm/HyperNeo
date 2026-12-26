@@ -458,27 +458,24 @@ export class DatabaseCore {
   private writeBackupTo(tempDb: string, freeRoom: () => void): string | null {
     if (shouldStreamCopyBackup(process.platform, statSync(this.dbPath).size)) {
       if (this.tryStreamCopy(tempDb)) return 'stream-copy';
-      if (!this.removePartialBackup(tempDb)) {
-        this.logger.error('Failed to create migration backup: partial artifacts remain');
-        return null;
-      }
+      if (!this.discardPartialBackup(tempDb)) return null;
     }
     if (this.tryFastCopy(tempDb)) {
       if (this.copyWalSidecar(tempDb)) {
         return 'fs-copy';
       }
-      if (!this.removePartialBackup(tempDb)) {
-        this.logger.error('Failed to create migration backup: partial artifacts remain');
-        return null;
-      }
+      if (!this.discardPartialBackup(tempDb)) return null;
     }
     freeRoom();
     if (this.tryVacuumInto(tempDb)) return 'vacuum-into';
-    if (!this.removePartialBackup(tempDb)) {
-      this.logger.error('Failed to create migration backup: partial artifacts remain');
-      return null;
-    }
+    if (!this.discardPartialBackup(tempDb)) return null;
     return this.tryCheckpointCopy(tempDb) ? 'checkpoint-copy' : null;
+  }
+
+  private discardPartialBackup(backupPath: string): boolean {
+    if (this.removePartialBackup(backupPath)) return true;
+    this.logger.error('Failed to create migration backup: partial artifacts remain');
+    return false;
   }
 
   private tryFastCopy(backupPath: string): boolean {
@@ -512,16 +509,7 @@ export class DatabaseCore {
   }
 
   private tryCheckpointCopy(backupPath: string): boolean {
-    let checkpointed = false;
-    try {
-      const result = this.db.prepare('PRAGMA wal_checkpoint(PASSIVE)').get() as
-        | { busy?: number; log?: number; checkpointed?: number }
-        | null
-        | undefined;
-      checkpointed = result?.busy === 0 && (result?.checkpointed ?? 0) >= (result?.log ?? 0);
-    } catch {
-      checkpointed = false;
-    }
+    const checkpointed = this.checkpointWal('PASSIVE');
     try {
       copyFileSync(this.dbPath, backupPath);
     } catch (err) {
@@ -535,6 +523,18 @@ export class DatabaseCore {
       return false;
     }
     return true;
+  }
+
+  private checkpointWal(mode: 'PASSIVE' | 'TRUNCATE'): boolean {
+    try {
+      const result = this.db.prepare(`PRAGMA wal_checkpoint(${mode})`).get() as
+        | { busy?: number; log?: number; checkpointed?: number }
+        | null
+        | undefined;
+      return result?.busy === 0 && (result?.checkpointed ?? 0) >= (result?.log ?? 0);
+    } catch {
+      return false;
+    }
   }
 
   private copyWalSidecar(backupPath: string): boolean {
@@ -560,16 +560,7 @@ export class DatabaseCore {
 
   private tryStreamCopy(tempDb: string): boolean {
     const backupDir = dirname(tempDb);
-    let checkpointed = false;
-    try {
-      const result = this.db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get() as
-        | { busy?: number; log?: number; checkpointed?: number }
-        | null
-        | undefined;
-      checkpointed = result?.busy === 0 && (result?.checkpointed ?? 0) >= (result?.log ?? 0);
-    } catch {
-      checkpointed = false;
-    }
+    const checkpointed = this.checkpointWal('TRUNCATE');
     const walPath = `${this.dbPath}-wal`;
     const copyBytes =
       statSync(this.dbPath).size +

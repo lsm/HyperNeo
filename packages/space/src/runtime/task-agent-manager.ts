@@ -7,6 +7,7 @@ import {
   SPACE_CONTRACT_NODE_HEADER,
   SPACE_CONTRACT_WORKER_HEADER,
 } from '@hyperneo/prompts';
+import { hasConsumedTaskInputForSession } from '../storage/space-sdk-message-reads.ts';
 import type {
   McpServerConfig,
   MessageContent,
@@ -49,7 +50,6 @@ import type { ReactiveDatabase } from '../../../daemon/src/storage/reactive-data
 import type { AppMcpServerRepository } from '../../../daemon/src/storage/repositories/app-mcp-server-repository.ts';
 import type { ChannelCycleRepository } from '../storage/channel-cycle-repository.ts';
 import { McpAuditLogRepository } from '../../../daemon/src/storage/repositories/mcp-audit-log-repository.ts';
-import { SDKMessageRepository } from '../../../daemon/src/storage/repositories/sdk-message-repository.ts';
 import type { SpaceAgentTemplateRepository } from '../storage/space-agent-template-repository.ts';
 import type { SpaceLongHorizonAgentRepository } from '../storage/space-long-horizon-agent-repository.ts';
 import type { SpaceTaskRepository, WriteSpaceTask } from '../storage/space-task-repository.ts';
@@ -1944,7 +1944,6 @@ export class TaskAgentManager {
       const approvedAt = task.approvedAt;
       if (approvedAt === null || approvedAt === undefined) return undefined;
       const db = this.config.db.getDatabase();
-      const sdkMessageRepo = new SDKMessageRepository(db);
       const rows = db
         .prepare(
           `SELECT s.id AS id
@@ -1957,7 +1956,7 @@ export class TaskAgentManager {
         )
         .all(task.id) as Array<{ id: string }>;
       return rows.find((row) => {
-        if (!sdkMessageRepo.hasConsumedTaskInputForSession(row.id, task.id)) return false;
+        if (!hasConsumedTaskInputForSession(db, row.id, task.id)) return false;
         return this.hasConsumedTaskInputSince(row.id, task.id, approvedAt);
       })?.id;
     } catch {

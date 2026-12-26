@@ -9,7 +9,7 @@ import { buildSafeProcessEnv } from '../safe-process-env.ts';
 import { readTurnCursor } from './antigravity-desktop-history.ts';
 import { createAcpReplayHistory } from './antigravity-history.ts';
 import { createCursorStart } from './cursor-start.ts';
-import { skipSpaceQuery } from './hyperneo-adapter.ts';
+import { skipLocatedQuery } from './hyperneo-adapter.ts';
 import type {
   ArchiveAdmission,
   FindQuery,
@@ -176,7 +176,7 @@ function groupSessions(
 
 const find = (superpipe({})('cursor-discovery-find') as PipelineAPI)
   .input(['query', 'command', 'home', 'machine', 'archived'])
-  .pipe(skipSpaceQuery, 'query', 'result:groups')
+  .pipe(skipLocatedQuery, 'query', 'result:groups')
   .pipe(listSessions, ['command', 'home', 'query', 'archived'], 'sessions')
   .pipe(groupSessions, ['sessions', 'machine', 'archived'], 'groups')
   .endAsync('groups') as (

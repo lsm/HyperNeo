@@ -20,6 +20,9 @@ Require exit zero, both replies in the same session, and each prompt reaching
 only its corresponding server with the right key. Keep
 `custom-endpoint-live-update.json`, `proof.log` and `run-status.json`.
 
+Repeat in a fresh evidence directory with `--chat` to exercise the OpenAI Chat
+Completions bridge and its bearer key.
+
 Use `--remove-model` in a separate run to replace the only configured model.
 Require the old listener to refuse connections and a new session on the
 replacement model to receive its reply.

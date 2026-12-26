@@ -28,6 +28,7 @@ import {
   createHyperneoAdapter,
   type HyperneoSessionControl,
 } from '../../../../src/lib/drivers/hyperneo-adapter';
+import { OxapSessionAdmissionError } from '../../../../src/lib/agent/session-engine';
 import { ModelUnavailableError } from '../../../../src/lib/session/session-lifecycle';
 import { DesktopModelsExhaustedError } from '../../../../src/lib/session/desktop-model-chain';
 import type { ArchiveAdmission } from '../../../../src/lib/drivers/types';
@@ -1113,6 +1114,23 @@ describe('hyperneo adapter start and stop', () => {
       expect(events).toContain('create /focus/notes on glm-5.3');
     }
   );
+
+  test('reports a session the engine refused to create as a typed refusal', async () => {
+    const result = await adapter({
+      create: async () => {
+        throw new OxapSessionAdmissionError('OXAP DeepSeek does not take a thinking level.');
+      },
+    }).start!(
+      { place: place('/focus/notes'), title: 'essay', message: 'write it', effort: 'medium' },
+      from
+    );
+    expect(result).toEqual({
+      ok: false,
+      reason: 'unsupported_model',
+      detail: 'OXAP DeepSeek does not take a thinking level.',
+    });
+    expect(handed).toEqual([]);
+  });
 
   test('reports a model that becomes unavailable during creation as a typed refusal', async () => {
     const result = await adapter({

@@ -6,6 +6,7 @@ describe('GitHubEventExtensionRepository tables', () => {
   let db: Database;
   let repo: GitHubEventExtensionRepository;
   let registerTables: (id?: string) => void;
+  let updateSharedAutoHook: typeof import('../../../../../space/src/github/webhooks/webhook-repo-store').updateSharedAutoHook;
 
   const copyTable = (from: string, to: string) => {
     const { sql } = db.prepare('SELECT sql FROM sqlite_schema WHERE name = ?').get(from) as {
@@ -50,6 +51,9 @@ describe('GitHubEventExtensionRepository tables', () => {
           owners: 'plugin_owners',
         },
       });
+    ({ updateSharedAutoHook } = await import(
+      '../../../../../space/src/github/webhooks/webhook-repo-store.ts'
+    ));
     repo = new github.GitHubEventExtensionRepository(db);
   });
   afterEach(() => db.close());
@@ -89,7 +93,7 @@ describe('GitHubEventExtensionRepository tables', () => {
     registerTables();
     watch('sessions', 'shared');
     watch('team', 'shared');
-    repo.updateSharedAutoHook({
+    updateSharedAutoHook(db, {
       owner: 'acme',
       repo: 'shared',
       previousWebhookRemoteId: 7,

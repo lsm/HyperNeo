@@ -59,8 +59,11 @@ export abstract class ApiKeyProvider {
     });
   }
 
-  protected requireApiKey(message = `${this.displayName} API key not configured`): string {
-    const apiKey = this.getApiKey();
+  protected requireApiKey(
+    message = `${this.displayName} API key not configured`,
+    sessionKey?: string
+  ): string {
+    const apiKey = sessionKey || this.getApiKey();
     if (!apiKey) throw new Error(message);
     return apiKey;
   }

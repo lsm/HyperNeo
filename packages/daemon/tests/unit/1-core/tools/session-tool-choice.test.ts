@@ -158,7 +158,7 @@ describe('session tool choices', () => {
       false
     );
     const snapshot = { version: 1 as const, choices: { 'skill:coordination': { selected: true } } };
-    expect(resolveSessionToolChoices(fixture, snapshot)[0].reason).toBe('space-required');
+    expect(resolveSessionToolChoices(fixture, snapshot)[0].reason).toBe('scope-required');
     fixture.session.context = { spaceId: 'space' };
     expect(resolveSessionToolChoices(fixture, snapshot)[0].selected).toBe(true);
   });

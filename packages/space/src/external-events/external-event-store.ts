@@ -1,3 +1,8 @@
+import type {
+  WorkflowDeliveryRecord,
+  WorkflowDeliveryLogFilters,
+  WorkflowDeliveryLogRecord,
+} from './delivery-types.ts';
 import { gatewayFor } from '../../../daemon/src/storage/db-gateway/db-gateway.ts';
 import { externalEventSweeps } from '../storage/space-external-event-sweep-repository.ts';
 import type { ReactiveDatabase } from '../../../daemon/src/storage/reactive-database.ts';
@@ -9,9 +14,6 @@ import {
 } from '../../../daemon/src/lib/external-events/event-validation.ts';
 import {
   type ExternalEvent,
-  type ExternalEventDeliveryLogFilters,
-  type ExternalEventDeliveryLogRecord,
-  type ExternalEventDeliveryRecord,
   type ExternalEventDeliveryState,
   type ExternalEventRecord,
   type ExternalEventState,
@@ -466,7 +468,7 @@ export class ExternalEventStore {
     }
   }
 
-  listDeliveries(eventId: string): ExternalEventDeliveryRecord[] {
+  listDeliveries(eventId: string): WorkflowDeliveryRecord[] {
     const rows = this.db
       .prepare(
         `SELECT * FROM space_external_event_deliveries WHERE event_id = ? ORDER BY delivery_key`
@@ -475,7 +477,7 @@ export class ExternalEventStore {
     return rows.map(deliveryRowToRecord);
   }
 
-  listDeliveryLog(filters: ExternalEventDeliveryLogFilters): ExternalEventDeliveryLogRecord[] {
+  listDeliveryLog(filters: WorkflowDeliveryLogFilters): WorkflowDeliveryLogRecord[] {
     if (!filters.spaceId || filters.spaceId.trim().length === 0) {
       throw new ExternalEventValidationError('listDeliveryLog: spaceId is required');
     }
@@ -611,7 +613,7 @@ export class ExternalEventStore {
     return rows.map(rowToRecord);
   }
 
-  listPendingDeliveries(workflowRunId?: string): ExternalEventDeliveryRecord[] {
+  listPendingDeliveries(workflowRunId?: string): WorkflowDeliveryRecord[] {
     const rows = workflowRunId
       ? (this.db
           .prepare(
@@ -681,7 +683,7 @@ export class ExternalEventStore {
     };
   }
 
-  getDelivery(eventId: string, deliveryKey: string): ExternalEventDeliveryRecord | null {
+  getDelivery(eventId: string, deliveryKey: string): WorkflowDeliveryRecord | null {
     const row = this.db
       .prepare(
         `SELECT * FROM space_external_event_deliveries
@@ -731,7 +733,7 @@ function rowToRecord(row: ExternalEventRow): ExternalEventRecord {
   };
 }
 
-function deliveryRowToRecord(row: ExternalEventDeliveryRow): ExternalEventDeliveryRecord {
+function deliveryRowToRecord(row: ExternalEventDeliveryRow): WorkflowDeliveryRecord {
   return {
     eventId: row.event_id,
     deliveryKey: row.delivery_key,
@@ -746,7 +748,7 @@ function deliveryRowToRecord(row: ExternalEventDeliveryRow): ExternalEventDelive
   };
 }
 
-function deliveryLogRowToRecord(row: ExternalEventDeliveryLogRow): ExternalEventDeliveryLogRecord {
+function deliveryLogRowToRecord(row: ExternalEventDeliveryLogRow): WorkflowDeliveryLogRecord {
   const eventRecord = rowToRecord({
     id: row.id,
     space_id: row.space_id,

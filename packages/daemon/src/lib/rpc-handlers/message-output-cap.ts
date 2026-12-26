@@ -109,15 +109,11 @@ function capDeep(value: unknown, budget: Budget): Capped<unknown> {
   return { value, total: 0, dropped: false };
 }
 
-function capWithin(value: unknown, limit: number): Capped<unknown> {
-  return capDeep(value, { left: limit });
-}
-
 function capBlock(block: unknown, limit: number): Capped<unknown> {
   if (!block || typeof block !== 'object' || (block as Json).type !== 'tool_result')
     return { value: block, total: 0, dropped: false };
   const record = block as Json;
-  const content = capWithin(record.content, limit);
+  const content = capDeep(record.content, { left: limit });
   return content.dropped
     ? {
         value: { ...record, content: content.value, output_capped: { chars: content.total } },
@@ -139,7 +135,7 @@ export function capMessageOutput<T extends Json>(message: T, limit = MESSAGE_OUT
     ? (inner.content as unknown[]).map((block) => capBlock(block, limit))
     : null;
   const structured =
-    'tool_use_result' in message ? capWithin(message.tool_use_result, limit) : null;
+    'tool_use_result' in message ? capDeep(message.tool_use_result, { left: limit }) : null;
   const blockDropped = blocks?.some((block) => block.dropped) ?? false;
   if (!blockDropped && !structured?.dropped) return message;
   return {

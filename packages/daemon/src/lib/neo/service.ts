@@ -26,6 +26,7 @@ import { neoCardActionWrites } from '../../storage/repositories/neo-card-action-
 import { relayEnrollmentFor } from '../relay/relay-enrollment.ts';
 import { NeoSpeech } from './speech.ts';
 import { ensurePrompt } from '../agent/message-delivery-outbox.ts';
+import { startEffort } from '../agent/session-engine.ts';
 import type { RunDbOp } from '../../storage/db-gateway/db-op.ts';
 import { neoFrontTargetsReads } from '../../storage/repositories/neo-front-targets-read.ts';
 import { neoSessionTrackWrites } from '../../storage/repositories/neo-session-track-write.ts';
@@ -497,6 +498,15 @@ export class NeoService {
         ref.adapter === 'hyperneo' && !ref.daemon
           ? this.sessions.getSessionFromDB(ref.id)?.metadata.workerTemplate
           : undefined,
+      fitStart: (target) =>
+        target.adapter === 'hyperneo' && !target.place?.daemon && target.provider && target.effort
+          ? {
+              ...target,
+              effort: startEffort(target.provider, target.effort, () =>
+                db.providers.getProviderByProviderId(target.provider!)
+              ),
+            }
+          : target,
       workerNames: () => this.workerNames ?? fallbackWorkerNames,
       recordTurns: (ref) =>
         recordWorkerTurns(ref, this.turnRecording()).catch((error) =>
@@ -1532,8 +1542,8 @@ export class NeoService {
           (await this.db.gateway.call(
             neoPlanCheckWrites,
             'recordRemaining',
-            input.remaining.todoId,
-            report
+            { todoId: input.remaining.todoId },
+            { report }
           ))
         )
           this.notifyChanged();
@@ -1541,6 +1551,27 @@ export class NeoService {
       },
       ['remainingRecord', 'input'],
       'remainingRecorded'
+    )
+    .pipe(
+      async (input: Parameters<SessionReportHandler>[0], origin: string) => {
+        const sender = sessionSender(origin);
+        if (
+          sender &&
+          input.kind === 'done' &&
+          !input.remaining &&
+          this.repo.getBindingBySession(input.sessionId)?.kind === 'neo' &&
+          (await this.db.gateway.call(
+            neoPlanCheckWrites,
+            'recordRemaining',
+            { doer: neoWorkerKey(this.senderRef(sender))! },
+            { bare: Date.now() }
+          ))
+        )
+          this.notifyChanged();
+        return true;
+      },
+      ['input', 'origin'],
+      'bareDoneRecorded'
     )
     .pipe(
       (input: Parameters<SessionReportHandler>[0], origin: string) => {
@@ -2291,7 +2322,11 @@ export class NeoService {
             asks.push({ id, family: await this.todos.read('listFamilyTodos', id) });
           return asks;
         },
-        implementationKinds: () => readNeoImplementations(this.installedPacks()),
+        implementationKinds: (asks) =>
+          readNeoImplementations(
+            this.installedPacks(),
+            asks.flatMap(({ family }) => family)
+          ),
         settleAsks: async (versions) => {
           const ids = Object.keys(versions);
           if (ids.length)

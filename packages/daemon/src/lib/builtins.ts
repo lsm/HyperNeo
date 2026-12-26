@@ -17,7 +17,7 @@ export interface BuiltinCommandSkill {
   description: string;
   commandName: string;
   enabled: boolean;
-  spaceOnly?: boolean;
+  needsScope?: boolean;
 }
 
 export type BuiltinSkill =

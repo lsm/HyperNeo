@@ -18,7 +18,8 @@ export const SPACE_TOOL_DEFAULTS: ExtensionToolDefaults = {
 
 export const SPACE_MESSAGE_TASKS: ExtensionMessageTasks = {
   table: 'space_tasks',
-  columns: ['id', 'space_id', 'task_number', 'status', 'completed_at', 'updated_at'],
+  scopeColumn: 'space_id',
+  numberColumn: 'task_number',
 };
 
 export const SPACE_OWNED_SESSIONS: ExtensionSessionCondition = {

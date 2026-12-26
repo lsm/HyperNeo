@@ -6,6 +6,7 @@ import {
   contributeDefaultOperations,
   createDatabaseOperationCatalog,
 } from '../../../../src/lib/operations/database-catalog.ts';
+import { contributeOperationNotes } from '../../../../src/lib/operations/catalog.ts';
 import { defineOperation } from '../../../../src/lib/operations/registry.ts';
 
 function operation(name: string, label: string) {
@@ -36,5 +37,18 @@ describe('createDatabaseOperationCatalog', () => {
     expect(registry.get('contributed.read')?.description).toBe('default');
     expect(registry.get('shared.read')?.description).toBe('explicit');
     expect(registry.entries.filter((entry) => entry.name === 'shared.read')).toHaveLength(1);
+  });
+
+  test('adds the notes of each extension to the operations it names and leaves the rest alone', () => {
+    const text = (name: string) =>
+      createDatabaseOperationCatalog(db, jobQueue, {}, [operation('noted.read', 'Read.')]).get(name)
+        ?.description;
+    const send = text('message.send');
+    const inspect = text('daemon.session.inspect');
+    contributeOperationNotes('a', { 'noted.read': 'A note.', 'message.send': 'A send note.' });
+    contributeOperationNotes('b', { 'noted.read': 'B note.' });
+    expect(text('noted.read')).toBe('Read.\nA note.\nB note.');
+    expect(text('message.send')).toBe(`${send}\nA send note.`);
+    expect(text('daemon.session.inspect')).toBe(inspect);
   });
 });

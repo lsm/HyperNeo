@@ -28,49 +28,41 @@ export function setupQuestionHandlers(
   getRuntimeSession?: (sessionId: string) => AgentSession | undefined,
   hooks: Pick<SessionHooks, 'usable'> = {}
 ): void {
-  async function resolveSession(sessionId: string): Promise<AgentSession | null> {
-    const runtimeSession = getRuntimeSession?.(sessionId);
-    if (runtimeSession) return runtimeSession;
+  function found(sessionId: string, session: AgentSession | null): AgentSession {
+    if (!session) throw new Error(`Session not found: ${sessionId}`);
+    return session;
+  }
 
-    return sessionManager.getSessionAsync(sessionId, {}, false);
+  async function usableSession(sessionId: string): Promise<AgentSession> {
+    const session = found(
+      sessionId,
+      getRuntimeSession?.(sessionId) ?? (await sessionManager.getSessionAsync(sessionId, {}, false))
+    );
+    assertSessionUsable(hooks, session.getSessionData());
+    return session;
   }
 
   messageHub.onRequest('question.respond', async (data) => {
     const { sessionId, toolUseId, responses } = data as QuestionRespondPayload;
-
-    const agentSession = await resolveSession(sessionId);
-    if (!agentSession) {
-      throw new Error(`Session not found: ${sessionId}`);
-    }
-    assertSessionUsable(hooks, agentSession.getSessionData());
-
-    await agentSession.handleQuestionResponse(toolUseId, responses);
+    await (await usableSession(sessionId)).handleQuestionResponse(toolUseId, responses);
     return { success: true };
   });
 
   messageHub.onRequest('question.saveDraft', async (data) => {
     const { sessionId, draftResponses } = data as QuestionSaveDraftPayload;
 
-    const agentSession =
-      getRuntimeSession?.(sessionId) ?? (await sessionManager.getSessionForControl(sessionId));
-    if (!agentSession) {
-      throw new Error(`Session not found: ${sessionId}`);
-    }
-
-    await agentSession.updateQuestionDraft(draftResponses);
+    const session = found(
+      sessionId,
+      getRuntimeSession?.(sessionId) ?? (await sessionManager.getSessionForControl(sessionId))
+    );
+    await session.updateQuestionDraft(draftResponses);
     return { success: true };
   });
 
   messageHub.onRequest('question.cancel', async (data) => {
     const { sessionId, toolUseId } = data as QuestionCancelPayload;
 
-    const agentSession = await resolveSession(sessionId);
-    if (!agentSession) {
-      throw new Error(`Session not found: ${sessionId}`);
-    }
-    assertSessionUsable(hooks, agentSession.getSessionData());
-
-    await agentSession.handleQuestionCancel(toolUseId);
+    await (await usableSession(sessionId)).handleQuestionCancel(toolUseId);
     return { success: true };
   });
 }

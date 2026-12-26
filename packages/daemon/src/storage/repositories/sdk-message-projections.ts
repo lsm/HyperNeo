@@ -64,10 +64,7 @@ export function projectSubagentMessageRow(
   } as unknown as SDKMessage & { timestamp: number };
 }
 
-export interface BackgroundTaskMessageRow {
-  id: string;
-  sdk_message: string;
-  timestamp: string;
+export interface BackgroundTaskMessageRow extends SubagentMessageRow {
   origin: MessageOrigin | null;
 }
 
@@ -83,11 +80,9 @@ export function projectBackgroundTaskMessageRow(
   } as unknown as ChatMessage & { timestamp: number };
 }
 
-export function inflatePersistedMessage(row: {
-  id: string;
-  sdk_message: string;
-  timestamp: string;
-}): SDKMessage & { dbId: string; timestamp: number } {
+export function inflatePersistedMessage(
+  row: SubagentMessageRow
+): SDKMessage & { dbId: string; timestamp: number } {
   const message = parseSdkMessageRow(row.sdk_message, 'synthesize');
   return {
     ...message,

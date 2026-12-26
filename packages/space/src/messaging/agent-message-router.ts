@@ -1,7 +1,7 @@
 import { generateUUID, type WorkflowChannel } from '@hyperneo/shared';
 import type { ActorResolver } from '../../../messaging/src/contracts.ts';
 import type { ActorRef, MessageRecord } from '../../../messaging/src/types.ts';
-import type { SessionTarget } from '../../../daemon/src/lib/session-resolution/target.ts';
+import type { SessionTarget } from '../session-resolution/target.ts';
 import type { NodeExecutionRepository } from '../storage/node-execution-repository.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
 import { gatherPeerSnapshot } from './agent-message-peers.ts';

@@ -6,6 +6,7 @@ import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import { NeoService } from '../../../packages/daemon/src/lib/neo/service.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import type { Result, WorkDetail } from '../../../packages/daemon/src/lib/drivers/types.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
@@ -86,6 +87,13 @@ const codexDaemonLines = [
 ];
 const writeRollout = (lines: string[]) => writeFileSync(rollout, lines.join('\n') + '\n' + padding('event_msg', 68));
 writeRollout(codexDaemonLines);
+
+const sweep = NeoService.prototype.refreshDriverWork;
+NeoService.prototype.refreshDriverWork = async function (this: NeoService) {
+  const swept = await sweep.call(this);
+  await this.todoRunner.workerReleases();
+  return swept;
+};
 
 const app = await createDaemonApp({
   config: { ...getConfig({ host: '127.0.0.1', port: 0, dbPath: join(data, 'daemon.db'), workspaceRoot: home }), disableWorktrees: true, disableGoalProcessing: true },

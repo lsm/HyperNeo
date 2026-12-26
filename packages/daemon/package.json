@@ -20,7 +20,6 @@
     "./lib/data-root-private": "./src/lib/data-root-private.ts",
     "./lib/runtime-server": "./src/lib/runtime-server/index.ts",
     "./lib/internal-event-bus": "./src/lib/internal-event-bus.ts",
-    "./lib/internal-command-bus": "./src/lib/internal-command-bus.ts",
     "./lib/drivers/copilot-worker": "./src/lib/drivers/copilot-worker.ts",
     "./lib/agent/sdk-runtime-check": "./src/lib/agent/sdk-runtime-check.ts"
   },

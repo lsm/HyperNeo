@@ -21,7 +21,7 @@ export interface ResolvedSessionToolChoice {
     | 'off'
     | 'missing-definition'
     | 'ambiguous-alias'
-    | 'space-required'
+    | 'scope-required'
     | 'policy-denied';
 }
 

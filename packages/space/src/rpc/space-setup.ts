@@ -613,7 +613,6 @@ async function setupSpaceServices(
       nodeExecutionRepo,
     },
     scheduleService,
-    commandBus: deps.commandBus,
     externalEventStore: deps.externalEventStore,
     externalEventService: deps.externalEventService,
     replyRoutingRegistry,
@@ -1188,25 +1187,6 @@ function setupSpaceTaskAgents(
     artifactProfile,
   });
 
-  deps.commandBus.register('agent.message.inject', async (command) => {
-    if (!taskAgentManager) {
-      return { ok: false, error: 'TaskAgentManager unavailable' };
-    }
-    try {
-      await taskAgentManager.injectSubSessionMessage(
-        command.sessionId,
-        command.message,
-        true,
-        undefined,
-        command.deliveryMode ?? 'immediate',
-        'system'
-      );
-      return { ok: true };
-    } catch (err) {
-      return { ok: false, error: err };
-    }
-  });
-
   const directTaskExecutionRepo = new DirectTaskExecutionRepository(deps.db.getDatabase());
   const directTaskWorkerResolver = createDatabaseDirectTaskWorkerResolver(deps.db.getDatabase());
 
@@ -1521,7 +1501,7 @@ export async function createSpaceRpc(deps: SpaceRpcDependencies, core: Extension
       services.spaceRuntimeService.provisionWorkflowSession(session, options)
     ),
     ensureSession: (target) => ensureSession(target, agents.sessionResolutionDeps()),
-    primaryAgentFor: (sessionId) => {
+    permanentSessionOwner: (sessionId) => {
       const agent = services.spaceAgentRepo.getBySessionId(sessionId);
       return agent ? { id: agent.id, displayName: agent.displayName } : null;
     },

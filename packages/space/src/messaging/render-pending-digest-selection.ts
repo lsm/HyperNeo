@@ -1,14 +1,10 @@
+import type { WorkflowDeliveryRecord } from '../external-events/delivery-types.ts';
 import type { SDKUserMessage } from '@hyperneo/shared/sdk';
 import type { ExternalEventEssenceEntry } from '../../../daemon/src/lib/external-events/deferred-event-digest.ts';
 import { essenceEntryFromExternalEvent } from '../../../daemon/src/lib/external-events/event-essence-entry.ts';
-import type {
-  ExternalEventDeliveryRecord,
-  ExternalEventRecord,
-} from '../../../daemon/src/lib/external-events/types.ts';
-import {
-  buildImmediateEventMessageUuid,
-  isQueuedExternalEventExpired,
-} from '../../../daemon/src/lib/external-events/event-delivery-rules.ts';
+import type { ExternalEventRecord } from '../../../daemon/src/lib/external-events/types.ts';
+import { buildImmediateEventMessageUuid } from '../../../daemon/src/lib/external-events/event-delivery-rules.ts';
+import { isQueuedExternalEventExpired } from '../external-events/admission-gates.ts';
 import { PENDING_DIGEST_UUID_PREFIX } from '../../../daemon/src/lib/messaging/pending-digest.ts';
 import {
   type RenderPendingDigestCtx,
@@ -87,7 +83,7 @@ export function admitTurnEnd(ctx: RenderPendingDigestCtx): RenderPendingDigestCt
     if (ctx.deps.isTaskTerminal(target.taskId)) {
       const consumedDurableEventIds = ctx.consumedDurableEventIds ?? collectConsumedEvidence(ctx);
       const consumedMarks: RenderPendingDigestLedgerMark[] = [];
-      const failRows: ExternalEventDeliveryRecord[] = [];
+      const failRows: WorkflowDeliveryRecord[] = [];
       for (const row of ctx.scopedRows ?? []) {
         if (consumedDurableEventIds.has(row.eventId)) {
           consumedMarks.push({ eventId: row.eventId, deliveryKey: row.deliveryKey });
@@ -180,7 +176,7 @@ export function reconcileDurable(ctx: RenderPendingDigestCtx): RenderPendingDige
 export function rowTerminalReason(
   ctx: RenderPendingDigestCtx,
   target: RenderPendingDigestTarget,
-  row: ExternalEventDeliveryRecord
+  row: WorkflowDeliveryRecord
 ): TurnEndDeliveryTerminalReason | null {
   const record = ctx.deps.getEventById(row.eventId);
   if (!record) return null;
@@ -195,7 +191,7 @@ export function rowTerminalReason(
 
 export function claimPending(ctx: RenderPendingDigestCtx): RenderPendingDigestCtx {
   const target = ctx.target!;
-  const claimed: ExternalEventDeliveryRecord[] = [];
+  const claimed: WorkflowDeliveryRecord[] = [];
   const consumedMarks: RenderPendingDigestLedgerMark[] = [];
   let heldDigestInFlight = false;
   const candidateRows = (ctx.scopedRows ?? []).slice(0, TURN_END_DIGEST_SCAN_ROW_CAP);

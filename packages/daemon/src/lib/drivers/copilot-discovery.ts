@@ -6,7 +6,7 @@ import type { CopilotClient, SessionMetadata } from '@github/copilot-sdk';
 import { buildSafeProcessEnv } from '../safe-process-env.ts';
 import { copilotCliVersion, copilotRuntimeClient } from './copilot-runtime-client.ts';
 import { isTempCwd } from './claude-feed.ts';
-import { skipSpaceQuery } from './hyperneo-adapter.ts';
+import { skipLocatedQuery } from './hyperneo-adapter.ts';
 import { COPILOT_ADAPTER_ID } from './types.ts';
 import type { FindQuery, PlaceGroup, WorkAdapter, WorkStatus, WorkSummary } from './types.ts';
 
@@ -241,7 +241,7 @@ export function buildCopilotGroups(
 
 const runCopilotFind = (superpipe({})('copilot-discovery-find') as PipelineAPI)
   .input(['query', 'deps'])
-  .pipe(skipSpaceQuery, 'query', 'result:groups')
+  .pipe(skipLocatedQuery, 'query', 'result:groups')
   .pipe(loadCopilotSessions, 'deps', 'sessions')
   .pipe(resolveCopilotFolders, ['sessions', 'deps'], 'folders')
   .pipe(buildCopilotGroups, ['sessions', 'query', 'deps', 'folders'], 'groups')

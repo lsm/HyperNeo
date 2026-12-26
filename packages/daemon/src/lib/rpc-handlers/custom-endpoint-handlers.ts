@@ -1,5 +1,9 @@
 import type { MessageHub } from '@hyperneo/shared';
-import type { CustomEndpointConfig, CustomEndpointType } from '@hyperneo/shared';
+import type {
+  CreateProviderParams,
+  CustomEndpointConfig,
+  CustomEndpointType,
+} from '@hyperneo/shared';
 import { AUTO_COMPACT_PERCENT_MAX, AUTO_COMPACT_PERCENT_MIN } from '@hyperneo/shared';
 import { customProviderIdFor } from '../providers/custom-endpoint-provider.js';
 import {
@@ -197,19 +201,12 @@ export function validateCustomEndpoints(
   }
 }
 
-function endpointToProviderRecord(endpoint: CustomEndpointConfig): {
-  providerId: string;
-  displayName: string;
-  kind: 'custom_endpoint';
-  authType: 'api_key' | 'none';
-  baseUrl: string;
-  customEndpointConfigJson: string;
-} {
+function endpointToProviderRecord(endpoint: CustomEndpointConfig): CreateProviderParams {
   return {
     providerId: customProviderIdFor(endpoint.id),
     displayName: endpoint.name,
-    kind: 'custom_endpoint' as const,
-    authType: 'none' as const,
+    kind: 'custom_endpoint',
+    authType: 'none',
     baseUrl: endpoint.baseUrl,
     customEndpointConfigJson: JSON.stringify(endpoint),
   };
@@ -229,10 +226,7 @@ function syncEndpointToProviderTable(
     });
   } else {
     try {
-      db.providers.createProvider({
-        ...endpointToProviderRecord(endpoint),
-        authType: 'none',
-      });
+      db.providers.createProvider(endpointToProviderRecord(endpoint));
     } catch (err) {
       log.warn('Failed to create provider record for custom endpoint:', err);
     }
@@ -356,15 +350,11 @@ export function registerCustomEndpointHandlers(
       }
 
       const azureModel = extractAzureDeploymentModel(data.baseUrl);
-      if (azureModel) {
-        const models = [azureModel];
-        modelListCache.set(key, { models, fetchedAt: Date.now() });
-        return { models, fromCache: false };
-      }
-
-      const models = await fetchFromEndpoint(data, async (response) =>
-        normalizeModelList(data.type ?? 'openai-chat', await response.json())
-      );
+      const models = azureModel
+        ? [azureModel]
+        : await fetchFromEndpoint(data, async (response) =>
+            normalizeModelList(data.type ?? 'openai-chat', await response.json())
+          );
       modelListCache.set(key, { models, fetchedAt: Date.now() });
       return { models, fromCache: false };
     }

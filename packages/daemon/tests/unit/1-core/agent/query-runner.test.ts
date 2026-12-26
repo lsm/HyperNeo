@@ -4376,6 +4376,58 @@ describe('QueryRunner', () => {
       expect(delivered).toEqual(['consumed-uuid', 'later-uuid']);
       realQueue.stop();
     });
+
+    it.each([
+      ['login', '401 Unauthorized'],
+      ['stream stall', 'Model stream stalled'],
+      ['connection error', 'TypeError: fetch failed'],
+      ['shared failure', 'Synthetic unknown query start failure'],
+    ])('feeds the %s retry prompt before one sent while it waits', async (_path, failure) => {
+      const realQueue = new MessageQueue();
+      realQueue.start();
+      const ctx = createContext({
+        messageQueue: realQueue,
+        hasLoginRecovery: () => true,
+        onLoginRejected: async () => 'retry',
+      });
+      ctx.session.config.provider = 'anthropic';
+      ctx.session.metadata.queryFailureEpisode = {
+        id: 'retry-routing-fixture',
+        failures: 1,
+        retryAt: 0,
+        error: failure,
+        failed: false,
+      };
+      runner = new QueryRunner(ctx);
+      const delivered: unknown[] = [];
+      buildSpy.mockImplementationOnce(async () => {
+        realQueue.enqueueWithId('later-uuid', 'D').catch(() => {});
+        throw new Error(failure);
+      });
+      buildSpy.mockImplementationOnce(async () => {
+        const feed = realQueue.messageGenerator('test-session');
+        for (let read = 0; read < 2; read++) {
+          const next = (await feed.next()).value;
+          delivered.push(next?.message.uuid);
+          next?.onSent();
+        }
+        throw new Error('end of retry');
+      });
+      (runner as unknown as { _lastConsumedUserMessage: unknown })._lastConsumedUserMessage = {
+        uuid: 'consumed-uuid',
+        content: [{ type: 'text', text: 'C' }],
+      };
+      queryGeneration = 1;
+
+      await (
+        runner as unknown as {
+          runQuery: (g: number, a: number, s: object) => Promise<void>;
+        }
+      ).runQuery(1, 0, { rateLimitCooldownScheduled: false });
+
+      expect(delivered).toEqual(['consumed-uuid', 'later-uuid']);
+      realQueue.stop();
+    });
   });
 
   describe('rate-limit handoff suppression contract', () => {

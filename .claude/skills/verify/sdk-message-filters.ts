@@ -1,3 +1,4 @@
+import { hasConsumedTaskInputForSession } from '../../../packages/space/src/storage/space-sdk-message-reads.ts';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
@@ -66,7 +67,7 @@ try {
       consumed: () => repo.lastConsumedInputSeq('synthetic-filters'),
       human: () => repo.lastHumanPromptAt('synthetic-filters'),
       restart: () => repo.readRestartRecoveryEvidence('synthetic-filters'),
-      task: () => repo.hasConsumedTaskInputForSession('synthetic-filters', 'absent-task'),
+      task: () => hasConsumedTaskInputForSession(observed, 'synthetic-filters', 'absent-task'),
       action: () => repo.hasUnresolvedHyperNeoAction('synthetic-filters', 'absent-action'),
     };
     phase = 'queries';

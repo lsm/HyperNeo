@@ -18,10 +18,8 @@ import type {
   MailboxHandoffArgs,
   MailboxHandoffOutcome,
 } from '../../../daemon/src/lib/mailbox/handoff.ts';
-import type {
-  EnsureSessionOutcome,
-  SessionTarget,
-} from '../../../daemon/src/lib/session-resolution/target.ts';
+import type { EnsureSessionOutcome } from '../../../daemon/src/lib/session-resolution/target.ts';
+import type { SessionTarget } from '../session-resolution/target.ts';
 import type { AgentMessageDeliveryOutcome } from './agent-message-router.ts';
 
 const log = new Logger('agent-message-delivery');

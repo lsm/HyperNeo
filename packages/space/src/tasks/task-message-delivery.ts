@@ -5,10 +5,8 @@ import type { ActorRef } from '../../../messaging/src/types.ts';
 import { normalizeAgentNameToken } from '../messaging/agent-handle.ts';
 import { formatAgentMessage, type AgentMessageLevel } from '../messaging/envelope.ts';
 import { MIGRATED_WORKER_TEMPLATE_KEY } from '../agents/worker-long-horizon-mapper.ts';
-import type {
-  EnsureSessionOutcome,
-  SessionTarget,
-} from '../../../daemon/src/lib/session-resolution/target.ts';
+import type { EnsureSessionOutcome } from '../../../daemon/src/lib/session-resolution/target.ts';
+import type { SessionTarget } from '../session-resolution/target.ts';
 import type { SpaceLongHorizonAgentRepository } from '../storage/space-long-horizon-agent-repository.ts';
 import { jsonResult, type ToolResult } from '../tools/tool-result.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';

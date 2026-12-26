@@ -1,12 +1,10 @@
+import type { WorkflowDeliveryRecord } from '../../../../../space/src/external-events/delivery-types.ts';
 import { describe, expect, test } from 'bun:test';
 import {
   runRequeuePendingDelivery,
   type RequeuePendingDeliveryDeps,
 } from '../../../../../space/src/messaging/requeue-pending-delivery-pipeline.ts';
-import type {
-  ExternalEventDeliveryRecord,
-  ExternalEventRecord,
-} from '../../../../src/lib/external-events/types.ts';
+import type { ExternalEventRecord } from '../../../../src/lib/external-events/types.ts';
 
 const TARGET = {
   workflowRunId: 'run-1',
@@ -15,9 +13,7 @@ const TARGET = {
   agentName: 'coder',
 };
 
-function makeDelivery(
-  overrides: Partial<ExternalEventDeliveryRecord> = {}
-): ExternalEventDeliveryRecord {
+function makeDelivery(overrides: Partial<WorkflowDeliveryRecord> = {}): WorkflowDeliveryRecord {
   return {
     eventId: 'evt-1',
     deliveryKey: 'key-1',

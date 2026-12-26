@@ -440,7 +440,7 @@ export class SkillsManager {
       config: {
         type: 'builtin',
         commandName: def.commandName,
-        ...(def.spaceOnly ? { spaceOnly: true } : {}),
+        ...(def.needsScope ? { spaceOnly: true } : {}),
       },
       enabled: def.enabled,
       builtIn: true,

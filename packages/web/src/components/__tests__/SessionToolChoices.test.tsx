@@ -73,10 +73,10 @@ describe('Session tool choices', () => {
   });
 
   it('leaves a refused choice off and shows why', async () => {
-    backend.request.mockResolvedValue({ ok: false, reason: 'space-required' });
+    backend.request.mockResolvedValue({ ok: false, reason: 'scope-required' });
     const view = render(<SessionToolChoices {...props} />);
     fireEvent.click(view.getByRole('button', { name: 'Use here: Browser' }));
-    await waitFor(() => expect(view.getByRole('status').textContent).toContain('space required'));
+    await waitFor(() => expect(view.getByRole('status').textContent).toContain('scope required'));
     expect(view.getByText('Saved choice: off')).toBeTruthy();
     expect(view.getByRole('button', { name: 'Use here: Browser' }).hasAttribute('disabled')).toBe(
       false

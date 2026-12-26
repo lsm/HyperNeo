@@ -40,6 +40,7 @@ describe('Writer-backed todo operation activation', () => {
     cloneSessionId?: string
   ) => Promise<Receipt>;
   let registry: ReturnType<typeof createOperationRegistry>;
+  let packs: ReturnType<typeof createTodoCheckPacks>;
   beforeEach(() => {
     db = new Database(':memory:');
     runMigrations(db, () => {});
@@ -58,7 +59,7 @@ describe('Writer-backed todo operation activation', () => {
     gateway.onChanges = () => {
       order.push('commit');
     };
-    const packs = createTodoCheckPacks(db);
+    packs = createTodoCheckPacks(db);
     packs.find((pack) => pack.id === 'coding')!.todos!.check = async () => ({
       done: checkDone,
       evidence: null,
@@ -285,11 +286,46 @@ describe('Writer-backed todo operation activation', () => {
     await gateway.run(neoPlanCheckWrites, { method: 'recordAsked', args: ['first', asked] });
     await gateway.run(neoPlanCheckWrites, {
       method: 'recordRemaining',
-      args: ['first', { at: 6, session: 'worker', items: [], text: 'Merged 3 PRs' }],
+      args: [
+        { todoId: 'first' },
+        { report: { at: 6, session: 'worker', items: [], text: 'Merged 3 PRs' } },
+      ],
     });
     expect(
       await call('neo.todo.edit', { todoId: 'first', done: 'met', evidence: 'All PRs merged' })
     ).toMatchObject({ ok: true, todo: { state: 'done', report: 'Merged 3 PRs' } });
+  });
+
+  test.each([
+    { change: 'adding a link', edit: 'addUrls', kept: true },
+    { change: 'adding a link while closing', edit: 'addUrls done', kept: true },
+    { change: 'replacing the check', edit: 'check', kept: false },
+  ])('after $change the done reply is kept: $kept', async ({ edit, kept }) => {
+    new NeoTodoSessionRepository(db).claimWorker({ adapter: 'hyperneo', id: 'worker' }, 'first');
+    const url = 'https://github.com/synthetic/repo/pull/1';
+    const key = neoRemainingKey(store.getTodo('first')!);
+    const asked = { at: 5, key, input: null, doer: 'hyperneo:worker' };
+    await gateway.run(neoPlanCheckWrites, { method: 'recordAsked', args: ['first', asked] });
+    await gateway.run(neoPlanCheckWrites, {
+      method: 'recordRemaining',
+      args: [{ todoId: 'first' }, { report: { at: 6, session: 'worker', items: [], text: 'Ok' } }],
+    });
+    const done = { done: 'met', evidence: 'Merged' };
+    checkDone = edit === 'addUrls done';
+    const change =
+      edit === 'check'
+        ? { check: { pack: 'coding', kind: 'pr_merged', params: { urls: [url] } } }
+        : { addUrls: [url], ...(checkDone && done) };
+    if (checkDone)
+      packs.find((pack) => pack.id === 'coding')!.todos!.check = async () => ({
+        done: true,
+        evidence: null,
+        canPinPlanUrl: true,
+      });
+    await call('neo.todo.edit', { todoId: 'first', ...change });
+    checkDone = true;
+    if (edit !== 'addUrls done') await call('neo.todo.edit', { todoId: 'first', ...done });
+    expect(store.getTodo('first')!.state === 'done').toBe(kept);
   });
 
   test('done needs a result: the doer is asked unless a reason gives it', async () => {

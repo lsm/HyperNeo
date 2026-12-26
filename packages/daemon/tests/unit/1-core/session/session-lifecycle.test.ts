@@ -566,8 +566,8 @@ describe('SessionLifecycle', () => {
             session: Session,
             options?: { enforceWorkspaceOwnership?: boolean; ownershipPath?: string }
           ) => repo.createSession(session, options),
-          isWorkspaceRegisteredToSpace: (spaceId: string, workspacePath: string) =>
-            repo.isWorkspaceRegisteredToSpace(spaceId, workspacePath),
+          isWorkspaceOwnedByScope: (spaceId: string, workspacePath: string) =>
+            repo.isWorkspaceOwnedByScope(spaceId, workspacePath),
           getGlobalSettings: mock(() => ({
             ...DEFAULT_GLOBAL_SETTINGS,
             settingSources: ['user', 'project', 'local'],
@@ -2473,7 +2473,7 @@ describe('SessionLifecycle - setWorkspace', () => {
       deleteSession: mock(() => {}),
       getSession: mock(() => null),
       getGlobalSettings: mock(() => DEFAULT_GLOBAL_SETTINGS),
-      isWorkspaceRegisteredToSpace: mock(() => true),
+      isWorkspaceOwnedByScope: mock(() => true),
     } as unknown as Database;
 
     mockWorktreeManager = {
@@ -2726,7 +2726,7 @@ describe('SessionLifecycle - setWorkspace', () => {
   });
 
   it('blocks setWorkspace when the spaceId is set and the workspace is unregistered', async () => {
-    (mockDb.isWorkspaceRegisteredToSpace as ReturnType<typeof mock>).mockReturnValue(false);
+    (mockDb.isWorkspaceOwnedByScope as ReturnType<typeof mock>).mockReturnValue(false);
 
     const agentSession = makeAgentSession({ context: { spaceId: 'space-1' } });
     (mockSessionCache.get as ReturnType<typeof mock>).mockReturnValue(agentSession);
@@ -2744,7 +2744,7 @@ describe('SessionLifecycle - setWorkspace', () => {
 
     await lifecycle.setWorkspace(SESSION_ID, '/some/workspace', 'direct');
 
-    expect(mockDb.isWorkspaceRegisteredToSpace).toHaveBeenCalledWith('space-1', '/some/workspace');
+    expect(mockDb.isWorkspaceOwnedByScope).toHaveBeenCalledWith('space-1', '/some/workspace');
     expect(mockDb.updateSession).toHaveBeenCalled();
   });
 
@@ -2754,7 +2754,7 @@ describe('SessionLifecycle - setWorkspace', () => {
 
     await lifecycle.setWorkspace(SESSION_ID, '/some/workspace', 'direct');
 
-    expect(mockDb.isWorkspaceRegisteredToSpace).not.toHaveBeenCalled();
+    expect(mockDb.isWorkspaceOwnedByScope).not.toHaveBeenCalled();
   });
 
   it('re-checks registration after worktree creation and discards the worktree if it lapsed', async () => {
@@ -2768,7 +2768,7 @@ describe('SessionLifecycle - setWorkspace', () => {
       mockToolsConfigManager,
       mockAgentSessionFactory
     );
-    (mockDb.isWorkspaceRegisteredToSpace as ReturnType<typeof mock>)
+    (mockDb.isWorkspaceOwnedByScope as ReturnType<typeof mock>)
       .mockReturnValueOnce(true)
       .mockReturnValueOnce(false);
     (mockWorktreeManager.createWorktree as ReturnType<typeof mock>).mockResolvedValue({

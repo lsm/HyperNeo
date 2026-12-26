@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'bun:test';
-import { verifySignature } from '../../../../src/lib/github/webhook-handler';
+import { verifySignature } from '../../../../../space/src/github/webhooks/webhook-signature';
 
 const TEST_SECRET = 'test-webhook-secret-12345';
 

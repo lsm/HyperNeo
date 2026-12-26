@@ -1,14 +1,12 @@
+import type { WorkflowDeliveryRecord } from '../../../../../space/src/external-events/delivery-types.ts';
 import { describe, expect, test } from 'bun:test';
 import {
   runRestoreIdleSessions,
   type RestoreIdleSessionsDeps,
 } from '../../../../../space/src/tasks/restore-idle-sessions-pipeline.ts';
-import type {
-  ExternalEventDeliveryRecord,
-  ExternalEventRecord,
-} from '../../../../src/lib/external-events/types.ts';
+import type { ExternalEventRecord } from '../../../../src/lib/external-events/types.ts';
 
-const DELIVERY: ExternalEventDeliveryRecord = {
+const DELIVERY: WorkflowDeliveryRecord = {
   eventId: 'evt-1',
   deliveryKey: 'key-1',
   workflowRunId: 'run-1',

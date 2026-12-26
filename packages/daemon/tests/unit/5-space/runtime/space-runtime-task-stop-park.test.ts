@@ -4,7 +4,6 @@ import type { NodeExecutionStatus, SpaceTask, SpaceWorkflow } from '@hyperneo/sh
 import { ExternalEventService } from '../../../../src/lib/external-events/external-event-service';
 import { ExternalEventStore } from '../../../../../space/src/external-events/external-event-store';
 import type { ExternalEvent } from '../../../../src/lib/external-events/types';
-import { createInternalCommandBus } from '../../../../src/lib/internal-command-bus';
 import type { DaemonInternalEventMap } from '../../../../src/lib/internal-event-bus.ts';
 import { InternalEventBus } from '../../../../src/lib/internal-event-bus.ts';
 import { SpaceManager } from '../../../../../space/src/managers/space-manager.ts';

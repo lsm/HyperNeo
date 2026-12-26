@@ -55,7 +55,6 @@ test('reserved and running workers resolve from persisted evidence with distinct
   expect(resolve('worker-1')).toEqual({
     role: 'direct_task_worker',
     owner: 'direct-task-executor',
-    isWorkflowWorker: false,
     sessionId: 'worker-1',
     spaceId,
     taskId,
@@ -98,7 +97,6 @@ test('without direct-worker evidence the session sits outside the Space whether 
   expect(before).toMatchObject({
     role: 'universal_read',
     spaceId: undefined,
-    isWorkflowWorker: false,
   });
   attempts.stop('attempt-1', 'worker-1', 'stopped');
   expect(resolve('worker-1')).toBeNull();

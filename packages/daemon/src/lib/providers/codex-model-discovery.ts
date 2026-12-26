@@ -82,13 +82,9 @@ function parseCodexRemoteEntry(entry: unknown): CodexRemoteModel | null {
 }
 
 function parseCodexRemoteModels(entries: readonly unknown[]): CodexRemoteModel[] {
-  const models: CodexRemoteModel[] = [];
-  for (const entry of entries) {
-    const parsed = parseCodexRemoteEntry(entry);
-    if (parsed) models.push(parsed);
-    if (models.length >= CODEX_DISCOVERY_MAX_MODELS) break;
-  }
-  return models;
+  return entries
+    .flatMap((entry) => parseCodexRemoteEntry(entry) ?? [])
+    .slice(0, CODEX_DISCOVERY_MAX_MODELS);
 }
 
 export function applyCodexDiscoveryPolicy(
@@ -103,14 +99,8 @@ export function applyCodexDiscoveryPolicy(
       !slugMatchesAny(model.slug, policy.denyPatterns)
   );
   const pinnedRank = new Map(policy.pinnedOrder.map((slug, index) => [slug, index]));
-  return [...allowed].sort((a, b) => {
-    const aPinned = pinnedRank.get(a.slug);
-    const bPinned = pinnedRank.get(b.slug);
-    if (aPinned !== undefined && bPinned !== undefined) return aPinned - bPinned;
-    if (aPinned !== undefined) return -1;
-    if (bPinned !== undefined) return 1;
-    return a.priority - b.priority;
-  });
+  const rank = (slug: string) => pinnedRank.get(slug) ?? Number.MAX_SAFE_INTEGER;
+  return allowed.sort((a, b) => rank(a.slug) - rank(b.slug) || a.priority - b.priority);
 }
 
 export function normalizeCodexRemoteModel(model: CodexRemoteModel): ModelInfo {
@@ -195,9 +185,7 @@ export class CodexModelsCache {
 
   async loadFresh(accountId: string | undefined): Promise<CodexRemoteModel[] | null> {
     const entry = await this.load(accountId);
-    if (!entry) return null;
-    if (this.now() - entry.fetchedAt >= this.ttlMs) return null;
-    return entry.models;
+    return entry && this.now() - entry.fetchedAt < this.ttlMs ? entry.models : null;
   }
 
   async loadLastGood(accountId: string | undefined): Promise<CodexRemoteModel[] | null> {

@@ -34,8 +34,14 @@ export function createSpaceSessionRunHooks(
 ): SessionHooks {
   const evolutionRepo = new EvolutionRepository(db);
   return {
-    policy: (session: Session) =>
-      resolveSpaceMcpSessionPolicy(session, { nodeExecutionRepo, taskRepo, longHorizonAgentRepo }),
+    policy: (session: Session) => {
+      const { role, owner, spaceId } = resolveSpaceMcpSessionPolicy(session, {
+        nodeExecutionRepo,
+        taskRepo,
+        longHorizonAgentRepo,
+      });
+      return { role, owner, scopeId: spaceId };
+    },
     ...createSpaceSessionWorkHooks(
       internalEventBus,
       (sessionId) => nodeExecutionRepo.getByAgentSessionId(sessionId)?.workflowRunId

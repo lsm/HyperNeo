@@ -106,7 +106,6 @@ describe('resolveSpaceMcpSessionPolicy', () => {
       owner: 'none',
       requiredServers: [],
       attachLongTermAgentTools: false,
-      isWorkflowWorker: false,
     });
   });
 
@@ -128,7 +127,6 @@ describe('resolveSpaceMcpSessionPolicy', () => {
       role: 'workflow_worker',
       spaceId: 'space-1',
       owner: 'task-agent-manager',
-      isWorkflowWorker: true,
     });
     expect(policy.requiredServers).toEqual(spaceWorkflowWorkerRequiredMcpServers());
   });
@@ -165,7 +163,6 @@ describe('resolveSpaceMcpSessionPolicy', () => {
       role: 'workflow_worker',
       spaceId: 'space-1',
       owner: 'task-agent-manager',
-      isWorkflowWorker: true,
     });
     expect(policy.requiredServers).toEqual(spaceWorkflowWorkerRequiredMcpServers());
   });
@@ -189,7 +186,6 @@ describe('resolveSpaceMcpSessionPolicy', () => {
       role: 'workflow_worker',
       spaceId: 'space-1',
       owner: 'task-agent-manager',
-      isWorkflowWorker: true,
     });
     expect(policy.requiredServers).toEqual(spaceWorkflowWorkerRequiredMcpServers());
   });
@@ -215,7 +211,6 @@ describe('resolveSpaceMcpSessionPolicy', () => {
       spaceId: undefined,
       owner: 'none',
       attachLongTermAgentTools: false,
-      isWorkflowWorker: false,
     });
   });
 
@@ -427,7 +422,6 @@ describe('resolveSpaceMcpSessionPolicy', () => {
     expect(policy).toMatchObject({
       role: 'universal_read',
       owner: 'none',
-      isWorkflowWorker: false,
     });
     expect(policy.requiredServers).toEqual([]);
   });
@@ -438,7 +432,6 @@ describe('resolveSpaceMcpSessionPolicy', () => {
     expect(policy).toMatchObject({
       role: 'universal_read',
       owner: 'none',
-      isWorkflowWorker: false,
     });
     expect(policy.spaceId).toBeUndefined();
     expect(policy.requiredServers).toEqual([]);

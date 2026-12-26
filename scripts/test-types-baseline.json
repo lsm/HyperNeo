@@ -440,7 +440,7 @@
     "packages/daemon/tests/unit/5-space/runtime/space-runtime-disabled-workflow.test.ts": 2,
     "packages/daemon/tests/unit/5-space/runtime/space-runtime-dispatch-post-approval.test.ts": 6,
     "packages/daemon/tests/unit/5-space/runtime/space-runtime-edge-cases.test.ts": 6,
-    "packages/daemon/tests/unit/5-space/runtime/space-runtime-external-events.test.ts": 8,
+    "packages/daemon/tests/unit/5-space/runtime/space-runtime-external-events.test.ts": 4,
     "packages/daemon/tests/unit/5-space/runtime/space-runtime-list-subscriptions.test.ts": 1,
     "packages/daemon/tests/unit/5-space/runtime/space-runtime-llm-workflow-selection.test.ts": 1,
     "packages/daemon/tests/unit/5-space/runtime/space-runtime-notifications.test.ts": 4,

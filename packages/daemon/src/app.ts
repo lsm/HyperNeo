@@ -87,17 +87,13 @@ import {
   type DaemonInternalEventMap,
   type InternalEventBus,
 } from './lib/internal-event-bus.ts';
-import {
-  createInternalCommandBus,
-  type DaemonCommandMap,
-  type InternalCommandBus,
-} from './lib/internal-command-bus.ts';
 import { clearCacheAndNotifyProvidersChanged } from './lib/rpc-handlers/auth-handlers.ts';
 import { CLAUDE_DESKTOP_SESSIONS } from './lib/rpc-handlers/family-operations/drivers.ts';
 import { emitChanged } from './lib/rpc-handlers/app-mcp-handlers.ts';
 import { setupRPCHandlers } from './lib/rpc-handlers/index.ts';
 import { DaemonExtensions, type ExtensionServices } from './lib/extensions/contract.ts';
 import { registerSchemaExtension } from './storage/schema/extensions.ts';
+import { contributeOperationNotes } from './lib/operations/catalog.ts';
 import { contributeDefaultOperations } from './lib/operations/database-catalog.ts';
 import { connectedDeviceReads } from './storage/repositories/connected-device-read.ts';
 import { applyProviderModelAllowlistsToEnv } from './lib/rpc-handlers/settings-handlers.ts';
@@ -432,7 +428,6 @@ export interface DaemonAppContext extends ExtensionServices {
   stateManager: StateProjectionService;
   transport: WebSocketServerTransport;
   internalEventBus: InternalEventBus<DaemonInternalEventMap>;
-  commandBus: InternalCommandBus<DaemonCommandMap>;
   extensionManager: ExternalEventExtensionManager;
   reactiveDb: ReturnType<typeof createReactiveDatabase>;
   liveQueries: LiveQueryEngine;
@@ -561,6 +556,8 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       extensions.register(extension);
       if (extension.defaultOperations)
         contributeDefaultOperations(extension.id, extension.defaultOperations);
+      if (extension.operationNotes)
+        contributeOperationNotes(extension.id, extension.operationNotes);
     }
     flushLogEvidence = () => extensions.flushLogs();
     const unsubscribeEarlyStructuredLogs = subscribeToStructuredLogs((event) => {
@@ -595,32 +592,19 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     const jobQueue = new JobQueueRepository(db.getDatabase());
     const { jobQueueMaxConcurrent, messageDeliveryMaxConcurrent } =
       getDeliveryConfig().deliveryPolicy;
-    const jobProcessor = new JobQueueProcessor(jobQueue, {
-      db: db.gateway,
-      pollIntervalMs: 1000,
-      maxConcurrent: jobQueueMaxConcurrent,
-      staleThresholdMs: 5 * 60 * 1000,
-    });
+    const createJobProcessor = (maxConcurrent: number, settlementGraceMs?: number) =>
+      new JobQueueProcessor(jobQueue, {
+        db: db.gateway,
+        pollIntervalMs: 1000,
+        maxConcurrent,
+        staleThresholdMs: 5 * 60 * 1000,
+        settlementGraceMs,
+      });
+    const jobProcessor = createJobProcessor(jobQueueMaxConcurrent);
     const transcriptRefreshStop = new AbortController();
-    const driverRefreshProcessor = new JobQueueProcessor(jobQueue, {
-      db: db.gateway,
-      pollIntervalMs: 1000,
-      maxConcurrent: 2,
-      staleThresholdMs: 5 * 60 * 1000,
-    });
-    const mailboxExpireProcessor = new JobQueueProcessor(jobQueue, {
-      db: db.gateway,
-      pollIntervalMs: 1000,
-      maxConcurrent: 1,
-      staleThresholdMs: 5 * 60 * 1000,
-    });
-    const messageDeliveryProcessor = new JobQueueProcessor(jobQueue, {
-      db: db.gateway,
-      pollIntervalMs: 1000,
-      maxConcurrent: messageDeliveryMaxConcurrent,
-      staleThresholdMs: 5 * 60 * 1000,
-      settlementGraceMs: 35_000,
-    });
+    const driverRefreshProcessor = createJobProcessor(2);
+    const mailboxExpireProcessor = createJobProcessor(1);
+    const messageDeliveryProcessor = createJobProcessor(messageDeliveryMaxConcurrent, 35_000);
     jobProcessor.setChangeNotifier(() => {});
     driverRefreshProcessor.setChangeNotifier(() => {});
     mailboxExpireProcessor.setChangeNotifier(() => {});
@@ -806,8 +790,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       },
     };
     const unsubscribeStructuredLogs = unsubscribeEarlyStructuredLogs;
-
-    const commandBus = createInternalCommandBus<DaemonCommandMap>();
 
     seedDefaultMcpEntries(db);
 
@@ -1227,7 +1209,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       settingsManager,
       config,
       internalEventBus,
-      commandBus,
       db,
       externalEventExtensionManager: extensionManager,
       externalEventExtensionConfigStore: extensionConfigStore,
@@ -1792,6 +1773,14 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     if (codexSetup && (existsSync(codexStatePath(homedir())) || codexBridge?.decision))
       codexSetup.check();
 
+    const releaseShutdownObservers = async () => {
+      stopEventLoopLagLog();
+      unsubscribeStructuredLogs();
+      await flushLogEvidence();
+      unsubscribeProviderFailureChanges?.();
+      await invalidateInFlightModelLoads();
+    };
+
     let isCleanedUp = false;
     const cleanup = async () => {
       if (isCleanedUp) {
@@ -1922,11 +1911,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
           if (provider instanceof AnthropicToCodexBridgeProvider) provider.stopAllBridgeServers();
         }
 
-        stopEventLoopLagLog();
-        unsubscribeStructuredLogs();
-        await flushLogEvidence();
-        unsubscribeProviderFailureChanges?.();
-        await invalidateInFlightModelLoads();
+        await releaseShutdownObservers();
 
         stopProjectMirror(db.getDbPath());
         await db.close();
@@ -1934,11 +1919,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         logInfo('[Daemon] Graceful shutdown complete');
       } catch (error) {
         logError('Error during cleanup:', error);
-        stopEventLoopLagLog();
-        unsubscribeStructuredLogs();
-        await flushLogEvidence();
-        unsubscribeProviderFailureChanges?.();
-        await invalidateInFlightModelLoads();
+        await releaseShutdownObservers();
         throw error;
       } finally {
         try {
@@ -1990,7 +1971,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       stateManager,
       transport,
       internalEventBus,
-      commandBus,
       extensionManager,
       reactiveDb,
       liveQueries,

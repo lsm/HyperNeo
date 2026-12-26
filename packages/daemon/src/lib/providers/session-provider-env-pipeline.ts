@@ -48,6 +48,11 @@ export function makeSessionProviderEnvStages(deps: {
     ...request,
     envVars: deps.buildEnvVars(request.provider!, request.modelId, request.sessionConfig),
   });
+  const failure = (request: SessionProviderEnvRequest, problem: string, err: unknown): Error =>
+    new Error(
+      `Provider '${request.providerId}' ${problem} for model '${request.modelId}' ` +
+        `(session '${request.sessionId}'): ${err instanceof Error ? err.message : String(err)}`
+    );
   return {
     resolveProvider(request) {
       const provider = deps.getProvider(request.providerId);
@@ -75,11 +80,7 @@ export function makeSessionProviderEnvStages(deps: {
       try {
         await deps.retryBridgeStart(liveProvider, request.modelId, request.sessionConfig);
       } catch (err) {
-        const detail = err instanceof Error ? err.message : String(err);
-        throw new Error(
-          `Provider '${request.providerId}' failed to start its bridge for model ` +
-            `'${request.modelId}' (session '${request.sessionId}'): ${detail}`
-        );
+        throw failure(request, 'failed to start its bridge', err);
       }
       return { ...request, provider: liveProvider };
     },
@@ -87,11 +88,7 @@ export function makeSessionProviderEnvStages(deps: {
       try {
         return withEnvVars(request);
       } catch (err) {
-        const detail = err instanceof Error ? err.message : String(err);
-        throw new Error(
-          `Provider '${request.providerId}' environment could not be built for model ` +
-            `'${request.modelId}' (session '${request.sessionId}'): ${detail}`
-        );
+        throw failure(request, 'environment could not be built', err);
       }
     },
     envAlreadyBuilt(request) {

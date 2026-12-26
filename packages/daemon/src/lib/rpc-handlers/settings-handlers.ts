@@ -89,19 +89,11 @@ function guardGlobalSettingsUpdate(save: GlobalSettingsUpdate): GlobalSettingsUp
 function providerIdsFromAllowlistEnv(): string[] {
   const raw = process.env.HYPERNEO_PROVIDER_MODEL_ALLOWLISTS;
   if (!raw?.trim()) return [];
-  return Array.from(
-    new Set(
-      raw
-        .split(/[\n,]/)
-        .map((entry) => entry.trim())
-        .filter(Boolean)
-        .map((entry) => {
-          const [provider, ...rest] = entry.split(':');
-          return rest.length > 0 ? provider : '';
-        })
-        .filter(Boolean)
-    )
-  );
+  const providers = raw.split(/[\n,]/).map((entry) => {
+    const [provider, ...rest] = entry.trim().split(':');
+    return rest.length > 0 ? provider : '';
+  });
+  return [...new Set(providers.filter(Boolean))];
 }
 
 export async function syncProviderModelAllowlists(
@@ -116,12 +108,7 @@ export async function syncProviderModelAllowlists(
 }
 
 export function applyProviderModelAllowlistsToEnv(allowlists?: Record<string, string[]>): void {
-  if (!allowlists || Object.keys(allowlists).length === 0) {
-    delete process.env.HYPERNEO_PROVIDER_MODEL_ALLOWLISTS;
-    return;
-  }
-
-  const entries = Object.entries(allowlists).flatMap(([provider, models]) =>
+  const entries = Object.entries(allowlists ?? {}).flatMap(([provider, models]) =>
     models
       .map((model) => model.trim())
       .filter(Boolean)
@@ -180,55 +167,27 @@ export function registerSettingsHandlers(
           exaMutation
         );
         const runCredentialMutations = async () => {
-          const needsCredentialSnapshot = credentialManager
-            ? Boolean(
-                voiceMutation.storeKey ||
-                  voiceMutation.remove ||
-                  exaMutation.storeKey ||
-                  exaMutation.remove
-              )
-            : false;
-          const priorVoiceCredential =
-            needsCredentialSnapshot && (voiceMutation.storeKey || voiceMutation.remove)
-              ? ((await credentialManager?.getCredentials(
-                  voiceMutation.providerId ?? VOICE_CREDENTIAL_PROVIDER_ID
-                )) ?? null)
-              : null;
-          const priorExaCredential =
-            needsCredentialSnapshot && (exaMutation.storeKey || exaMutation.remove)
-              ? ((await credentialManager?.getCredentials(EXA_CREDENTIAL_PROVIDER_ID)) ?? null)
-              : null;
+          const mutations = [
+            [voiceMutation, voiceMutation.providerId ?? VOICE_CREDENTIAL_PROVIDER_ID],
+            [exaMutation, EXA_CREDENTIAL_PROVIDER_ID],
+          ] as const;
+          const priorCredentials = [];
+          for (const [mutation, providerId] of mutations) {
+            if (!mutation.storeKey && !mutation.remove) continue;
+            const prior = (await credentialManager?.getCredentials(providerId)) ?? null;
+            priorCredentials.push({ prior, providerId });
+          }
           const { settings: result, ...rollback } = await settingsManager.updateGlobalSettingsAsync(
             updates,
             data.voiceBaseline
           );
           try {
-            await applyCredentialMutation(
-              voiceMutation,
-              credentialManager,
-              voiceMutation.providerId ?? VOICE_CREDENTIAL_PROVIDER_ID
-            );
-            await applyCredentialMutation(
-              exaMutation,
-              credentialManager,
-              EXA_CREDENTIAL_PROVIDER_ID
-            );
+            for (const [mutation, providerId] of mutations)
+              await applyCredentialMutation(mutation, credentialManager, providerId);
           } catch (error) {
             await settingsManager.rollbackGlobalSettingsAsync(rollback);
-            if (voiceMutation.storeKey || voiceMutation.remove) {
-              await restorePriorCredential(
-                priorVoiceCredential,
-                credentialManager,
-                voiceMutation.providerId ?? VOICE_CREDENTIAL_PROVIDER_ID
-              );
-            }
-            if (exaMutation.storeKey || exaMutation.remove) {
-              await restorePriorCredential(
-                priorExaCredential,
-                credentialManager,
-                EXA_CREDENTIAL_PROVIDER_ID
-              );
-            }
+            for (const { prior, providerId } of priorCredentials)
+              await restorePriorCredential(prior, credentialManager, providerId);
             throw error;
           }
           return result;
@@ -480,19 +439,22 @@ export function sanitizeGlobalSettings(
     sanitized = { ...settings };
     delete sanitized.codexAppServerBridge;
   }
+  const stripInlineKey = <Section extends { apiKey?: string; hasApiKey?: boolean }>(
+    section: Section
+  ): Section => {
+    const copy = { ...section };
+    const hadInlineApiKey = !!copy.apiKey?.trim();
+    delete copy.apiKey;
+    if (hadInlineApiKey || credentialManager) copy.hasApiKey = copy.hasApiKey ?? hadInlineApiKey;
+    return copy;
+  };
   if (sanitized.voice) {
-    const voice = { ...sanitized.voice };
-    const hadInlineApiKey = !!voice.apiKey?.trim();
-    delete voice.apiKey;
+    const voice = stripInlineKey(sanitized.voice);
     delete voice.hostKey;
-    if (hadInlineApiKey || credentialManager) voice.hasApiKey = voice.hasApiKey ?? hadInlineApiKey;
     sanitized = { ...sanitized, voice };
   }
   if (sanitized.exa) {
-    const exa = { ...sanitized.exa };
-    const hadInlineApiKey = !!exa.apiKey?.trim();
-    delete exa.apiKey;
-    if (hadInlineApiKey || credentialManager) exa.hasApiKey = exa.hasApiKey ?? hadInlineApiKey;
+    const exa = stripInlineKey(sanitized.exa);
     if (
       exa.hasApiKey !== true &&
       credentialManager?.hasEnvironmentCredentials(EXA_CREDENTIAL_PROVIDER_ID)

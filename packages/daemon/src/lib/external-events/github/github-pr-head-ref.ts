@@ -44,21 +44,3 @@ export function parseHeadRefKey(key: string): { repoPath: string; headSha: strin
     headSha: separator > 0 ? key.slice(separator + 1) : key,
   };
 }
-
-export function pickPrNumbersByHeadSha(pulls: unknown, sha: string): number[] {
-  if (!Array.isArray(pulls)) return [];
-  const seen = new Set<number>();
-  const numbers: number[] = [];
-  for (const entry of pulls) {
-    if (!entry || typeof entry !== 'object') continue;
-    const row = entry as Record<string, unknown>;
-    if (headShaFromPullRequest(row) !== sha) continue;
-    if (row.state !== 'open') continue;
-    const number = typeof row.number === 'number' ? row.number : 0;
-    if (number > 0 && !seen.has(number)) {
-      seen.add(number);
-      numbers.push(number);
-    }
-  }
-  return numbers;
-}

@@ -8,10 +8,8 @@ import type {
   InternalEventBus,
 } from '../../../daemon/src/lib/internal-event-bus.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
-import type {
-  EnsureSessionOutcome,
-  SessionTarget,
-} from '../../../daemon/src/lib/session-resolution/target.ts';
+import type { EnsureSessionOutcome } from '../../../daemon/src/lib/session-resolution/target.ts';
+import type { SessionTarget } from '../session-resolution/target.ts';
 
 const log = new Logger('space-task-message-handlers');
 

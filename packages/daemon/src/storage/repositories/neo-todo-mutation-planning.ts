@@ -50,6 +50,7 @@ type Plan = {
   todo: NeoTodo;
   patch: NeoTodoPatch;
   records?: string[];
+  linksOnly?: true;
   removal?: ReturnType<typeof planNeoTodoRemoval<NeoTodo>>;
   probeTarget?: WorkRef;
   desktopTarget?: NeoTodoTarget;
@@ -113,6 +114,7 @@ class NeoTodoMutationPlanner {
             : {}),
         },
         ...(records.length ? { records } : {}),
+        ...(appended && !input.check ? { linksOnly: true as const } : {}),
       },
     };
   }

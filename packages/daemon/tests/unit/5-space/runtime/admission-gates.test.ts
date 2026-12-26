@@ -3,13 +3,13 @@ import type { NodeExecution, SpaceTask, SpaceWorkflowRun } from '@hyperneo/share
 import type { ExternalEventPublishedPayload } from '../../../../src/lib/external-events/external-event-service';
 import {
   evaluateRequeueTaskLifecycle,
+  isQueuedExternalEventExpired,
   isPublishedExternalEventExpired,
   isWorkflowTargetOwnedBySpace,
   prepareExternalEventTask,
   resolveCurrentQueueableOrActiveExecution,
   resolveSubscriptionTarget,
 } from '../../../../../space/src/external-events/admission-gates';
-import { isQueuedExternalEventExpired } from '../../../../src/lib/external-events/event-delivery-rules';
 
 function makeExecution(overrides: Partial<NodeExecution> = {}): NodeExecution {
   return {

@@ -1,4 +1,4 @@
-import type { NeoPlanAttempt, NeoPlanCheck } from '@hyperneo/shared/types/neo-ask';
+import type { NeoPlanAttempt, NeoPlanCheck, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { WorkRef } from '../../lib/drivers/types.ts';
 import {
   currentPlanAttempt,
@@ -10,7 +10,11 @@ import {
   type PlanCheckRefusal,
 } from '../../lib/neo/todo-follow-up.ts';
 import { parseAddress } from '../../lib/mailbox/address.ts';
-import type { NeoRemaining, NeoRemainingReport } from '../../lib/neo/todo-remaining.ts';
+import {
+  neoRemainingKey,
+  type NeoRemaining,
+  type NeoRemainingReport,
+} from '../../lib/neo/todo-remaining.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
 import { NeoAskTodoRepository } from './neo-ask-todo-repository.ts';
@@ -105,20 +109,48 @@ class NeoPlanCheckWorker {
 
   recordAsked(todoId: string, asked: Extract<NeoRemaining, { asked?: unknown }>['asked']): void {
     this.db
-      .prepare(`UPDATE neo_todos SET remaining_json = CASE WHEN ?1 IS NULL
-          THEN json_remove(remaining_json, '$.asked')
-          ELSE json_set(COALESCE(remaining_json, '{}'), '$.asked', json(?1)) END
+      .prepare(`UPDATE neo_todos SET remaining_json = CASE
+          WHEN ?1 IS NULL THEN json_remove(remaining_json, '$.asked')
+          WHEN json_extract(remaining_json, '$.asked.id') = json_extract(?1, '$.id')
+            THEN json_set(remaining_json, '$.asked', json(?1))
+          ELSE json_set(json_remove(COALESCE(remaining_json, '{}'), '$.bare', '$.report.items'),
+            '$.asked', json(?1)) END
         WHERE id = ?2 AND json_extract(COALESCE(remaining_json, '{}'), '$.legacy') IS NULL`)
       .run(asked ? JSON.stringify(asked) : null, todoId);
   }
 
-  recordRemaining(todoId: string, report: NeoRemainingReport): boolean {
+  keepRemainingAnswer(before: NeoTodo, doneWhen: string): void {
+    this.db
+      .prepare(`UPDATE neo_todos SET remaining_json = json_set(remaining_json, '$.asked.key', ?1)
+        WHERE id = ?2 AND json_extract(remaining_json, '$.asked.key') = ?3`)
+      .run(
+        neoRemainingKey({ instruction: before.instruction, doneWhen }),
+        before.id,
+        neoRemainingKey(before)
+      );
+  }
+
+  recordRemaining(
+    to: { todoId: string; question?: string } | { doer: string },
+    reply:
+      | { report: NeoRemainingReport }
+      | { bare: number }
+      | { asked: { input: string | null; pending: null } }
+  ): boolean {
     return (
       this.db
         .prepare(`UPDATE neo_todos
-          SET remaining_json = json_set(COALESCE(remaining_json, '{}'), '$.report', json(?))
-          WHERE id = ? AND json_extract(COALESCE(remaining_json, '{}'), '$.legacy') IS NULL`)
-        .run(JSON.stringify(report), todoId).changes === 1
+          SET remaining_json = json_patch(COALESCE(remaining_json, '{}'), ?1)
+          WHERE json_extract(COALESCE(remaining_json, '{}'), '$.legacy') IS NULL
+            AND (id = ?2 OR (json_extract(remaining_json, '$.asked.doer') = ?3
+              AND state IN ('doing', 'blocked')))
+            AND (?4 IS NULL OR json_extract(remaining_json, '$.asked.id') = ?4)`)
+        .run(
+          JSON.stringify(reply),
+          'todoId' in to ? to.todoId : null,
+          'doer' in to ? to.doer : null,
+          'question' in to ? (to.question ?? null) : null
+        ).changes > 0
     );
   }
 

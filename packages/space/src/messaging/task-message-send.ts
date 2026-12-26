@@ -5,10 +5,8 @@ import type { ActorResolver } from '../../../messaging/src/contracts.ts';
 import type { ActorRef, MessageRecord } from '../../../messaging/src/types.ts';
 import type { OperationCaller } from '../../../daemon/src/lib/operations/registry.ts';
 import { defineOperation } from '../../../daemon/src/lib/operations/registry.ts';
-import type {
-  EnsureSessionOutcome,
-  SessionTarget,
-} from '../../../daemon/src/lib/session-resolution/target.ts';
+import type { EnsureSessionOutcome } from '../../../daemon/src/lib/session-resolution/target.ts';
+import type { SessionTarget } from '../session-resolution/target.ts';
 import type { SpaceLongHorizonAgentRepository } from '../storage/space-long-horizon-agent-repository.ts';
 import type { TaskWorkerMessageInjector } from '../tasks/task-message-delivery.ts';
 import { resolveOutboundSender, type OutboundSender } from './outbound-sender-identity.ts';

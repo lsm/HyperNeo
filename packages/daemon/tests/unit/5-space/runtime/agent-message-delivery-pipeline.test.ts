@@ -8,7 +8,7 @@ import {
   type AgentMessageDeliveryDeps,
   deliverAgentMessageToTarget,
 } from '../../../../../space/src/messaging/delivery-pipeline.ts';
-import type { SessionTarget } from '../../../../src/lib/session-resolution/target.ts';
+import type { SessionTarget } from '../../../../../space/src/session-resolution/target.ts';
 
 const WORKER_TARGET: SessionTarget = {
   kind: 'worker',

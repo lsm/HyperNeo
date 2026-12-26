@@ -577,7 +577,7 @@ export class SessionLifecycle {
       throw new ExclusiveWorkspaceError(EXCLUSIVE_WORKSPACE_REFUSAL);
 
     const spaceId = session.context?.spaceId;
-    if (spaceId && !this.db.isWorkspaceRegisteredToSpace(spaceId, normalizedPath)) {
+    if (spaceId && !this.db.isWorkspaceOwnedByScope(spaceId, normalizedPath)) {
       throw new Error(
         `Workspace ${normalizedPath} is not registered to space ${spaceId}; setWorkspace blocked`
       );
@@ -611,7 +611,7 @@ export class SessionLifecycle {
 
     const latestSession = agentSession.getSessionData();
 
-    if (spaceId && !this.db.isWorkspaceRegisteredToSpace(spaceId, normalizedPath)) {
+    if (spaceId && !this.db.isWorkspaceOwnedByScope(spaceId, normalizedPath)) {
       if (worktreeMetadata) {
         await this.discardWorktree(worktreeMetadata);
       }

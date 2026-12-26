@@ -22,7 +22,11 @@ copyFileSync('.claude/skills/verify/gh-stub.sh', join(run, 'bin/gh'));
 type Turn = 'before' | 'after';
 const failRefresh = process.argv.includes('--fail-refresh');
 const removeModel = process.argv.includes('--remove-model');
-const type = process.argv.includes('--ollama') ? 'ollama-native' : 'anthropic-messages';
+const type = process.argv.includes('--ollama')
+  ? 'ollama-native'
+  : process.argv.includes('--chat')
+    ? 'openai-chat'
+    : 'anthropic-messages';
 assert(!failRefresh || (type === 'anthropic-messages' && !removeModel));
 const calls: { server: Turn; turn: Turn; correctKey: boolean }[] = [];
 const markers = { before: 'initial model turn', after: 'follow-up model turn' };
@@ -36,14 +40,15 @@ const serve = (server: Turn) =>
       if (pathname === '/v1/models') return Response.json({ data: [{ id: 'fixture' }] });
       if (pathname.endsWith('/count_tokens')) return Response.json({ input_tokens: 20 });
       const isOllama = type === 'ollama-native';
-      if (pathname !== (isOllama ? '/api/chat' : '/v1/messages'))
+      const isChat = type === 'openai-chat';
+      if (pathname !== (isOllama ? '/api/chat' : isChat ? '/chat/completions' : '/v1/messages'))
         return new Response('Unknown route', { status: 404 });
       const { model, messages } = (await request.json()) as { model: string; messages: unknown };
       const content = JSON.stringify(messages);
       const turn = Object.keys(markers)
         .reverse()
         .find((key): key is Turn => content.includes(markers[key as Turn]));
-      const correctKey = isOllama
+      const correctKey = isOllama || isChat
         ? request.headers.get('authorization') === `Bearer ${syntheticKey(server)}`
         : request.headers.get('x-api-key') === syntheticKey(server);
       if (turn) calls.push({ server, turn, correctKey });
@@ -54,6 +59,12 @@ const serve = (server: Turn) =>
           JSON.stringify({ message: { role: 'assistant', content: reply }, done: true }) + '\n',
           { headers: { 'content-type': 'application/x-ndjson' } }
         );
+      if (isChat) {
+        const chunk = { choices: [{ index: 0, delta: { content: reply }, finish_reason: 'stop' }] };
+        return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
+          headers: { 'content-type': 'text/event-stream' },
+        });
+      }
       const usage = { input_tokens: 20, output_tokens: 1 };
       const events = [
         { type: 'message_start', message: { id: 'msg_' + crypto.randomUUID(), type: 'message', role: 'assistant', model, content: [], stop_reason: null, stop_sequence: null, usage } },

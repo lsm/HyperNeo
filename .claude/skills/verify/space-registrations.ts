@@ -22,6 +22,7 @@ const { loadExtensionSettings } = await import('../../../packages/daemon/src/lib
 await loadExtensionSettings();
 const { configFileCatalog } = await import('../../../packages/daemon/src/lib/config-file.ts');
 const { workAdapterTraits } = await import('../../../packages/daemon/src/storage/schema/extensions.ts');
+const { KNOWN_SOURCES } = await import('../../../packages/daemon/src/lib/external-events/topic-validator.ts');
 const { repliesByCommand } = await import('../../../packages/daemon/src/lib/messaging/session-reply.ts');
 const { createDaemonApp } = await import('../../../packages/daemon/src/app.ts');
 const { getConfig } = await import('../../../packages/daemon/src/config.ts');
@@ -62,10 +63,17 @@ try {
   assert.equal(repliesByCommand('claude-desktop'), true);
 
   const notes: Record<string, boolean> = {};
-  for (const name of ['work.find', 'work.start', 'work.send', 'work.status'])
+  for (const name of ['work.find', 'work.start', 'work.send', 'work.status', 'message.send', 'session.parent.set', 'daemon.session.inspect'])
     notes[name] = /\bSpace/.test((await door<{ description: string }>('operations.describe', { name })).description);
-  assert.deepEqual(Object.values(notes), [on, on, on, on]);
+  assert.deepEqual(Object.values(notes), Array(7).fill(on));
   evidence.toolTextNamesSpace = notes;
+
+  assert.deepEqual([...KNOWN_SOURCES], on ? ['github', 'space'] : ['github']);
+  evidence.eventSources = [...KNOWN_SOURCES];
+  await assert.rejects(hub.request('session.create', { workspacePath: join(run, 'workspace'), spaceId: 'left-over' }), /inside a scope/);
+  const scopedSkills = app.db.skills.findAll().filter(({ config }) => config.type === 'builtin' && config.spaceOnly).map(({ name }) => name);
+  assert.deepEqual(scopedSkills, on ? ['space-coordination'] : []);
+  evidence.scopedSkills = scopedSkills;
 
   const { sessionId: chat } = await hub.request<{ sessionId: string }>('session.create', {
     workspacePath: join(run, 'workspace'),

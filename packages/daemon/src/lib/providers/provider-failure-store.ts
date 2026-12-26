@@ -56,21 +56,16 @@ export function recordClassifiedProviderFailure(
   const now = Date.now();
   const existing = providerFailures.get(providerId);
 
-  if (existing && existing.errorKind === errorKind) {
-    const refreshed: ProviderFailureRecord = { ...existing, message, lastRecordedAt: now };
-    providerFailures.set(providerId, refreshed);
-    return refreshed;
-  }
-
+  const refreshed = existing?.errorKind === errorKind ? existing : undefined;
   const record: ProviderFailureRecord = {
     providerId,
     errorKind,
     message,
-    firstRecordedAt: now,
+    firstRecordedAt: refreshed?.firstRecordedAt ?? now,
     lastRecordedAt: now,
   };
   providerFailures.set(providerId, record);
-  notifyFailureChange({ providerId, record });
+  if (!refreshed) notifyFailureChange({ providerId, record });
   return record;
 }
 
@@ -82,10 +77,7 @@ export function claimProviderFailureNotice(providerId: string): boolean {
 }
 
 export function clearProviderFailure(providerId: string): boolean {
-  if (!providerFailures.has(providerId)) {
-    return false;
-  }
-  providerFailures.delete(providerId);
+  if (!providerFailures.delete(providerId)) return false;
   noticedFailures.delete(providerId);
   notifyFailureChange({ providerId, record: null });
   return true;
@@ -124,16 +116,10 @@ export function applyRecordedFailureToAuthStatus(
   status: ProviderAuthStatusInfo
 ): ProviderAuthStatusInfo {
   const failure = providerFailures.get(providerId);
-  if (!failure) {
-    return status;
-  }
-  if (failure.errorKind === 'credential') {
-    return { ...status, isAuthenticated: false, error: failure.message, errorKind: 'credential' };
-  }
-  if (!status.isAuthenticated) {
-    return status;
-  }
-  return { ...status, error: failure.message, errorKind: 'transient' };
+  if (!failure || (failure.errorKind !== 'credential' && !status.isAuthenticated)) return status;
+  const { errorKind, message: error } = failure;
+  const revoked = errorKind === 'credential' ? { isAuthenticated: false } : {};
+  return { ...status, ...revoked, error, errorKind };
 }
 
 /** @public */

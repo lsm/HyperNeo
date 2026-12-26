@@ -5,7 +5,7 @@ import { Database } from '../../../../src/storage/sqlite-compat';
 import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
 import { MESSAGE_DELIVERY } from '../../../../src/lib/job-queue-constants';
-import { buildSyntheticExternalEventMessage } from '../../../../src/lib/external-events/deferred-event-digest';
+import { buildSyntheticExternalEventMessage } from '../../../../../space/src/external-events/event-digest-message.ts';
 import type { ExternalEventPublishedPayload } from '../../../../src/lib/external-events/external-event-service';
 import type { DeliveryFailure } from '../../../../../space/src/external-events/delivery-types';
 import type { ExternalEventTaskDecision } from '../../../../../space/src/external-events/admission-gates';

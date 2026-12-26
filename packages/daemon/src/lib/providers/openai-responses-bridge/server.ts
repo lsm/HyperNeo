@@ -4,7 +4,19 @@ import {
   thinkingBudget,
   thinkingForBudget,
 } from '@hyperneo/shared/thinking';
-import { sendJsonError, sendRetryableUpstreamError } from '../shared/json-error-response.js';
+import { sendJsonError } from '../shared/json-error-response.js';
+import {
+  abortOnDisconnect,
+  countTokensResponse,
+  probeResponse,
+  readMessagesRequest,
+  readSseBlocks,
+  retryNormalized,
+  sseResponse,
+  toolChoiceMode,
+  upstreamErrorMessage,
+  upstreamFailure,
+} from '../shared/openai-bridge.js';
 import {
   type AnthropicContentBlock,
   type AnthropicContentBlockImage,
@@ -32,8 +44,11 @@ import {
   isProviderErrorCodeOrType,
 } from '@hyperneo/shared/provider/error-taxonomy';
 import {
+  asRecord,
   isJsonContentType,
   normalizeOpenAiUpstreamError,
+  readStringField,
+  tryParseJsonObject,
 } from '../shared/normalize-upstream-error.js';
 import { serverFailureMessage } from '../shared/server-failure.js';
 import { Logger } from '../../logger.js';
@@ -159,26 +174,13 @@ type OpenAIStreamEvent = {
   name?: string;
   item?: Record<string, unknown>;
   error?: { message?: string; type?: string; code?: string };
+  sseEvent?: string;
 };
 
 type ResolvedResponsesAuth = {
   apiKey: string;
   accountId?: string;
   isFedrampAccount?: boolean;
-};
-
-type ResponseContinuation = {
-  responseId: string;
-  cleanupTimer: ReturnType<typeof setTimeout>;
-};
-
-type SessionReasoningEntry = {
-  items: ResponsesReasoningItem[];
-  cleanupTimer: ReturnType<typeof setTimeout>;
-};
-
-type SessionThinkingConfigEntry = {
-  thinking: AnthropicRequest['thinking'];
 };
 
 function resolveContextWindow(model: string, configContextWindow?: number): number | undefined {
@@ -432,7 +434,7 @@ function latestContinuationInputItems(
 function resolveContinuation(
   sessionId: string,
   messages: AnthropicRequest['messages'],
-  continuations: Map<string, ResponseContinuation>
+  continuations: { get(key: string): string | undefined }
 ): { previousResponseId: string; input: ResponsesInputItem[]; callIds: string[] } | undefined {
   const input = latestContinuationInputItems(messages);
   if (input.length === 0) return undefined;
@@ -441,14 +443,11 @@ function resolveContinuation(
   const callIds: string[] = [];
   for (const item of input) {
     if (item.type !== 'function_call_output') continue;
-    const continuation = continuations.get(continuationKey(sessionId, item.call_id));
-    if (!continuation) return undefined;
+    const responseId = continuations.get(continuationKey(sessionId, item.call_id));
+    if (!responseId) return undefined;
     callIds.push(item.call_id);
-    if (!previousResponseId) {
-      previousResponseId = continuation.responseId;
-      continue;
-    }
-    if (previousResponseId !== continuation.responseId) return undefined;
+    if (!previousResponseId) previousResponseId = responseId;
+    else if (previousResponseId !== responseId) return undefined;
   }
 
   return previousResponseId ? { previousResponseId, input, callIds } : undefined;
@@ -504,11 +503,8 @@ function toolChoiceToResponsesToolChoice(
   toolChoice: ToolChoice | undefined
 ): ResponsesRequest['tool_choice'] {
   if (!toolChoice) return undefined;
-  if (toolChoice.type === 'auto') return 'auto';
-  if (toolChoice.type === 'none') return 'none';
-  if (toolChoice.type === 'any') return 'required';
   if (toolChoice.type === 'tool') return { type: 'function', name: toolChoice.name };
-  return undefined;
+  return toolChoiceMode(toolChoice.type);
 }
 
 function mapThinkingToReasoningEffort(
@@ -520,13 +516,8 @@ function mapThinkingToReasoningEffort(
   const tokens = thinking.budget_tokens;
   const level =
     thinkingForBudget(tokens) ??
-    (tokens <= thinkingBudget('low')
-      ? 'low'
-      : tokens <= thinkingBudget('medium')
-        ? 'medium'
-        : tokens <= thinkingBudget('high')
-          ? 'high'
-          : 'xhigh');
+    (['low', 'medium', 'high'] as const).find((step) => tokens <= thinkingBudget(step)) ??
+    'xhigh';
   const effort = fitThinking(
     level,
     supportedThinking({ bridge: 'openai-responses', model }),
@@ -615,18 +606,13 @@ async function refreshOpenAIResponsesAuth(
   };
 }
 
-function readUsageNumber(record: Record<string, unknown> | undefined, key: string): number | null {
-  const value = record?.[key];
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
-}
-
 function readFirstUsageNumber(
   record: Record<string, unknown> | undefined,
   keys: string[]
 ): number | null {
   for (const key of keys) {
-    const value = readUsageNumber(record, key);
-    if (value !== null) return value;
+    const value = record?.[key];
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
   }
   return null;
 }
@@ -636,64 +622,25 @@ function responseUsage(response: Record<string, unknown> | undefined): {
   outputTokens: number;
   reasoningTokens?: number | null;
 } {
-  const usage = response?.usage;
-  const usageRecord =
-    usage && typeof usage === 'object' && !Array.isArray(usage)
-      ? (usage as Record<string, unknown>)
-      : undefined;
-  const outputTokensDetails = usageRecord?.output_tokens_details;
-  const detailsRecord =
-    outputTokensDetails &&
-    typeof outputTokensDetails === 'object' &&
-    !Array.isArray(outputTokensDetails)
-      ? (outputTokensDetails as Record<string, unknown>)
-      : undefined;
+  const usage = asRecord(response?.usage);
   return {
-    inputTokens: readFirstUsageNumber(usageRecord, [
-      'input_tokens',
-      'prompt_tokens',
-      'inputTokens',
-    ]),
+    inputTokens: readFirstUsageNumber(usage, ['input_tokens', 'prompt_tokens', 'inputTokens']),
     outputTokens:
-      readFirstUsageNumber(usageRecord, ['output_tokens', 'completion_tokens', 'outputTokens']) ??
-      0,
-    reasoningTokens: readFirstUsageNumber(detailsRecord, ['reasoning_tokens']),
+      readFirstUsageNumber(usage, ['output_tokens', 'completion_tokens', 'outputTokens']) ?? 0,
+    reasoningTokens: readFirstUsageNumber(asRecord(usage?.output_tokens_details), [
+      'reasoning_tokens',
+    ]),
   };
 }
 
 function streamErrorMessage(event: OpenAIStreamEvent): string {
   if (typeof event.error?.message === 'string') return event.error.message;
-  const responseError = event.response?.error;
-  if (responseError && typeof responseError === 'object' && !Array.isArray(responseError)) {
-    const message = (responseError as Record<string, unknown>).message;
-    if (typeof message === 'string') return message;
-  }
-  return 'OpenAI Responses API error';
-}
-
-function parseJsonObject(text: string): Record<string, unknown> | undefined {
-  try {
-    const parsed = JSON.parse(text) as unknown;
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function parseOpenAIError(status: number, text: string): string {
-  const parsed = parseJsonObject(text);
-  const error = parsed?.error;
-  if (error && typeof error === 'object' && !Array.isArray(error)) {
-    const message = (error as Record<string, unknown>).message;
-    if (typeof message === 'string' && message) return message;
-  }
-  return text || `OpenAI API request failed with status ${status}`;
+  const message = asRecord(event.response?.error)?.message;
+  return typeof message === 'string' ? message : 'OpenAI Responses API error';
 }
 
 function isJsonErrorBody(text: string): boolean {
-  const parsed = parseJsonObject(text);
+  const parsed = tryParseJsonObject(text);
   if (!parsed) return false;
   if (parsed.error != null || parsed.detail != null) return true;
   return (
@@ -704,31 +651,23 @@ function isJsonErrorBody(text: string): boolean {
 }
 
 function readEmbeddedErrorStatus(text: string): number | undefined {
-  const parsed = parseJsonObject(text);
+  const parsed = tryParseJsonObject(text);
   if (!parsed) return undefined;
-  const errorObj =
-    parsed.error && typeof parsed.error === 'object' && !Array.isArray(parsed.error)
-      ? (parsed.error as Record<string, unknown>)
-      : undefined;
-  const candidates = [errorObj?.status, parsed.status, errorObj?.code, parsed.code];
-  for (const candidate of candidates) {
-    if (typeof candidate === 'number' && Number.isFinite(candidate)) {
-      const n = Math.trunc(candidate);
-      if (n >= 400 && n < 600) return n;
-    } else if (typeof candidate === 'string' && /^\d{3}$/.test(candidate)) {
-      const n = Number(candidate);
-      if (n >= 400 && n < 600) return n;
-    }
+  const error = asRecord(parsed.error);
+  for (const candidate of [error?.status, parsed.status, error?.code, parsed.code]) {
+    const status =
+      typeof candidate === 'number'
+        ? Math.trunc(candidate)
+        : typeof candidate === 'string' && /^\d{3}$/.test(candidate)
+          ? Number(candidate)
+          : 0;
+    if (status >= 400 && status < 600) return status;
   }
-  const symbolicCandidates = [
-    typeof errorObj?.type === 'string' ? errorObj.type : undefined,
-    typeof errorObj?.code === 'string' ? errorObj.code : undefined,
-    typeof parsed.type === 'string' ? parsed.type : undefined,
-    typeof parsed.code === 'string' ? parsed.code : undefined,
-  ];
-  for (const candidate of symbolicCandidates) {
-    const symbolicStatus = httpStatusForSymbolicErrorType(candidate);
-    if (symbolicStatus !== undefined) return symbolicStatus;
+  for (const candidate of [error?.type, error?.code, parsed.type, parsed.code]) {
+    const status = httpStatusForSymbolicErrorType(
+      typeof candidate === 'string' ? candidate : undefined
+    );
+    if (status !== undefined) return status;
   }
   return undefined;
 }
@@ -810,7 +749,7 @@ function parseSSEBlock(block: string): OpenAIStreamEvent | null {
   }
   const data = dataLines.join('\n');
   if (!data || data === '[DONE]') return null;
-  const parsed = parseJsonObject(data);
+  const parsed = tryParseJsonObject(data);
   if (!parsed) return null;
   return {
     type: eventType || (parsed.type as string | undefined),
@@ -823,22 +762,8 @@ async function* readOpenAIStream(
   body: ReadableStream<Uint8Array>
 ): AsyncGenerator<OpenAIStreamEvent> {
   const reader = body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const blocks = buffer.split(/\r?\n\r?\n/);
-    buffer = blocks.pop() ?? '';
-    for (const block of blocks) {
-      const event = parseSSEBlock(block);
-      if (event) yield event;
-    }
-  }
-  buffer += decoder.decode();
-  if (buffer.trim()) {
-    const event = parseSSEBlock(buffer);
+  for await (const block of readSseBlocks(() => reader.read())) {
+    const event = parseSSEBlock(block);
     if (event) yield event;
   }
 }
@@ -849,31 +774,21 @@ type PendingFunctionCall = {
   argumentsText: string;
 };
 
+function functionCall(source: Record<string, unknown> | undefined): PendingFunctionCall | null {
+  if (typeof source?.call_id !== 'string' || typeof source.name !== 'string') return null;
+  return {
+    callId: source.call_id,
+    name: source.name,
+    argumentsText: typeof source.arguments === 'string' ? source.arguments : '{}',
+  };
+}
+
 function functionCallFromEvent(event: OpenAIStreamEvent): PendingFunctionCall | null {
-  if (event.type === 'response.function_call_arguments.done') {
-    if (typeof event.call_id !== 'string' || typeof event.name !== 'string') return null;
-    return {
-      callId: event.call_id,
-      name: event.name,
-      argumentsText: typeof event.arguments === 'string' ? event.arguments : '{}',
-    };
+  if (event.type === 'response.function_call_arguments.done') return functionCall(event);
+  if (event.type !== 'response.output_item.done' || event.item?.type !== 'function_call') {
+    return null;
   }
-
-  const item = event.item;
-  if (
-    event.type === 'response.output_item.done' &&
-    item?.type === 'function_call' &&
-    typeof item.call_id === 'string' &&
-    typeof item.name === 'string'
-  ) {
-    return {
-      callId: item.call_id,
-      name: item.name,
-      argumentsText: typeof item.arguments === 'string' ? item.arguments : '{}',
-    };
-  }
-
-  return null;
+  return functionCall(event.item);
 }
 
 function isControllerInvalidStateError(err: unknown): boolean {
@@ -1019,29 +934,25 @@ async function streamResponsesToAnthropic({
     heuristicOutputTokens += Math.max(1, Math.ceil(delta.length / 4));
   };
 
+  const addThinking = (text: string) => {
+    startThinkingBlock();
+    send(thinkingDeltaSSE(thinkingBlockIndex, text));
+    heuristicOutputTokens += Math.max(1, Math.ceil(text.length / 4));
+  };
+
   const extractOutputItems = (response: Record<string, unknown> | undefined): void => {
     const output = response?.output;
     if (!Array.isArray(output)) return;
     for (const item of output) {
-      if (!item || typeof item !== 'object') continue;
-      const record = item as Record<string, unknown>;
-      if (record.type === 'function_call') {
-        if (
-          record.status !== 'incomplete' &&
-          typeof record.call_id === 'string' &&
-          typeof record.name === 'string'
-        ) {
-          emitFunctionCall({
-            callId: record.call_id,
-            name: record.name,
-            argumentsText: typeof record.arguments === 'string' ? record.arguments : '{}',
-          });
-        }
+      const record = asRecord(item);
+      if (!record) continue;
+      if (record.type === 'function_call' && record.status !== 'incomplete') {
+        const call = functionCall(record);
+        if (call) emitFunctionCall(call);
       }
       if (record.type === 'reasoning') {
-        const encrypted =
-          typeof record.encrypted_content === 'string' ? record.encrypted_content : undefined;
-        if (encrypted) {
+        const encrypted = record.encrypted_content;
+        if (typeof encrypted === 'string' && encrypted) {
           responseReasoningItems.push({
             type: 'reasoning',
             summary: [],
@@ -1051,32 +962,23 @@ async function streamResponsesToAnthropic({
         const summary = record.summary;
         if (Array.isArray(summary) && !streamedThinking) {
           for (const part of summary) {
-            if (!part || typeof part !== 'object') continue;
-            const partRecord = part as Record<string, unknown>;
-            if (partRecord.type !== 'summary_text') continue;
+            const partRecord = asRecord(part);
+            if (partRecord?.type !== 'summary_text') continue;
             const text = partRecord.text;
-            if (typeof text === 'string' && text) {
-              startThinkingBlock();
-              send(thinkingDeltaSSE(thinkingBlockIndex, text));
-              heuristicOutputTokens += Math.max(1, Math.ceil(text.length / 4));
-            }
+            if (typeof text === 'string' && text) addThinking(text);
           }
         }
       }
-      if (record.type === 'message') {
-        const content = record.content;
-        if (Array.isArray(content)) {
-          for (const block of content) {
-            if (!block || typeof block !== 'object') continue;
-            const blockRecord = block as Record<string, unknown>;
-            if (!streamedText && blockRecord.type === 'output_text') {
-              const text = blockRecord.text;
-              if (typeof text === 'string') emitTextContent(text);
-            } else if (!streamedText && blockRecord.type === 'refusal') {
-              const refusal = blockRecord.refusal;
-              if (typeof refusal === 'string') emitTextContent(refusal);
-            }
-          }
+      if (record.type === 'message' && !streamedText && Array.isArray(record.content)) {
+        for (const block of record.content) {
+          const part = asRecord(block);
+          const text =
+            part?.type === 'output_text'
+              ? part.text
+              : part?.type === 'refusal'
+                ? part.refusal
+                : undefined;
+          if (typeof text === 'string') emitTextContent(text);
         }
       }
     }
@@ -1105,9 +1007,7 @@ async function streamResponsesToAnthropic({
         const delta = typeof event.delta === 'string' ? event.delta : '';
         if (delta) {
           streamedThinking = true;
-          startThinkingBlock();
-          send(thinkingDeltaSSE(thinkingBlockIndex, delta));
-          heuristicOutputTokens += Math.max(1, Math.ceil(delta.length / 4));
+          addThinking(delta);
         }
         continue;
       }
@@ -1127,7 +1027,8 @@ async function streamResponsesToAnthropic({
         continue;
       }
 
-      if (event.type === 'response.completed') {
+      if (event.type === 'response.completed' || event.type === 'response.incomplete') {
+        if (event.type === 'response.incomplete') incomplete = true;
         completedUsage = responseUsage(event.response);
         const responseId = typeof event.response?.id === 'string' ? event.response.id : undefined;
         extractOutputItems(event.response);
@@ -1139,73 +1040,39 @@ async function streamResponsesToAnthropic({
         continue;
       }
 
-      if (event.type === 'response.incomplete') {
-        incomplete = true;
-        completedUsage = responseUsage(event.response);
-        const responseId = typeof event.response?.id === 'string' ? event.response.id : undefined;
-        extractOutputItems(event.response);
-        if (responseId) {
-          for (const callId of emittedFunctionCalls) {
-            onFunctionCallResponse?.(callId, responseId);
-          }
-        }
-        continue;
-      }
-
-      const sseEvent = (event as { sseEvent?: string }).sseEvent;
-      const payload = event as Record<string, unknown>;
+      const flat = event as Record<string, unknown>;
       if (
         event.type === 'response.failed' ||
         event.type === 'error' ||
-        sseEvent === 'error' ||
-        sseEvent === 'response.failed' ||
-        isProviderErrorCodeOrType(payload.type) ||
-        isProviderErrorCodeOrType(payload.code) ||
-        isProviderErrorCodeOrType(payload.status)
+        event.sseEvent === 'error' ||
+        event.sseEvent === 'response.failed' ||
+        isProviderErrorCodeOrType(flat.type) ||
+        isProviderErrorCodeOrType(flat.code) ||
+        isProviderErrorCodeOrType(flat.status)
       ) {
         ensureStarted();
         closeThinkingBlock();
         closeTextBlock();
-        const responseObject = event.response;
-        const responseError =
-          responseObject && typeof responseObject === 'object'
-            ? (responseObject as Record<string, unknown>).error
+        const code = readStringField(flat, 'code') ?? readStringField(flat, 'status');
+        const message =
+          typeof flat.message === 'string'
+            ? flat.message
+            : typeof flat.detail === 'string'
+              ? flat.detail
+              : undefined;
+        const type =
+          typeof flat.type === 'string' && flat.type !== 'error' && flat.type !== 'response.failed'
+            ? flat.type
             : undefined;
-        const flatEvent = event as Record<string, unknown>;
-        const topLevelError: Record<string, unknown> = {};
-        const rawCode = flatEvent.code;
-        if (typeof rawCode === 'string') topLevelError.code = rawCode;
-        else if (typeof rawCode === 'number' && Number.isFinite(rawCode))
-          topLevelError.code = String(rawCode);
-        else {
-          const rawStatus = flatEvent.status;
-          if (typeof rawStatus === 'string') topLevelError.code = rawStatus;
-          else if (typeof rawStatus === 'number' && Number.isFinite(rawStatus))
-            topLevelError.code = String(rawStatus);
-        }
-        if (typeof flatEvent.message === 'string') topLevelError.message = flatEvent.message;
-        else if (typeof flatEvent.detail === 'string') topLevelError.message = flatEvent.detail;
-        if (
-          typeof flatEvent.type === 'string' &&
-          flatEvent.type !== 'error' &&
-          flatEvent.type !== 'response.failed'
-        )
-          topLevelError.type = flatEvent.type;
+        const hasFlatError = code !== undefined || message !== undefined || type !== undefined;
         const errorBody =
           event.error ??
-          responseError ??
-          (Object.keys(topLevelError).length > 0 ? topLevelError : undefined);
-        const errorText = JSON.stringify({
-          type: topLevelError.type,
-          code: topLevelError.code,
-          error: errorBody ?? {},
-        });
+          asRecord(event.response)?.error ??
+          (hasFlatError ? { code, message, type } : undefined);
+        const errorText = JSON.stringify({ type, code, error: errorBody ?? {} });
         const status = readEmbeddedErrorStatus(errorText);
         const normalized = normalizeOpenAiUpstreamError(errorText, status ?? 200);
-        const bodyMessage =
-          errorBody && typeof (errorBody as Record<string, unknown>).message === 'string'
-            ? ((errorBody as Record<string, unknown>).message as string)
-            : undefined;
+        const bodyMessage = (errorBody as Record<string, unknown> | undefined)?.message;
         const errorType =
           normalized?.type ??
           (status === undefined ? 'api_error' : anthropicErrorTypeForHttpStatus(status));
@@ -1214,7 +1081,9 @@ async function streamResponsesToAnthropic({
             errorType,
             normalized?.type === 'api_error'
               ? normalized.message
-              : (bodyMessage ?? streamErrorMessage(event))
+              : typeof bodyMessage === 'string'
+                ? bodyMessage
+                : streamErrorMessage(event)
           )
         );
         send(messageStopSSE());
@@ -1305,6 +1174,29 @@ function modelsListResponse(models: readonly OpenAIResponsesBridgeModel[]): obje
   };
 }
 
+function expiringMap<T>(ttlMs: number) {
+  const entries = new Map<string, { value: T; timer: ReturnType<typeof setTimeout> }>();
+  const remove = (key: string): void => {
+    clearTimeout(entries.get(key)?.timer);
+    entries.delete(key);
+  };
+  return {
+    get: (key: string): T | undefined => entries.get(key)?.value,
+    set(key: string, value: T, expiredMessage: string): void {
+      remove(key);
+      const timer = setTimeout(() => {
+        logger.warn(expiredMessage);
+        entries.delete(key);
+      }, ttlMs);
+      entries.set(key, { value, timer });
+    },
+    delete: remove,
+    clear(): void {
+      for (const key of entries.keys()) remove(key);
+    },
+  };
+}
+
 function resolveModelId(model: string, aliases: Record<string, string> | undefined): string {
   return aliases?.[model] ?? model;
 }
@@ -1337,9 +1229,9 @@ export async function createOpenAIResponsesBridgeServer(
   let modelAliases = config.modelAliases;
   let contextWindowByModelId = buildContextWindowMap(config.models, config.modelAliases);
   const continuationTtlMs = config.continuationTtlMs ?? DEFAULT_RESPONSE_CONTINUATION_TTL_MS;
-  const continuations = new Map<string, ResponseContinuation>();
-  const sessionReasoningItems = new Map<string, SessionReasoningEntry>();
-  const sessionThinkingConfigs = new Map<string, SessionThinkingConfigEntry>();
+  const continuations = expiringMap<string>(continuationTtlMs);
+  const sessionReasoningItems = expiringMap<ResponsesReasoningItem[]>(continuationTtlMs);
+  const sessionThinkingConfigs = new Map<string, AnthropicRequest['thinking']>();
   const sessionModelAliasOverrides = new Map<string, string>();
   let resolvedAuth: ResolvedResponsesAuth | undefined;
   const isChatgptOAuth = config.auth.source === 'chatgpt_oauth' && !config.openAIBaseUrl;
@@ -1349,75 +1241,8 @@ export async function createOpenAIResponsesBridgeServer(
     isChatgptOAuth,
   };
 
-  const deleteContinuation = (sessionId: string, callId: string): void => {
-    const key = continuationKey(sessionId, callId);
-    const continuation = continuations.get(key);
-    if (!continuation) return;
-    clearTimeout(continuation.cleanupTimer);
-    continuations.delete(key);
-  };
-
-  const storeContinuation = (sessionId: string, callId: string, responseId: string): void => {
-    deleteContinuation(sessionId, callId);
-    const key = continuationKey(sessionId, callId);
-    const cleanupTimer = setTimeout(() => {
-      logger.warn(
-        `openai-responses: continuation TTL expired sessionId=${sessionId} callId=${callId}`
-      );
-      continuations.delete(key);
-    }, continuationTtlMs);
-    continuations.set(key, { responseId, cleanupTimer });
-  };
-
-  const deleteReasoningItems = (sessionId: string): void => {
-    const entry = sessionReasoningItems.get(sessionId);
-    if (!entry) return;
-    clearTimeout(entry.cleanupTimer);
-    sessionReasoningItems.delete(sessionId);
-  };
-
-  const storeReasoningItems = (sessionId: string, items: ResponsesReasoningItem[]): void => {
-    deleteReasoningItems(sessionId);
-    const cleanupTimer = setTimeout(() => {
-      logger.warn(`openai-responses: reasoning items TTL expired sessionId=${sessionId}`);
-      sessionReasoningItems.delete(sessionId);
-    }, continuationTtlMs);
-    sessionReasoningItems.set(sessionId, { items, cleanupTimer });
-  };
-
-  const deleteSessionThinkingConfig = (sessionId: string): void => {
-    sessionThinkingConfigs.delete(sessionId);
-  };
-
-  const storeSessionThinkingConfig = (
-    sessionId: string,
-    thinking: AnthropicRequest['thinking']
-  ): void => {
-    deleteSessionThinkingConfig(sessionId);
-    sessionThinkingConfigs.set(sessionId, { thinking });
-  };
-
   const sessionModelKey = (sessionId: string, aliasModelId: string): string =>
     `${sessionId}\0${aliasModelId}`;
-
-  const _deleteSessionModelAliasOverrides = (sessionId: string): void => {
-    for (const key of sessionModelAliasOverrides.keys()) {
-      if (key.startsWith(`${sessionId}\0`)) {
-        sessionModelAliasOverrides.delete(key);
-      }
-    }
-  };
-
-  const consumeContinuation = (
-    sessionId: string,
-    continuation:
-      | { previousResponseId: string; input: ResponsesInputItem[]; callIds: string[] }
-      | undefined
-  ): void => {
-    for (const callId of continuation?.callIds ?? []) {
-      deleteContinuation(sessionId, callId);
-    }
-  };
 
   const server = await createMessagesBridgeServer({
     hostname: '127.0.0.1',
@@ -1426,60 +1251,27 @@ export async function createOpenAIResponsesBridgeServer(
     async fetch(req: Request): Promise<Response> {
       const route = extractSessionId(req);
 
-      if (route.pathname === '/health' || route.pathname === '/v1/health') {
-        return new Response('ok');
-      }
+      const probe = probeResponse(req, route.pathname, modelsResponse);
+      if (probe) return probe;
 
-      if (route.pathname === '/v1/models' && req.method === 'GET') {
-        return new Response(JSON.stringify(modelsResponse), {
-          headers: { 'Content-Type': 'application/json' },
+      if (route.pathname === '/v1/messages/count_tokens' && req.method === 'POST') {
+        return countTokensResponse(req, (body) => {
+          const storedReasoning = sessionReasoningItems.get(route.sessionId);
+          const continuation = resolveContinuation(route.sessionId, body.messages, continuations);
+          return estimateResponsesPayloadTokens(
+            body,
+            (storedReasoning?.length ? undefined : continuation?.input) ??
+              anthropicMessagesToResponsesInput(body.messages, storedReasoning)
+          );
         });
       }
 
-      if (route.pathname === '/v1/messages/count_tokens' && req.method === 'POST') {
-        try {
-          const body = (await req.json()) as AnthropicRequest;
-          const storedReasoning = sessionReasoningItems.get(route.sessionId)?.items;
-          let continuation = resolveContinuation(route.sessionId, body.messages, continuations);
-          if (storedReasoning && storedReasoning.length > 0) {
-            continuation = undefined;
-          }
-          const inputTokens = continuation
-            ? estimateResponsesPayloadTokens(body, continuation.input)
-            : estimateResponsesPayloadTokens(
-                body,
-                anthropicMessagesToResponsesInput(body.messages, storedReasoning)
-              );
-          return new Response(JSON.stringify({ input_tokens: inputTokens }), {
-            headers: { 'Content-Type': 'application/json' },
-          });
-        } catch {
-          return sendJsonError(400, 'invalid_request_error', 'Bad Request');
-        }
-      }
+      let body = await readMessagesRequest(req, route.pathname);
+      if (body instanceof Response) return body;
 
-      if (route.pathname !== '/v1/messages' || req.method !== 'POST') {
-        return sendJsonError(501, 'api_error', 'Not implemented');
-      }
-
-      let body: AnthropicRequest;
-      try {
-        body = (await req.json()) as AnthropicRequest;
-      } catch {
-        return sendJsonError(400, 'invalid_request_error', 'Bad Request: invalid JSON');
-      }
-
-      const sessionThinkingEntry = sessionThinkingConfigs.get(route.sessionId);
-      if (sessionThinkingEntry?.thinking && (!body.thinking || body.thinking.type !== 'enabled')) {
-        body = { ...body, thinking: sessionThinkingEntry.thinking };
-      }
-
-      if (!body.model || !Array.isArray(body.messages)) {
-        return sendJsonError(
-          400,
-          'invalid_request_error',
-          'Missing required fields: model and messages'
-        );
+      const sessionThinking = sessionThinkingConfigs.get(route.sessionId);
+      if (sessionThinking && (!body.thinking || body.thinking.type !== 'enabled')) {
+        body = { ...body, thinking: sessionThinking };
       }
 
       let model = resolveModelId(body.model, modelAliases);
@@ -1494,129 +1286,87 @@ export async function createOpenAIResponsesBridgeServer(
         ? undefined
         : resolveContinuation(sessionId, body.messages, continuations);
       let continuation = resolvedContinuation;
-      const storedReasoning = sessionReasoningItems.get(sessionId)?.items;
+      const storedReasoning = sessionReasoningItems.get(sessionId);
       if (storedReasoning && storedReasoning.length > 0) {
         continuation = undefined;
       }
-      let requestBody: ResponsesRequest;
-      try {
-        requestBody = buildResponsesRequest(body, model, continuation, buildOpts, storedReasoning);
-      } catch (err) {
-        return sendJsonError(
-          400,
-          'invalid_request_error',
-          err instanceof Error ? err.message : 'Bad Request'
-        );
-      }
+      const request = body;
+      const build = (reasoning?: ResponsesReasoningItem[]): ResponsesRequest | Response => {
+        try {
+          return buildResponsesRequest(request, model, continuation, buildOpts, reasoning);
+        } catch (err) {
+          return sendJsonError(
+            400,
+            'invalid_request_error',
+            err instanceof Error ? err.message : 'Bad Request'
+          );
+        }
+      };
+      const initialRequest = build(storedReasoning);
+      if (initialRequest instanceof Response) return initialRequest;
+      let requestBody = initialRequest;
       const upstreamUrl = `${baseUrl.replace(/\/$/, '')}/responses`;
-      const upstreamAbort = new AbortController();
-      if (req.signal.aborted) {
-        upstreamAbort.abort();
-      } else {
-        req.signal.addEventListener('abort', () => upstreamAbort.abort(), { once: true });
-      }
-      let openAIResponse: Response;
-      try {
-        const sentAccessToken = resolvedAuth?.apiKey ?? config.auth.apiKey;
-        openAIResponse = await fetchImpl(upstreamUrl, {
+      const upstreamAbort = abortOnDisconnect(req.signal);
+      const post = () =>
+        fetchImpl(upstreamUrl, {
           method: 'POST',
           headers: buildOpenAIHeaders(config.auth, resolvedAuth),
           body: JSON.stringify(requestBody),
           signal: upstreamAbort.signal,
         });
+      let openAIResponse: Response;
+      try {
+        const sentAccessToken = resolvedAuth?.apiKey ?? config.auth.apiKey;
+        openAIResponse = await post();
         if (openAIResponse.status === 401) {
           const refreshed = await refreshOpenAIResponsesAuth(config.auth, sentAccessToken);
           if (refreshed) {
             resolvedAuth = refreshed;
-            openAIResponse = await fetchImpl(upstreamUrl, {
-              method: 'POST',
-              headers: buildOpenAIHeaders(config.auth, resolvedAuth),
-              body: JSON.stringify(requestBody),
-              signal: upstreamAbort.signal,
-            });
+            openAIResponse = await post();
           }
         }
-        if (continuation && !openAIResponse.ok && openAIResponse.status === 400) {
+        if (continuation && openAIResponse.status === 400) {
           const errorText = await openAIResponse.text();
-          if (errorText.includes('previous_response_id')) {
-            logger.warn(
-              'openai-responses: endpoint rejects previous_response_id, retrying with full history'
-            );
-            try {
-              requestBody = buildResponsesRequest(
-                body,
-                model,
-                undefined,
-                buildOpts,
-                storedReasoning
-              );
-            } catch (err) {
-              return sendJsonError(
-                400,
-                'invalid_request_error',
-                err instanceof Error ? err.message : 'Bad Request'
-              );
-            }
-            openAIResponse = await fetchImpl(upstreamUrl, {
-              method: 'POST',
-              headers: buildOpenAIHeaders(config.auth, resolvedAuth),
-              body: JSON.stringify(requestBody),
-              signal: upstreamAbort.signal,
-            });
-            continuation = undefined;
-          } else {
+          if (!errorText.includes('previous_response_id')) {
             logUpstream4xx(openAIResponse.status, requestBody, errorText);
-            const normalized = normalizeOpenAiUpstreamError(errorText, openAIResponse.status);
-            if (normalized) {
-              logger.warn(
-                `openai-responses: normalized continuation 400 to retryable ` +
-                  `${normalized.type} (${normalized.status}): ${normalized.message.slice(0, 200)}`
-              );
-              return sendRetryableUpstreamError(normalized);
-            }
-            return sendJsonError(
+            return upstreamFailure(
+              logger,
+              'openai-responses: normalized continuation 400',
+              'OpenAI API',
               openAIResponse.status,
-              anthropicErrorTypeForHttpStatus(openAIResponse.status),
-              parseOpenAIError(openAIResponse.status, errorText)
+              errorText
             );
           }
+          logger.warn(
+            'openai-responses: endpoint rejects previous_response_id, retrying with full history'
+          );
+          continuation = undefined;
+          const rebuilt = build(storedReasoning);
+          if (rebuilt instanceof Response) return rebuilt;
+          requestBody = rebuilt;
+          openAIResponse = await post();
         }
         if (
-          !openAIResponse.ok &&
           openAIResponse.status === 400 &&
           requestBody.input.some((item) => item.type === 'reasoning')
         ) {
           const errorText = await openAIResponse.text();
           logUpstream4xx(openAIResponse.status, requestBody, errorText);
-          const reasoningNormalized = normalizeOpenAiUpstreamError(
-            errorText,
-            openAIResponse.status
-          );
-          if (reasoningNormalized) {
-            logger.warn(
-              `openai-responses: normalized reasoning 400 to retryable ` +
-                `${reasoningNormalized.type} (${reasoningNormalized.status}): ${reasoningNormalized.message.slice(0, 200)}`
+          const normalized = normalizeOpenAiUpstreamError(errorText, openAIResponse.status);
+          if (normalized) {
+            return retryNormalized(
+              logger,
+              'openai-responses: normalized reasoning 400',
+              normalized
             );
-            return sendRetryableUpstreamError(reasoningNormalized);
           }
           logger.warn(
             'openai-responses: 400 with replayed reasoning present — retrying once without reasoning items'
           );
-          try {
-            requestBody = buildResponsesRequest(body, model, continuation, buildOpts, undefined);
-          } catch (err) {
-            return sendJsonError(
-              400,
-              'invalid_request_error',
-              err instanceof Error ? err.message : 'Bad Request'
-            );
-          }
-          openAIResponse = await fetchImpl(upstreamUrl, {
-            method: 'POST',
-            headers: buildOpenAIHeaders(config.auth, resolvedAuth),
-            body: JSON.stringify(requestBody),
-            signal: upstreamAbort.signal,
-          });
+          const rebuilt = build();
+          if (rebuilt instanceof Response) return rebuilt;
+          requestBody = rebuilt;
+          openAIResponse = await post();
         }
       } catch (err) {
         logger.warn('openai-responses: upstream request failed:', err);
@@ -1630,46 +1380,36 @@ export async function createOpenAIResponsesBridgeServer(
       if (!openAIResponse.ok) {
         const text = await openAIResponse.text();
         logUpstream4xx(openAIResponse.status, requestBody, text);
-        const normalized = normalizeOpenAiUpstreamError(text, openAIResponse.status);
-        if (normalized) {
-          logger.warn(
-            `openai-responses: normalized upstream error to retryable ` +
-              `${normalized.type} (${normalized.status}): ${normalized.message.slice(0, 200)}`
-          );
-          return sendRetryableUpstreamError(normalized);
-        }
-        return sendJsonError(
+        return upstreamFailure(
+          logger,
+          'openai-responses: normalized upstream error',
+          'OpenAI API',
           openAIResponse.status,
-          anthropicErrorTypeForHttpStatus(openAIResponse.status),
-          parseOpenAIError(openAIResponse.status, text)
+          text
         );
       }
 
       const upstreamContentType = openAIResponse.headers.get('content-type') ?? '';
-      if (openAIResponse.ok && isJsonContentType(upstreamContentType)) {
+      if (isJsonContentType(upstreamContentType)) {
         const bodyText = await openAIResponse.text();
         const normalized = normalizeOpenAiUpstreamError(bodyText, openAIResponse.status);
         if (normalized) {
-          logger.warn(
-            `openai-responses: normalized 200-with-body upstream error to retryable ` +
-              `${normalized.type} (${normalized.status}): ${normalized.message.slice(0, 200)}`
+          return retryNormalized(
+            logger,
+            'openai-responses: normalized 200-with-body upstream error',
+            normalized
           );
-          return sendRetryableUpstreamError(normalized);
         }
         if (isJsonErrorBody(bodyText)) {
-          const embeddedStatus = readEmbeddedErrorStatus(bodyText);
-          const errorStatus = embeddedStatus ?? 400;
+          const errorStatus = readEmbeddedErrorStatus(bodyText) ?? 400;
+          const message = upstreamErrorMessage('OpenAI API', openAIResponse.status, bodyText);
           logger.warn(
             `openai-responses: upstream returned a non-transient JSON error (HTTP 200 → ${errorStatus}): ` +
-              `${parseOpenAIError(openAIResponse.status, bodyText).slice(0, 200)}`
+              `${message.slice(0, 200)}`
           );
-          return sendJsonError(
-            errorStatus,
-            anthropicErrorTypeForHttpStatus(errorStatus),
-            parseOpenAIError(openAIResponse.status, bodyText)
-          );
+          return sendJsonError(errorStatus, anthropicErrorTypeForHttpStatus(errorStatus), message);
         }
-        const parsedResponse = parseJsonObject(bodyText);
+        const parsedResponse = tryParseJsonObject(bodyText);
         if (
           parsedResponse &&
           (parsedResponse.output !== undefined ||
@@ -1694,47 +1434,46 @@ export async function createOpenAIResponsesBridgeServer(
         }
       }
 
-      const estimatedInputTokens = continuation
-        ? estimateResponsesPayloadTokens(body, continuation.input)
-        : estimateResponsesPayloadTokens(body, requestBody.input);
+      const estimatedInputTokens = estimateResponsesPayloadTokens(
+        body,
+        continuation?.input ?? requestBody.input
+      );
       const resolvedModelContextWindow = contextWindowByModelId.get(model);
-      const stream = new ReadableStream<Uint8Array>({
-        start(controller) {
-          void streamResponsesToAnthropic({
-            openAIResponse,
-            controller,
-            model,
-            estimatedInputTokens,
-            abortSignal: upstreamAbort.signal,
-            ...(resolvedModelContextWindow !== undefined
-              ? { modelContextWindow: resolvedModelContextWindow }
-              : {}),
-            ...(isChatgptOAuth
-              ? {}
-              : {
-                  onFunctionCallResponse(callId: string, responseId: string) {
-                    storeContinuation(sessionId, callId, responseId);
-                  },
-                }),
-            onReasoningItems(items) {
-              storeReasoningItems(sessionId, items);
-            },
-            onProductive() {
-              consumeContinuation(sessionId, resolvedContinuation);
-            },
-          });
-        },
-        cancel() {
-          upstreamAbort.abort();
-        },
-      });
-      return new Response(stream, {
-        headers: {
-          'Content-Type': 'text/event-stream',
-          'Cache-Control': 'no-cache',
-          Connection: 'keep-alive',
-        },
-      });
+      return sseResponse(upstreamAbort, (controller) =>
+        streamResponsesToAnthropic({
+          openAIResponse,
+          controller,
+          model,
+          estimatedInputTokens,
+          abortSignal: upstreamAbort.signal,
+          ...(resolvedModelContextWindow !== undefined
+            ? { modelContextWindow: resolvedModelContextWindow }
+            : {}),
+          ...(isChatgptOAuth
+            ? {}
+            : {
+                onFunctionCallResponse(callId: string, responseId: string) {
+                  continuations.set(
+                    continuationKey(sessionId, callId),
+                    responseId,
+                    `openai-responses: continuation TTL expired sessionId=${sessionId} callId=${callId}`
+                  );
+                },
+              }),
+          onReasoningItems(items) {
+            sessionReasoningItems.set(
+              sessionId,
+              items,
+              `openai-responses: reasoning items TTL expired sessionId=${sessionId}`
+            );
+          },
+          onProductive() {
+            for (const callId of resolvedContinuation?.callIds ?? []) {
+              continuations.delete(continuationKey(sessionId, callId));
+            }
+          },
+        })
+      );
     },
   });
 
@@ -1749,7 +1488,7 @@ export async function createOpenAIResponsesBridgeServer(
     baseUrlForSession: (sessionId: string) =>
       `http://127.0.0.1:${port}${SESSION_ROUTE_PREFIX}${encodeURIComponent(sessionId)}`,
     setSessionThinkingConfig: (sessionId: string, thinking: AnthropicRequest['thinking']) => {
-      storeSessionThinkingConfig(sessionId, thinking);
+      sessionThinkingConfigs.set(sessionId, thinking);
     },
     setSessionModelConfig: (sessionId: string, aliasModelId: string, realModelId: string) => {
       sessionModelAliasOverrides.set(sessionModelKey(sessionId, aliasModelId), realModelId);
@@ -1760,13 +1499,7 @@ export async function createOpenAIResponsesBridgeServer(
       contextWindowByModelId = buildContextWindowMap(models, aliases);
     },
     stop: () => {
-      for (const continuation of continuations.values()) {
-        clearTimeout(continuation.cleanupTimer);
-      }
       continuations.clear();
-      for (const entry of sessionReasoningItems.values()) {
-        clearTimeout(entry.cleanupTimer);
-      }
       sessionReasoningItems.clear();
       sessionThinkingConfigs.clear();
       sessionModelAliasOverrides.clear();

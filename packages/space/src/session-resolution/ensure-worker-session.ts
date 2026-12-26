@@ -1,9 +1,7 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { SessionResolutionDeps, WorkerExecutionSession, WorkerTaskPhase } from './deps.ts';
-import type {
-  EnsureSessionOutcome,
-  SessionTargetWorker,
-} from '../../../daemon/src/lib/session-resolution/target.ts';
+import type { EnsureSessionOutcome } from '../../../daemon/src/lib/session-resolution/target.ts';
+import type { SessionTargetWorker } from './target.ts';
 
 export const WORKER_SESSION_POLL_INTERVAL_MS = 1_000;
 export const WORKER_SESSION_WAIT_CAP_MS = 30_000;

@@ -33,14 +33,12 @@ export async function probeAnthropicCompatCredentials(
 
   const url = `${normalizeBaseUrlForProbe(baseUrl)}/v1/messages`;
 
-  const payload: Record<string, unknown> = {
+  const payload = {
     model,
     max_tokens: thinking ? thinking.budget_tokens + 1 : 1,
     messages: [{ role: 'user', content: '.' }],
+    ...(thinking ? { thinking } : {}),
   };
-  if (thinking) {
-    payload.thinking = thinking;
-  }
 
   let response: Response;
   try {

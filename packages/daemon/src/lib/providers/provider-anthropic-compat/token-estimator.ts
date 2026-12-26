@@ -38,32 +38,32 @@ const ESTIMATED_IMAGE_TOKENS = 300;
 function estimateToolResultContent(content: AnthropicContentBlockToolResult['content']): number {
   if (typeof content === 'string') return estimateTextTokens(content);
   return content.reduce((sum, block) => {
-    if (block.type === 'text') return sum + estimateTextTokens(block.text);
     if (block.type === 'image') return sum + ESTIMATED_IMAGE_TOKENS;
-    return (
-      sum + estimateTextTokens(`[Unsupported: ${(block as { type?: string }).type ?? 'unknown'}]`)
-    );
+    const text =
+      block.type === 'text'
+        ? block.text
+        : `[Unsupported: ${(block as { type?: string }).type ?? 'unknown'}]`;
+    return sum + estimateTextTokens(text);
   }, 0);
 }
 
 function estimateContentBlockTokens(block: AnthropicContentBlock): number {
-  if (block.type === 'text') {
-    return estimateTextTokens(block.text);
+  switch (block.type) {
+    case 'text':
+      return estimateTextTokens(block.text);
+    case 'tool_use':
+      return (
+        MESSAGE_OVERHEAD_TOKENS +
+        estimateTextTokens(block.name) +
+        estimateTextTokens(stableJson(block.input))
+      );
+    case 'tool_result':
+      return MESSAGE_OVERHEAD_TOKENS + estimateToolResultContent(block.content);
+    case 'image':
+      return ESTIMATED_IMAGE_TOKENS;
+    default:
+      return estimateTextTokens(stableJson(block));
   }
-  if (block.type === 'tool_use') {
-    return (
-      MESSAGE_OVERHEAD_TOKENS +
-      estimateTextTokens(block.name) +
-      estimateTextTokens(stableJson(block.input))
-    );
-  }
-  if (block.type === 'tool_result') {
-    return MESSAGE_OVERHEAD_TOKENS + estimateToolResultContent(block.content);
-  }
-  if (block.type === 'image') {
-    return ESTIMATED_IMAGE_TOKENS;
-  }
-  return estimateTextTokens(stableJson(block));
 }
 
 function estimateMessageContentTokens(
@@ -75,12 +75,11 @@ function estimateMessageContentTokens(
 
 function estimateSystemTokens(system: AnthropicRequest['system']): number {
   if (!system) return 0;
-  if (typeof system === 'string') {
-    return SYSTEM_OVERHEAD_TOKENS + estimateTextTokens(system);
-  }
-  return (
-    SYSTEM_OVERHEAD_TOKENS + system.reduce((sum, block) => sum + estimateTextTokens(block.text), 0)
-  );
+  const text =
+    typeof system === 'string'
+      ? estimateTextTokens(system)
+      : system.reduce((sum, block) => sum + estimateTextTokens(block.text), 0);
+  return SYSTEM_OVERHEAD_TOKENS + text;
 }
 
 function estimateToolTokens(tool: AnthropicTool): number {

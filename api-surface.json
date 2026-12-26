@@ -66982,6 +66982,9 @@
             "minLength": 1,
             "type": "string"
           },
+          "noSession": {
+            "type": "boolean"
+          },
           "todoId": {
             "minLength": 1,
             "type": "string"

@@ -15,6 +15,28 @@ import { AnthropicProvider } from './anthropic-provider.ts';
 
 const logger = new Logger('providers:sync');
 
+function curatedModels(models: unknown): CuratedModel[] | undefined {
+  if (!Array.isArray(models)) return undefined;
+  const valid = models
+    .filter(
+      (model: unknown): model is CuratedModel =>
+        !!model && typeof model === 'object' && typeof (model as CuratedModel).id === 'string'
+    )
+    .map((model) => ({
+      id: model.id,
+      name: typeof model.name === 'string' ? model.name : undefined,
+    }));
+  return models.length === 0 || valid.length > 0 ? valid : undefined;
+}
+
+function kimiRegion(configJson: string | undefined): unknown {
+  try {
+    return configJson ? JSON.parse(configJson).region : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function parseProviderConfig(configJson: string | undefined): {
   models?: CuratedModel[];
   useExtraCredits?: boolean;
@@ -22,24 +44,10 @@ export function parseProviderConfig(configJson: string | undefined): {
   if (!configJson) return {};
   try {
     const parsed = JSON.parse(configJson) as { models?: unknown; useExtraCredits?: unknown };
-    let models: CuratedModel[] | undefined;
-    if (Array.isArray(parsed.models)) {
-      if (parsed.models.length === 0) {
-        models = [];
-      } else {
-        const valid = parsed.models
-          .filter(
-            (model: unknown): model is CuratedModel =>
-              !!model && typeof model === 'object' && typeof (model as CuratedModel).id === 'string'
-          )
-          .map((model) => ({
-            id: model.id,
-            name: typeof model.name === 'string' ? model.name : undefined,
-          }));
-        models = valid.length > 0 ? valid : undefined;
-      }
-    }
-    return { models, ...(parsed.useExtraCredits === true ? { useExtraCredits: true } : {}) };
+    return {
+      models: curatedModels(parsed.models),
+      ...(parsed.useExtraCredits === true ? { useExtraCredits: true } : {}),
+    };
   } catch {
     return {};
   }
@@ -64,13 +72,7 @@ export async function syncProviderToRegistry(
       provider.requireOwnLogin();
     }
     if (provider && provider.id === 'kimi' && 'setDefaultRegion' in provider) {
-      let parsedRegion: unknown;
-      try {
-        parsedRegion = record.configJson ? JSON.parse(record.configJson).region : undefined;
-      } catch {
-        parsedRegion = undefined;
-      }
-      const region = resolveKimiRegion(parsedRegion);
+      const region = resolveKimiRegion(kimiRegion(record.configJson));
       (provider as { setDefaultRegion: (r: 'china' | 'global') => void }).setDefaultRegion(region);
       logger.info(`Kimi provider region set to '${region}'`);
     }

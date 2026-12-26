@@ -142,7 +142,7 @@ export function createSessionInspectionOperation(deps: SessionInspectionDependen
   return defineOperation({
     name: 'daemon.session.inspect',
     description:
-      'Inspect any existing session by its exact daemon.snapshot session ID: ordinary chats, Space/task/workflow/execution sessions and Neo holders alike. The local human or any daemon-local session. Returns bounded newest-first excerpts with optional earlier-history cursor, never configs, prompts or raw transcripts. A filled page/cursor does not prove more history exists. Recorded processing status is not live progress or proof of completion. Archived history requires includeArchived. Starts no work and writes nothing.',
+      'Inspect any existing session by its exact daemon.snapshot session ID: ordinary chats, sessions with a scope and Neo holders alike. The local human or any daemon-local session. Returns bounded newest-first excerpts with optional earlier-history cursor, never configs, prompts or raw transcripts. A filled page/cursor does not prove more history exists. Recorded processing status is not live progress or proof of completion. Archived history requires includeArchived. Starts no work and writes nothing.',
     policy: {
       safetyClass: 'read',
       roles: ['neo', 'agent'],

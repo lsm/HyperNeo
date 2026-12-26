@@ -1,6 +1,15 @@
 import type { NodeExecution, SpaceTask, SpaceWorkflowRun } from '@hyperneo/shared';
-import { DEFAULT_EXTERNAL_EVENT_QUEUE_TTL_MS } from '../../../daemon/src/lib/external-events/event-delivery-rules.ts';
 import type { ExternalEventPublishedPayload } from '../../../daemon/src/lib/external-events/external-event-service.ts';
+
+export const DEFAULT_EXTERNAL_EVENT_QUEUE_TTL_MS = 300_000;
+
+export function isQueuedExternalEventExpired(
+  createdAt: number,
+  now = Date.now(),
+  ttlMs = DEFAULT_EXTERNAL_EVENT_QUEUE_TTL_MS
+): boolean {
+  return now - createdAt > ttlMs;
+}
 
 export interface WorkflowTargetKey {
   workflowRunId: string;

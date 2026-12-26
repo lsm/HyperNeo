@@ -12,6 +12,7 @@ import type { ModelInfo } from '@hyperneo/shared';
 import { ApiKeyProvider } from './shared/api-key-provider.ts';
 import { openrouterBalances, openrouterUsageWindows } from './openrouter-usage.ts';
 import { anthropicSdkConfig, singleModelEnv } from './shared/sdk-config.js';
+import { staticModels } from './static-models.ts';
 
 interface OpenRouterModel {
   id: string;
@@ -31,6 +32,9 @@ interface OpenRouterModelsResponse {
 class OpenRouterModelAuthError extends Error {}
 
 const SYSTEM_MODEL_PREFIXES = ['~', 'openrouter/'] as const;
+const MODEL_FAMILIES = ['opus', 'sonnet', 'haiku', 'gpt', 'gemini', 'glm', 'minimax'];
+const KEY_SHAPE_MESSAGE =
+  'OPENROUTER_API_KEY does not look like an OpenRouter key (expected sk-or-...).';
 
 function isProbablyOpenRouterKey(apiKey: string): boolean {
   return apiKey.trim().startsWith('sk-or-');
@@ -43,14 +47,7 @@ function providerModelAlias(modelId: string): string {
 
 function familyFromModelId(modelId: string): string {
   const id = modelId.toLowerCase();
-  if (id.includes('opus')) return 'opus';
-  if (id.includes('sonnet')) return 'sonnet';
-  if (id.includes('haiku')) return 'haiku';
-  if (id.includes('gpt')) return 'gpt';
-  if (id.includes('gemini')) return 'gemini';
-  if (id.includes('glm')) return 'glm';
-  if (id.includes('minimax')) return 'minimax';
-  return 'openrouter';
+  return MODEL_FAMILIES.find((family) => id.includes(family)) ?? 'openrouter';
 }
 
 function releaseDateFromCreated(created?: number): string {
@@ -79,52 +76,39 @@ export class OpenRouterProvider extends ApiKeyProvider implements Provider {
   static readonly DEFAULT_MODEL = 'anthropic/claude-sonnet-4.6';
   static readonly MAX_API_MODELS = 30;
 
-  static readonly FALLBACK_MODELS: ModelInfo[] = [
-    {
-      id: 'openrouter/auto',
-      name: 'OpenRouter Auto',
-      alias: 'openrouter-auto',
-      family: 'openrouter',
-      provider: 'openrouter',
-      contextWindow: 1_000_000,
-      description: 'OpenRouter automatic model routing',
-      releaseDate: '',
-      available: true,
-    },
-    {
-      id: 'anthropic/claude-sonnet-4.6',
-      name: 'Claude Sonnet 4.6 (OpenRouter)',
-      alias: 'openrouter-sonnet',
-      family: 'sonnet',
-      provider: 'openrouter',
-      contextWindow: 200_000,
-      description: 'Claude Sonnet through OpenRouter',
-      releaseDate: '',
-      available: true,
-    },
-    {
-      id: 'anthropic/claude-opus-4.7',
-      name: 'Claude Opus 4.7 (OpenRouter)',
-      alias: 'openrouter-opus',
-      family: 'opus',
-      provider: 'openrouter',
-      contextWindow: 200_000,
-      description: 'Claude Opus through OpenRouter',
-      releaseDate: '',
-      available: true,
-    },
-    {
-      id: 'anthropic/claude-haiku-4.5',
-      name: 'Claude Haiku 4.5 (OpenRouter)',
-      alias: 'openrouter-haiku',
-      family: 'haiku',
-      provider: 'openrouter',
-      contextWindow: 200_000,
-      description: 'Claude Haiku through OpenRouter',
-      releaseDate: '',
-      available: true,
-    },
-  ];
+  static readonly FALLBACK_MODELS: ModelInfo[] = staticModels(
+    { family: 'openrouter', provider: 'openrouter', contextWindow: 200_000 },
+    [
+      {
+        id: 'openrouter/auto',
+        name: 'OpenRouter Auto',
+        alias: 'openrouter-auto',
+        contextWindow: 1_000_000,
+        description: 'OpenRouter automatic model routing',
+      },
+      {
+        id: 'anthropic/claude-sonnet-4.6',
+        name: 'Claude Sonnet 4.6 (OpenRouter)',
+        alias: 'openrouter-sonnet',
+        family: 'sonnet',
+        description: 'Claude Sonnet through OpenRouter',
+      },
+      {
+        id: 'anthropic/claude-opus-4.7',
+        name: 'Claude Opus 4.7 (OpenRouter)',
+        alias: 'openrouter-opus',
+        family: 'opus',
+        description: 'Claude Opus through OpenRouter',
+      },
+      {
+        id: 'anthropic/claude-haiku-4.5',
+        name: 'Claude Haiku 4.5 (OpenRouter)',
+        alias: 'openrouter-haiku',
+        family: 'haiku',
+        description: 'Claude Haiku through OpenRouter',
+      },
+    ]
+  );
 
   private modelCache: ModelInfo[] | null = null;
   private lastAuthError: string | undefined;
@@ -174,12 +158,7 @@ export class OpenRouterProvider extends ApiKeyProvider implements Provider {
 
     const credentialsVersion = this.credentialsVersion;
     try {
-      const models = await this.fetchModels();
-      if (credentialsVersion !== this.credentialsVersion) {
-        this.clearModelCache();
-        throw new Error('OpenRouter credentials changed during model discovery');
-      }
-      return models;
+      return await this.fetchCurrentModels();
     } catch (error) {
       if (credentialsVersion !== this.credentialsVersion) {
         this.clearModelCache();
@@ -195,6 +174,10 @@ export class OpenRouterProvider extends ApiKeyProvider implements Provider {
   async listRemoteModels(options?: ListRemoteModelsOptions): Promise<ModelInfo[]> {
     if (!this.isAvailable()) return [];
     if (!options?.force && this.modelCache) return this.modelCache;
+    return this.fetchCurrentModels();
+  }
+
+  private async fetchCurrentModels(): Promise<ModelInfo[]> {
     const credentialsVersion = this.credentialsVersion;
     const models = await this.fetchModels();
     if (credentialsVersion !== this.credentialsVersion) {
@@ -212,27 +195,20 @@ export class OpenRouterProvider extends ApiKeyProvider implements Provider {
   }
 
   getModelForTier(tier: ModelTier): string | undefined {
-    switch (tier) {
-      case 'opus':
-        return 'anthropic/claude-opus-4.7';
-      case 'haiku':
-        return 'anthropic/claude-haiku-4.5';
-      case 'sonnet':
-      case 'default':
-        return OpenRouterProvider.DEFAULT_MODEL;
-    }
+    return {
+      opus: 'anthropic/claude-opus-4.7',
+      haiku: 'anthropic/claude-haiku-4.5',
+      sonnet: OpenRouterProvider.DEFAULT_MODEL,
+      default: OpenRouterProvider.DEFAULT_MODEL,
+    }[tier];
   }
 
   buildSdkConfig(modelId: string, sessionConfig?: ProviderSessionConfig): ProviderSdkConfig {
-    const apiKey = sessionConfig?.apiKey || this.getApiKey();
-    if (!apiKey) {
-      throw new Error('OpenRouter API key not configured. Set OPENROUTER_API_KEY.');
-    }
-    if (!isProbablyOpenRouterKey(apiKey)) {
-      throw new Error(
-        'OPENROUTER_API_KEY does not look like an OpenRouter key (expected sk-or-...).'
-      );
-    }
+    const apiKey = this.requireApiKey(
+      'OpenRouter API key not configured. Set OPENROUTER_API_KEY.',
+      sessionConfig?.apiKey
+    );
+    if (!isProbablyOpenRouterKey(apiKey)) throw new Error(KEY_SHAPE_MESSAGE);
 
     const allowedIds = this.getAllowedModelIds();
     if (allowedIds && !allowedIds.has(modelId)) {
@@ -274,20 +250,12 @@ export class OpenRouterProvider extends ApiKeyProvider implements Provider {
 
   async getAuthStatus(): Promise<ProviderAuthStatusInfo> {
     const apiKey = this.getApiKey();
-    if (!apiKey) {
-      return {
-        isAuthenticated: false,
-        method: 'api_key',
-        error: this.missingKeyMessage,
-      };
-    }
-    if (!isProbablyOpenRouterKey(apiKey)) {
-      return {
-        isAuthenticated: false,
-        method: 'api_key',
-        error: 'OPENROUTER_API_KEY does not look like an OpenRouter key (expected sk-or-...).',
-      };
-    }
+    const unusable = !apiKey
+      ? this.missingKeyMessage
+      : !isProbablyOpenRouterKey(apiKey)
+        ? KEY_SHAPE_MESSAGE
+        : undefined;
+    if (unusable) return { isAuthenticated: false, method: 'api_key', error: unusable };
 
     return {
       isAuthenticated: this.lastAuthError === undefined,
@@ -317,11 +285,11 @@ export class OpenRouterProvider extends ApiKeyProvider implements Provider {
     const body = (await response.json()) as OpenRouterModelsResponse;
     const models = (body.data ?? [])
       .filter((model) => typeof model.id === 'string' && model.id.length > 0)
-      .filter(
-        (model) =>
-          allowedIds || !SYSTEM_MODEL_PREFIXES.some((prefix) => model.id.startsWith(prefix))
+      .filter((model) =>
+        allowedIds
+          ? allowedIds.has(model.id)
+          : !SYSTEM_MODEL_PREFIXES.some((prefix) => model.id.startsWith(prefix))
       )
-      .filter((model) => !allowedIds || allowedIds.has(model.id))
       .map((model) => this.toModelInfo(model));
     this.modelCache = models;
     this.lastAuthError = undefined;

@@ -71,7 +71,6 @@ test('reserved and running identities never inherit legacy or member tools', () 
       role: 'direct_task_worker',
       owner: 'direct-task-executor',
       spaceId,
-      isWorkflowWorker: false,
       requiredServers: [],
       attachLongTermAgentTools: false,
     });

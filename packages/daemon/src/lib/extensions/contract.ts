@@ -9,6 +9,7 @@ import type { AgentSession } from '../agent/agent-session.ts';
 import type { BuiltinCommandSkill } from '../builtins.ts';
 import type { BridgeMapping } from '../client-event-bridge.ts';
 import type { ExternalEventPublisher } from '../external-events/external-event-service.ts';
+import { registerEventSources } from '../external-events/topic-validator.ts';
 import type { ExternalEventReads } from '../external-events/types.ts';
 import type {
   GitHubDelivery,
@@ -42,8 +43,7 @@ export interface DaemonAdapterHost {
 export interface SessionPolicy {
   readonly role: string;
   readonly owner: string;
-  readonly spaceId?: string;
-  readonly isWorkflowWorker: boolean;
+  readonly scopeId?: string;
 }
 
 export interface ToolErrorGuardrail {
@@ -66,7 +66,7 @@ export interface SessionHooks {
     options: SessionOpenOptions
   ): (() => Promise<void>) | undefined;
   policy?(session: Session): SessionPolicy;
-  sessionSpaceId?(session: Session): string | undefined;
+  sessionScopeId?(session: Session): string | undefined;
   sessionOwnership?(session: Session): string | undefined;
   systemPromptText?(session: AgentSession): Promise<string | undefined>;
   liveSession?(sessionId: string): AgentSession | undefined;
@@ -82,14 +82,14 @@ export interface SessionHooks {
     session: Session,
     stalled: { attempts: number; episode: number }
   ): Promise<boolean>;
-  removed?(sessionId: string, spaceId: string): Promise<void>;
+  removed?(sessionId: string, scopeId: string): Promise<void>;
   allowsSessionSettings?(
     caller: OperationCaller,
     target: Session,
     access: 'read' | 'write'
   ): boolean;
   ensureSession?: SessionHandlerDeps['ensureSession'];
-  primaryAgentFor?: SessionHandlerDeps['primaryAgentFor'];
+  permanentSessionOwner?: SessionHandlerDeps['permanentSessionOwner'];
   indexedSession?(sessionId: string): AgentSession | undefined;
   isHeldByLimit?(sessionId: string): boolean;
   cooldownRetryAt?(sessionId: string): number | null;
@@ -99,6 +99,7 @@ export interface SessionHooks {
 export interface ExtensionExternalEvents {
   readonly store: ExternalEventReads;
   readonly service: ExternalEventPublisher;
+  readonly sources: readonly string[];
   subscribedTopics(scopeId: string): string[];
 }
 
@@ -169,6 +170,7 @@ export class DaemonExtensions {
 
   register(extension: DaemonExtension): void {
     extension.schema?.(this.db);
+    registerEventSources(extension.externalEvents?.sources ?? []);
     this.loaded.push(extension);
   }
 
@@ -179,17 +181,6 @@ export class DaemonExtensions {
 
   operations(context: FamilyOperationContext): OperationDefinition[] {
     return this.loaded.flatMap((extension) => extension.operations?.(context) ?? []);
-  }
-
-  describe(operations: readonly OperationDefinition[]): OperationDefinition[] {
-    return operations.map((operation) => {
-      const notes = this.loaded.flatMap(
-        (extension) => extension.operationNotes?.[operation.name] ?? []
-      );
-      return notes.length
-        ? { ...operation, description: [operation.description, ...notes].join('\n') }
-        : operation;
-    });
   }
 
   completedJobMaxAgesMs(): Record<string, number> {

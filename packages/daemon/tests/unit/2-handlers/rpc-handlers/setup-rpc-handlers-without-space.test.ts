@@ -93,7 +93,6 @@ describe('setupRPCHandlers without an extension', () => {
         temperature: 0.7,
       },
       internalEventBus: noopProxy(),
-      commandBus: noopProxy(),
       externalEventExtensionManager: noopProxy(),
       externalEventExtensionConfigStore: noopProxy(),
       externalEventExtensionContext: noopProxy(),

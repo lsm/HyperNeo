@@ -1,5 +1,6 @@
-import { isRecord } from '../record.ts';
-import { getSdkResultOriginKind, type SDKMessage } from '@hyperneo/shared/sdk';
+import { isHollowTaskNotificationResult } from '../../../daemon/src/lib/agent/task-notification-requery.ts';
+import { isRecord } from '../../../daemon/src/lib/record.ts';
+import type { SDKMessage } from '@hyperneo/shared/sdk';
 
 export type LastMessageClassification =
   { terminal: true; reason: string } | { terminal: false; reason: string };
@@ -62,17 +63,4 @@ export function classifyLastMessageForIdleAgent(
   }
 
   return { terminal: false, reason: 'assistant message has no terminal end_turn/result signal' };
-}
-
-export function isHollowTaskNotificationResult(message: SDKMessage): boolean {
-  if ((message as { is_error?: unknown }).is_error === true) return false;
-  if (getSdkResultOriginKind(message) !== 'task-notification') return false;
-  const result = (message as { result?: unknown }).result;
-  if (typeof result === 'string' && result.trim().length > 0) return false;
-  const usage = (message as { usage?: unknown }).usage;
-  const inputTokens =
-    isRecord(usage) && typeof usage.input_tokens === 'number' ? usage.input_tokens : 0;
-  const outputTokens =
-    isRecord(usage) && typeof usage.output_tokens === 'number' ? usage.output_tokens : 0;
-  return inputTokens === 0 && outputTokens === 0;
 }

@@ -38,6 +38,15 @@ const MAX_PROVIDER_ID_LEN = 128;
 const MAX_DISPLAY_NAME_LEN = 256;
 const MAX_BASE_URL_LEN = 2048;
 const MAX_JSON_FIELD_LEN = 64 * 1024;
+const LIMITED_FIELDS = [
+  ['baseUrl', MAX_BASE_URL_LEN],
+  ['configJson', MAX_JSON_FIELD_LEN],
+  ['customEndpointConfigJson', MAX_JSON_FIELD_LEN],
+] as const;
+
+function assertMaxLength(field: string, value: string, max: number): void {
+  if (value.length > max) throw new Error(`${field} must be ≤ ${max} chars`);
+}
 
 function isVoiceCredentialId(providerId: string): boolean {
   return (
@@ -52,27 +61,20 @@ function validateCreateParams(params: unknown): asserts params is CreateProvider
   if (!p.providerId || typeof p.providerId !== 'string') throw new Error('providerId is required');
   if (isVoiceCredentialId(p.providerId))
     throw new Error(`providerId '${p.providerId}' is reserved`);
-  if (p.providerId.length > MAX_PROVIDER_ID_LEN)
-    throw new Error(`providerId must be ≤ ${MAX_PROVIDER_ID_LEN} chars`);
+  assertMaxLength('providerId', p.providerId, MAX_PROVIDER_ID_LEN);
   if (!p.displayName || typeof p.displayName !== 'string')
     throw new Error('displayName is required');
-  if (p.displayName.length > MAX_DISPLAY_NAME_LEN)
-    throw new Error(`displayName must be ≤ ${MAX_DISPLAY_NAME_LEN} chars`);
+  assertMaxLength('displayName', p.displayName, MAX_DISPLAY_NAME_LEN);
   const kind = typeof p.kind === 'string' ? p.kind : '';
   if (!VALID_PROVIDER_KINDS.has(kind))
     throw new Error(`kind must be one of: ${[...VALID_PROVIDER_KINDS].join(', ')}`);
   const authType = typeof p.authType === 'string' ? p.authType : '';
   if (!VALID_AUTH_TYPES.has(authType))
     throw new Error(`authType must be one of: ${[...VALID_AUTH_TYPES].join(', ')}`);
-  if (typeof p.baseUrl === 'string' && p.baseUrl.length > MAX_BASE_URL_LEN)
-    throw new Error(`baseUrl must be ≤ ${MAX_BASE_URL_LEN} chars`);
-  if (typeof p.configJson === 'string' && p.configJson.length > MAX_JSON_FIELD_LEN)
-    throw new Error(`configJson must be ≤ ${MAX_JSON_FIELD_LEN} chars`);
-  if (
-    typeof p.customEndpointConfigJson === 'string' &&
-    p.customEndpointConfigJson.length > MAX_JSON_FIELD_LEN
-  )
-    throw new Error(`customEndpointConfigJson must be ≤ ${MAX_JSON_FIELD_LEN} chars`);
+  for (const [field, max] of LIMITED_FIELDS) {
+    const value = p[field];
+    if (typeof value === 'string') assertMaxLength(field, value, max);
+  }
 }
 
 function validateUpdateParams(params: unknown): Partial<UpdateProviderParams> {
@@ -81,8 +83,7 @@ function validateUpdateParams(params: unknown): Partial<UpdateProviderParams> {
   const out: Partial<UpdateProviderParams> = {};
   if (p.displayName !== undefined) {
     if (typeof p.displayName !== 'string') throw new Error('displayName must be a string');
-    if (p.displayName.length > MAX_DISPLAY_NAME_LEN)
-      throw new Error(`displayName must be ≤ ${MAX_DISPLAY_NAME_LEN} chars`);
+    assertMaxLength('displayName', p.displayName, MAX_DISPLAY_NAME_LEN);
     out.displayName = p.displayName;
   }
   if (p.authType !== undefined) {
@@ -93,30 +94,18 @@ function validateUpdateParams(params: unknown): Partial<UpdateProviderParams> {
   if (p.isEnabled !== undefined) out.isEnabled = Boolean(p.isEnabled);
   if (p.isDefault !== undefined) out.isDefault = Boolean(p.isDefault);
   if (p.sortOrder !== undefined) out.sortOrder = Number(p.sortOrder);
-  if ('baseUrl' in p) {
-    const val = p.baseUrl === undefined ? undefined : String(p.baseUrl);
-    if (val !== undefined && val.length > MAX_BASE_URL_LEN)
-      throw new Error(`baseUrl must be ≤ ${MAX_BASE_URL_LEN} chars`);
-    out.baseUrl = val;
-  }
-  if ('configJson' in p) {
-    const val = p.configJson === undefined ? undefined : String(p.configJson);
-    if (val !== undefined && val.length > MAX_JSON_FIELD_LEN)
-      throw new Error(`configJson must be ≤ ${MAX_JSON_FIELD_LEN} chars`);
-    out.configJson = val;
-  }
-  if ('customEndpointConfigJson' in p) {
-    const val =
-      p.customEndpointConfigJson === undefined ? undefined : String(p.customEndpointConfigJson);
-    if (val !== undefined && val.length > MAX_JSON_FIELD_LEN)
-      throw new Error(`customEndpointConfigJson must be ≤ ${MAX_JSON_FIELD_LEN} chars`);
-    out.customEndpointConfigJson = val;
+  for (const [field, max] of LIMITED_FIELDS) {
+    if (!(field in p)) continue;
+    const value = p[field] === undefined ? undefined : String(p[field]);
+    if (value !== undefined) assertMaxLength(field, value, max);
+    out[field] = value;
   }
   return out;
 }
 
 type RequestCredentials = {
   apiKey?: string;
+  baseUrl?: string;
   oauthAccessToken?: string;
   oauthRefreshToken?: string;
   oauthExpiresAt?: number;
@@ -189,9 +178,7 @@ function normalizeRemoteModelOptions(value: unknown): ListRemoteModelsOptions {
   if (input.baseUrl !== undefined) {
     if (typeof input.baseUrl !== 'string') throw new Error('baseUrl must be a string');
     const baseUrl = input.baseUrl.trim();
-    if (baseUrl.length > MAX_BASE_URL_LEN) {
-      throw new Error(`baseUrl must be ≤ ${MAX_BASE_URL_LEN} chars`);
-    }
+    assertMaxLength('baseUrl', baseUrl, MAX_BASE_URL_LEN);
     let url: URL;
     try {
       url = new URL(baseUrl);
@@ -236,6 +223,24 @@ function notifyProvidersChanged(internalEventBus: InternalEventBus<DaemonInterna
 export function setupProviderHandlers(deps: ProviderHandlerDeps): void {
   const { messageHub, providerRepo, credentialManager, internalEventBus } = deps;
   const gateway = providerWriter(providerRepo);
+  const requireProvider = (id: string): ProviderRecord => {
+    const record = providerRepo.getProvider(id);
+    if (!record) throw new Error(`Provider ${id} not found`);
+    return record;
+  };
+  const requireMutableProvider = (id: string): ProviderRecord => {
+    const record = requireProvider(id);
+    if (record.providerId === VOICE_CREDENTIAL_PROVIDER_ID)
+      throw new Error(`providerId '${VOICE_CREDENTIAL_PROVIDER_ID}' is reserved`);
+    return record;
+  };
+  const recordHealth = async (id: string, healthStatus: 'healthy' | 'unhealthy') => {
+    await gateway.call(providerRpcWrites, 'updateProvider', id, {
+      healthStatus,
+      lastHealthCheckAt: Date.now(),
+    });
+    notifyProvidersChanged(internalEventBus);
+  };
 
   messageHub.onRequest('providers.list', async (data) => {
     const records = await gateway.call(providerRpcReads, 'listProviders');
@@ -304,16 +309,7 @@ export function setupProviderHandlers(deps: ProviderHandlerDeps): void {
 
   messageHub.onRequest(
     'providers.create',
-    async (data: {
-      params: CreateProviderParams;
-      credentials?: {
-        apiKey?: string;
-        baseUrl?: string;
-        oauthAccessToken?: string;
-        oauthRefreshToken?: string;
-        oauthExpiresAt?: number;
-      };
-    }) => {
+    async (data: { params: CreateProviderParams; credentials?: RequestCredentials }) => {
       const lock =
         data.params.kind === 'custom_endpoint' ? withCustomEndpointsLock : withProviderLock;
       return lock(async () => {
@@ -369,20 +365,11 @@ export function setupProviderHandlers(deps: ProviderHandlerDeps): void {
     async (data: {
       id: string;
       params: Partial<UpdateProviderParams>;
-      credentials?: {
-        apiKey?: string;
-        baseUrl?: string;
-        oauthAccessToken?: string;
-        oauthRefreshToken?: string;
-        oauthExpiresAt?: number;
-      };
+      credentials?: RequestCredentials;
     }) => {
       return withProviderLock(async () => {
         const updates = validateUpdateParams(data.params);
-        const existing = providerRepo.getProvider(data.id);
-        if (!existing) throw new Error(`Provider ${data.id} not found`);
-        if (existing.providerId === VOICE_CREDENTIAL_PROVIDER_ID)
-          throw new Error(`providerId '${VOICE_CREDENTIAL_PROVIDER_ID}' is reserved`);
+        const existing = requireMutableProvider(data.id);
         const lock =
           existing.kind === 'custom_endpoint'
             ? withCustomEndpointsLock
@@ -451,15 +438,12 @@ export function setupProviderHandlers(deps: ProviderHandlerDeps): void {
 
           if (!record) throw new Error(`Provider ${data.id} not found`);
 
-          if (data.credentials && existing.kind !== 'custom_endpoint') {
-            await clearCacheAndNotifyProvidersChanged(
-              internalEventBus,
-              record.providerId,
-              providerRepo
-            );
-          } else {
-            await clearCacheAndNotifyProvidersChanged(internalEventBus);
-          }
+          const ownCache = data.credentials && existing.kind !== 'custom_endpoint';
+          await clearCacheAndNotifyProvidersChanged(
+            internalEventBus,
+            ownCache ? record.providerId : undefined,
+            ownCache ? providerRepo : undefined
+          );
 
           const finalRecord = providerRepo.getProvider(record.id);
           if (!finalRecord) throw new Error(`Provider ${data.id} not found`);
@@ -470,10 +454,7 @@ export function setupProviderHandlers(deps: ProviderHandlerDeps): void {
   );
 
   messageHub.onRequest('providers.delete', async (data: { id: string }) => {
-    const record = providerRepo.getProvider(data.id);
-    if (!record) throw new Error(`Provider ${data.id} not found`);
-    if (record.providerId === VOICE_CREDENTIAL_PROVIDER_ID)
-      throw new Error(`providerId '${VOICE_CREDENTIAL_PROVIDER_ID}' is reserved`);
+    const record = requireMutableProvider(data.id);
     const lock = record.kind === 'custom_endpoint' ? withCustomEndpointsLock : withProviderLock;
     return lock(async () => {
       if (record.kind !== 'custom_endpoint') {
@@ -503,43 +484,26 @@ export function setupProviderHandlers(deps: ProviderHandlerDeps): void {
   });
 
   messageHub.onRequest('providers.test', async (data: { id: string }) => {
-    const record = providerRepo.getProvider(data.id);
-    if (!record) throw new Error(`Provider ${data.id} not found`);
+    const record = requireProvider(data.id);
 
     const provider = getProviderRegistry().get(record.providerId);
     if (!provider) {
-      await gateway.call(providerRpcWrites, 'updateProvider', data.id, {
-        healthStatus: 'unhealthy',
-        lastHealthCheckAt: Date.now(),
-      });
-      notifyProvidersChanged(internalEventBus);
+      await recordHealth(data.id, 'unhealthy');
       return { healthy: false, error: 'Provider not registered' };
     }
 
     try {
       const available = await provider.isAvailable();
       if (!available) {
-        await gateway.call(providerRpcWrites, 'updateProvider', data.id, {
-          healthStatus: 'unhealthy',
-          lastHealthCheckAt: Date.now(),
-        });
-        notifyProvidersChanged(internalEventBus);
+        await recordHealth(data.id, 'unhealthy');
         return { healthy: false, error: 'Provider not available' };
       }
       await provider.getModels();
-      await gateway.call(providerRpcWrites, 'updateProvider', data.id, {
-        healthStatus: 'healthy',
-        lastHealthCheckAt: Date.now(),
-      });
-      notifyProvidersChanged(internalEventBus);
+      await recordHealth(data.id, 'healthy');
       return { healthy: true };
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err);
-      await gateway.call(providerRpcWrites, 'updateProvider', data.id, {
-        healthStatus: 'unhealthy',
-        lastHealthCheckAt: Date.now(),
-      });
-      notifyProvidersChanged(internalEventBus);
+      await recordHealth(data.id, 'unhealthy');
       return { healthy: false, error };
     }
   });

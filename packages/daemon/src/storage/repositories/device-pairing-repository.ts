@@ -22,8 +22,8 @@ import { pairingStateReads } from './pairing-state-read.ts';
 import type { RelayQrPeer } from './relay-qr-repository.ts';
 
 export type DeviceKind = 'human' | 'relay' | 'daemon' | 'agent';
-const UNCONFIRMED_PAIRING_GRANT =
-  "last_seen_at IS NULL AND id NOT LIKE 'local-rpc:%' AND id NOT LIKE 'agent-read:%'";
+export const REAL_DEVICE = "id NOT LIKE 'local-rpc:%' AND id NOT LIKE 'agent-read:%'";
+const UNCONFIRMED_PAIRING_GRANT = `last_seen_at IS NULL AND ${REAL_DEVICE}`;
 
 export interface PairedDevice {
   id: string;
@@ -39,11 +39,22 @@ export const PAIRING_CODE_TTL_MS = 10 * 60_000;
 export const UNPAIRED_FIELD_MAX = 255;
 export const UNPAIRED_ROW_CAP = 500;
 
-type SqlRow<T> = { [K in keyof T]: T[K] extends boolean ? number : T[K] } | null;
+type SqlRow<T> = { [K in keyof T]: T[K] extends boolean ? number : T[K] };
+
+function countRepeatOrInsert(
+  db: Database,
+  update: string,
+  insert: string,
+  key: (string | number | null)[],
+  now: number
+): void {
+  if (db.prepare(update).run(now, ...key).changes > 0) return;
+  db.prepare(insert).run(...key, now, now, UNPAIRED_ROW_CAP);
+}
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 
-function insertDevice(
+export function insertDevice(
   db: Database,
   device: PairedDevice,
   credential: string,
@@ -168,20 +179,18 @@ export const recordUnpaired = defineDbOp({
       seen.remoteAddress?.slice(0, UNPAIRED_FIELD_MAX) ?? null,
       seen.credentialRejected ? 1 : 0,
     ];
-    const seenAgain = db
-      .prepare(
-        `UPDATE unpaired_connections SET count = count + 1, last_seen_at = ?
+    countRepeatOrInsert(
+      db,
+      `UPDATE unpaired_connections SET count = count + 1, last_seen_at = ?
          WHERE client = ? AND IFNULL(origin, '') = IFNULL(?, '') AND IFNULL(host, '') = IFNULL(?, '')
-           AND IFNULL(remote_address, '') = IFNULL(?, '') AND credential_rejected = ?`
-      )
-      .run(now, ...key);
-    if (seenAgain.changes > 0) return;
-    db.prepare(
+           AND IFNULL(remote_address, '') = IFNULL(?, '') AND credential_rejected = ?`,
       `INSERT INTO unpaired_connections
          (client, origin, host, remote_address, credential_rejected, first_seen_at, last_seen_at)
        SELECT ?, ?, ?, ?, ?, ?, ?
-       WHERE (SELECT COUNT(*) FROM unpaired_connections) < ?`
-    ).run(...key, now, now, UNPAIRED_ROW_CAP);
+       WHERE (SELECT COUNT(*) FROM unpaired_connections) < ?`,
+      key,
+      now
+    );
   },
 });
 
@@ -204,19 +213,17 @@ export const recordWouldRefuse = defineDbOp({
       seen.host?.slice(0, UNPAIRED_FIELD_MAX) ?? null,
       seen.origin?.slice(0, UNPAIRED_FIELD_MAX) ?? null,
     ];
-    const seenAgain = db
-      .prepare(
-        `UPDATE would_refuse_requests SET count = count + 1, last_seen_at = ?
+    countRepeatOrInsert(
+      db,
+      `UPDATE would_refuse_requests SET count = count + 1, last_seen_at = ?
          WHERE reason = ? AND kind = ? AND IFNULL(host, '') = IFNULL(?, '')
-           AND IFNULL(origin, '') = IFNULL(?, '')`
-      )
-      .run(now, ...key);
-    if (seenAgain.changes > 0) return;
-    db.prepare(
+           AND IFNULL(origin, '') = IFNULL(?, '')`,
       `INSERT INTO would_refuse_requests (reason, kind, host, origin, first_seen_at, last_seen_at)
        SELECT ?, ?, ?, ?, ?, ?
-       WHERE (SELECT COUNT(*) FROM would_refuse_requests) < ?`
-    ).run(...key, now, now, UNPAIRED_ROW_CAP);
+       WHERE (SELECT COUNT(*) FROM would_refuse_requests) < ?`,
+      key,
+      now
+    );
   },
 });
 
@@ -274,15 +281,11 @@ export class DevicePairingRepository {
   }
 
   listDevices() {
-    type Device = {
-      id: string;
-      name: string;
-      kind: DeviceKind;
-      createdAt: number;
+    type Device = Omit<PairedDevice, 'owner'> & {
       lastSeenAt: number | null;
       lastSeenHost: string | null;
       revokedAt: number | null;
-      unconfirmed: number;
+      unconfirmed: boolean;
     };
     const rows = this.db
       .prepare(
@@ -291,7 +294,7 @@ export class DevicePairingRepository {
            (revoked_at IS NULL AND ${UNCONFIRMED_PAIRING_GRANT}) AS unconfirmed
          FROM paired_devices ORDER BY created_at, rowid`
       )
-      .all() as Device[];
+      .all() as SqlRow<Device>[];
     return rows.map((row) => ({ ...row, unconfirmed: row.unconfirmed === 1 }));
   }
 
@@ -309,21 +312,15 @@ export class DevicePairingRepository {
     firstSeenAt: number;
     lastSeenAt: number;
   }[] {
-    return (
-      this.db
-        .prepare(
-          `SELECT client, origin, host, remote_address AS remoteAddress,
-             credential_rejected AS credentialRejected, count, first_seen_at AS firstSeenAt,
-             last_seen_at AS lastSeenAt
-           FROM unpaired_connections ORDER BY last_seen_at DESC, rowid DESC`
-        )
-        .all() as (Omit<
-        ReturnType<DevicePairingRepository['listUnpaired']>[number],
-        'credentialRejected'
-      > & {
-        credentialRejected: number;
-      })[]
-    ).map((row) => ({ ...row, credentialRejected: row.credentialRejected === 1 }));
+    const rows = this.db
+      .prepare(
+        `SELECT client, origin, host, remote_address AS remoteAddress,
+           credential_rejected AS credentialRejected, count, first_seen_at AS firstSeenAt,
+           last_seen_at AS lastSeenAt
+         FROM unpaired_connections ORDER BY last_seen_at DESC, rowid DESC`
+      )
+      .all() as SqlRow<ReturnType<DevicePairingRepository['listUnpaired']>[number]>[];
+    return rows.map((row) => ({ ...row, credentialRejected: row.credentialRejected === 1 }));
   }
 
   revokeDevice(id: string, now: number, unconfirmedOnly = false): boolean {
@@ -345,7 +342,7 @@ export class DevicePairingRepository {
   countDevices(): { all: number; humans: number; humansEver: number } {
     return this.db
       .prepare(
-        "SELECT COUNT(*) AS \"all\", COUNT(*) FILTER (WHERE kind = 'human' AND revoked_at IS NULL) AS humans, COUNT(*) FILTER (WHERE kind = 'human') AS humansEver FROM paired_devices WHERE id NOT LIKE 'local-rpc:%' AND id NOT LIKE 'agent-read:%'"
+        `SELECT COUNT(*) AS "all", COUNT(*) FILTER (WHERE kind = 'human' AND revoked_at IS NULL) AS humans, COUNT(*) FILTER (WHERE kind = 'human') AS humansEver FROM paired_devices WHERE ${REAL_DEVICE}`
       )
       .get() as { all: number; humans: number; humansEver: number };
   }
@@ -403,15 +400,9 @@ export class DevicePairingRepository {
            requested_by AS requestedBy, two_way AS twoWay FROM pairing_codes
          WHERE approved_at IS NULL AND used_at IS NULL AND expires_at > ? ORDER BY created_at`
       )
-      .all(now) as {
-      id: string;
-      kind: DeviceKind;
-      name: string | null;
-      requestedName: string | null;
-      expiresAt: number;
-      requestedBy: string | null;
-      twoWay: number;
-    }[];
+      .all(now) as (SqlRow<
+      Omit<ReturnType<DevicePairingRepository['listPending']>[number], 'phoneConfirmed'>
+    > & { requestedBy: string | null })[];
     return rows.map(({ requestedBy, twoWay, ...row }) => ({
       ...row,
       twoWay: !!twoWay,
@@ -428,7 +419,9 @@ export class DevicePairingRepository {
         `SELECT two_way AS twoWay, code_hash AS codeHash, requested_by AS requestedBy
          FROM pairing_codes WHERE id = ? AND approved_at IS NULL AND used_at IS NULL AND expires_at > ?`
       )
-      .get(id, now) as SqlRow<{ twoWay: boolean; codeHash: string; requestedBy: string | null }>;
+      .get(id, now) as SqlRow<
+      NonNullable<ReturnType<DevicePairingRepository['pendingCode']>>
+    > | null;
     return row && { ...row, twoWay: !!row.twoWay };
   }
 
@@ -506,7 +499,7 @@ export class DevicePairingRepository {
            expires_at AS expiresAt, denied_at IS NOT NULL AS denied, expires_at <= ? AS expired
          FROM pairing_codes WHERE code_hash = ? AND used_at IS NULL`
       )
-      .get(now, hash(normalizePairingCode(code))) as SqlRow<PairRequestRecord>;
+      .get(now, hash(normalizePairingCode(code))) as SqlRow<PairRequestRecord> | null;
     return (
       row && {
         ...row,
@@ -578,8 +571,7 @@ export class DevicePairingRepository {
           `UPDATE pairing_codes SET used_at = ? WHERE code_hash = ? AND approved_at IS NOT NULL
              AND used_at IS NULL AND expires_at > ?
              AND (first_device = 0 OR NOT EXISTS (
-               SELECT 1 FROM paired_devices WHERE kind = 'human'
-                 AND id NOT LIKE 'local-rpc:%' AND id NOT LIKE 'agent-read:%')
+               SELECT 1 FROM paired_devices WHERE kind = 'human' AND ${REAL_DEVICE})
                OR EXISTS (SELECT 1 FROM (
                  SELECT recovered_at FROM human_device_resets ORDER BY rowid DESC LIMIT 1
                ) WHERE recovered_at IS NULL))

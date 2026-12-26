@@ -143,6 +143,20 @@ async function removeCredentialsOrKeychainError(
   }
 }
 
+function refused(error: string | undefined): { success: false; error: string | undefined } {
+  return { success: false, error };
+}
+
+function errorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error ? error.message : fallback;
+}
+
+function environmentManaged(providerId: string) {
+  return refused(
+    `Provider ${providerId} credentials are managed by environment variables. Remove the environment variable to log out.`
+  );
+}
+
 export function setupAuthHandlers(
   messageHub: MessageHub,
   authManager: AuthManager,
@@ -161,18 +175,14 @@ export function setupAuthHandlers(
 
     const providerStatuses: ProviderAuthStatus[] = await Promise.all(
       providers.map(async (provider) => {
-        let authStatus: ProviderAuthStatus = {
-          id: provider.id,
-          displayName: provider.displayName,
-          isAuthenticated: false,
-        };
+        const identity = { id: provider.id, displayName: provider.displayName };
+        let authStatus: ProviderAuthStatus = { ...identity, isAuthenticated: false };
 
         try {
           if (provider.getAuthStatus) {
             const status = await provider.getAuthStatus();
             authStatus = {
-              id: provider.id,
-              displayName: provider.displayName,
+              ...identity,
               isAuthenticated: status.isAuthenticated,
               method: status.method,
               credentialSource: status.credentialSource,
@@ -185,18 +195,13 @@ export function setupAuthHandlers(
             };
           } else {
             const available = await provider.isAvailable();
-            authStatus = {
-              id: provider.id,
-              displayName: provider.displayName,
-              isAuthenticated: available,
-            };
+            authStatus = { ...identity, isAuthenticated: available };
           }
         } catch (error) {
           log.error(`Failed to get auth status for ${provider.id}:`, error);
           const failure = classifyProviderFailure(error);
           authStatus = {
-            id: provider.id,
-            displayName: provider.displayName,
+            ...identity,
             isAuthenticated: false,
             error: failure.message,
             errorKind: failure.errorKind,
@@ -223,17 +228,11 @@ export function setupAuthHandlers(
 
       const provider = registry.get(providerId);
       if (!provider) {
-        return {
-          success: false,
-          error: `Provider not found: ${providerId}`,
-        };
+        return refused(`Provider not found: ${providerId}`);
       }
 
       if (!provider.startOAuthFlow) {
-        return {
-          success: false,
-          error: `Provider ${providerId} does not support OAuth login`,
-        };
+        return refused(`Provider ${providerId} does not support OAuth login`);
       }
 
       try {
@@ -286,10 +285,7 @@ export function setupAuthHandlers(
         };
       } catch (error) {
         log.error(`OAuth login failed for ${providerId}:`, error);
-        return {
-          success: false,
-          error: error instanceof Error ? error.message : 'OAuth login failed',
-        };
+        return refused(errorMessage(error, 'OAuth login failed'));
       }
     }
   );
@@ -303,17 +299,11 @@ export function setupAuthHandlers(
 
       const provider = registry.get(providerId);
       if (!provider) {
-        return {
-          success: false,
-          error: `Provider not found: ${providerId}`,
-        };
+        return refused(`Provider not found: ${providerId}`);
       }
 
       if (!provider.submitOAuthCallback) {
-        return {
-          success: false,
-          error: `Provider ${providerId} does not support callback relay login`,
-        };
+        return refused(`Provider ${providerId} does not support callback relay login`);
       }
 
       try {
@@ -344,7 +334,7 @@ export function setupAuthHandlers(
               serialize: withProviderLock,
             })
           : await provider.submitOAuthCallback(callbackInput);
-        if (!result.ok) return { success: false, error: result.error };
+        if (!result.ok) return refused(result.error);
         const credentials = await provider.getCredentials?.();
         if (credentials?.type === 'oauth') {
           if (!anthropic) await persist(credentials);
@@ -358,10 +348,7 @@ export function setupAuthHandlers(
         return { success: true };
       } catch (error) {
         log.error(`OAuth callback relay failed for ${providerId}:`, error);
-        return {
-          success: false,
-          error: error instanceof Error ? error.message : 'Callback relay failed',
-        };
+        return refused(errorMessage(error, 'Callback relay failed'));
       }
     }
   );
@@ -374,15 +361,12 @@ export function setupAuthHandlers(
 
       const provider = registry.get(providerId);
       if (!provider) {
-        return {
-          success: false,
-          error: `Provider not found: ${providerId}`,
-        };
+        return refused(`Provider not found: ${providerId}`);
       }
 
       const anthropic = provider instanceof AnthropicProvider ? provider : null;
       if (anthropic?.isAvailable() && !anthropic.ownsLogin && !anthropic.getCredentials()) {
-        return { success: false, error: 'The inherited login is managed outside HyperNeo.' };
+        return refused('The inherited login is managed outside HyperNeo.');
       }
       const retainOwnership = anthropic?.ownsLogin ?? false;
 
@@ -395,10 +379,7 @@ export function setupAuthHandlers(
         );
         if (!provider.logout && hasEnvironmentCredentials) {
           await removeCredentialsOrKeychainError(credentialManager, providerId, retainOwnership);
-          return {
-            success: false,
-            error: `Provider ${providerId} credentials are managed by environment variables. Remove the environment variable to log out.`,
-          };
+          return environmentManaged(providerId);
         }
 
         try {
@@ -412,14 +393,9 @@ export function setupAuthHandlers(
               log.error(`Provider logout failed for ${providerId}:`, logoutError);
             }
           }
-          try {
-            await clear(internalEventBus, providerId, providerRepo);
-          } catch {}
+          await clear(internalEventBus, providerId, providerRepo).catch(() => {});
           log.error(`Logout failed for ${providerId}:`, readError);
-          return {
-            success: false,
-            error: readError instanceof Error ? readError.message : 'Logout failed',
-          };
+          return refused(errorMessage(readError, 'Logout failed'));
         }
 
         if (!provider.logout && !storedCredentials) {
@@ -429,10 +405,7 @@ export function setupAuthHandlers(
           if (keychainLocked) {
             await removeCredentialsOrKeychainError(credentialManager, providerId);
           }
-          return {
-            success: false,
-            error: `Provider ${providerId} credentials are managed by environment variables. Remove the environment variable to log out.`,
-          };
+          return environmentManaged(providerId);
         }
 
         if (provider.logout) {
@@ -442,9 +415,7 @@ export function setupAuthHandlers(
         if (!provider.logout && provider.setCredentials) {
           provider.setCredentials({ type: 'api_key', apiKey: '' });
         }
-        try {
-          await clear(internalEventBus, providerId, providerRepo);
-        } catch {}
+        await clear(internalEventBus, providerId, providerRepo).catch(() => {});
         return { success: true };
       } catch (error) {
         try {
@@ -463,15 +434,10 @@ export function setupAuthHandlers(
           !remainingCredentials ||
           credentialIdentity(storedCredentials) !== credentialIdentity(remainingCredentials);
         if (identityChanged) {
-          try {
-            await clear(internalEventBus, providerId, providerRepo, identityChanged);
-          } catch {}
+          await clear(internalEventBus, providerId, providerRepo, identityChanged).catch(() => {});
         }
         log.error(`Logout failed for ${providerId}:`, error);
-        return {
-          success: false,
-          error: error instanceof Error ? error.message : 'Logout failed',
-        };
+        return refused(errorMessage(error, 'Logout failed'));
       }
     })
   );
@@ -484,17 +450,11 @@ export function setupAuthHandlers(
 
       const provider = registry.get(providerId);
       if (!provider) {
-        return {
-          success: false,
-          error: `Provider not found: ${providerId}`,
-        };
+        return refused(`Provider not found: ${providerId}`);
       }
 
       if (!provider.refreshToken) {
-        return {
-          success: false,
-          error: `Provider ${providerId} does not support token refresh`,
-        };
+        return refused(`Provider ${providerId} does not support token refresh`);
       }
 
       let preRefreshCredentials: ProviderCredentials | null = null;
@@ -506,7 +466,7 @@ export function setupAuthHandlers(
         bumpProviderCatalogEpoch(providerId);
         const outcome = await provider.refreshToken();
         if (outcome === 'superseded') {
-          return { success: false, error: 'The provider login changed during refresh.' };
+          return refused('The provider login changed during refresh.');
         }
         if (outcome !== 'refreshed') {
           let previousCredentials: ProviderCredentials | null = null;
@@ -532,19 +492,14 @@ export function setupAuthHandlers(
             !remaining ||
             credentialIdentity(baseline) !== credentialIdentity(remaining) ||
             cleanupError !== undefined;
-          try {
-            await lockedClearCacheAndNotifyProvidersChanged(
-              internalEventBus,
-              providerId,
-              providerRepo,
-              identityChanged
-            );
-          } catch {}
+          await lockedClearCacheAndNotifyProvidersChanged(
+            internalEventBus,
+            providerId,
+            providerRepo,
+            identityChanged
+          ).catch(() => {});
           if (cleanupError) throw cleanupError;
-          return {
-            success: false,
-            error: 'Token refresh failed. Please try logging out and logging in again.',
-          };
+          return refused('Token refresh failed. Please try logging out and logging in again.');
         }
         const credentials = await provider.getCredentials?.();
         if (credentials?.type === 'oauth') {
@@ -559,10 +514,7 @@ export function setupAuthHandlers(
         return { success: true };
       } catch (error) {
         log.error(`Token refresh failed for ${providerId}:`, error);
-        return {
-          success: false,
-          error: error instanceof Error ? error.message : 'Token refresh failed',
-        };
+        return refused(errorMessage(error, 'Token refresh failed'));
       }
     }
   );

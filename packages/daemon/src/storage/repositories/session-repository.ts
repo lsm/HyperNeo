@@ -11,7 +11,7 @@ import { claimExclusiveWorkspace } from './work-started-sessions-worker.ts';
 import type { SessionUpdate } from './session-status-write.ts';
 import type { Database as BunDatabase } from '../sqlite-compat.ts';
 import {
-  extensionMessageTaskTable,
+  extensionMessageTasks,
   extensionOwnsWorkspace,
   extensionSessionCondition,
 } from '../schema/extensions.ts';
@@ -66,6 +66,12 @@ export interface SessionCreationOptions {
   exclusiveWorkspace?: { folder: string; identity: string };
 }
 
+export type ListSessionsOptions = {
+  status?: string;
+  includeArchived?: boolean;
+  includeSpaceSessions?: boolean;
+};
+
 export class ExclusiveWorkspaceCreationRejected extends Error {}
 
 export class SessionRepository {
@@ -105,8 +111,8 @@ export class SessionRepository {
     }
   }
 
-  isWorkspaceRegisteredToSpace(spaceId: string, workspacePath: string): boolean {
-    return extensionOwnsWorkspace(this.db, spaceId, workspacePath);
+  isWorkspaceOwnedByScope(scopeId: string, workspacePath: string): boolean {
+    return extensionOwnsWorkspace(this.db, scopeId, workspacePath);
   }
 
   createSessionWithToolDefaults(session: Session, options?: SessionCreationOptions) {
@@ -164,7 +170,7 @@ export class SessionRepository {
     const claim = options?.exclusiveWorkspace;
     const guardWorkspace = options?.enforceWorkspaceOwnership && spaceId && ownershipPath;
     const insert = () => {
-      if (guardWorkspace && !this.isWorkspaceRegisteredToSpace(spaceId, ownershipPath))
+      if (guardWorkspace && !this.isWorkspaceOwnedByScope(spaceId, ownershipPath))
         throw new Error(
           `Workspace ${ownershipPath} is not registered to space ${spaceId}; session creation blocked`
         );
@@ -230,11 +236,7 @@ export class SessionRepository {
   listSessions(options: {
     workspacePaths: true;
   }): { workspace: string | null; main: string | null; execution: string | null }[];
-  listSessions(options?: {
-    status?: string;
-    includeArchived?: boolean;
-    includeSpaceSessions?: boolean;
-  }): Session[];
+  listSessions(options?: ListSessionsOptions): Session[];
   listSessions(options?: {
     status?: string;
     includeArchived?: boolean;
@@ -624,12 +626,12 @@ export class SessionRepository {
 
   private rebuildMessageSearchRows(sessionId: string, now: number): void {
     if (!this.tableExists('message_search_content') || !this.tableExists('sdk_messages')) return;
-    const tasks = extensionMessageTaskTable(this.db);
+    const tasks = extensionMessageTasks(this.db);
     const retentionCutoffMs = now - MESSAGE_SEARCH_TERMINAL_SESSION_TTL_MS;
     const taskColumns = tasks
-      ? 'st.space_id, st.task_number'
+      ? `st.${tasks.scopeColumn} AS space_id, st.${tasks.numberColumn} AS task_number`
       : 'NULL AS space_id, NULL AS task_number';
-    const taskJoin = tasks ? `LEFT JOIN ${tasks} st ON st.id = sm.task_id` : '';
+    const taskJoin = tasks ? `LEFT JOIN ${tasks.table} st ON st.id = sm.task_id` : '';
     const roomPrefixGuards = ROOM_SESSION_PREFIXES.map(
       (prefix) => `sm.session_id NOT LIKE '${prefix.replace(/'/g, "''")}%'`
     ).join(' AND ');

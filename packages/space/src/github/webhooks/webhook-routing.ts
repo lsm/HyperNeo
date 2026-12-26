@@ -1,4 +1,5 @@
 import type { GitHubPollingRepo } from '../../../../daemon/src/lib/external-events/github/github-normalizer.ts';
+import { headShaFromPullRequest } from '../../../../daemon/src/lib/external-events/github/github-pr-head-ref.ts';
 import type { GitHubWatchedRepo } from '../../../../daemon/src/lib/external-events/github/github-repository.ts';
 
 export type WebhookKind = 'status' | 'deployment-family' | 'generic';
@@ -117,4 +118,22 @@ export function webhookDenialResponse(denial: WebhookDenial): WebhookResponse {
       };
     }
   }
+}
+
+export function pickPrNumbersByHeadSha(pulls: unknown, sha: string): number[] {
+  if (!Array.isArray(pulls)) return [];
+  const seen = new Set<number>();
+  const numbers: number[] = [];
+  for (const entry of pulls) {
+    if (!entry || typeof entry !== 'object') continue;
+    const row = entry as Record<string, unknown>;
+    if (headShaFromPullRequest(row) !== sha) continue;
+    if (row.state !== 'open') continue;
+    const number = typeof row.number === 'number' ? row.number : 0;
+    if (number > 0 && !seen.has(number)) {
+      seen.add(number);
+      numbers.push(number);
+    }
+  }
+  return numbers;
 }

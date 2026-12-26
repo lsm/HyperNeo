@@ -1,4 +1,5 @@
-import { writeExtensionMcpDefault } from '../../../daemon/src/lib/tools/write-tool-defaults.ts';
+import { EXTENSION_SCOPE } from '../../../daemon/src/lib/mcp/resolve-mcp-servers.ts';
+import { writeToolDefaults } from '../../../daemon/src/lib/tools/write-tool-defaults.ts';
 import type {
   MessageHub,
   SpaceMcpSetEnabledRequest,
@@ -27,6 +28,35 @@ async function assertSpaceExists(spaceManager: SpaceManager, spaceId: string): P
   if (!space) {
     throw new Error(`Space not found: ${spaceId}`);
   }
+}
+
+async function writeExtensionMcpDefault(
+  db: Pick<Database, 'gateway'>,
+  extensionScopeId: string,
+  serverId: string,
+  enabled: boolean | null
+) {
+  const result = await writeToolDefaults(db, {
+    extensionScopeId,
+    mutations:
+      enabled === null
+        ? [
+            {
+              repository: 'overrides',
+              method: 'clearOverride',
+              args: [EXTENSION_SCOPE, extensionScopeId, serverId],
+            },
+          ]
+        : [
+            {
+              repository: 'overrides',
+              method: 'setOverride',
+              args: [EXTENSION_SCOPE, extensionScopeId, serverId, enabled],
+            },
+          ],
+    edits: [{ key: `mcp:${serverId}`, selected: enabled }],
+  });
+  return { changed: result.changed, deleted: enabled === null && result.results[0] === true };
 }
 
 export function setupSpaceMcpHandlers(

@@ -1,16 +1,18 @@
 import {
   normalizeGitHubCheckRun,
-  normalizeGitHubDeployment,
-  normalizeGitHubDeploymentStatus,
   normalizeGitHubMergeConflict,
-  normalizeGitHubMergeGroup,
   normalizeGitHubPollingRow,
   normalizeGitHubReaction,
   normalizeGitHubReview,
+} from '../../../../src/lib/external-events/github/github-normalizer';
+import {
+  normalizeGitHubDeployment,
+  normalizeGitHubDeploymentStatus,
+  normalizeGitHubMergeGroup,
   normalizeGitHubStatus,
   normalizeGitHubWebhook,
   normalizeGitHubWebhookEvents,
-} from '../../../../src/lib/external-events/github/github-normalizer';
+} from '../../../../../space/src/github/webhooks/webhook-events';
 
 const repo = { owner: 'Acme', repo: 'Widgets' };
 const at = '2026-01-02T03:04:05Z';

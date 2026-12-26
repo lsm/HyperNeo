@@ -60,16 +60,14 @@ const SetInput = z.object({
   provider: z.string().min(1).optional(),
 });
 
+const modelEntry = ({ id, name, provider }: ModelInfo) => ({ id, name, provider });
+
 export function readDefaultModel(deps: DefaultModelDeps): z.infer<typeof DefaultModel> {
   const settings = deps.read();
   return {
     model: settings.model ?? null,
     provider: settings.modelProvider ?? null,
-    availableModels: usableModels(deps.models()).map(({ id, name, provider }) => ({
-      id,
-      name,
-      provider,
-    })),
+    availableModels: usableModels(deps.models()).map(modelEntry),
   };
 }
 
@@ -128,7 +126,7 @@ export function setDefaultModel(input: z.infer<typeof SetInput>, deps: DefaultMo
     return {
       ok: false as const,
       reason: 'provider_required' as const,
-      availableModels: offers.map(({ id, name, provider }) => ({ id, name, provider })),
+      availableModels: offers.map(modelEntry),
     };
   const before = deps.read();
   deps.write(found.id, found.provider);

@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'bun:test';
-import {
-  buildExternalEventDigestMessage,
-  type ExternalEventEssenceEntry,
-} from '../../../../src/lib/external-events/deferred-event-digest';
+import { buildExternalEventDigestMessage } from '../../../../../space/src/external-events/event-digest-message.ts';
+import { type ExternalEventEssenceEntry } from '../../../../src/lib/external-events/deferred-event-digest';
 import { essenceEntryFromExternalEvent } from '../../../../src/lib/external-events/event-essence-entry';
 import { externalEventTopicSuffix } from '../../../../src/lib/external-events/event-tiers';
 

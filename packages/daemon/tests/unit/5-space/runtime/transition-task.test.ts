@@ -100,7 +100,6 @@ function taskWorkerIdentity(id: string): DirectTaskWorkerIdentity | null {
   return {
     role: 'direct_task_worker',
     owner: 'direct-task-executor',
-    isWorkflowWorker: false,
     sessionId: id,
     spaceId: context.spaceId,
     taskId: context.taskId,

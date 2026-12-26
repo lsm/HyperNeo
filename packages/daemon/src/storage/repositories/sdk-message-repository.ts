@@ -39,8 +39,7 @@ import {
   messageSearchPolicy,
 } from '../message-search.ts';
 import type { ReactiveDatabase } from '../reactive-database.ts';
-import { extensionMessageTaskTable } from '../schema/extensions.ts';
-import { createSQLiteAsciiPrefixRange } from '../sqlite-prefix-range.ts';
+import { extensionMessageTasks, type ExtensionMessageTasks } from '../schema/extensions.ts';
 import type { Database as BunDatabase } from '../sqlite-compat.ts';
 import type { SQLiteValue } from '../types.ts';
 import { deriveSdkMessageColumns, SDK_MESSAGE_COLUMN_TYPES } from '../sdk-message-columns.ts';
@@ -102,6 +101,20 @@ export {
   extractReplacementEdges,
   extractSdkUuid,
 } from './sdk-message-admission.ts';
+
+export type ChatMessagePage = {
+  messages: Array<
+    ChatMessage & {
+      timestamp: number;
+      origin?: MessageOrigin;
+      deliveryStatus?: MessageDeliveryStatus;
+    }
+  >;
+  hasMore: boolean;
+};
+export type UserMessageId = { dbId: string; uuid: string | undefined; timestamp: number };
+export type DeletedPendingMessage = { dbId: string; uuid: string; status: 'deferred' | 'enqueued' };
+export type UserMessageSummary = { uuid: string; timestamp: number; content: string };
 
 type UserStatusMessage = SDKUserMessage & { dbId: string; timestamp: number };
 
@@ -205,7 +218,7 @@ export const SEARCHABLE_USER_STATUS_PROBE_SQL = `SELECT COALESCE(send_status, 'c
 
 export interface MessageSearchAdmissionSchemaFeatures {
   hasSessions: boolean;
-  tasks?: string;
+  tasks?: ExtensionMessageTasks;
   hasSessionTitle: boolean;
   hasSessionStatus: boolean;
   hasSessionType: boolean;
@@ -234,7 +247,7 @@ export function detectMessageSearchAdmissionFeatures(
   const hasSessions = tableExists('sessions');
   return {
     hasSessions,
-    tasks: extensionMessageTaskTable(db),
+    tasks: extensionMessageTasks(db),
     hasSessionTitle: hasSessions && tableHasColumn('sessions', 'title'),
     hasSessionStatus: hasSessions && tableHasColumn('sessions', 'status'),
     hasSessionType: hasSessions && tableHasColumn('sessions', 'type'),
@@ -254,7 +267,7 @@ export function buildMessageSearchAdmissionLookupSql(
 				   ${features.hasSessionLastActiveAt ? 's.last_active_at' : 'NULL'} AS session_last_active_at,
 				   ${features.hasSessionRoomId ? 's.room_id' : 'NULL'} AS session_room_id`;
   const taskSelect = features.tasks
-    ? `st.space_id, st.task_number,
+    ? `st.${features.tasks.scopeColumn} AS space_id, st.${features.tasks.numberColumn} AS task_number,
 				   st.status AS task_status,
 				   st.completed_at AS task_completed_at,
 				   st.updated_at AS task_updated_at`
@@ -263,7 +276,9 @@ export function buildMessageSearchAdmissionLookupSql(
 				   NULL AS task_completed_at,
 				   NULL AS task_updated_at`;
   const sessionJoin = features.hasSessions ? 'LEFT JOIN sessions s ON s.id = sm.session_id' : '';
-  const taskJoin = features.tasks ? `LEFT JOIN ${features.tasks} st ON st.id = sm.task_id` : '';
+  const taskJoin = features.tasks
+    ? `LEFT JOIN ${features.tasks.table} st ON st.id = sm.task_id`
+    : '';
   return hydrateSdkMessageBodies(`SELECT sm.id, sm.session_id, sm.task_id, sm.message_type, sm.rowid AS body_seq, sm.timestamp,
 					${sessionTitleSelect}, ${sessionPolicySelect}, ${taskSelect}
 			 FROM sdk_messages sm
@@ -1040,16 +1055,7 @@ export class SDKMessageRepository {
     beforeRowid?: number,
     sinceRowid?: number,
     project?: SDKMessageProjection
-  ): {
-    messages: Array<
-      ChatMessage & {
-        timestamp: number;
-        origin?: MessageOrigin;
-        deliveryStatus?: MessageDeliveryStatus;
-      }
-    >;
-    hasMore: boolean;
-  } {
+  ): ChatMessagePage {
     return this._getSDKMessagesImpl(
       sessionId,
       limit ?? 100,
@@ -1110,16 +1116,7 @@ export class SDKMessageRepository {
     beforeRowid?: number,
     sinceRowid?: number,
     project?: SDKMessageProjection
-  ): {
-    messages: Array<
-      ChatMessage & {
-        timestamp: number;
-        origin?: MessageOrigin;
-        deliveryStatus?: MessageDeliveryStatus;
-      }
-    >;
-    hasMore: boolean;
-  } {
+  ): ChatMessagePage {
     let query = `SELECT id, rowid AS body_seq, timestamp, send_status, origin, rowid AS rowid FROM sdk_messages
       WHERE session_id = ?
         AND parent_tool_use_id IS NULL
@@ -1392,11 +1389,7 @@ export class SDKMessageRepository {
         'body_selection.timestamp DESC, body_selection.body_seq DESC'
       )
     );
-    const row = stmt.get(sessionId) as {
-      id: string;
-      sdk_message: string;
-      timestamp: string;
-    } | null;
+    const row = stmt.get(sessionId) as SubagentMessageRow | null;
     return row ? inflatePersistedMessage(row) : null;
   }
 
@@ -1638,65 +1631,6 @@ export class SDKMessageRepository {
     return { messages, total: countRow ? countRow.count : messages.length };
   }
 
-  listUserMessagesByUuidPrefix(
-    sessionId: string,
-    prefix: string
-  ): Array<SDKUserMessage & { dbId: string; timestamp: number; sendStatus: string }> {
-    const pageSize = 100;
-    const { lowerBound, upperBound } = createSQLiteAsciiPrefixRange(prefix);
-    const messages: Array<
-      SDKUserMessage & { dbId: string; timestamp: number; sendStatus: string }
-    > = [];
-    let cursor: { timestamp: string; rowId: number } | null = null;
-    for (;;) {
-      const cursorClause = cursor ? 'AND (timestamp < ? OR (timestamp = ? AND rowid < ?))' : '';
-      const params = cursor
-        ? [
-            sessionId,
-            lowerBound,
-            upperBound,
-            cursor.timestamp,
-            cursor.timestamp,
-            cursor.rowId,
-            pageSize,
-          ]
-        : [sessionId, lowerBound, upperBound, pageSize];
-      const rows = this.db
-        .prepare(
-          hydrateSdkMessageBodies(
-            `SELECT rowid AS row_id, id, rowid AS body_seq, timestamp, COALESCE(send_status, 'consumed') AS send_status FROM sdk_messages
-	       WHERE session_id = ?
-	         AND message_type = 'user'
-	         AND sdk_uuid >= ?
-	         AND sdk_uuid < ?
-	         ${cursorClause}
-	       ORDER BY timestamp DESC, rowid DESC
-	       LIMIT ?`,
-            'body_selection.timestamp DESC, body_selection.body_seq DESC'
-          )
-        )
-        .all(...params) as Array<{
-        row_id: number;
-        id: string;
-        sdk_message: string;
-        timestamp: string;
-        send_status: string;
-      }>;
-      messages.push(
-        ...rows.map(
-          (row) =>
-            ({
-              ...inflatePersistedMessage(row),
-              sendStatus: row.send_status,
-            }) as SDKUserMessage & { dbId: string; timestamp: number; sendStatus: string }
-        )
-      );
-      if (rows.length < pageSize) return messages;
-      const lastRow = rows[rows.length - 1];
-      cursor = { timestamp: lastRow.timestamp, rowId: lastRow.row_id };
-    }
-  }
-
   getMessageByStatusAndUuid(
     sessionId: string,
     status: SendStatus,
@@ -1730,18 +1664,11 @@ export class SDKMessageRepository {
   }
 
   private readOneMessage(sql: string, params: string[]) {
-    const row = this.db.prepare(sql).get(...params) as {
-      id: string;
-      sdk_message: string;
-      timestamp: string;
-    } | null;
+    const row = this.db.prepare(sql).get(...params) as SubagentMessageRow | null;
     return row ? inflatePersistedMessage(row) : null;
   }
 
-  getUserMessageIdsByStatus(
-    sessionId: string,
-    status: SendStatus
-  ): Array<{ dbId: string; uuid: string | undefined; timestamp: number }> {
+  getUserMessageIdsByStatus(sessionId: string, status: SendStatus): UserMessageId[] {
     const rows = this.db
       .prepare(
         `SELECT id, sdk_uuid, timestamp FROM sdk_messages
@@ -1890,7 +1817,7 @@ export class SDKMessageRepository {
     sessionId: string,
     messageId: string,
     expectedStatus?: 'deferred' | 'enqueued'
-  ): { dbId: string; uuid: string; status: 'deferred' | 'enqueued' } | null {
+  ): DeletedPendingMessage | null {
     const row = this.db
       .prepare(
         hydrateSdkMessageBodies(`SELECT id, rowid AS body_seq, send_status
@@ -1939,7 +1866,7 @@ export class SDKMessageRepository {
     };
   }
 
-  getUserMessages(sessionId: string): Array<{ uuid: string; timestamp: number; content: string }> {
+  getUserMessages(sessionId: string): UserMessageSummary[] {
     const stmt = this.db.prepare(
       hydrateSdkMessageBodies(
         `SELECT rowid AS body_seq, timestamp FROM sdk_messages
@@ -2446,21 +2373,6 @@ export class SDKMessageRepository {
     return row !== null && row !== undefined;
   }
 
-  hasConsumedTaskInputForSession(sessionId: string, taskId: string): boolean {
-    const row = this.db
-      .prepare(
-        `SELECT 1 FROM sdk_messages
-         WHERE session_id = ?
-           AND task_id = ?
-           AND message_type = 'user'
-           AND consumed_seq IS NOT NULL
-           AND task_input_eligible = 1
-         LIMIT 1`
-      )
-      .get(sessionId, taskId);
-    return row !== null && row !== undefined;
-  }
-
   getSettledDeliveryMessageId(sessionId: string, uuid: string): string | null {
     const row = this.db
       .prepare(
@@ -2629,7 +2541,7 @@ export class SDKMessageRepository {
     const broadQuery = isBroadMessageSearchQuery(params.query);
     const policy = messageSearchPolicy({
       sessions: this.tableExists('sessions'),
-      tasks: extensionMessageTaskTable(this.db),
+      tasks: extensionMessageTasks(this.db)?.table,
     });
     let candidateSql = `
 			SELECT
@@ -2757,7 +2669,7 @@ export class SDKMessageRepository {
     if (!this.hasMessageSearchIndex()) return [];
     const tables = {
       sessions: this.tableExists('sessions'),
-      tasks: extensionMessageTaskTable(this.db),
+      tasks: extensionMessageTasks(this.db)?.table,
     };
     const vectors = semantic && this.tableExists('message_search_vectors') ? semantic : undefined;
     return queryWorkChats(this.db, tables, query, limit, vectors, kinds, this.heldTurnVectors);

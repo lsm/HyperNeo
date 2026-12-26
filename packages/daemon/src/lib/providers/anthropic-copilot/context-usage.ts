@@ -60,67 +60,27 @@ export function computeCopilotBufferTokens(
   return outputReserve + exhaustionReserve;
 }
 
-export function snapshotFromUsageInfo(
+type UsageCounts = Pick<
+  BridgeContextUsageSnapshot,
+  | 'systemTokens'
+  | 'toolDefinitionsTokens'
+  | 'conversationTokens'
+  | 'totalTokens'
+  | 'promptTokenLimit'
+  | 'messagesLength'
+>;
+
+function buildSnapshot(
   model: string,
-  data: CopilotUsageInfoData,
-  outputTokenLimit = 0
+  counts: UsageCounts,
+  outputTokenLimit: number
 ): BridgeContextUsageSnapshot {
-  const systemTokens = positiveInt(data.systemTokens) ?? 0;
-  const toolDefinitionsTokens = positiveInt(data.toolDefinitionsTokens) ?? 0;
-  const currentTokens = positiveInt(data.currentTokens) ?? 0;
-  const conversationTokens =
-    positiveInt(data.conversationTokens) ??
-    Math.max(0, currentTokens - systemTokens - toolDefinitionsTokens);
-  const promptTokenLimit = positiveInt(data.tokenLimit) ?? DEFAULT_CONTEXT_WINDOW;
+  const { systemTokens, toolDefinitionsTokens, conversationTokens } = counts;
+  const { totalTokens, promptTokenLimit, messagesLength } = counts;
   const bufferTokens = computeCopilotBufferTokens(model, promptTokenLimit, outputTokenLimit);
   const limit = promptTokenLimit + outputTokenReserve(model, outputTokenLimit);
-  const totalTokens =
-    currentTokens > 0 ? currentTokens : systemTokens + toolDefinitionsTokens + conversationTokens;
-  const freeSpaceTokens = Math.max(
-    0,
-    limit - systemTokens - toolDefinitionsTokens - conversationTokens - bufferTokens
-  );
-
   return {
     model,
-    systemTokens,
-    toolDefinitionsTokens,
-    conversationTokens,
-    totalTokens,
-    currentTokens: totalTokens,
-    promptTokenLimit,
-    limit,
-    freeSpaceTokens,
-    bufferTokens,
-    messagesLength: positiveInt(data.messagesLength) ?? 0,
-    updatedAt: Date.now(),
-  };
-}
-
-function toolText(tools: AnthropicTool[] | undefined): string {
-  if (!tools || tools.length === 0) return '';
-  return JSON.stringify(
-    tools.map((tool) => ({
-      name: tool.name,
-      description: tool.description ?? '',
-      input_schema: tool.input_schema ?? {},
-    }))
-  );
-}
-
-export function estimateRequestUsage(body: AnthropicRequest): BridgeContextUsageSnapshot {
-  const systemText = extractSystemText(body.system) ?? '';
-  const systemTokens = estimateTokens(systemText.length);
-  const toolDefinitionsTokens = estimateTokens(toolText(body.tools).length);
-  const conversationTokens = estimateTokens(JSON.stringify(body.messages).length);
-  const promptTokenLimit = DEFAULT_CONTEXT_WINDOW;
-  const outputTokenLimit = positiveInt(body.max_tokens) ?? 0;
-  const bufferTokens = computeCopilotBufferTokens(body.model, promptTokenLimit, outputTokenLimit);
-  const limit = promptTokenLimit + outputTokenReserve(body.model, outputTokenLimit);
-  const totalTokens = systemTokens + toolDefinitionsTokens + conversationTokens;
-
-  return {
-    model: body.model,
     systemTokens,
     toolDefinitionsTokens,
     conversationTokens,
@@ -133,9 +93,57 @@ export function estimateRequestUsage(body: AnthropicRequest): BridgeContextUsage
       limit - systemTokens - toolDefinitionsTokens - conversationTokens - bufferTokens
     ),
     bufferTokens,
-    messagesLength: body.messages.length,
+    messagesLength,
     updatedAt: Date.now(),
   };
+}
+
+export function snapshotFromUsageInfo(
+  model: string,
+  data: CopilotUsageInfoData,
+  outputTokenLimit = 0
+): BridgeContextUsageSnapshot {
+  const systemTokens = positiveInt(data.systemTokens) ?? 0;
+  const toolDefinitionsTokens = positiveInt(data.toolDefinitionsTokens) ?? 0;
+  const currentTokens = positiveInt(data.currentTokens) ?? 0;
+  const conversationTokens =
+    positiveInt(data.conversationTokens) ??
+    Math.max(0, currentTokens - systemTokens - toolDefinitionsTokens);
+  const counts = {
+    systemTokens,
+    toolDefinitionsTokens,
+    conversationTokens,
+    totalTokens: currentTokens || systemTokens + toolDefinitionsTokens + conversationTokens,
+    promptTokenLimit: positiveInt(data.tokenLimit) ?? DEFAULT_CONTEXT_WINDOW,
+    messagesLength: positiveInt(data.messagesLength) ?? 0,
+  };
+  return buildSnapshot(model, counts, outputTokenLimit);
+}
+
+function toolText(tools: AnthropicTool[] | undefined): string {
+  if (!tools?.length) return '';
+  return JSON.stringify(
+    tools.map((tool) => ({
+      name: tool.name,
+      description: tool.description ?? '',
+      input_schema: tool.input_schema ?? {},
+    }))
+  );
+}
+
+export function estimateRequestUsage(body: AnthropicRequest): BridgeContextUsageSnapshot {
+  const systemTokens = estimateTokens((extractSystemText(body.system) ?? '').length);
+  const toolDefinitionsTokens = estimateTokens(toolText(body.tools).length);
+  const conversationTokens = estimateTokens(JSON.stringify(body.messages).length);
+  const counts = {
+    systemTokens,
+    toolDefinitionsTokens,
+    conversationTokens,
+    totalTokens: systemTokens + toolDefinitionsTokens + conversationTokens,
+    promptTokenLimit: DEFAULT_CONTEXT_WINDOW,
+    messagesLength: body.messages.length,
+  };
+  return buildSnapshot(body.model, counts, positiveInt(body.max_tokens) ?? 0);
 }
 
 export class ContextUsageStore {

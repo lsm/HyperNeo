@@ -4442,6 +4442,58 @@ describe('SDKMessageHandler', () => {
       expect(assistantSaves.length).toBeGreaterThan(0);
     });
 
+    const tripCircuitBreaker = async () => {
+      const tripped = new SDKMessageHandler(mockContext);
+      for (let i = 0; i < 4; i++) {
+        await tripped.handleMessage({
+          type: 'user',
+          uuid: `error-uuid-${i}`,
+          message: {
+            role: 'user',
+            content:
+              '<local-command-stderr>Error: prompt is too long: 200000 tokens > 128000 maximum</local-command-stderr>',
+          },
+        } as unknown as SDKMessage);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      return saveSDKMessageSpy.mock.calls
+        .map((call: unknown[]) => call[1] as Record<string, unknown>)
+        .filter((message) => message.type === 'assistant');
+    };
+
+    it('publishes the trip notice without an error mark', async () => {
+      const [notice] = await tripCircuitBreaker();
+
+      expect(notice).not.toHaveProperty('error');
+      expect(publishSpy).toHaveBeenCalledWith(
+        'state.sdkMessages.delta',
+        { added: [notice], timestamp: expect.any(Number) },
+        { channel: 'session:test-session-id' }
+      );
+      expect(emitSpy).not.toHaveBeenCalledWith('session.error', expect.anything());
+    });
+
+    it('falls back to session.error when the trip notice cannot be saved', async () => {
+      saveSDKMessageSpy.mockImplementation(
+        (_sessionId: string, message: SDKMessage) => message.type !== 'assistant'
+      );
+
+      const [notice] = await tripCircuitBreaker();
+      const text = (notice.message as { content: Array<{ text: string }> }).content[0].text;
+
+      expect(text).toContain('Session Stopped: Error Loop Detected');
+      expect(emitSpy).toHaveBeenCalledWith('session.error', {
+        sessionId: 'test-session-id',
+        error: text,
+        details: { category: 'system', message: text, userMessage: text },
+      });
+      expect(publishSpy).not.toHaveBeenCalledWith(
+        'state.sdkMessages.delta',
+        { added: [notice], timestamp: expect.any(Number) },
+        expect.anything()
+      );
+    });
+
     it('should report error to error manager on trip', async () => {
       mockContext.queryObject = {} as unknown as SDKMessageHandlerContext['queryObject'];
       mockContext.queryPromise = Promise.resolve();

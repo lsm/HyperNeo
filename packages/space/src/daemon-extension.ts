@@ -351,7 +351,7 @@ export function createSpaceDaemonExtension(host: DaemonExtensionHost): DaemonExt
     logs: createSpaceLogEvidence(host.db),
     externalEvents,
     captureMailboxAdmission: (entry) => captureDirectMailboxAdmission(sqlite, entry),
-    githubDelivery: (github) => (githubWebhooks = new GitHubWebhooks(github, true)),
+    githubDelivery: (github) => (githubWebhooks = new GitHubWebhooks(github, sqlite, true)),
     setup: async (deps, core) => {
       rpc = await createSpaceRpc(
         {

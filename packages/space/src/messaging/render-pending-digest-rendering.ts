@@ -1,12 +1,12 @@
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import type { SDKUserMessage } from '@hyperneo/shared/sdk';
+import type { ExternalEventEssenceEntry } from '../../../daemon/src/lib/external-events/deferred-event-digest.ts';
 import {
   buildExternalEventDigestMessage,
   buildSyntheticExternalEventMessage,
   orderEssencesByOccurrence,
-  type ExternalEventEssenceEntry,
-} from '../../../daemon/src/lib/external-events/deferred-event-digest.ts';
+} from '../external-events/event-digest-message.ts';
 import { PENDING_DIGEST_UUID_PREFIX } from '../../../daemon/src/lib/messaging/pending-digest.ts';
 import {
   type RenderPendingDigestCtx,

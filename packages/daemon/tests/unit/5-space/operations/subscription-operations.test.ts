@@ -213,7 +213,6 @@ beforeEach(() => {
         ? {
             role: 'direct_task_worker',
             owner: 'direct-task-executor',
-            isWorkflowWorker: false,
             sessionId: id,
             spaceId: SPACE,
             taskId: TASK,

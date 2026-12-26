@@ -15,7 +15,6 @@ export interface DirectTaskWorkerLookups {
 export interface DirectTaskWorkerIdentity {
   role: 'direct_task_worker';
   owner: 'direct-task-executor';
-  isWorkflowWorker: false;
   sessionId: string;
   spaceId: string;
   taskId: string;
@@ -69,7 +68,6 @@ export function requireDirectTaskWorkerIdentity(
     value: {
       role: 'direct_task_worker',
       owner: 'direct-task-executor',
-      isWorkflowWorker: false,
       sessionId,
       spaceId: task.spaceId,
       taskId: task.id,

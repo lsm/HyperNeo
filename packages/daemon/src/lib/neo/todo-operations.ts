@@ -109,7 +109,7 @@ export interface NeoTodoControls {
   advance(): Promise<unknown>;
   recompute(todo: NeoTodo, patch: NeoTodoPatch): Promise<NeoTodo>;
   proceed(todoId: string, message: string): Ran;
-  retry(todoId: string, message?: string): Ran;
+  retry(todoId: string, message?: string, noSession?: boolean): Ran;
   stop(todo: NeoTodo): Promise<string | null>;
   readWorkerStatus(todoId: string): Promise<OperationOutcome | null>;
 }
@@ -876,7 +876,11 @@ export function planNeoTodoRemove(
   };
 }
 
-const Continue = z.object({ todoId: Text, message: Text.optional() });
+const Continue = z.object({
+  todoId: Text,
+  message: Text.optional(),
+  noSession: z.boolean().optional(),
+});
 
 export const NeoTodoDoneInput = z.object({ todoId: Text, reason: Text.optional() });
 
@@ -1125,7 +1129,7 @@ export function createNeoTodoOperations(
     .pipe(
       (todo: NeoTodo, input: z.infer<typeof Continue>) =>
         neoTodoFailed(todo)
-          ? controls.retry(todo.id, input.message)
+          ? controls.retry(todo.id, input.message, input.noSession)
           : controls.proceed(todo.id, input.message!),
       ['outcome', 'input'],
       'outcome'

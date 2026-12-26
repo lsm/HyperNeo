@@ -13,6 +13,8 @@ export const SSE_HEADERS: Record<string, string> = {
   'X-Accel-Buffering': 'no',
 };
 
+const NO_CACHE_USAGE = { cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
+
 export function sendEvent(res: ServerResponse, type: string, data: object): void {
   res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
 }
@@ -48,41 +50,37 @@ export class AnthropicStreamWriter {
     }
   }
 
+  private emit(res: ServerResponse, type: string, fields: object = {}): void {
+    sendEvent(res, type, { type, ...fields });
+  }
+
   private closeTextBlock(res: ServerResponse): void {
-    if (this.textBlockStarted) {
-      sendEvent(res, 'content_block_stop', {
-        type: 'content_block_stop',
-        index: this.textBlockIndex,
-      });
-      this.nextBlockIndex = this.textBlockIndex + 1;
-      this.textBlockStarted = false;
-    }
+    if (!this.textBlockStarted) return;
+    this.emit(res, 'content_block_stop', { index: this.textBlockIndex });
+    this.nextBlockIndex = this.textBlockIndex + 1;
+    this.textBlockStarted = false;
   }
 
   private ensureTextBlock(res: ServerResponse): void {
-    if (!this.textBlockStarted) {
-      this.textBlockIndex = this.nextBlockIndex;
-      sendEvent(res, 'content_block_start', {
-        type: 'content_block_start',
-        index: this.textBlockIndex,
-        content_block: { type: 'text', text: '' },
-      });
-      this.textBlockStarted = true;
-    }
+    if (this.textBlockStarted) return;
+    this.textBlockIndex = this.nextBlockIndex;
+    this.emit(res, 'content_block_start', {
+      index: this.textBlockIndex,
+      content_block: { type: 'text', text: '' },
+    });
+    this.textBlockStarted = true;
   }
 
   private sendEpilogue(res: ServerResponse, stopReason: string): void {
-    sendEvent(res, 'message_delta', {
-      type: 'message_delta',
+    this.emit(res, 'message_delta', {
       delta: { stop_reason: stopReason, stop_sequence: null },
       usage: {
         output_tokens: estimateTokens(this.outputCharCount),
         input_tokens: this.inputTokens,
-        cache_read_input_tokens: 0,
-        cache_creation_input_tokens: 0,
+        ...NO_CACHE_USAGE,
       },
     });
-    sendEvent(res, 'message_stop', { type: 'message_stop' });
+    this.emit(res, 'message_stop');
   }
 
   start(res: ServerResponse, model: string, inputTokens = 0): void {
@@ -91,8 +89,7 @@ export class AnthropicStreamWriter {
     if (this.streamStarted) return;
     this.streamStarted = true;
     res.writeHead(200, SSE_HEADERS);
-    sendEvent(res, 'message_start', {
-      type: 'message_start',
+    this.emit(res, 'message_start', {
       message: {
         id: this.messageId,
         type: 'message',
@@ -101,12 +98,7 @@ export class AnthropicStreamWriter {
         model,
         stop_reason: null,
         stop_sequence: null,
-        usage: {
-          input_tokens: inputTokens,
-          output_tokens: 0,
-          cache_read_input_tokens: 0,
-          cache_creation_input_tokens: 0,
-        },
+        usage: { input_tokens: inputTokens, output_tokens: 0, ...NO_CACHE_USAGE },
       },
     });
   }
@@ -117,8 +109,7 @@ export class AnthropicStreamWriter {
     this.ensureTextBlock(res);
     for (const text of deltas) {
       this.outputCharCount += text.length;
-      sendEvent(res, 'content_block_delta', {
-        type: 'content_block_delta',
+      this.emit(res, 'content_block_delta', {
         index: this.textBlockIndex,
         delta: { type: 'text_delta', text },
       });
@@ -133,18 +124,16 @@ export class AnthropicStreamWriter {
   ): void {
     this.ensureStarted(res);
     this.closeTextBlock(res);
-    const blockIndex = this.nextBlockIndex++;
-    sendEvent(res, 'content_block_start', {
-      type: 'content_block_start',
-      index: blockIndex,
+    const index = this.nextBlockIndex++;
+    this.emit(res, 'content_block_start', {
+      index,
       content_block: { type: 'tool_use', id: toolCallId, name: toolName, input: {} },
     });
-    sendEvent(res, 'content_block_delta', {
-      type: 'content_block_delta',
-      index: blockIndex,
+    this.emit(res, 'content_block_delta', {
+      index,
       delta: { type: 'input_json_delta', partial_json: JSON.stringify(toolInput) },
     });
-    sendEvent(res, 'content_block_stop', { type: 'content_block_stop', index: blockIndex });
+    this.emit(res, 'content_block_stop', { index });
   }
 
   sendToolUseEpilogue(res: ServerResponse): void {
@@ -168,13 +157,7 @@ export class AnthropicStreamWriter {
     errorType: AnthropicErrorType = 'api_error',
     message = 'Internal server error'
   ): void {
-    if (this.textBlockStarted) {
-      sendEvent(res, 'content_block_stop', {
-        type: 'content_block_stop',
-        index: this.textBlockIndex,
-      });
-      this.textBlockStarted = false;
-    }
-    sendEvent(res, 'error', { type: 'error', error: { type: errorType, message } });
+    this.closeTextBlock(res);
+    this.emit(res, 'error', { error: { type: errorType, message } });
   }
 }

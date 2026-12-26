@@ -4,6 +4,7 @@ import type { WorkRef } from '../drivers/types.ts';
 import type { OperationOutcome } from '../operations/invoke.ts';
 import {
   type DriverSent,
+  isDriverReplyComplete,
   messageOpening,
   readDriverLanded,
   readDriverLive,
@@ -66,7 +67,7 @@ export function planNeoDriverSettlement(
     landed,
     live: readDriverLive(outcome),
     settled:
-      landed === null
+      landed === null || isDriverReplyComplete(outcome, sent?.receipt)
         ? readDriverSettlement(
             work,
             outcome,

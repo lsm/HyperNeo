@@ -7,6 +7,21 @@ const log = createLogger('hyperneo:providers:registry', { consoleDeltas: true })
 
 const CLAUDE_RESELLERS: ReadonlySet<string> = new Set(['anthropic-copilot', 'command-code']);
 
+const SELF_NAMED_SHORTHANDS = ['glm', 'minimax', 'ollama', 'ollama-cloud'] as const;
+
+const UNREGISTERED_MODEL_OWNERS: ReadonlyArray<readonly [RegExp, ProviderIdStr]> = [
+  [/^glm-/, 'glm'],
+  [/^minimax-/, 'minimax'],
+  [/^deepseek(-|$)/, 'deepseek'],
+  [/:cloud$/, 'ollama-cloud'],
+  [/^qwen[\w.-]*:[1-9]\d{2,}b$/i, 'ollama-cloud'],
+  [/^qwen[\w.-]*:/i, 'ollama'],
+  [/^gpt-oss:[1-9]\d{2,}b$/i, 'ollama-cloud'],
+  [/^gpt-oss:.*-cloud$/, 'ollama-cloud'],
+  [/^gpt-oss:/, 'ollama'],
+  [/^gpt-/, 'anthropic-codex'],
+];
+
 function orderedOwnerCandidates(
   registry: Pick<ProviderRegistry, 'get' | 'getAll'>,
   modelId: string
@@ -71,13 +86,12 @@ export async function resolveAvailableQueryProvider(
   }
   const { warmOwners, coldCatalogCandidates } = orderedOwnerCandidates(registry, modelId);
   const candidates = warmOwners.length > 0 ? warmOwners : coldCatalogCandidates;
-  if (candidates.length === 0) {
-    return {
-      provider: registry.get('anthropic'),
-      available: null,
-      fallback: !isAnthropicSdkModelId(modelId),
-    };
-  }
+  const anthropicFallback = (): ResolvedAvailableProvider => ({
+    provider: registry.get('anthropic'),
+    available: null,
+    fallback: !isAnthropicSdkModelId(modelId),
+  });
+  if (candidates.length === 0) return anthropicFallback();
   for (const owner of candidates) {
     if (typeof owner.isAvailable !== 'function') {
       return { provider: owner, available: null, fallback: false };
@@ -87,11 +101,7 @@ export async function resolveAvailableQueryProvider(
     } catch {}
   }
   if (warmOwners.length > 0) return { provider: warmOwners[0], available: false, fallback: false };
-  return {
-    provider: registry.get('anthropic'),
-    available: null,
-    fallback: !isAnthropicSdkModelId(modelId),
-  };
+  return anthropicFallback();
 }
 
 export class ProviderRegistry {
@@ -149,12 +159,9 @@ export class ProviderRegistry {
   }
 
   findProviderForModel(modelId: string): Provider | undefined {
-    for (const provider of this.providers.values()) {
-      if (typeof provider.ownsModel === 'function' && provider.ownsModel(modelId)) {
-        return provider;
-      }
-    }
-    return undefined;
+    return this.getAll().find(
+      (provider) => typeof provider.ownsModel === 'function' && provider.ownsModel(modelId)
+    );
   }
 
   detectProviderForModel(modelId: string, providerId: string): Provider | undefined {
@@ -203,20 +210,9 @@ export class ProviderRegistry {
     }
 
     const available = await this.getAvailable();
-    if (available.length > 0) {
-      return available[0];
-    }
-
-    if (this.has('anthropic')) {
-      return this.get('anthropic')!;
-    }
-
-    const all = this.getAll();
-    if (all.length > 0) {
-      return all[0];
-    }
-
-    throw new Error('No providers registered');
+    const chosen = available[0] ?? this.get('anthropic') ?? this.getAll()[0];
+    if (!chosen) throw new Error('No providers registered');
+    return chosen;
   }
 
   clear(): void {
@@ -257,23 +253,12 @@ export function inferProviderForModel(modelId: string): ProviderIdStr {
   const normalizedModelId = modelId.toLowerCase();
 
   const kimiCheckId = normalizedModelId.replace(/\[1m\]$/, '');
-  if (
-    !kimiCheckId.includes(':') &&
-    (kimiCheckId.startsWith('moonshot-') ||
-      kimiCheckId.startsWith('kimi-') ||
-      kimiCheckId === 'kimi' ||
-      kimiCheckId === 'k3' ||
-      kimiCheckId === 'k3-256k')
-  ) {
+  if (!kimiCheckId.includes(':') && /^(moonshot-|kimi-|(kimi|k3|k3-256k)$)/.test(kimiCheckId)) {
     return 'kimi';
   }
 
-  if (normalizedModelId === 'glm') return 'glm';
-  if (normalizedModelId === 'minimax') return 'minimax';
-
-  if (normalizedModelId === 'ollama') return 'ollama';
-  if (normalizedModelId === 'ollama-cloud') return 'ollama-cloud';
-  if (normalizedModelId === 'openrouter/auto') return 'openrouter';
+  const selfNamed = SELF_NAMED_SHORTHANDS.find((id) => id === normalizedModelId);
+  if (selfNamed) return selfNamed;
 
   if (normalizedModelId.includes('/') && !normalizedModelId.startsWith('claude-')) {
     return 'openrouter';
@@ -281,16 +266,7 @@ export function inferProviderForModel(modelId: string): ProviderIdStr {
 
   const fromRegistry = getProviderRegistry().findProviderForModel(modelId)?.id;
   if (fromRegistry) return fromRegistry as ProviderIdStr;
-  if (modelId.startsWith('glm-')) return 'glm';
-  if (modelId.startsWith('minimax-')) return 'minimax';
-  if (modelId.startsWith('deepseek-') || modelId === 'deepseek') return 'deepseek';
-  if (modelId.endsWith(':cloud')) return 'ollama-cloud';
-  if (/^qwen[\w.-]*:[1-9]\d{2,}b$/i.test(modelId)) return 'ollama-cloud';
-  if (/^qwen[\w.-]*:/i.test(modelId)) return 'ollama';
-  if (/^gpt-oss:[1-9]\d{2,}b$/i.test(modelId)) return 'ollama-cloud';
-  if (modelId.startsWith('gpt-oss:')) return modelId.endsWith('-cloud') ? 'ollama-cloud' : 'ollama';
-  if (modelId.startsWith('gpt-')) return 'anthropic-codex';
-  return 'anthropic';
+  return UNREGISTERED_MODEL_OWNERS.find(([pattern]) => pattern.test(modelId))?.[1] ?? 'anthropic';
 }
 
 export async function inferPersistableProviderForModel(

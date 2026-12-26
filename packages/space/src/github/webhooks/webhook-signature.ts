@@ -1,4 +1,4 @@
-import { Logger } from '../logger.ts';
+import { Logger } from '../../../../daemon/src/lib/logger.ts';
 
 const log = new Logger('github-webhook');
 

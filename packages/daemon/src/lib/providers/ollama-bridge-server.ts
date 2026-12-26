@@ -17,6 +17,13 @@ import {
 } from './provider-anthropic-compat/translator.js';
 import { estimateAnthropicInputTokens } from './provider-anthropic-compat/token-estimator.js';
 import { sendJsonError } from './shared/json-error-response.js';
+import {
+  abortOnDisconnect,
+  countTokensResponse,
+  probeResponse,
+  readMessagesRequest,
+  sseResponse,
+} from './shared/openai-bridge.js';
 import { anthropicErrorTypeForHttpStatus } from '@hyperneo/shared/provider/error-taxonomy';
 import { Logger } from '../logger.js';
 import { createMessagesBridgeServer } from './anthropic-non-streaming.ts';
@@ -104,15 +111,6 @@ function extractText(content: string | AnthropicRequest['messages'][number]['con
     .join('\n');
 }
 
-function toOllamaToolCall(toolUse: AnthropicContentBlockToolUse): OllamaToolCall {
-  return {
-    function: {
-      name: toolUse.name,
-      arguments: toolUse.input,
-    },
-  };
-}
-
 function appendOllamaMessages(
   messages: OllamaChatMessage[],
   message: AnthropicRequest['messages'][number],
@@ -137,7 +135,13 @@ function appendOllamaMessages(
     messages.push({
       role: 'assistant',
       content: text,
-      ...(toolUses.length > 0 ? { tool_calls: toolUses.map(toOllamaToolCall) } : {}),
+      ...(toolUses.length > 0
+        ? {
+            tool_calls: toolUses.map(({ name, input }) => ({
+              function: { name, arguments: input },
+            })),
+          }
+        : {}),
     });
     return;
   }
@@ -171,21 +175,15 @@ function buildOllamaRequest(
     appendOllamaMessages(messages, message, toolNameByUseId);
   }
 
-  const request: OllamaChatRequest = {
-    model: body.model,
-    messages,
-    stream: true,
+  const request: OllamaChatRequest = { model: body.model, messages, stream: true };
+  const ollamaOptions = {
+    ...(body.max_tokens && body.max_tokens > 0 ? { num_predict: body.max_tokens } : {}),
+    ...(options?.modelContextWindow && options.modelContextWindow > 0
+      ? { num_ctx: options.modelContextWindow }
+      : {}),
   };
-  const ollamaOptions: { num_predict?: number; num_ctx?: number } = {};
-  if (body.max_tokens && body.max_tokens > 0) {
-    ollamaOptions.num_predict = body.max_tokens;
-  }
-  if (options?.modelContextWindow && options.modelContextWindow > 0) {
-    ollamaOptions.num_ctx = options.modelContextWindow;
-  }
   if (Object.keys(ollamaOptions).length > 0) request.options = ollamaOptions;
-  const allowTools = options?.toolUseSupported !== false;
-  if (allowTools && body.tools && body.tools.length > 0) {
+  if (options?.toolUseSupported !== false && body.tools && body.tools.length > 0) {
     request.tools = body.tools.map((tool) => ({
       type: 'function',
       function: {
@@ -209,9 +207,8 @@ function parseJsonLine(line: string): OllamaChatChunk | null {
   }
 }
 
-function toolArgumentsToJson(argumentsValue: Record<string, unknown> | string | undefined): string {
-  if (typeof argumentsValue === 'string') return argumentsValue;
-  return JSON.stringify(argumentsValue ?? {});
+function randomId(prefix: string): string {
+  return `${prefix}_${Math.random().toString(36).slice(2, 12)}`;
 }
 
 function emitToolCall(params: {
@@ -221,15 +218,10 @@ function emitToolCall(params: {
 }): boolean {
   const name = params.toolCall.function?.name;
   if (!name) return false;
+  params.send(contentBlockStartToolUseSSE(params.index, randomId('toolu_ollama'), name));
+  const args = params.toolCall.function?.arguments;
   params.send(
-    contentBlockStartToolUseSSE(
-      params.index,
-      `toolu_ollama_${Math.random().toString(36).slice(2, 12)}`,
-      name
-    )
-  );
-  params.send(
-    inputJsonDeltaSSE(params.index, toolArgumentsToJson(params.toolCall.function?.arguments))
+    inputJsonDeltaSSE(params.index, typeof args === 'string' ? args : JSON.stringify(args ?? {}))
   );
   params.send(contentBlockStopSSE(params.index));
   return true;
@@ -282,9 +274,7 @@ async function streamOllamaToAnthropic(params: {
   };
 
   try {
-    send(
-      messageStartSSE(`msg_ollama_${Math.random().toString(36).slice(2, 12)}`, model, inputTokens)
-    );
+    send(messageStartSSE(randomId('msg_ollama'), model, inputTokens));
     const reader = ollamaResponse.body?.getReader();
     if (!reader) throw new Error('Ollama response did not include a stream body');
     const decoder = new TextDecoder();
@@ -334,52 +324,21 @@ export async function createOllamaAnthropicBridgeServer(
 ): Promise<OllamaBridgeServer> {
   const fetchImpl = config.fetchImpl ?? fetch;
   const baseUrl = config.baseUrl.replace(/\/$/, '').replace(/\/api\/chat\/?$/i, '');
-  const startServer = (options: ServerOptions) => createMessagesBridgeServer(options, listen);
-  const server = await startServer({
+  const options: ServerOptions = {
     hostname: config.hostname ?? '127.0.0.1',
     port: 0,
     idleTimeoutSeconds: 0,
     async fetch(req: Request): Promise<Response> {
       const url = new URL(req.url);
-      if (url.pathname === '/health' || url.pathname === '/v1/health') return new Response('ok');
-      if (url.pathname === '/v1/models' && req.method === 'GET') {
-        return new Response(
-          JSON.stringify({
-            data: [{ id: 'default', type: 'model', display_name: 'Ollama' }],
-          }),
-          { headers: { 'Content-Type': 'application/json' } }
-        );
-      }
+      const probe = probeResponse(req, url.pathname, {
+        data: [{ id: 'default', type: 'model', display_name: 'Ollama' }],
+      });
+      if (probe) return probe;
       if (url.pathname === '/v1/messages/count_tokens' && req.method === 'POST') {
-        try {
-          const body = (await req.json()) as AnthropicRequest;
-          return new Response(
-            JSON.stringify({ input_tokens: estimateAnthropicInputTokens(body) }),
-            {
-              headers: { 'Content-Type': 'application/json' },
-            }
-          );
-        } catch {
-          return sendJsonError(400, 'invalid_request_error', 'Bad Request');
-        }
+        return countTokensResponse(req, estimateAnthropicInputTokens);
       }
-      if (url.pathname !== '/v1/messages' || req.method !== 'POST') {
-        return sendJsonError(501, 'api_error', 'Not implemented');
-      }
-
-      let body: AnthropicRequest;
-      try {
-        body = (await req.json()) as AnthropicRequest;
-      } catch {
-        return sendJsonError(400, 'invalid_request_error', 'Bad Request: invalid JSON');
-      }
-      if (!body.model || !Array.isArray(body.messages)) {
-        return sendJsonError(
-          400,
-          'invalid_request_error',
-          'Missing required fields: model and messages'
-        );
-      }
+      const body = await readMessagesRequest(req, url.pathname);
+      if (body instanceof Response) return body;
 
       let requestBody: OllamaChatRequest;
       try {
@@ -400,12 +359,7 @@ export async function createOllamaAnthropicBridgeServer(
           .filter(Boolean)
           .join('\n')
       );
-      const upstreamAbort = new AbortController();
-      if (req.signal.aborted) {
-        upstreamAbort.abort();
-      } else {
-        req.signal.addEventListener('abort', () => upstreamAbort.abort(), { once: true });
-      }
+      const upstreamAbort = abortOnDisconnect(req.signal);
       let ollamaResponse: Response;
       try {
         ollamaResponse = await fetchImpl(`${baseUrl}/api/chat`, {
@@ -434,28 +388,12 @@ export async function createOllamaAnthropicBridgeServer(
         );
       }
 
-      const stream = new ReadableStream<Uint8Array>({
-        start(controller) {
-          void streamOllamaToAnthropic({
-            ollamaResponse,
-            controller,
-            model: body.model,
-            inputTokens,
-          });
-        },
-        cancel() {
-          upstreamAbort.abort();
-        },
-      });
-      return new Response(stream, {
-        headers: {
-          'Content-Type': 'text/event-stream',
-          'Cache-Control': 'no-cache',
-          Connection: 'keep-alive',
-        },
-      });
+      return sseResponse(upstreamAbort, (controller) =>
+        streamOllamaToAnthropic({ ollamaResponse, controller, model: body.model, inputTokens })
+      );
     },
-  });
+  };
+  const server = await createMessagesBridgeServer(options, listen);
   const port = server.port;
   if (typeof port !== 'number') throw new Error('Ollama bridge server did not bind to a TCP port');
   logger.info(`ollama bridge: HTTP server listening on port ${port}`);

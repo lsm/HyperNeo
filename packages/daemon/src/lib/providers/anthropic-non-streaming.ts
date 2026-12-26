@@ -47,9 +47,11 @@ export function assembleAnthropicMessage(
     if (event.type === 'content_block_delta' && event.delta && blocks[index]) {
       const block = blocks[index];
       const delta = event.delta;
-      if (delta.type === 'text_delta') block.text = `${block.text ?? ''}${delta.text ?? ''}`;
-      if (delta.type === 'thinking_delta')
-        block.thinking = `${block.thinking ?? ''}${delta.thinking ?? ''}`;
+      const append = (key: 'text' | 'thinking') => {
+        block[key] = `${block[key] ?? ''}${delta[key] ?? ''}`;
+      };
+      if (delta.type === 'text_delta') append('text');
+      if (delta.type === 'thinking_delta') append('thinking');
       if (delta.type === 'signature_delta') block.signature = delta.signature;
       if (delta.type === 'input_json_delta')
         partialJson.set(index, `${partialJson.get(index) ?? ''}${delta.partial_json ?? ''}`);
@@ -103,14 +105,12 @@ async function serveNonStreaming(
   if (!response?.ok || !(response.headers.get('content-type') ?? '').includes('event-stream'))
     return response;
   const assembled = assembleAnthropicMessage(await response.text());
-  return 'error' in assembled
-    ? new Response(JSON.stringify({ type: 'error', error: assembled.error }), {
-        status: anthropicErrorStatus(assembled.error),
-        headers: { 'Content-Type': 'application/json' },
-      })
-    : new Response(JSON.stringify(assembled.message), {
-        headers: { 'Content-Type': 'application/json' },
-      });
+  const failed = 'error' in assembled;
+  const reply = failed ? { type: 'error', error: assembled.error } : assembled.message;
+  return new Response(JSON.stringify(reply), {
+    status: failed ? anthropicErrorStatus(assembled.error) : 200,
+    headers: { 'Content-Type': 'application/json' },
+  });
 }
 
 export function createMessagesBridgeServer(options: ServerOptions, listen = createHttpWsServer) {

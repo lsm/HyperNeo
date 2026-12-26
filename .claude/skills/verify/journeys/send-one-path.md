@@ -17,5 +17,9 @@ env -i HOME="$RUN/home" PATH="$(dirname "$(command -v bun)"):/usr/bin:/bin:/usr/
 ```
 
 `other` sent last, which is the shape that went wrong before. A seeded result
-ending in `Blocked (needs_human)` must block `answered` and leave `other` and its
-report unchanged. Evidence: `$RUN/evidence/observed.json`.
+ending in `Blocked (needs_human)` must be recorded as `answered`'s report and
+left with Neo: `answered` stays `doing` until a card makes it wait, and `other`
+and its report stay unchanged. Neo's `work.send` is queued until the worker can
+take it, so the helper waits for both sends with one key before counting the
+mailbox. The seeded turn also moves the session's activity, as a real turn does: the
+daemon re-reads a worker only then. Evidence: `$RUN/evidence/observed.json`.

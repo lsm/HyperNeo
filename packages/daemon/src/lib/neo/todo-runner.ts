@@ -162,6 +162,8 @@ const oversizedWorkMessage = (message: string): string | null => {
 };
 const TARGET_WAIT = 'Waiting for a session: ';
 
+type StartTarget = Extract<NeoDriverTarget, { verb: 'start' }>;
+
 export interface NeoTodoRunnerDeps {
   write: RunDbOp;
   queueFollowUp?: (
@@ -172,6 +174,7 @@ export interface NeoTodoRunnerDeps {
     continuation?: boolean
   ) => Promise<string>;
   workerTemplate?: (ref: WorkRef) => string | undefined;
+  fitStart?: (target: StartTarget) => StartTarget;
   memories?: (query: string) => Promise<readonly NeoMemory[]>;
   workerNames?: () => NeoWorkerNameSource | undefined;
   workerCompact?: WorkerCompact;
@@ -349,7 +352,7 @@ export function requireNeoTodoRetryable(read: {
     return record(todo, `ask_settled: this ask is ${read.ask.status}; no work was dispatched.`);
   if (read.interrupted)
     return fail(
-      'start_uncertain: the start failed after the driver may have opened a session; find it with work.find before starting again.'
+      'start_uncertain: the start failed after the driver may have opened a session; find it with work.find first. If no session is open for it, continue this todo with noSession: true.'
     );
   if (!neoTodoFailed(todo) || !target || !['start', 'send'].includes(target.verb))
     return record(
@@ -520,6 +523,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     .endAsync('status') as (todoId: string, ref: WorkRef, ask: NeoAsk) => Promise<OperationOutcome>;
   const starting = new Map<Promise<unknown>, string>();
   let drainingStarts = false;
+  const asking = new Set<string>();
   const compacting = new Map<string, () => void>();
   let reportCursor = 0;
   const caller = (ask: NeoAsk) => driverWorkCaller({ originSessionId: ask.sessionId });
@@ -588,29 +592,37 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         now = Date.now()
       ) => {
         const { remaining } = receipt;
-        if (!remaining) return todo;
-        const result = await proceed(todo.id, remaining.message);
-        const sent = result.ok && 'sent' in result ? result.sent : undefined;
-        if (sent) {
-          const input = 'input' in sent ? sent.input : null;
-          const asked = { ...remaining.asked, at: Date.now(), input };
-          await deps.write(neoPlanCheckWrites, { method: 'recordAsked', args: [todo.id, asked] });
-          return todo;
+        if (!remaining || asking.has(todo.id)) return todo;
+        asking.add(todo.id);
+        try {
+          const result = await proceed(todo.id, remaining.message);
+          const sent = result.ok && 'sent' in result ? result.sent : undefined;
+          if (sent) {
+            const question = { todoId: todo.id, question: remaining.asked.id };
+            const input = 'input' in sent ? sent.input : null;
+            await deps.write(neoPlanCheckWrites, {
+              method: 'recordRemaining',
+              args: [question, { asked: { input, pending: null } }],
+            });
+            return todo;
+          }
+          const reason = `remaining_unsent: the question to its doer was not sent (${result.ok ? (result.records?.join(' ') ?? 'no delivery') : result.reason}).`;
+          const blocked = { state: 'blocked', blockedBy: 'check', blockedReason: reason } as const;
+          await deps.write(neoTodoRunnerWrites, {
+            method: 'recompute',
+            args: [
+              todo.id,
+              todo.check,
+              { ...blocked, nextAction: reason },
+              now,
+              { state: 'no_opinion' },
+            ],
+          });
+          deps.changed();
+          return store.getTodo(todo.id) ?? todo;
+        } finally {
+          asking.delete(todo.id);
         }
-        const reason = `remaining_unsent: the question to its doer was not sent (${result.ok ? (result.records?.join(' ') ?? 'no delivery') : result.reason}).`;
-        const blocked = { state: 'blocked', blockedBy: 'check', blockedReason: reason } as const;
-        await deps.write(neoTodoRunnerWrites, {
-          method: 'recompute',
-          args: [
-            todo.id,
-            todo.check,
-            { ...blocked, nextAction: reason },
-            now,
-            { state: 'no_opinion' },
-          ],
-        });
-        deps.changed();
-        return store.getTodo(todo.id) ?? todo;
       },
       ['receipt', 'todo', 'now'],
       'todo'
@@ -728,6 +740,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         };
       }
     }
+    if (target.verb === 'start') target = deps.fitStart?.(target) ?? target;
     const status = target.verb === 'send' ? await refreshIdentity(todo.id, target.ref, ask) : null;
     const prepare = deps.packs().find((pack) => pack.id === todo.check?.pack);
     const exclusions =
@@ -2405,8 +2418,12 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     if (step.kind === 'resume') await resumeLimited(todo, ask, todo.wait!.since, resume);
   };
 
-  const retry = async (todoId: string, automatic = false, message?: string) => {
-    const gate = requireNeoTodoRetryable(read(todoId));
+  const retry = async (todoId: string, automatic = false, message?: string, noSession = false) => {
+    const facts = read(todoId);
+    const gate = requireNeoTodoRetryable({
+      ...facts,
+      interrupted: facts.interrupted && !noSession,
+    });
     if ('reason' in gate) return gate.reason;
     if (automatic) sessions.recordRetry(todoId);
     else sessions.clearRetries(todoId);
@@ -2581,6 +2598,43 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     )
     .endAsync('stored') as (planId: string, jobs: readonly NeoTodo[]) => Promise<void>;
 
+  let releasing: Promise<void> | null = null;
+  const releaseWorkers = (warn: (message: string, error: unknown) => void) =>
+    releaseNeoTodoWorkers(
+      sessions,
+      deps.invoke,
+      warn,
+      Date.now(),
+      async (row, reason) => {
+        const todo = store.getTodo(row.todoId);
+        const ask = todo && store.getMatter(todo.askId);
+        if (!todo || !ask) throw new Error('Pending worker todo or ask is missing');
+        await deps.tell(
+          ask,
+          todo,
+          `Finished todo "${todo.title}" (${todo.id}) has a worker (${row.ref.adapter}:${row.ref.id}) that ${reason}.`,
+          neoDerivedId(JSON.stringify(['worker-release', todo.id, row.ref, reason])),
+          'todo.worker_release',
+          Date.now()
+        );
+      },
+      deps.workerCompact,
+      async (row, message) => {
+        const todo = store.getTodo(row.todoId);
+        const ask = todo && store.getMatter(todo.askId);
+        if (!ask) throw new Error('Pending worker todo or ask is missing');
+        const asked = readDriverOutcome(
+          { verb: 'send', ref: row.ref },
+          await deps.invoke(caller(ask), 'work.send', {
+            ref: row.ref,
+            message: withWorkerDeliveryId(message),
+            notice: true,
+          })
+        );
+        if ('failure' in asked) throw new Error(asked.failure);
+      }
+    ).catch((error) => warn('Todo worker release pending', error));
+
   return {
     start,
     retarget: moves.retarget,
@@ -2603,7 +2657,8 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     },
     proceed: (todoId: string, message: string) => proceed(todoId, message),
     stop,
-    retry: (todoId: string, message?: string) => retry(todoId, false, message),
+    retry: (todoId: string, message?: string, noSession?: boolean) =>
+      retry(todoId, false, message, noSession),
     async checkNow(
       selection: readonly string[] | { questionId: string },
       warn: (message: string, error: unknown) => void
@@ -2751,41 +2806,11 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         );
       }
       await fill().catch((error) => warn('Queued todo start pending', error));
-      await releaseNeoTodoWorkers(
-        sessions,
-        deps.invoke,
-        warn,
-        Date.now(),
-        async (row, reason) => {
-          const todo = store.getTodo(row.todoId);
-          const ask = todo && store.getMatter(todo.askId);
-          if (!todo || !ask) throw new Error('Pending worker todo or ask is missing');
-          await deps.tell(
-            ask,
-            todo,
-            `Finished todo "${todo.title}" (${todo.id}) has a worker (${row.ref.adapter}:${row.ref.id}) that ${reason}.`,
-            neoDerivedId(JSON.stringify(['worker-release', todo.id, row.ref, reason])),
-            'todo.worker_release',
-            Date.now()
-          );
-        },
-        deps.workerCompact,
-        async (row, message) => {
-          const todo = store.getTodo(row.todoId);
-          const ask = todo && store.getMatter(todo.askId);
-          if (!ask) throw new Error('Pending worker todo or ask is missing');
-          const asked = readDriverOutcome(
-            { verb: 'send', ref: row.ref },
-            await deps.invoke(caller(ask), 'work.send', {
-              ref: row.ref,
-              message: withWorkerDeliveryId(message),
-              notice: true,
-            })
-          );
-          if ('failure' in asked) throw new Error(asked.failure);
-        }
-      );
+      releasing ??= releaseWorkers(warn).finally(() => {
+        releasing = null;
+      });
     },
+    workerReleases: () => releasing ?? Promise.resolve(),
   };
 }
 

@@ -45,6 +45,22 @@ export function emitChanged(internalEventBus: InternalEventBus<DaemonInternalEve
   });
 }
 
+function requireId(id: string): void {
+  if (!id) throw new Error('id is required');
+}
+
+async function invokeRegistry(
+  invoke: RequestHandler,
+  name: string,
+  input: object,
+  context: Parameters<RequestHandler>[1]
+): Promise<void> {
+  const reply = (await invoke({ name, input }, context)) as
+    | { ok: true }
+    | { ok: false; reason: string };
+  if (!reply.ok) throw new Error(reply.reason);
+}
+
 export function registerAppMcpHandlers(messageHub: MessageHub, ctx: AppMcpHandlerContext): void {
   const { db, internalEventBus, invoke } = ctx;
 
@@ -77,20 +93,14 @@ export function registerAppMcpHandlers(messageHub: MessageHub, ctx: AppMcpHandle
   messageHub.onRequest('mcp.registry.update', async (data, context) => {
     const params = data as UpdateAppMcpServerRequest;
 
-    if (!params.id) {
-      throw new Error('id is required');
-    }
+    requireId(params.id);
 
     const { id, ...updates } = params;
     if (updates.name !== undefined) requireUnreservedName(updates.name.trim());
     const current = db.appMcpServers.get(id);
     if (!current) throw new Error(`MCP server not found: ${id}`);
     if (invoke && current.auth && retargetsOAuth(current, updates)) {
-      const reply = (await invoke(
-        { name: 'mcp.registry.replace', input: { ...updates, id } },
-        context
-      )) as { ok: true } | { ok: false; reason: string };
-      if (!reply.ok) throw new Error(reply.reason);
+      await invokeRegistry(invoke, 'mcp.registry.replace', { ...updates, id }, context);
       return { server: db.appMcpServers.get(id) };
     }
 
@@ -110,9 +120,7 @@ export function registerAppMcpHandlers(messageHub: MessageHub, ctx: AppMcpHandle
   messageHub.onRequest('mcp.registry.delete', async (data, context) => {
     const { id } = data as { id: string };
 
-    if (!id) {
-      throw new Error('id is required');
-    }
+    requireId(id);
 
     const existing = db.appMcpServers.get(id);
     if (!existing) {
@@ -120,10 +128,7 @@ export function registerAppMcpHandlers(messageHub: MessageHub, ctx: AppMcpHandle
     }
     if (existing.auth) {
       if (!invoke) throw new Error(`MCP server "${existing.name}" uses OAuth; disconnect it first`);
-      const reply = (await invoke({ name: 'mcp.registry.remove', input: { id } }, context)) as
-        | { ok: true }
-        | { ok: false; reason: string };
-      if (!reply.ok) throw new Error(reply.reason);
+      await invokeRegistry(invoke, 'mcp.registry.remove', { id }, context);
       return { success: true } satisfies { success: boolean };
     }
 
@@ -139,9 +144,7 @@ export function registerAppMcpHandlers(messageHub: MessageHub, ctx: AppMcpHandle
   messageHub.onRequest('mcp.registry.setEnabled', async (data) => {
     const { id, enabled } = data as { id: string; enabled: boolean };
 
-    if (!id) {
-      throw new Error('id is required');
-    }
+    requireId(id);
     if (typeof enabled !== 'boolean') {
       throw new Error('enabled must be a boolean');
     }
@@ -190,9 +193,7 @@ export function setupAppMcpHandlers(
     if (!result.ok) throw new Error(result.reason);
     const override = { scopeType, scopeId, serverId, enabled };
 
-    internalEventBus
-      .publish('mcp.registry.changed', { sessionId: 'global' })
-      .catch((err) => log.warn('Failed to emit mcp.registry.changed:', err));
+    emitChanged(internalEventBus);
 
     return { override } satisfies McpEnablementSetOverrideResponse;
   });
@@ -207,9 +208,7 @@ export function setupAppMcpHandlers(
     if (!result.ok) throw new Error(result.reason);
     const deleted = !!result.deleted;
     if (deleted || result.changed) {
-      internalEventBus
-        .publish('mcp.registry.changed', { sessionId: 'global' })
-        .catch((err) => log.warn('Failed to emit mcp.registry.changed:', err));
+      emitChanged(internalEventBus);
     }
     return { deleted } satisfies McpEnablementClearOverrideResponse;
   });

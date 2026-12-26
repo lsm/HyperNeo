@@ -4,9 +4,9 @@ import { essenceEntryFromExternalEvent } from '../../../../src/lib/external-even
 import {
   normalizeGitHubPollingRow,
   normalizeGitHubReaction,
-  normalizeGitHubWebhook,
   toExternalEvent,
 } from '../../../../src/lib/external-events/github/github-normalizer.ts';
+import { normalizeGitHubWebhook } from '../../../../../space/src/github/webhooks/webhook-events';
 import { renderIngestEvent } from '../../../../src/lib/external-events/ingest-external-event-pipeline.ts';
 import type { ExternalEvent } from '../../../../src/lib/external-events/types.ts';
 

@@ -39,7 +39,7 @@ const ResultSchema = z.union([
 export interface SetSessionParentDependencies {
   readonly getSession: (sessionId: string) => Session | null;
   readonly listChildren: (sessionId: string) => Session[];
-  readonly sessionSpaceId: (session: Session) => string | undefined;
+  readonly sessionScopeId: (session: Session) => string | undefined;
   readonly setParent: (sessionId: string, parentId: string | null) => Promise<void>;
 }
 
@@ -68,9 +68,12 @@ export function loadMove(input: Input, deps: SetSessionParentDependencies): Gate
 
 export function requirePlainSessions(move: Move, deps: SetSessionParentDependencies): Gate<Move> {
   const special = (session: Session) =>
-    session.id.startsWith('neo:') || deps.sessionSpaceId(session) !== undefined;
+    session.id.startsWith('neo:') || deps.sessionScopeId(session) !== undefined;
   return special(move.session) || (move.parent !== null && special(move.parent))
-    ? reject('unsupported_session', 'Neo and Space sessions keep their own structure')
+    ? reject(
+        'unsupported_session',
+        'Neo sessions and sessions with a scope keep their own structure'
+      )
     : { value: move };
 }
 
@@ -106,7 +109,7 @@ export function createSetSessionParentOperation(deps: SetSessionParentDependenci
   return defineOperation({
     name: 'session.parent.set',
     description:
-      'Move a session under another top-level session, or back to the top level with a null parentSessionId. One level deep only; Neo and Space sessions are not movable. Rejects caller_denied, session_not_found, parent_not_found, self_parent, parent_is_child, has_children and unsupported_session.',
+      'Move a session under another top-level session, or back to the top level with a null parentSessionId. One level deep only; Neo sessions and sessions with a scope are not movable. Rejects caller_denied, session_not_found, parent_not_found, self_parent, parent_is_child, has_children and unsupported_session.',
     inputSchema: InputSchema,
     resultSchema: ResultSchema,
     execute: async (input, caller) => setParent(input, caller, deps),

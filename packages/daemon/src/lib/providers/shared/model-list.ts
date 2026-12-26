@@ -11,96 +11,78 @@ export function extractAzureDeploymentModel(baseUrl: string): { id: string } | n
   return { id: decodeURIComponent(match[1]) };
 }
 
+const OLLAMA_SUFFIXES = [/\/api\/chat$/i, /\/api\/tags$/i];
+const API_SUFFIXES = [
+  /\/chat\/completions$/i,
+  /\/v1\/messages\/count_tokens$/i,
+  /\/v1\/messages$/i,
+  /\/v1\/models$/i,
+  /\/v1$/i,
+];
+
 export function buildModelListUrl(baseUrl: string, type: string): string {
   const trimmed = baseUrl.trim();
   const parsed = new URL(trimmed);
   let path = parsed.pathname.replace(/\/+$/, '');
 
-  if (type === 'ollama-native') {
-    path = path.replace(/\/api\/chat$/i, '');
-    path = path.replace(/\/api\/tags$/i, '');
-    parsed.pathname = `${path}/api/tags`;
-  } else {
-    path = path.replace(/\/chat\/completions$/i, '');
-    path = path.replace(/\/v1\/messages\/count_tokens$/i, '');
-    path = path.replace(/\/v1\/messages$/i, '');
-    path = path.replace(/\/v1\/models$/i, '');
-    path = path.replace(/\/v1$/i, '');
-    parsed.pathname = `${path}/v1/models`;
-  }
+  const [suffixes, listPath] =
+    type === 'ollama-native' ? [OLLAMA_SUFFIXES, '/api/tags'] : [API_SUFFIXES, '/v1/models'];
+  for (const suffix of suffixes) path = path.replace(suffix, '');
+  parsed.pathname = `${path}${listPath}`;
   return parsed.toString();
 }
 
+type ListedModel = {
+  id?: string;
+  model?: string;
+  type?: string;
+  object?: string;
+  name?: unknown;
+  display_name?: unknown;
+  context_window?: unknown;
+  context_length?: unknown;
+};
+
+function ollamaModel(m: ListedModel): RemoteModel | null {
+  const id = (m.name as string | undefined) || m.model;
+  return id ? { id } : null;
+}
+
+function anthropicModel(m: ListedModel): RemoteModel | null {
+  const { id, type, object } = m;
+  if (!id) return null;
+  const isModel =
+    type === 'model' || object === 'model' || (object === undefined && type === undefined);
+  if (!isModel) return null;
+  return m.display_name ? { id, name: m.display_name as string } : { id };
+}
+
+function openAiModel(m: ListedModel): RemoteModel | null {
+  const id = m.id;
+  if (!id || (m.object !== undefined && m.object !== 'model')) return null;
+  const name = typeof m.name === 'string' ? m.name : m.display_name;
+  const contextWindow = m.context_window ?? m.context_length;
+  return {
+    id,
+    ...(typeof name === 'string' && name ? { name } : {}),
+    ...(typeof contextWindow === 'number' &&
+    Number.isSafeInteger(contextWindow) &&
+    contextWindow > 0
+      ? { contextWindow }
+      : {}),
+  };
+}
+
 export function normalizeModelList(type: string, data: unknown): RemoteModel[] {
-  if (type === 'ollama-native') {
-    const body = data as { models?: Array<{ name?: string; model?: string }> } | undefined;
-    const list = body?.models ?? [];
-    return list
-      .map((m) => {
-        const id = m.name || m.model;
-        if (!id) return null;
-        return { id };
-      })
-      .filter((m): m is RemoteModel => m !== null);
-  }
-
-  if (type === 'anthropic-messages') {
-    const body = data as
-      | {
-          data?: Array<{
-            id?: string;
-            type?: string;
-            display_name?: string;
-            object?: string;
-          }>;
-        }
-      | undefined;
-    const list = body?.data ?? [];
-    return list
-      .map((m) => {
-        const id = m.id;
-        if (!id) return null;
-        const isModel =
-          m.type === 'model' ||
-          m.object === 'model' ||
-          (m.object === undefined && m.type === undefined);
-        if (!isModel) return null;
-        return m.display_name ? { id, name: m.display_name } : { id };
-      })
-      .filter((m): m is RemoteModel => m !== null);
-  }
-
-  const body = data as
-    | {
-        data?: Array<{
-          id?: string;
-          object?: string;
-          name?: unknown;
-          display_name?: unknown;
-          context_window?: unknown;
-          context_length?: unknown;
-        }>;
-      }
-    | undefined;
-  const list = body?.data ?? [];
-  return list
-    .map((m) => {
-      const id = m.id;
-      if (!id) return null;
-      if (m.object !== undefined && m.object !== 'model') return null;
-      const name = typeof m.name === 'string' ? m.name : m.display_name;
-      const contextWindow = m.context_window ?? m.context_length;
-      return {
-        id,
-        ...(typeof name === 'string' && name ? { name } : {}),
-        ...(typeof contextWindow === 'number' &&
-        Number.isSafeInteger(contextWindow) &&
-        contextWindow > 0
-          ? { contextWindow }
-          : {}),
-      };
-    })
-    .filter((m): m is RemoteModel => m !== null);
+  const body = data as { models?: ListedModel[]; data?: ListedModel[] } | undefined;
+  const list = (type === 'ollama-native' ? body?.models : body?.data) ?? [];
+  const toModel =
+    type === 'ollama-native'
+      ? ollamaModel
+      : type === 'anthropic-messages'
+        ? anthropicModel
+        : openAiModel;
+  return list.map(toModel).filter((m): m is RemoteModel => m !== null);
 }
 
 const DEFAULT_REMOTE_LIST_TIMEOUT_MS = 10_000;
@@ -122,11 +104,7 @@ export interface RemoteModelListParams {
   fetchImpl?: typeof fetch;
 }
 
-function remoteModelListCacheKey(params: {
-  url: string;
-  type?: string;
-  headers?: Record<string, string>;
-}): string {
+function remoteModelListCacheKey(params: RemoteModelListParams): string {
   return JSON.stringify([
     params.url,
     params.type ?? 'openai-chat',

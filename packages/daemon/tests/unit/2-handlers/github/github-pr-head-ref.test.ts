@@ -6,9 +6,9 @@ import {
   headRepoFromPullRequest,
   headShaFromPullRequest,
   parseHeadRefKey,
-  pickPrNumbersByHeadSha,
   pullRequestNumberFrom,
 } from '../../../../src/lib/external-events/github/github-pr-head-ref';
+import { pickPrNumbersByHeadSha } from '../../../../../space/src/github/webhooks/webhook-routing';
 
 function makeWatched(owner = 'watched-owner', repo = 'watched-repo'): GitHubWatchedRepo {
   return {

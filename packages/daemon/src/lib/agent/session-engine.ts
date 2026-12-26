@@ -98,7 +98,7 @@ function unenforced(config: Partial<SessionConfig>): boolean {
 
 export function codexSessionRefusal(
   config: Partial<SessionConfig>,
-  space: boolean,
+  scoped: boolean,
   neoRoot: boolean,
   runtimeGuards = false
 ): string | undefined {
@@ -114,10 +114,10 @@ export function codexSessionRefusal(
       (!Array.isArray(config.toolGuards) || config.toolGuards.length > 0)) ||
     runtimeGuards ||
     (config.workerOperations !== undefined && config.workerOperations !== false) ||
-    space ||
+    scoped ||
     neoRoot
   ) {
-    return 'Codex is not supported for sessions requiring tool guards, worker operations, Space, or Neo.';
+    return 'Codex is not supported for sessions requiring tool guards, worker operations, a scope, or Neo.';
   }
   if (unenforced(config)) return UNENFORCED_RESTRICTION;
   return undefined;
@@ -212,6 +212,19 @@ export function thinkingRefusal(
   if (thinking === 'off') return undefined;
   const row = oxapHarness(harness);
   return row.thinking ? undefined : `${row.label} does not take a thinking level.`;
+}
+
+export function startEffort(
+  providerId: string,
+  effort: string,
+  record: () => Pick<ProviderRecord, 'configJson'> | null
+): string {
+  try {
+    const engine = engineForProvider(providerId, record);
+    return isOxapHarness(engine) && !oxapHarness(engine).thinking ? 'off' : effort;
+  } catch {
+    return effort;
+  }
 }
 
 export function oxapModelSwitchRefusal(

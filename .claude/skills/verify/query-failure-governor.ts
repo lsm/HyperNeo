@@ -9,7 +9,7 @@ assert.equal(process.env.NODE_ENV,'test');assert.equal(process.env.HOME,join(run
 for(const name of ['workspace','bin','evidence'])mkdirSync(join(run,name),{recursive:true});
 writeFileSync(join(run,'bin/gh'),'#!/bin/sh\nexit 1\n',{mode:0o700});
 const sdk=await import('../../../packages/daemon/node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs');
-const failures:Record<string,string>={'consumed-validation':'400 {"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long"}}','consumed-provider':'503 service unavailable','consumed-order':'503 service unavailable','consumed-handoff':'API Error: 429 rate_limit_error: too many requests',startup:'SDK startup timeout - query aborted',auth:'401 Claude authentication failed',transient:'ECONNRESET connection closed',provider:'503 service unavailable',resume:'No message found with message.uuid of: synthetic',deadline:'Query preparation timed out'};
+const failures:Record<string,string>={'consumed-validation':'400 {"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long"}}','consumed-provider':'503 service unavailable','consumed-order':'503 service unavailable','consumed-order-shared':'Synthetic unknown failure after start 9093','consumed-handoff':'API Error: 429 rate_limit_error: too many requests',startup:'SDK startup timeout - query aborted',auth:'401 Claude authentication failed',transient:'ECONNRESET connection closed',provider:'503 service unavailable',resume:'No message found with message.uuid of: synthetic',deadline:'Query preparation timed out'};
 const attempts:number[]=[],failure=failures[phase]??'Synthetic unknown query start failure 9093';const hollowResults:number[]=[];let healthy=phase==='hollow'||phase==='large'||phase==='scoped',finish=()=>{};
 const fed:string[]=[];let scopedCount=0,releaseParent=()=>{},armCompaction=()=>{};const recipientStarts:number[]=[];
 mock.module('@anthropic-ai/claude-agent-sdk',()=>({...sdk,query:({prompt,options}:{prompt:AsyncIterable<unknown>|string;options?:{cwd?:string}})=>{
@@ -22,10 +22,10 @@ mock.module('@anthropic-ai/claude-agent-sdk',()=>({...sdk,query:({prompt,options
  return {async *[Symbol.asyncIterator](){
   if(typeof prompt==='string'){yield {type:'assistant',message:{role:'assistant',content:[{type:'text',text:'Synthetic title'}]}};return;}
   const feed=prompt[Symbol.asyncIterator]();const first=await feed.next();let nextInput=feed.next();void nextInput.catch(()=>{});
-  if(!recipient&&phase.startsWith('consumed')&&phase!=='consumed-init'&&!healthy&&(phase!=='consumed-order'||attempts.length===1))throw new Error(failure);
-  if(phase==='consumed-order'){for(const read of [first,await nextInput])fed.push(JSON.stringify((read.value as {message:{content:unknown}}).message.content));void feed.next().catch(()=>{});}
+  if(!recipient&&phase.startsWith('consumed')&&phase!=='consumed-init'&&!healthy&&phase!=='consumed-order-shared'&&(phase!=='consumed-order'||attempts.length===1))throw new Error(failure);
+  if(phase.startsWith('consumed-order')&&attempts.length>(phase==='consumed-order-shared'?2:1)){for(const read of [first,await nextInput])fed.push(JSON.stringify((read.value as {message:{content:unknown}}).message.content));void feed.next().catch(()=>{});}
   yield {type:'system',subtype:'init',uuid:crypto.randomUUID(),session_id:crypto.randomUUID(),cwd:join(run,'workspace'),model:'claude-haiku-4-5-20251001',permissionMode:'default',apiKeySource:'user',claude_code_version:'synthetic',tools:[],skills:[],plugins:[],mcp_servers:[],slash_commands:[],output_style:'default'};
-  if(phase==='consumed-init'&&!healthy)throw new Error(failure);
+  if((phase==='consumed-init'&&!healthy)||(phase==='consumed-order-shared'&&attempts.length<3))throw new Error(failure);
   if(phase==='scoped'){
    const parentGate=new Promise<void>(resolve=>{releaseParent=resolve;});
    for(const [isError,parent,text] of [[true,'child','Synthetic child failure'],[false,'child','Synthetic child success'],[true,'child','401 Claude authentication failed'],[false,null,'Synthetic compact'],[true,null,'API Error: 429 rate_limit_error: too many requests']] as const){
@@ -102,9 +102,9 @@ try{
   const state=()=>app.sessionManager.getSession(sessionId)!.stateManager.getState().status;
   await until(()=>attempts.length===4&&state()==='rate_limit_cooldown','retried prompt never reached the retry queries');
   assert.equal((await read()).metadata.queryFailureEpisode?.failures,0);evidence.attempts=[...attempts];evidence.retriesReceivedPrompt=true;
- }else if(phase==='consumed-order'){process.env.HYPERNEO_PROVIDER_RETRY_BASE_DELAY_MS='2000';
-  await until(()=>attempts.length===1,'the first query never started');await new Promise(done=>setTimeout(done,500));
-  await hub.request('message.send',{sessionId,content:'Synthetic follow-up sent during backoff'});assert.equal(attempts.length,1);
+ }else if(phase.startsWith('consumed-order')){process.env.HYPERNEO_PROVIDER_RETRY_BASE_DELAY_MS='2000';
+  const waiting=phase==='consumed-order-shared'?2:1;await until(()=>attempts.length===waiting,'the failing query never started');await new Promise(done=>setTimeout(done,500));
+  await hub.request('message.send',{sessionId,content:'Synthetic follow-up sent during backoff'});assert.equal(attempts.length,waiting);
   await until(()=>fed.length===2,'the retry never read both prompts');evidence.fed=[...fed];
   assert(fed[0].includes('Synthetic fake-start regression')&&fed[1].includes('Synthetic follow-up sent during backoff'),`wrong order: ${fed.join(' ')}`);
  }else if(phase==='consumed-handoff'){

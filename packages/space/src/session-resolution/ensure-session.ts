@@ -3,10 +3,8 @@ import type { SessionResolutionDeps } from './deps.ts';
 import { ensureLongTermAgentSession } from './ensure-long-term-agent-session.ts';
 import { ensureWorkerSession } from './ensure-worker-session.ts';
 import { findSessionForTarget } from './find-session-for-target.ts';
-import type {
-  EnsureSessionOutcome,
-  SessionTarget,
-} from '../../../daemon/src/lib/session-resolution/target.ts';
+import type { EnsureSessionOutcome } from '../../../daemon/src/lib/session-resolution/target.ts';
+import type { SessionTarget } from './target.ts';
 
 export async function findStage(
   target: SessionTarget,

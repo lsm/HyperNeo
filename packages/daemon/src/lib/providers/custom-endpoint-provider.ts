@@ -55,6 +55,11 @@ export function configureDesktopObservationCollapse(read: () => boolean) {
 
 export const CUSTOM_ENDPOINT_PROVIDER_PREFIX = 'custom:';
 
+const PROBE_PATHS: Partial<Record<CustomEndpointType, string>> = {
+  'ollama-native': '/api/tags',
+  'anthropic-messages': '/v1/models',
+};
+
 export function customProviderIdFor(endpointId: string): string {
   return `${CUSTOM_ENDPOINT_PROVIDER_PREFIX}${endpointId}`;
 }
@@ -70,6 +75,13 @@ interface CustomEndpointBridge {
   port: number;
   stop(): void;
   setSessionThinkingConfig?(sessionId: string, thinking: SessionThinking): void;
+}
+
+interface BridgeParams {
+  baseUrl: string;
+  apiKey?: string;
+  caps: CustomEndpointModelCapabilities;
+  model: CustomEndpointModel;
 }
 
 interface CustomEndpointBridgeEntry {
@@ -105,14 +117,6 @@ export function resolveModelCapabilities(
     ...CUSTOM_ENDPOINT_TYPE_CAPABILITY_DEFAULTS[type],
     ...model.capabilities,
   };
-}
-
-function modelDisplayName(model: CustomEndpointModel): string {
-  return model.name ?? model.id;
-}
-
-function providerModelStringFor(model: CustomEndpointModel): string {
-  return model.providerModelId ?? model.id;
 }
 
 function autoCompactWindowForModel(
@@ -178,26 +182,19 @@ export class CustomEndpointProvider implements Provider {
   }
 
   private aggregateCapabilities(models: CustomEndpointModel[]): ProviderCapabilities {
-    let streaming = false;
-    let extendedThinking = false;
-    let functionCalling = false;
-    let vision = false;
-    let maxContextWindow = 0;
-    for (const model of models) {
-      const caps = resolveModelCapabilities(model, this.type);
-      streaming = streaming || caps.streaming;
-      extendedThinking = extendedThinking || caps.thinking;
-      functionCalling = functionCalling || caps.toolUse;
-      vision = vision || caps.vision;
-      if (caps.maxContextTokens > maxContextWindow) maxContextWindow = caps.maxContextTokens;
-    }
+    const caps = models.map((model) => resolveModelCapabilities(model, this.type));
+    const extendedThinking = caps.some((c) => c.thinking);
+    const maxContextWindow = caps.reduce(
+      (max, c) => (c.maxContextTokens > max ? c.maxContextTokens : max),
+      0
+    );
     return {
-      streaming,
+      streaming: caps.some((c) => c.streaming),
       extendedThinking,
       thinkingModes: extendedThinking ? 'on' : 'off',
       maxContextWindow: maxContextWindow || DEFAULT_CUSTOM_ENDPOINT_CAPABILITIES.maxContextTokens,
-      functionCalling,
-      vision,
+      functionCalling: caps.some((c) => c.toolUse),
+      vision: caps.some((c) => c.vision),
     };
   }
 
@@ -231,13 +228,7 @@ export class CustomEndpointProvider implements Provider {
   private async probeEndpoint(): Promise<void> {
     const fetchImpl = this.options.bridgeFetchImpl ?? fetch;
     const baseUrl = normalizeBaseUrlForProbe(this.config.baseUrl);
-    const probePath =
-      this.type === 'ollama-native'
-        ? '/api/tags'
-        : this.type === 'anthropic-messages'
-          ? '/v1/models'
-          : '/models';
-    const url = `${baseUrl}${probePath}`;
+    const url = `${baseUrl}${PROBE_PATHS[this.type] ?? '/models'}`;
 
     const headers: Record<string, string> = {};
     if (this.config.apiKey) {
@@ -316,7 +307,7 @@ export class CustomEndpointProvider implements Provider {
           'Await ensureBridgeStarted() before calling buildSdkConfig().'
       );
     }
-    const upstreamModel = providerModelStringFor(model);
+    const upstreamModel = model.providerModelId ?? model.id;
     const autoCompactWindow = autoCompactWindowForModel(this.id, caps);
     return anthropicSdkConfig({
       ANTHROPIC_BASE_URL: `http://127.0.0.1:${bridge.port}`,
@@ -392,15 +383,7 @@ export class CustomEndpointProvider implements Provider {
   private bridgeParamsFor(
     modelId: string,
     sessionConfig?: ProviderSessionConfig
-  ): {
-    key: string;
-    params: {
-      baseUrl: string;
-      apiKey?: string;
-      caps: CustomEndpointModelCapabilities;
-      model: CustomEndpointModel;
-    };
-  } {
+  ): { key: string; params: BridgeParams } {
     const model =
       this.config.models.find((m) => m.id === modelId) ??
       this.config.models.find((m) => m.id === this.config.defaultModelId) ??
@@ -505,30 +488,28 @@ export class CustomEndpointProvider implements Provider {
   }
 
   private createBridgeForType(
-    params: {
-      baseUrl: string;
-      apiKey?: string;
-      caps: CustomEndpointModelCapabilities;
-      model: CustomEndpointModel;
-    },
+    params: BridgeParams,
     listen: typeof createHttpWsServer
   ): CustomEndpointBridge | Promise<CustomEndpointBridge> {
     const { baseUrl, apiKey, caps } = params;
     const fetchImpl = this.options.bridgeFetchImpl;
+    const upstream = {
+      baseUrl,
+      apiKey,
+      headers: this.config.headers,
+      ...(fetchImpl ? { fetchImpl } : {}),
+    };
     switch (this.type) {
       case 'anthropic-messages': {
         const factory =
           this.options.bridgeFactories?.['anthropic-messages'] ??
           ((config) => createAnthropicMessagesBridgeServer(config, listen));
         return factory({
-          baseUrl,
-          apiKey,
-          headers: this.config.headers,
+          ...upstream,
           thinkingSupported: caps.thinking,
           disableThinkingWithChatTemplate: this.config.llamaCppThinkingOff,
           namedEffort: caps.namedEffort === true,
           collapseDesktopObservations: () => this.collapseDesktopObservations,
-          ...(fetchImpl ? { fetchImpl } : {}),
         });
       }
       case 'ollama-native': {
@@ -536,13 +517,10 @@ export class CustomEndpointProvider implements Provider {
           this.options.bridgeFactories?.['ollama-native'] ??
           ((config) => createOllamaNativeBridgeServer(config, listen));
         return factory({
-          baseUrl,
-          apiKey,
-          headers: this.config.headers,
+          ...upstream,
           toolUseSupported: caps.toolUse,
           modelContextWindow: caps.maxContextTokens,
           hostname: '127.0.0.1',
-          ...(fetchImpl ? { fetchImpl } : {}),
         });
       }
       case 'openai-chat':
@@ -552,9 +530,7 @@ export class CustomEndpointProvider implements Provider {
           this.options.bridgeFactory ??
           ((config) => createOpenAIChatBridgeServer(config, listen));
         return factory({
-          baseUrl,
-          apiKey,
-          headers: this.config.headers,
+          ...upstream,
           toolUseSupported: caps.toolUse,
           visionSupported: caps.vision,
           collapseDesktopObservations: () => this.collapseDesktopObservations,
@@ -563,7 +539,6 @@ export class CustomEndpointProvider implements Provider {
           modelContextWindow: caps.maxContextTokens,
           ...(caps.chatTemplateKwargs ? { chatTemplateKwargs: caps.chatTemplateKwargs } : {}),
           ...(caps.thinkingOffEffort ? { thinkingOffEffort: caps.thinkingOffEffort } : {}),
-          ...(fetchImpl ? { fetchImpl } : {}),
         });
       }
     }
@@ -573,7 +548,7 @@ export class CustomEndpointProvider implements Provider {
     const caps = resolveModelCapabilities(model, this.type);
     return {
       id: model.id,
-      name: modelDisplayName(model),
+      name: model.name ?? model.id,
       alias: model.id,
       family: this.config.id,
       provider: this.id,

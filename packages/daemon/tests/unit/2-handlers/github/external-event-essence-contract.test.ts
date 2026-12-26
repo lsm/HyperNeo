@@ -5,10 +5,10 @@ import { ExternalEventStore } from '../../../../../space/src/external-events/ext
 import type { ExternalEvent } from '../../../../src/lib/external-events/types.ts';
 import {
   normalizeGitHubPollingRow,
-  normalizeGitHubWebhook,
   toExternalEvent,
   type GitHubPollingRepo,
 } from '../../../../src/lib/external-events/github/github-normalizer.ts';
+import { normalizeGitHubWebhook } from '../../../../../space/src/github/webhooks/webhook-events';
 
 const SPACE_ID = 'space-essence-contract';
 const WATCHED: GitHubPollingRepo = { owner: 'acme', repo: 'widgets' };

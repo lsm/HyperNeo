@@ -207,6 +207,9 @@ import mdmailboxDeliveryFailed from './mailbox/delivery-failed.md' with { type: 
 import mdmessagingReplyProtocol from './messaging/reply-protocol.md' with { type: 'text' };
 import mdmessagingReplyToTarget from './messaging/reply-to-target.md' with { type: 'text' };
 import mdmessagingReplyToTask from './messaging/reply-to-task.md' with { type: 'text' };
+import mdSpaceMessageSend from './space/tools/message.send.md' with { type: 'text' };
+import mdSpaceSessionInspect from './space/tools/daemon.session.inspect.md' with { type: 'text' };
+import mdSpaceSessionParentSet from './space/tools/session.parent.set.md' with { type: 'text' };
 import mdSpaceWorkFind from './space/tools/work.find.md' with { type: 'text' };
 import mdSpaceWorkStart from './space/tools/work.start.md' with { type: 'text' };
 import mdSpaceWorkSend from './space/tools/work.send.md' with { type: 'text' };
@@ -832,6 +835,9 @@ export const NEO_TOOL_DESCRIPTIONS: Readonly<Record<string, string>> = Object.fr
 
 export const SPACE_WORK_NOTES: Readonly<Record<string, string>> = Object.freeze(
   buildPromptRegistry({
+    'space/tools/message.send.md': mdSpaceMessageSend,
+    'space/tools/daemon.session.inspect.md': mdSpaceSessionInspect,
+    'space/tools/session.parent.set.md': mdSpaceSessionParentSet,
     'space/tools/work.find.md': mdSpaceWorkFind,
     'space/tools/work.start.md': mdSpaceWorkStart,
     'space/tools/work.send.md': mdSpaceWorkSend,

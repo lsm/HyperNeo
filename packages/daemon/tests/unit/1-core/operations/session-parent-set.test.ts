@@ -13,7 +13,7 @@ function setup(sessions: Session[], spaceIds: Record<string, string> = {}) {
   const operation = createSetSessionParentOperation({
     getSession: (id) => byId.get(id) ?? null,
     listChildren: (id) => sessions.filter((item) => item.parentSessionId === id),
-    sessionSpaceId: (item) => spaceIds[item.id],
+    sessionScopeId: (item) => spaceIds[item.id],
     setParent,
   });
   const run = (input: { sessionId: string; parentSessionId: string | null }, source = 'rpc') =>

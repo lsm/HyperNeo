@@ -1,5 +1,4 @@
 import type { ContextInfo, MessageHub, Session } from '@hyperneo/shared';
-import { generateUUID } from '@hyperneo/shared';
 import { isOxapHarness } from '@hyperneo/shared/types/oxap-harnesses';
 import type {
   SDKCompactBoundaryMessage,
@@ -33,9 +32,9 @@ import {
   isSDKUserMessage,
   isToolUseBlock,
 } from '@hyperneo/shared/sdk/type-guards';
-import type { UUID } from 'crypto';
 import { neoTodoSessionReads } from '../../storage/repositories/neo-todo-session-repository.ts';
 import type { Database } from '../../storage/database.ts';
+import { publishAssistantNotice } from './assistant-notice.ts';
 import { applyProgressToolResults, applyProgressToolUses } from '../session/session-progress.ts';
 import { ErrorCategory, type ErrorManager } from '../error-manager.ts';
 import type { DaemonInternalEventMap, InternalEventBus } from '../internal-event-bus.ts';
@@ -496,9 +495,11 @@ export class SDKMessageHandler {
         return;
       }
 
-      await this.displayErrorAsAssistantMessage(
+      await publishAssistantNotice(
+        this.ctx,
         `⚠️ **Session Stopped: Error Loop Detected**\n\n${userMessage}\n\n` +
-          `The agent has been automatically stopped to prevent further errors.`
+          `The agent has been automatically stopped to prevent further errors.`,
+        { reportSaveFailure: true }
       );
 
       await errorManager.handleError(
@@ -514,37 +515,6 @@ export class SDKMessageHandler {
       this.logger.error('Error handling circuit breaker trip:', error);
       await this.settleIdleForInvocation(tripGeneration);
     }
-  }
-
-  private async displayErrorAsAssistantMessage(text: string): Promise<boolean> {
-    const { session, db, messageHub, internalEventBus } = this.ctx;
-
-    const assistantMessage = {
-      type: 'assistant' as const,
-      uuid: generateUUID() as UUID,
-      session_id: session.id,
-      parent_tool_use_id: null,
-      message: {
-        role: 'assistant' as const,
-        content: [{ type: 'text' as const, text, citations: null }],
-      },
-    } as unknown as SDKMessage;
-
-    if (!(await db.saveSDKMessage(session.id, assistantMessage))) {
-      internalEventBus.publishAsync('session.error', {
-        sessionId: session.id,
-        error: text,
-        details: { category: ErrorCategory.SYSTEM, message: text, userMessage: text },
-      });
-      return false;
-    }
-
-    messageHub.event(
-      'state.sdkMessages.delta',
-      { added: [assistantMessage], timestamp: Date.now() },
-      { channel: `session:${session.id}` }
-    );
-    return true;
   }
 
   private withDbChangeBatch<T>(operation: () => T): T {

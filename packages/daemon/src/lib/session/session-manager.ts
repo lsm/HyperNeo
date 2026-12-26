@@ -140,7 +140,7 @@ export class SessionManager {
     this.setupEventSubscriptions();
   }
 
-  private needsSpaceRuntimeProvisioning(session: Session): boolean {
+  private awaitsScopeProvisioning(session: Session): boolean {
     return typeof session.context?.spaceId === 'string';
   }
 
@@ -159,7 +159,7 @@ export class SessionManager {
       undefined,
       session.config.toolGuards,
       {
-        autoReplayPendingMessages: !this.needsSpaceRuntimeProvisioning(session),
+        autoReplayPendingMessages: !this.awaitsScopeProvisioning(session),
         oxap: this.oxapRuntime?.(session),
         loginRecovery: this.loginRecovery,
         ...runtimeOptions,

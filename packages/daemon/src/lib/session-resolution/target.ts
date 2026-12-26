@@ -3,26 +3,6 @@ export interface SessionTargetSession {
   sessionId: string;
 }
 
-export interface SessionTargetAgent {
-  kind: 'agent';
-  spaceId: string;
-  agentId: string;
-}
-
-export interface SessionTargetWorker {
-  kind: 'worker';
-  taskId: string;
-  agentName: string;
-  workflowNodeId?: string;
-  waitCapMs?: number;
-  reopenReason?: string;
-  reopenBy?: string;
-}
-
-export type SessionTarget = SessionTargetSession | SessionTargetAgent | SessionTargetWorker;
-
-export type FindTarget = Exclude<SessionTarget, SessionTargetWorker>;
-
 export type EnsureSessionOutcome =
   | { kind: 'resolved'; sessionId: string; created: boolean }
   | { kind: 'unresolved'; reason: string };

@@ -22,6 +22,11 @@ function storedImage(block: unknown): StoredImage | null {
 export const decodedBytes = (data: string) =>
   Math.floor((data.length * 3) / 4) - (data.match(/=*$/)?.[0].length ?? 0);
 
+export function messageContent(message: unknown): unknown[] {
+  const inner = isRecord(message) ? message.message : null;
+  return isRecord(inner) && Array.isArray(inner.content) ? inner.content : [];
+}
+
 const imagePath = (sessionId: string, uuid: string, index: number) =>
   `/api/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(uuid)}/images/${index}`;
 
@@ -55,8 +60,6 @@ export function linkMessageImages<T extends Json>(message: T, sessionId: string 
 }
 
 export function messageImageAt(message: unknown, index: number): StoredImage | null {
-  const inner = isRecord(message) ? message.message : null;
-  const content = isRecord(inner) && Array.isArray(inner.content) ? inner.content : [];
-  const image = storedImage(content[index]);
+  const image = storedImage(messageContent(message)[index]);
   return image && SERVED_MEDIA_TYPES.includes(image.mediaType) ? image : null;
 }
