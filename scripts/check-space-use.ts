@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { spaceOnlyExports } from './space-only-exports.ts';
 
@@ -90,7 +90,7 @@ const sharedWithSpace: Record<string, Record<string, string>> = {
   },
 };
 
-const allowed = Object.values(sharedWithSpace).flatMap((files) =>
+export const allowed = Object.values(sharedWithSpace).flatMap((files) =>
   Object.entries(files).flatMap(([file, names]) =>
     names
       .trim()
@@ -142,9 +142,7 @@ if (import.meta.main) {
   }
   const only = spaceOnlyExports(root);
   const added = only.filter((entry) => !allowed.includes(entry));
-  const stale = allowed.filter(
-    (entry) => existsSync(join(root, entry.split(' ')[0])) && !only.includes(entry)
-  );
+  const stale = allowed.filter((entry) => !only.includes(entry));
   console.log(`Space use: ${added.length} daemon exports that only packages/space uses`);
   for (const entry of added)
     console.error(`${entry} is used only by packages/space; move it there`);
