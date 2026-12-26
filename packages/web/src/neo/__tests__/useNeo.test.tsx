@@ -209,6 +209,45 @@ describe('useNeo root conversation', () => {
 });
 
 describe('useNeo question actions', () => {
+  it('releases other cards before refresh and keeps an accepted answer on refresh failure', async () => {
+    const refresh = Promise.withResolvers<never>();
+    let submissions = 0;
+    request.mockImplementation(async (_method, { name }) => {
+      if (name === 'neo.snapshot') return refresh.promise;
+      if (name === 'neo.question.answer') {
+        submissions++;
+        return { ok: true, question: { id: 'q1', answer: 'yes' } };
+      }
+      return { ok: true, sessionId: 'root', projects: [] };
+    });
+    function Probe() {
+      const neo = useNeo();
+      return (
+        <>
+          {neo.sessionId && (
+            <button onClick={() => void neo.answerQuestion('q1', 'yes')}>Answer</button>
+          )}
+          <button disabled={!!neo.busyWork}>Next card</button>
+          {neo.acceptedAnswers.has('q1') && <p>Answered</p>}
+          {neo.error && <p role="alert">{neo.error}</p>}
+        </>
+      );
+    }
+    render(<Probe />);
+    const answer = await screen.findByText('Answer');
+    fireEvent.click(answer);
+    await waitFor(() =>
+      expect(request.mock.calls.some(([, call]) => call.name === 'neo.snapshot')).toBe(true)
+    );
+    expect(screen.getByText('Next card').hasAttribute('disabled')).toBe(false);
+    expect(screen.getByText('Answered')).toBeTruthy();
+    refresh.reject(new Error('Refresh failed'));
+    expect((await screen.findByRole('alert')).textContent).toBe('Refresh failed');
+    await act(async () => void fireEvent.click(answer));
+    expect(submissions).toBe(1);
+    expect(screen.getByText('Answered')).toBeTruthy();
+  });
+
   it('keeps a refused answer out of the connection alert and tells the human it failed', async () => {
     request.mockImplementation(async (_method: string, { name }: { name: string }) =>
       name === 'neo.question.answer'
@@ -235,6 +274,10 @@ describe('useNeo question actions', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Merge' }));
     expect(await screen.findByText('That change did not go through.')).toBeTruthy();
     expect(screen.queryByText(/merge_card_scope_conflict/)).toBeNull();
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Merge' })));
+    expect(
+      request.mock.calls.filter(([, call]) => call.name === 'neo.question.answer')
+    ).toHaveLength(2);
     expect(screen.queryByRole('alert', { name: 'Connection' })).toBeNull();
   });
 });

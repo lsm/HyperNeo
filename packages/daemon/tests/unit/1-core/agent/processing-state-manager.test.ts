@@ -30,7 +30,7 @@ describe('ProcessingStateManager', () => {
   }
 
   beforeEach(() => {
-    updateSessionMock = mock(() => {});
+    updateSessionMock = mock(async () => 'written');
     emitMock = mock(async () => {});
     mockDb = createMockDb();
     mockInternalEventBus = createMockInternalEventBus();
@@ -1093,6 +1093,70 @@ describe('ProcessingStateManager', () => {
 
       expect(didSet).toBe(false);
       expect(manager.getState().status).toBe('processing');
+    });
+  });
+
+  describe('setProviderNotice', () => {
+    test('retries the same notice after a failed write without publishing stale state', async () => {
+      updateSessionMock
+        .mockRejectedValueOnce(new Error('write failed'))
+        .mockResolvedValueOnce('written');
+      await manager.setProviderNotice('Waiting for a provider');
+      expect(manager.getState()).toEqual({ status: 'idle' });
+      expect(emitMock).not.toHaveBeenCalled();
+      await manager.setProviderNotice('Waiting for a provider');
+      expect(updateSessionMock).toHaveBeenCalledTimes(2);
+      expect(emitMock).toHaveBeenCalledTimes(1);
+    });
+
+    test('publishes an idle notice only after readers can see the saved state', async () => {
+      const write = Promise.withResolvers<'written'>();
+      updateSessionMock.mockImplementationOnce(() => write.promise);
+      const waiting = manager.setProviderNotice('Waiting for a provider');
+      expect(emitMock).not.toHaveBeenCalled();
+      write.resolve('written');
+      await waiting;
+      expect(manager.getState()).toEqual({
+        status: 'idle',
+        providerNotice: 'Waiting for a provider',
+      });
+      expect(emitMock).toHaveBeenCalledTimes(1);
+      await manager.setProviderNotice('Waiting for a provider');
+      expect(emitMock).toHaveBeenCalledTimes(1);
+    });
+
+    test('adds and clears the notice without changing the queued message', async () => {
+      await manager.setQueued('msg-queued');
+
+      await manager.setProviderNotice('Waiting for a provider');
+      expect(manager.getState()).toEqual({
+        status: 'queued',
+        messageId: 'msg-queued',
+        providerNotice: 'Waiting for a provider',
+      });
+
+      await manager.setProviderNotice(undefined);
+      expect(manager.getState()).toEqual({ status: 'queued', messageId: 'msg-queued' });
+    });
+
+    test('drops the notice when a turn starts', async () => {
+      await manager.setQueued('msg-queued');
+      await manager.setProviderNotice('Waiting for a provider');
+
+      await manager.setProcessing('msg-queued');
+
+      expect(manager.getState()).not.toHaveProperty('providerNotice');
+    });
+
+    test('leaves a processing session unchanged', async () => {
+      await manager.setProcessing('msg-running');
+      emitMock.mockClear();
+
+      await manager.setProviderNotice('Waiting for a provider');
+
+      expect(manager.getState()).toMatchObject({ status: 'processing', messageId: 'msg-running' });
+      expect(manager.getState()).not.toHaveProperty('providerNotice');
+      expect(emitMock).not.toHaveBeenCalled();
     });
   });
 

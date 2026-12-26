@@ -8,6 +8,7 @@ import {
 import { neoTurnContext } from '../neo/turn-context.ts';
 import { workerWorkEnvironment, workerWorkLocationsBrief } from '../work-locations.ts';
 import { NeoMatterRepository } from '../../storage/repositories/neo-matter-repository.ts';
+import { currentLocation } from '../pairing/device-location.ts';
 import { neoPlanContextHooks } from './neo-plan-hook.ts';
 import { NeoMemoryRepository } from '../../storage/repositories/neo-memory-repository.ts';
 import type {
@@ -1351,7 +1352,11 @@ export class QueryOptionsBuilder {
           (withUnanswered) => todos.read('planContext', withUnanswered),
           (query) => memories.searchForInjection(query, 3),
           neoTurnContext(this.ctx.db!),
-          { sessionId: this.ctx.session.id, humanInputs: () => receivedHumanInputs?.() ?? [] }
+          {
+            sessionId: this.ctx.session.id,
+            humanInputs: () => receivedHumanInputs?.() ?? [],
+            location: () => currentLocation(this.ctx.db!.gateway),
+          }
         )
       );
       const timeoutHook = createNeoBashTimeoutHook();

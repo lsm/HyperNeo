@@ -324,11 +324,11 @@ export class MessageHub {
 
   private async handleIncomingMessage(message: HubMessage): Promise<void> {
     if (!isValidMessage(message)) {
-      log.warn(`Dropping invalid message:`, message);
+      log.warn('Dropping invalid message');
       return;
     }
 
-    this.logDebug(`← Incoming: ${message.type} ${message.method}`, message);
+    this.logDebug(`← Incoming: ${message.type} ${message.method}`);
 
     this.notifyMessageHandlers(message, 'in');
 
@@ -519,7 +519,7 @@ export class MessageHub {
   }
 
   private async sendMessage(message: HubMessage): Promise<void> {
-    this.logDebug(`→ Outgoing: ${message.type} ${message.method}`, message);
+    this.logDebug(`→ Outgoing: ${message.type} ${message.method}`);
 
     this.notifyMessageHandlers(message, 'out');
 

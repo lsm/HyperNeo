@@ -763,6 +763,8 @@ For Space overview and list requests, check [task visibility](journeys/space-tas
 
 For session watcher reads, follow [model hold refreshes](journeys/watch-working.md).
 
+For Neo's first message without a provider, check [the provider notice](journeys/neo-provider-notice.md).
+
 For live working-list changes, follow [session events](journeys/working-events.md).
 
 For external event history, check [delivery lookups](journeys/session-delivery-lookups.md).
@@ -781,7 +783,7 @@ For proposals without todos, check [matter title reads](journeys/matter-title-re
 
 For proposal buttons before a matter exists, follow [standalone cards in chat](journeys/standalone-chat.md).
 
-For a slow card answer, check [reply latency and recovery](journeys/question-answer-latency.md).
+For a slow card answer, check [daemon recovery](journeys/question-answer-recovery.md) and [web refresh](journeys/question-answer-latency.md).
 
 For proposal answers and their read-only cards, follow [proposal answers in chat](journeys/standalone-proposal-answer-records.md).
 
@@ -813,6 +815,8 @@ For the idle Neo default session lookup, check [Neo default session](journeys/ne
 To find what still blocks the main thread under load, check [Main-thread load profile](journeys/main-thread-load-profile.md).
 For the Neo pack default session lookup at idle, check [Neo pack session](journeys/neo-pack-session-idle-reads.md).
 For the Neo memory review schedule session lookup, check [Neo memory review session](journeys/neo-memory-review-session-reads.md).
+
+For private phone location on human turns, check [live location](journeys/live-location.md).
 
 For the paired device list, check [device history](journeys/paired-device-list.md).
 For pairing cleanup in settings and the CLI, run [device and request cleanup](journeys/device-pairing-cleanup.md).

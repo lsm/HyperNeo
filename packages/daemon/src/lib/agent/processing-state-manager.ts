@@ -198,18 +198,19 @@ export class ProcessingStateManager {
     }
   }
 
-  private persistToDatabase(): void {
-    const failed = (error: unknown) =>
-      this.logger.error('Failed to persist processing state to database:', error);
+  private async persistToDatabase(state = this.processingState): Promise<boolean> {
     try {
       const serialized = JSON.stringify(
-        this.heldPrompt && this.processingState.status === 'rate_limit_cooldown'
-          ? { ...this.processingState, heldPrompt: this.heldPrompt }
-          : this.processingState
+        this.heldPrompt && state.status === 'rate_limit_cooldown'
+          ? { ...state, heldPrompt: this.heldPrompt }
+          : state
       );
-      this.db.updateSession(this.sessionId, { processingState: serialized }).catch(failed);
+      return (
+        (await this.db.updateSession(this.sessionId, { processingState: serialized })) === 'written'
+      );
     } catch (error) {
-      failed(error);
+      this.logger.error('Failed to persist processing state to database:', error);
+      return false;
     }
   }
 
@@ -281,6 +282,16 @@ export class ProcessingStateManager {
 
   async setQueued(messageId: string): Promise<void> {
     await this.setState({ status: 'queued', messageId });
+  }
+
+  async setProviderNotice(providerNotice?: string): Promise<void> {
+    const state = this.processingState;
+    if (state.status !== 'queued' && state.status !== 'idle') return;
+    if (state.providerNotice === providerNotice) return;
+    const next = { ...state, providerNotice };
+    if (!(await this.persistToDatabase(next)) || this.processingState !== state) return;
+    this.processingState = next;
+    await this.publishState();
   }
 
   async setQueuedIfIdle(messageId: string): Promise<boolean> {
@@ -553,13 +564,20 @@ export class ProcessingStateManager {
     this.processingState = newState;
     if (newState.status !== 'rate_limit_cooldown') this.heldPrompt = null;
 
-    if (suppressPublish) return this.persistToDatabase();
+    if (suppressPublish) {
+      await this.persistToDatabase();
+      return;
+    }
 
     await this.persistAndPublish();
   }
 
   private persistAndPublish() {
-    this.persistToDatabase();
+    void this.persistToDatabase();
+    return this.publishState();
+  }
+
+  private publishState() {
     return this.internalEventBus.publish('session.updated', {
       sessionId: this.sessionId,
       source: 'processing-state',

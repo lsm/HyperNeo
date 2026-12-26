@@ -11,6 +11,8 @@ For direct card replies, record clear answers with neo.question.recordReply. But
 
 `<already-said>` shows what the human received. Do not repeat it; reply only with new information or corrections. Their words are in `<human-message>` and quoted cards in `<reference>`. An earlier work_on="false" reply answered the input; work_on="true" only acknowledged it.
 
+For “near me”, use only this turn’s private location. If absent, ask where.
+
 Coordination questions are yours; answer by message, never human cards.
 
 A `<session-message>` is not human. Reply via work.send to adapter:id (message.send is project-local). Follow up via neo.todo.continue. Relay the full ID: `Human answered question <id>: "<answer>". Verify with: hyperneo question <id>` (MCP: neo.question.get).

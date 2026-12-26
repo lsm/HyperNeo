@@ -1,3 +1,7 @@
+import {
+  createDeviceLocationOperation,
+  currentLocation,
+} from '../../../../src/lib/pairing/device-location.ts';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { createPairWaits } from '../../../../src/lib/pairing/pair-waits.ts';
 import { createDeviceRenameOperation } from '../../../../src/lib/pairing/device-rename.ts';
@@ -41,6 +45,7 @@ function setup(start = 1_000_000) {
       revoked: (deviceId) => revoked.push(deviceId),
     }),
     createDeviceRenameOperation(() => db),
+    createDeviceLocationOperation({ gateway: gatewayFor(db) }),
   ];
   const call = (name: string, input: unknown, caller: OperationCaller) => {
     const op = ops.find((item) => item.name === name)!;
@@ -69,6 +74,62 @@ const door: OperationCaller = { source: 'mcp', principal: 'session-door', sessio
 const agent: OperationCaller = { source: 'mcp', sessionId: 'neo:root', role: 'neo' };
 
 describe('device pairing', () => {
+  test('only active human devices can replace their own location', async () => {
+    const { db, call, pair } = setup();
+    const name = 'device.location.set';
+    const read = () => currentLocation(gatewayFor(db));
+    try {
+      const first = await pair((await call('device.pair.create', { kind: 'human' }, door)).code);
+      const phone = pairedHuman(first.body.deviceId);
+      const second = await pair(
+        (await call('device.pair.create', { kind: 'human' }, phone)).code,
+        'Tablet'
+      );
+      const tablet = pairedHuman(second.body.deviceId);
+      const now = Date.now();
+      const fix = { latitude: 10, longitude: 20, accuracyMeters: 7, timestampMs: now - 4000 };
+      const set = (caller: OperationCaller, position: typeof fix | null) =>
+        call(name, { position }, caller);
+      for (const denied of [
+        human,
+        door,
+        agent,
+        pairedHuman('missing'),
+        { ...human, device: { deviceId: first.body.deviceId, kind: 'relay' as const } },
+      ])
+        expect(await set(denied, fix)).toEqual({ accepted: false, reason: 'not_paired' });
+      expect(await read()).toBeNull();
+      for (const timestampMs of [now - 300000, now + 300000])
+        expect(await set(phone, { ...fix, timestampMs })).toEqual({
+          accepted: false,
+          reason: 'stale',
+        });
+      expect(await set(phone, fix)).toEqual({ accepted: true });
+      const next = { ...fix, latitude: 11, timestampMs: now - 3000 };
+      expect(await set(phone, next)).toEqual({ accepted: true });
+      expect(await set(phone, fix)).toEqual({ accepted: false, reason: 'stale' });
+      expect(await read()).toContain('latitude 11');
+      const other = { ...fix, latitude: 12, timestampMs: now - 2000 };
+      expect(await set(tablet, other)).toEqual({ accepted: true });
+      expect(await read()).toContain('latitude 12');
+      expect(await set(tablet, null)).toEqual({ accepted: true });
+      expect(await set(tablet, other)).toEqual({ accepted: false, reason: 'stale' });
+      expect(await read()).toContain('latitude 11');
+      const resumed = { ...other, timestampMs: now - 1000 };
+      expect(await set(tablet, resumed)).toEqual({ accepted: true });
+      const ahead = { ...other, timestampMs: now + 30000 };
+      expect(await set(tablet, ahead)).toEqual({ accepted: true });
+      expect(await set(tablet, null)).toEqual({ accepted: true });
+      expect(await set(tablet, ahead)).toEqual({ accepted: false, reason: 'stale' });
+      expect(await read()).toContain('latitude 11');
+      await call('device.revoke', { deviceId: first.body.deviceId }, door);
+      expect(await read()).toBeNull();
+      expect(await set(phone, null)).toEqual({ accepted: false, reason: 'not_paired' });
+    } finally {
+      db.close();
+    }
+  });
+
   test('only an active paired human can read the configured HTTPS origin', async () => {
     const { db, call, pair } = setup();
     const { HYPERNEO_PUBLIC_URL, PUBLIC_URL } = process.env;

@@ -69,11 +69,17 @@ describe('projectNeoWorking', () => {
 describe('neoWorkingKey', () => {
   test('changes when a session joins, leaves, changes status or is renamed', () => {
     const one = projectNeoWorking([row('neo:a', 'processing')]);
-    expect(neoWorkingKey(one)).toBe(neoWorkingKey(projectNeoWorking([row('neo:a', 'processing')])));
-    expect(neoWorkingKey(one)).not.toBe(neoWorkingKey(projectNeoWorking([row('neo:a', 'queued')])));
-    expect(neoWorkingKey(one)).not.toBe(neoWorkingKey([]));
-    expect(neoWorkingKey(one)).not.toBe(
-      neoWorkingKey(projectNeoWorking([row('neo:a', 'processing', { title: 'Renamed' })]))
+    expect(neoWorkingKey({ working: one })).toBe(
+      neoWorkingKey({ working: projectNeoWorking([row('neo:a', 'processing')]) })
+    );
+    expect(neoWorkingKey({ working: one })).not.toBe(
+      neoWorkingKey({ working: projectNeoWorking([row('neo:a', 'queued')]) })
+    );
+    expect(neoWorkingKey({ working: one })).not.toBe(neoWorkingKey({ working: [] }));
+    expect(neoWorkingKey({ working: one })).not.toBe(
+      neoWorkingKey({
+        working: projectNeoWorking([row('neo:a', 'processing', { title: 'Renamed' })]),
+      })
     );
   });
 });
@@ -129,7 +135,7 @@ describe('Neo working sessions', () => {
   test('the snapshot list holds main when it is working, never workers', async () => {
     await state(main, { status: 'processing', messageId: 'm1', phase: 'thinking' });
     await state(worker, { status: 'processing', messageId: 'w1', phase: 'thinking' });
-    expect(readNeoWorking(db.getDatabase(), service.repo.readConversationId())).toEqual([
+    expect(readNeoWorking(db.getDatabase(), service.repo.readConversationId()).working).toEqual([
       {
         sessionId: main,
         projectId: null,
@@ -147,7 +153,7 @@ describe('Neo working sessions', () => {
       .prepare('UPDATE sessions SET title = ? WHERE id = ?')
       .run('Renamed main', main);
     await state(main, { status: 'processing', messageId: 'm1', phase: 'thinking' });
-    expect(readNeoWorking(db.getDatabase(), service.repo.readConversationId())[0]).toEqual({
+    expect(readNeoWorking(db.getDatabase(), service.repo.readConversationId()).working[0]).toEqual({
       sessionId: main,
       projectId: null,
       title: 'Neo',
@@ -162,6 +168,19 @@ describe('Neo working sessions', () => {
     });
     expect(sent()).toHaveLength(2);
     expect(sent()[1].working[0].worker.label).toBe('HyperNeo · Renamed main');
+  });
+
+  test('neo.working is sent when only the provider notice appears or clears', async () => {
+    const notice = 'No model service is logged in yet.';
+    await state(main, { status: 'idle' });
+    await state(main, { status: 'idle', providerNotice: notice });
+    await state(main, { status: 'idle', providerNotice: notice });
+    await state(main, { status: 'idle' });
+    expect(sent()).toEqual([
+      { working: [] },
+      { working: [], providerNotice: notice },
+      { working: [] },
+    ]);
   });
 
   test('neo.working is sent only when the set changes', async () => {
@@ -197,7 +216,7 @@ describe('Neo working sessions', () => {
       },
       { working: [] },
     ]);
-    expect(readNeoWorking(db.getDatabase(), service.repo.readConversationId())).toEqual([]);
+    expect(readNeoWorking(db.getDatabase(), service.repo.readConversationId()).working).toEqual([]);
   });
 
   const provider = (sessionId: string) =>
@@ -219,7 +238,7 @@ describe('Neo working sessions', () => {
   test('a held Neo session carries its role and model hold', async () => {
     provider(main);
     await state(main, held('login'));
-    expect(readNeoWorking(db.getDatabase(), service.repo.readConversationId())).toEqual([
+    expect(readNeoWorking(db.getDatabase(), service.repo.readConversationId()).working).toEqual([
       {
         sessionId: main,
         projectId: null,
@@ -240,10 +259,10 @@ describe('Neo working sessions', () => {
     provider(front);
 
     await state(front, { status: 'processing', messageId: 'f1', phase: 'thinking' });
-    expect(readNeoWorking(db.getDatabase(), service.repo.readConversationId())).toEqual([]);
+    expect(readNeoWorking(db.getDatabase(), service.repo.readConversationId()).working).toEqual([]);
 
     await state(front, held('limit'));
-    expect(readNeoWorking(db.getDatabase(), service.repo.readConversationId())).toEqual([
+    expect(readNeoWorking(db.getDatabase(), service.repo.readConversationId()).working).toEqual([
       expect.objectContaining({
         sessionId: front,
         status: 'rate_limit_cooldown',
