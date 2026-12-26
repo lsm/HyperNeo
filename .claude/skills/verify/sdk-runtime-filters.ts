@@ -6,7 +6,7 @@ import { DatabaseCore } from '../../../packages/daemon/src/storage/database-core
 import { SDKMessageRepository } from '../../../packages/daemon/src/storage/repositories/sdk-message-repository.ts';
 import { SDK_MESSAGE_COLUMN_TYPES, deriveSdkMessageColumns } from '../../../packages/daemon/src/storage/sdk-message-columns.ts';
 import { readSpaceStartReceipt } from '../../../packages/space/src/drivers/space-adapter.ts';
-import { readSessionInputEvidence } from '../../../packages/daemon/src/lib/drivers/session-input-evidence.ts';
+import { readHyperneoTodoEvidence } from '../../../packages/daemon/src/lib/drivers/hyperneo-todo-evidence.ts';
 import { readHyperneoInputs, readHyperneoLastResult, readHyperneoExchange } from '../../../packages/daemon/src/storage/repositories/hyperneo-work-detail-read.ts';
 
 const [, , mode, run, name = mode] = process.argv;
@@ -74,7 +74,7 @@ try {
     const repo = new SDKMessageRepository(observed);
     const calls = {
       startReceipt: () => readSpaceStartReceipt(observed, 'synthetic-task'),
-      evidence: () => readSessionInputEvidence(observed, sid, { executionId: sid, inputId: 'last-human' }),
+      evidence: () => readHyperneoTodoEvidence(observed, sid, { executionId: sid, inputId: 'last-human' }),
       inputs: () => readHyperneoInputs(observed, sid),
       inputsSince: () => readHyperneoInputs(observed, sid, 59_999_000),
       lastResult: () => readHyperneoLastResult(observed, sid),
@@ -91,7 +91,7 @@ try {
     const methods: Record<string, number> = {};
     for (const [key, call] of Object.entries(calls)) {
       const startedAt = performance.now();
-      receipts[key] = call();
+      receipts[key] = await call();
       methods[key] = performance.now() - startedAt;
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
