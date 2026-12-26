@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import { clearConnectorRegistry } from '../../../../../src/lib/github/connectors/connector.ts';
+import { clearConnectorRegistry } from '../../../../../../space/src/github/connectors/connector.ts';
 import {
   createCodexApprovalValidator,
   createPrMergedValidator,

@@ -1,10 +1,7 @@
 import type { WorkflowHookResult } from '@hyperneo/shared';
 import type { HookExecutorContext } from '../../hooks/hook-executor.ts';
 import { spawnProcess, type SpawnFn } from '../../../../daemon/src/lib/runtime-spawn/index.ts';
-import {
-  getConnector,
-  registerConnector,
-} from '../../../../daemon/src/lib/github/connectors/connector.ts';
+import { getConnector, registerConnector } from './connector.ts';
 import {
   createExternalStateValidator,
   type ExternalStateValidatorConfig,

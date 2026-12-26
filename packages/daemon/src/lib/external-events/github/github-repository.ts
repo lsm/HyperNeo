@@ -147,7 +147,7 @@ export class GitHubEventExtensionRepository {
     );
   }
 
-  isSpaceEnabled(spaceId: string): boolean {
+  isScopeEnabled(spaceId: string): boolean {
     return readGitHubSpaceEnabled(this.db, spaceId);
   }
 

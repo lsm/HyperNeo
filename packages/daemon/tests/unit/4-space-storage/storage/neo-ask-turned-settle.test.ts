@@ -501,7 +501,7 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
     expect(await sweep()).toEqual([]);
     const later = Date.now() + 8 * 24 * 3_600_000;
     const now = spyOn(Date, 'now').mockReturnValue(later);
-    const cleaned = await createCleanupHandler(new JobQueueRepository(db))({} as Job);
+    const cleaned = await createCleanupHandler(new JobQueueRepository(db), {})({} as Job);
     now.mockRestore();
     expect(cleaned.deletedJobs).toBe(1);
     store.settleMatter(store.getMatter('child')!, 'done', 'Child done', 3);

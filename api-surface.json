@@ -23589,6 +23589,10 @@
                     "folder": {
                       "type": "string"
                     },
+                    "location": {
+                      "description": "Where the place is inside its adapter, when it has no folder.",
+                      "type": "string"
+                    },
                     "machine": {
                       "type": "string"
                     },
@@ -23602,9 +23606,6 @@
                       "type": "array"
                     },
                     "repoName": {
-                      "type": "string"
-                    },
-                    "spaceId": {
                       "type": "string"
                     },
                     "toolProject": {
@@ -34600,6 +34601,10 @@
                             "folder": {
                               "type": "string"
                             },
+                            "location": {
+                              "description": "Where the place is inside its adapter, when it has no folder.",
+                              "type": "string"
+                            },
                             "machine": {
                               "type": "string"
                             },
@@ -34613,9 +34618,6 @@
                               "type": "array"
                             },
                             "repoName": {
-                              "type": "string"
-                            },
-                            "spaceId": {
                               "type": "string"
                             },
                             "toolProject": {
@@ -66140,6 +66142,10 @@
                       "folder": {
                         "type": "string"
                       },
+                      "location": {
+                        "description": "Where the place is inside its adapter, when it has no folder.",
+                        "type": "string"
+                      },
                       "machine": {
                         "type": "string"
                       },
@@ -66153,9 +66159,6 @@
                         "type": "array"
                       },
                       "repoName": {
-                        "type": "string"
-                      },
-                      "spaceId": {
                         "type": "string"
                       },
                       "toolProject": {
@@ -68503,6 +68506,10 @@
                       "folder": {
                         "type": "string"
                       },
+                      "location": {
+                        "description": "Where the place is inside its adapter, when it has no folder.",
+                        "type": "string"
+                      },
                       "machine": {
                         "type": "string"
                       },
@@ -68516,9 +68523,6 @@
                         "type": "array"
                       },
                       "repoName": {
-                        "type": "string"
-                      },
-                      "spaceId": {
                         "type": "string"
                       },
                       "toolProject": {
@@ -77296,13 +77300,7 @@
                     ]
                   },
                   "ownership": {
-                    "enum": [
-                      "ordinary",
-                      "project",
-                      "space-task",
-                      "space-agent",
-                      "neo"
-                    ],
+                    "description": "ordinary, project, neo, or a type a loaded extension names for its own sessions.",
                     "type": "string"
                   },
                   "provider": {
@@ -77503,13 +77501,7 @@
                         ]
                       },
                       "ownership": {
-                        "enum": [
-                          "ordinary",
-                          "project",
-                          "space-task",
-                          "space-agent",
-                          "neo"
-                        ],
+                        "description": "ordinary, project, neo, or a type a loaded extension names for its own sessions.",
                         "type": "string"
                       },
                       "provider": {
@@ -85113,6 +85105,11 @@
             "default": false,
             "type": "boolean"
           },
+          "location": {
+            "description": "The location of a place that has no folder, as work.find returned it.",
+            "minLength": 1,
+            "type": "string"
+          },
           "session": {
             "maxLength": 200,
             "minLength": 1,
@@ -85122,10 +85119,6 @@
             "maximum": 9007199254740991,
             "minimum": 0,
             "type": "integer"
-          },
-          "spaceId": {
-            "minLength": 1,
-            "type": "string"
           },
           "text": {
             "maxLength": 200,
@@ -85182,6 +85175,10 @@
                     "folder": {
                       "type": "string"
                     },
+                    "location": {
+                      "description": "Where the place is inside its adapter, when it has no folder.",
+                      "type": "string"
+                    },
                     "machine": {
                       "type": "string"
                     },
@@ -85195,9 +85192,6 @@
                       "type": "array"
                     },
                     "repoName": {
-                      "type": "string"
-                    },
-                    "spaceId": {
                       "type": "string"
                     },
                     "toolProject": {
@@ -85347,6 +85341,10 @@
                           "folder": {
                             "type": "string"
                           },
+                          "location": {
+                            "description": "Where the place is inside its adapter, when it has no folder.",
+                            "type": "string"
+                          },
                           "machine": {
                             "type": "string"
                           },
@@ -85360,9 +85358,6 @@
                             "type": "array"
                           },
                           "repoName": {
-                            "type": "string"
-                          },
-                          "spaceId": {
                             "type": "string"
                           },
                           "toolProject": {
@@ -85566,6 +85561,10 @@
                       "folder": {
                         "type": "string"
                       },
+                      "location": {
+                        "description": "Where the place is inside its adapter, when it has no folder.",
+                        "type": "string"
+                      },
                       "machine": {
                         "type": "string"
                       },
@@ -85579,9 +85578,6 @@
                         "type": "array"
                       },
                       "repoName": {
-                        "type": "string"
-                      },
-                      "spaceId": {
                         "type": "string"
                       },
                       "toolProject": {
@@ -88216,6 +88212,10 @@
               "folder": {
                 "type": "string"
               },
+              "location": {
+                "description": "Where the place is inside its adapter, when it has no folder.",
+                "type": "string"
+              },
               "machine": {
                 "type": "string"
               },
@@ -88229,9 +88229,6 @@
                 "type": "array"
               },
               "repoName": {
-                "type": "string"
-              },
-              "spaceId": {
                 "type": "string"
               },
               "toolProject": {
@@ -88565,6 +88562,10 @@
                       "folder": {
                         "type": "string"
                       },
+                      "location": {
+                        "description": "Where the place is inside its adapter, when it has no folder.",
+                        "type": "string"
+                      },
                       "machine": {
                         "type": "string"
                       },
@@ -88578,9 +88579,6 @@
                         "type": "array"
                       },
                       "repoName": {
-                        "type": "string"
-                      },
-                      "spaceId": {
                         "type": "string"
                       },
                       "toolProject": {
@@ -89301,6 +89299,10 @@
                       "folder": {
                         "type": "string"
                       },
+                      "location": {
+                        "description": "Where the place is inside its adapter, when it has no folder.",
+                        "type": "string"
+                      },
                       "machine": {
                         "type": "string"
                       },
@@ -89314,9 +89316,6 @@
                         "type": "array"
                       },
                       "repoName": {
-                        "type": "string"
-                      },
-                      "spaceId": {
                         "type": "string"
                       },
                       "toolProject": {

@@ -142,7 +142,7 @@ try {
   evidence.subscribe = await invoke('event.external.subscribe', { prUrl: PR });
   assert.equal(evidence.subscribe.ok, true);
 
-  const settings = () => ({ enabled: watcher.repo.isSpaceEnabled('sessions') });
+  const settings = () => ({ enabled: watcher.repo.isScopeEnabled('sessions') });
   const poll = async () => {
     const log = join(run, 'evidence/requests.jsonl');
     writeFileSync(log, '');

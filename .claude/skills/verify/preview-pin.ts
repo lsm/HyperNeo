@@ -1,3 +1,4 @@
+import './register-space-schema.ts';
 import { authorizeArtifactCaller, resolveArtifactSource } from '../../../packages/daemon/src/lib/artifacts/file-policy.ts';
 import { ArtifactRefSchema, ArtifactReadResultSchema } from '../../../packages/daemon/src/lib/artifacts/file-contracts.ts';
 import assert from 'node:assert/strict';

@@ -8,7 +8,7 @@ import {
   isAgentSessionCaller,
   type OperationCaller,
 } from '../operations/registry.ts';
-import type { SpaceSessionMessage } from '../session/session-reads.ts';
+import type { SessionMessageSummary } from '../session/session-reads.ts';
 
 const InputSchema = z
   .object({
@@ -59,7 +59,7 @@ type Rejection = z.infer<typeof RejectionSchema>;
 type Gate<T> = { value: T } | { reason: Rejection };
 export interface SessionInspectionDependencies {
   readSession(sessionId: string): SessionInspectionRecord | null;
-  readMessages(sessionId: string, limit: number, before?: string): readonly SpaceSessionMessage[];
+  readMessages(sessionId: string, limit: number, before?: string): readonly SessionMessageSummary[];
   now?: () => number;
 }
 
@@ -83,7 +83,7 @@ export function requireInspectionTarget(
 export function presentSessionInspection(
   input: Input,
   row: SessionInspectionRecord,
-  history: readonly SpaceSessionMessage[],
+  history: readonly SessionMessageSummary[],
   capturedAt: number
 ): Extract<Result, { accepted: true }> {
   const messages = history.slice(0, input.limit).map((message) => ({
@@ -145,7 +145,7 @@ export function createSessionInspectionOperation(deps: SessionInspectionDependen
       'Inspect any existing session by its exact daemon.snapshot session ID: ordinary chats, Space/task/workflow/execution sessions and Neo holders alike. The local human or any daemon-local session. Returns bounded newest-first excerpts with optional earlier-history cursor, never configs, prompts or raw transcripts. A filled page/cursor does not prove more history exists. Recorded processing status is not live progress or proof of completion. Archived history requires includeArchived. Starts no work and writes nothing.',
     policy: {
       safetyClass: 'read',
-      roles: ['neo', 'workflow_worker', 'direct_task_worker', 'long_term_agent'],
+      roles: ['neo', 'agent'],
     },
     inputSchema: InputSchema,
     resultSchema: ResultSchema,

@@ -6,8 +6,12 @@ import { spawnSync } from 'node:child_process';
 import { LogLevel } from '@hyperneo/shared';
 import { getConfig } from '../../../../src/config';
 import { getDeliveryConfig, readConfigFamily } from '../../../../src/lib/config-file';
-import { isSpaceEnabled } from '../../../../src/lib/space-module-loader';
-import { isConnectorsLayerEnabled } from '../../../../src/lib/github/connectors/connector';
+import { isSpaceEnabled, loadExtensionSchemas } from '../../../../src/lib/space-module-loader';
+import { registerWorkAdapter, workAdapterTraits } from '../../../../src/storage/schema/extensions';
+import {
+  isConnectorsLayerEnabled,
+  readSpaceEventSettings,
+} from '../../../../../space/src/settings';
 import { computeCopilotBufferTokens } from '../../../../src/lib/providers/anthropic-copilot/context-usage';
 import { KimiProvider } from '../../../../src/lib/providers/kimi-provider';
 
@@ -285,7 +289,7 @@ describe('getConfig', () => {
     getConfig();
     writeFileSync(join(dataDir, 'config.json'), '{}');
     expect(
-      readConfigFamily('spaceEvents', {
+      readSpaceEventSettings({
         HYPERNEO_EXTERNAL_EVENT_DIGEST_SAFETY_MS: '1e3',
         HYPERNEO_EXTERNAL_EVENT_RENDER_DRAIN_MS: '0',
       })
@@ -637,6 +641,21 @@ describe('getDeliveryConfig', () => {
         getDeliveryConfig({ HYPERNEO_MESSAGE_DELIVERY_MAX_CONCURRENT: raw }).deliveryPolicy
           .messageDeliveryMaxConcurrent
       ).toBe(64);
+    }
+  });
+});
+
+describe('loadExtensionSchemas', () => {
+  test('knows the Space adapter traits with Space off, for work on another daemon', async () => {
+    const previous = process.env.HYPERNEO_SPACE;
+    process.env.HYPERNEO_SPACE = '';
+    registerWorkAdapter('space', {});
+    try {
+      expect(await loadExtensionSchemas()).toEqual([]);
+      expect(workAdapterTraits('space')).toMatchObject({ directInput: true, reportTool: true });
+    } finally {
+      if (previous === undefined) delete process.env.HYPERNEO_SPACE;
+      else process.env.HYPERNEO_SPACE = previous;
     }
   });
 });

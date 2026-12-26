@@ -1,3 +1,4 @@
+import { callerRoleAccess } from '../../storage/schema/extensions.ts';
 import type { ScheduledTodoClaim } from '../scheduler/scheduled-task.ts';
 import type { OperationName } from '@hyperneo/shared/types/operation-names';
 import type { z } from 'zod';
@@ -6,8 +7,21 @@ import type { DesktopTurn } from '../desktop/host-dispatch.ts';
 import type { UpgradeIdentity } from '../pairing/upgrade-auth.ts';
 import type { WaitProbeOccurrence } from '../neo/wait-probe.ts';
 
-export type OperationCallerRole =
-  'neo' | 'workflow_worker' | 'direct_task_worker' | 'long_term_agent' | 'universal_read';
+export interface ExtensionCallerRoles {}
+
+export type OperationCallerRole = 'neo' | 'universal_read' | keyof ExtensionCallerRoles;
+
+export type CallerAccess = 'agent' | 'artifacts' | 'handoff' | 'settings.read' | 'settings.write';
+
+export function admitsCallerRole(
+  roles: readonly (OperationCallerRole | CallerAccess)[],
+  role: OperationCallerRole | undefined
+): boolean {
+  return (
+    role !== undefined &&
+    (roles.includes(role) || callerRoleAccess(role).some((access) => roles.includes(access)))
+  );
+}
 
 export interface OperationCaller {
   readonly releaseSince?: number;
@@ -50,7 +64,7 @@ export type OperationSafetyClass = 'read' | 'mutate' | 'destructive' | 'human_on
 export interface OperationPolicy {
   readonly safetyClass: OperationSafetyClass;
   readonly caller?: 'local_user';
-  readonly roles?: readonly OperationCallerRole[];
+  readonly roles?: readonly (OperationCallerRole | CallerAccess)[];
 }
 
 export interface OperationEntry<Input, Output> {

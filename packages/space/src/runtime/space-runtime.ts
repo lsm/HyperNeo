@@ -1,4 +1,4 @@
-import { readConfigFamily } from '../../../daemon/src/lib/config-file.ts';
+import { readSpaceEventSettings } from '../settings.ts';
 import { sdkMessageBodyAt } from '../../../daemon/src/storage/repositories/sdk-message-body-read.ts';
 import { isRecord } from '../../../daemon/src/lib/record.ts';
 import {
@@ -68,7 +68,7 @@ import {
   spaceTaskWrites,
   type WriteSpaceTask,
 } from '../storage/space-task-repository.ts';
-import { spaceTaskLaneFor } from '../../../daemon/src/storage/db-gateway/db-gateway.ts';
+import { spaceTaskLaneFor } from '../storage/space-task-lane.ts';
 import { SpaceWorkflowEventSubscriptionRepository } from '../storage/space-workflow-event-subscription-repository.ts';
 import type { SpaceWorkflowRunRepository } from '../storage/space-workflow-run-repository.ts';
 import { TERMINAL_RUN_RECONCILE_SETTLED_TASK_STATUSES } from '../storage/space-workflow-run-repository.ts';
@@ -1884,7 +1884,7 @@ export class SpaceRuntime {
   private scheduleInterruptProbeForSession(sessionId: string, taskId?: string): void {
     if (this.isStopped || !sessionId) return;
     if (this.digestPullTriggers.has(sessionId)) return;
-    const idleMs = readConfigFamily('spaceEvents').externalEventDigestIdleDebounceMs;
+    const idleMs = readSpaceEventSettings().externalEventDigestIdleDebounceMs;
     this.digestPullTriggers.set(sessionId, {
       count: 0,
       taskId,
@@ -1918,7 +1918,7 @@ export class SpaceRuntime {
       clearTimeout(state.idleTimer);
       state.idleTimer = null;
     }
-    const events = readConfigFamily('spaceEvents');
+    const events = readSpaceEventSettings();
     const cap = events.externalEventDigestCountCap;
     if (state.count >= cap && !state.countTimer) {
       state.countTimer = setTimeout(
@@ -1955,7 +1955,7 @@ export class SpaceRuntime {
       return;
     }
     if (this.hasUnconsumedDigestForSession(sessionId)) {
-      const idleMs = readConfigFamily('spaceEvents').externalEventDigestIdleDebounceMs;
+      const idleMs = readSpaceEventSettings().externalEventDigestIdleDebounceMs;
       state.idleTimer = setTimeout(() => this.maybeFlushDigestOnIdle(sessionId), idleMs);
       return;
     }
@@ -4006,7 +4006,7 @@ export class SpaceRuntime {
     const stalePullTriggers = Array.from(this.digestPullTriggers.entries());
     const staleRateLimits = Array.from(this.externalEventRateLimits.entries());
     const pendingRenders = Array.from(this.renderPendingDigestQueues.values());
-    const renderDrainMs = readConfigFamily('spaceEvents').externalEventRenderDrainMs;
+    const renderDrainMs = readSpaceEventSettings().externalEventRenderDrainMs;
     await new Promise<void>((resolve) => {
       const deadline = setTimeout(() => {
         log.warn(

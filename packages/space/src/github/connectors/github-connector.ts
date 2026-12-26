@@ -4,11 +4,8 @@ import {
 } from '../../../../daemon/src/lib/github/gh-lookup-helpers.ts';
 import { parsePrUrl } from '../../../../daemon/src/lib/github/parse-pr-url.ts';
 import { spawnProcess, type SpawnFn } from '../../../../daemon/src/lib/runtime-spawn/index.ts';
-import type {
-  Connector,
-  ConnectorOp,
-  ConnectorOutcome,
-} from '../../../../daemon/src/lib/github/connectors/connector.ts';
+import type { ConnectorOutcome } from '../../../../daemon/src/lib/github/connectors/connector.ts';
+import type { Connector, ConnectorOp } from './connector.ts';
 import { fetchUnresolvedReviewThreads } from './review-threads.ts';
 
 const GITHUB_CONNECTOR_ID = 'github';

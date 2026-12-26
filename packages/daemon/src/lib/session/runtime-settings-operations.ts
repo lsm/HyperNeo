@@ -364,7 +364,7 @@ export function createSessionRuntimeSettingsOperations(deps: RuntimeSettingsDepe
     ...reads,
     defineOperation({
       name: 'session.runtimeSettings.update',
-      policy: { safetyClass: 'mutate', roles: ['long_term_agent', 'neo'] },
+      policy: { safetyClass: 'mutate', roles: ['settings.write', 'neo'] },
       description:
         'Change model, provider or thinking level only while the target is idle; a thinking-only change also reaches an idle session whose query is still running. Active, starting, queued and waiting work is refused without interruption. An original-snapshot atomic write protects concurrent changes. The next turn uses the accepted settings; cold sessions start under them next time.',
       inputSchema: InputSchema,

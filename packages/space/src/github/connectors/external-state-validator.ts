@@ -1,6 +1,6 @@
 import type { WorkflowHookResult } from '@hyperneo/shared';
 import type { HookExecutorContext } from '../../hooks/hook-executor.ts';
-import { getConnector } from '../../../../daemon/src/lib/github/connectors/connector.ts';
+import { getConnector } from './connector.ts';
 import type { Predicate } from './predicate.ts';
 import { evaluatePredicate } from './predicate.ts';
 

@@ -17,13 +17,19 @@ if (process.argv[2] === '--hyperneo-relay-handshake-check') {
   if (process.argv[2] === 'desktop-mcp') process.exitCode = code;
   else process.exit(code);
 } else {
-  const [{ getConfig }, { parseArgs, getHelpText }, { startProdServer }, { version }] =
-    await Promise.all([
-      import('@hyperneo/daemon/config'),
-      import('./src/cli-utils.ts'),
-      import('./src/prod-server-embedded.ts'),
-      import('./package.json'),
-    ]);
+  const [
+    { getConfig },
+    { loadExtensionSettings },
+    { parseArgs, getHelpText },
+    { startProdServer },
+    { version },
+  ] = await Promise.all([
+    import('@hyperneo/daemon/config'),
+    import('@hyperneo/daemon/lib/space-module-loader'),
+    import('./src/cli-utils.ts'),
+    import('./src/prod-server-embedded.ts'),
+    import('./package.json'),
+  ]);
 
   const { installProcessFatalLogging } = await import('@hyperneo/daemon/lib/process-fatal-logger');
   installProcessFatalLogging();
@@ -50,6 +56,7 @@ if (process.argv[2] === '--hyperneo-relay-handshake-check') {
   const environment = process.env;
   if (environment.NODE_ENV !== 'test') environment.NODE_ENV = 'production';
 
+  await loadExtensionSettings();
   const config = getConfig(cliOptions);
 
   console.log(`\n🚀 HyperNeo Production Server`);

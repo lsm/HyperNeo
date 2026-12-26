@@ -9,7 +9,7 @@ import { registerBuiltInValidator } from '../../../../../../space/src/hooks/buil
 import { createPrReadyValidator } from '../../../../../../space/src/workflows/built-in-validators/pr-ready-validator.ts';
 import { createExternalStateValidator } from '../../../../../../space/src/github/connectors/external-state-validator.ts';
 import { createGithubConnector } from '../../../../../../space/src/github/connectors/github-connector.ts';
-import { registerConnector } from '../../../../../src/lib/github/connectors/connector.ts';
+import { registerConnector } from '../../../../../../space/src/github/connectors/connector.ts';
 import { createCodingConnectorPrReader } from '../../../../../src/lib/neo/packs/coding/connector-pr-reader.ts';
 import { createCodingReviewThreadReader } from '../../../../../src/lib/neo/packs/coding/connector-review-thread-reader.ts';
 import { createCodingPackTables } from '../../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';

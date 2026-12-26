@@ -28,11 +28,14 @@ import type { SessionManager } from '../../../daemon/src/lib/session/session-man
 import type { Database } from '../../../daemon/src/storage/database.ts';
 import type { SpaceRuntimeService } from '../runtime/space-runtime-service.ts';
 import type { TaskAgentManager } from '../runtime/task-agent-manager.ts';
+import { SPACE_ADAPTER_ID } from './space-adapter-traits.ts';
 import { matchChatsBy } from '../../../daemon/src/lib/drivers/match-chats.ts';
 
 const OPEN_TASK = `status IN ('draft', 'open', 'in_progress', 'review', 'approved', 'blocked', 'rate_limited', 'usage_limited')`;
 const TASKS_PER_SPACE = 20;
 const AGENT_REF = 'agent:';
+const LOCATION = 'space:';
+const spaceLocation = (spaceId: string) => `${LOCATION}${spaceId}`;
 
 export interface SpacePlaceRow {
   id: string;
@@ -204,9 +207,9 @@ export function readSpaceAgents(
 
 function toAgentWork(agent: SpaceAgentRow, spaceName: string, machine: string): WorkSummary {
   return {
-    ref: { adapter: 'space', id: `${AGENT_REF}${agent.id}` },
+    ref: { adapter: SPACE_ADAPTER_ID, id: `${AGENT_REF}${agent.id}` },
     title: `@${agent.handle} ${agent.displayName}`,
-    place: { machine, spaceId: agent.spaceId, name: spaceName },
+    place: { machine, location: spaceLocation(agent.spaceId), name: spaceName },
     status: spaceAgentWorkStatus(agent),
     lastActivityAt: agent.updatedAt,
     link: `/space/${agent.spaceId}/agent/${agent.handle}`,
@@ -219,9 +222,9 @@ function toWork(
   machine: string
 ): WorkSummary {
   return {
-    ref: { adapter: 'space', id: task.id },
+    ref: { adapter: SPACE_ADAPTER_ID, id: task.id },
     title: `#${task.taskNumber} ${task.title}`,
-    place: { machine, spaceId: space.id, name: space.name },
+    place: { machine, location: spaceLocation(space.id), name: space.name },
     status: spaceTaskWorkStatus(task.status),
     lastActivityAt: task.updatedAt,
     link: `/space/${space.id}/task/${task.id}`,
@@ -239,7 +242,7 @@ export function buildSpaceGroups(
   const text = query.text?.toLowerCase();
   return spaces
     .filter((space) => query.includeClosed || space.open === 1)
-    .filter((space) => !query.spaceId || space.id === query.spaceId)
+    .filter((space) => !query.location || spaceLocation(space.id) === query.location)
     .filter((space) => !query.folder || space.folder === query.folder)
     .flatMap((space) => {
       const placeMatches = !text || space.name.toLowerCase().includes(text);
@@ -273,11 +276,11 @@ export function buildSpaceGroups(
       if (!placeMatches && work.length === 0) return [];
       return [
         {
-          place: { machine: deps.machine, spaceId: space.id, name: space.name },
+          place: { machine: deps.machine, location: spaceLocation(space.id), name: space.name },
           lastActivityAt: space.lastActiveAt,
           openCount: space.openCount,
           archivedCount: space.archivedCount,
-          adapters: ['space'],
+          adapters: [SPACE_ADAPTER_ID],
           work,
         },
       ];
@@ -407,10 +410,10 @@ function admitSpaceStartConfiguration(request: StartRequest): Gate<StartRequest>
 
 export function requireTaskSpace(request: StartRequest, deps: SpaceAdapterDeps): Gate<string> {
   const { place } = request;
-  if (!place.spaceId)
+  if (!place.location?.startsWith(LOCATION))
     return { reason: reject('invalid_place', 'Name a Space to start a task in.') };
   return place.machine === deps.machine
-    ? { value: place.spaceId }
+    ? { value: place.location.slice(LOCATION.length) }
     : { reason: reject('invalid_place', `${place.name} is on ${place.machine}, not here.`) };
 }
 
@@ -617,7 +620,7 @@ const runSpaceRename = (superpipe({})('space-rename-work') as PipelineAPI)
 
 export function createSpaceAdapter(deps: SpaceAdapterDeps): WorkAdapter {
   return {
-    id: 'space',
+    id: SPACE_ADAPTER_ID,
     capabilities: [
       'find',
       'start',

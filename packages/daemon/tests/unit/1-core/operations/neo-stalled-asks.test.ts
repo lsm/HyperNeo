@@ -431,7 +431,7 @@ test('an idle ask is not delivered a third time once its queue rows are cleaned 
   await refreshAndDeliver();
   expect(delivered()).toBe(2);
   clock += 8 * 24 * hour;
-  const cleaned = await createCleanupHandler(db.getJobQueueRepo())({} as Job);
+  const cleaned = await createCleanupHandler(db.getJobQueueRepo(), {})({} as Job);
   expect(cleaned.deletedJobs).toBeGreaterThanOrEqual(2);
   expect(digests()).toEqual([]);
   await refreshAndDeliver();

@@ -31,7 +31,11 @@ export const FindWorkInputSchema = z.object({
   id: z.string().trim().min(1).max(200).optional(),
   session: z.string().trim().min(1).max(200).optional(),
   folder: z.string().min(1).optional(),
-  spaceId: z.string().min(1).optional(),
+  location: z
+    .string()
+    .min(1)
+    .optional()
+    .describe('The location of a place that has no folder, as work.find returned it.'),
   adapters: z.array(z.string().min(1)).optional(),
   includeClosed: z.boolean().default(false),
   limit: z.number().int().min(1).max(50).default(20),
@@ -127,7 +131,7 @@ export function toFindQuery(input: FindInput): FindQuery {
         all: true,
         id: input.id,
         folder: input.folder,
-        spaceId: input.spaceId,
+        location: input.location,
         includeClosed: true,
         limit: 50,
       }
@@ -135,7 +139,7 @@ export function toFindQuery(input: FindInput): FindQuery {
         ...(input.idPrefix ? { idPrefix: input.idPrefix } : {}),
         text: input.text,
         folder: input.folder,
-        spaceId: input.spaceId,
+        location: input.location,
         includeClosed: input.includeClosed,
         limit: input.session ? 50 : input.limit,
         ...(input.since === undefined ? {} : { all: true }),

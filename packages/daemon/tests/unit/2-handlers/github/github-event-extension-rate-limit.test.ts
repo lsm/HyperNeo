@@ -259,7 +259,7 @@ describe('GitHubEventExtension rate-limit-aware polling', () => {
     }
   });
 
-  test('pollEnabledSpaces skips all repos when rate-limited flag is active', async () => {
+  test('pollEnabledScopes skips all repos when rate-limited flag is active', async () => {
     const db = setupDb();
     const extension = new GitHubEventExtension(db, 'token');
     await extension.start({
@@ -291,9 +291,9 @@ describe('GitHubEventExtension rate-limit-aware polling', () => {
     try {
       const count = await (
         extension as unknown as {
-          pollEnabledSpaces: (f: typeof fetch) => Promise<number>;
+          pollEnabledScopes: (f: typeof fetch) => Promise<number>;
         }
-      ).pollEnabledSpaces(fetchImpl);
+      ).pollEnabledScopes(fetchImpl);
       expect(count).toBe(0);
       expect(fetchCalled).toBe(0);
     } finally {

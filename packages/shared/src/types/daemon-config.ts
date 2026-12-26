@@ -7,7 +7,6 @@ export type DaemonConfigFamily =
   | 'deliveryPolicy'
   | 'sdkAcp'
   | 'providersMisc'
-  | 'spaceEvents'
   | 'startup'
   | 'flags'
   | 'server'
@@ -18,7 +17,7 @@ export type DaemonConfigFamily =
 
 export interface DaemonConfigKeyEntry {
   key: string;
-  family: DaemonConfigFamily;
+  family: string;
   type: DaemonConfigKeyType;
   default: number | boolean | string | undefined;
   min?: number;
@@ -26,6 +25,8 @@ export interface DaemonConfigKeyEntry {
   appliesAt: DaemonConfigAppliesAt;
   description: string;
   legacyEnvName: string;
+  envNumber?: true;
+  legacyStrings?: readonly [readonly string[], boolean, boolean?];
 }
 
 export interface DaemonBehaviorConfig {
@@ -53,12 +54,6 @@ export interface DaemonBehaviorConfig {
     providerMaxRetries?: number;
     providerRetryBaseDelayMs?: number;
     taskNotificationRequeryBaseDelayMs?: number;
-  };
-  spaceEvents?: {
-    externalEventDigestIdleDebounceMs?: number;
-    externalEventDigestCountCap?: number;
-    externalEventDigestSafetyMs?: number;
-    externalEventRenderDrainMs?: number;
   };
   startup?: {
     maxSubscriptionsPerClient?: number;
@@ -114,7 +109,6 @@ export interface DaemonBehaviorConfig {
     copilotBufferExhaustionThreshold?: number;
   };
   flags?: {
-    workflowConnectors?: boolean;
     pairingV2?: boolean;
     space?: boolean;
     useDevProxy?: boolean;
@@ -159,12 +153,6 @@ const FAMILY_ROWS: FamilyRows = {
     providerMaxRetries: [3, 'max retries for failed provider queries'],
     providerRetryBaseDelayMs: [2_000, 'base delay for provider retry backoff'],
     taskNotificationRequeryBaseDelayMs: [500, 'base delay for task-notification requery backoff'],
-  },
-  spaceEvents: {
-    externalEventDigestIdleDebounceMs: [30_000, 'idle debounce before digest pulls'],
-    externalEventDigestCountCap: [50, 'pending event count that forces a digest pull'],
-    externalEventDigestSafetyMs: [300_000, 'safety timer that forces a digest pull'],
-    externalEventRenderDrainMs: [30_000, 'shutdown drain window for pending digest renders'],
   },
   startup: {
     maxSubscriptionsPerClient: [128, 'max MessageHub subscriptions per client'],
@@ -236,7 +224,6 @@ const FAMILY_ROWS: FamilyRows = {
     ],
   },
   flags: {
-    workflowConnectors: [true, 'enable workflow runtime connectors'],
     pairingV2: [false, 'enable pairing v2'],
     space: [false, 'enable the Space extension'],
     useDevProxy: [false, 'route Anthropic through the development proxy'],
@@ -274,7 +261,7 @@ const RANGE_OVERRIDES: Record<string, { min?: number; max?: number }> = {
 
 const CAPPED_AT_MAX = new Set(['logRetainedFiles']);
 
-const PARSE_INT_PREFIX_FAMILIES = new Set<DaemonConfigFamily>(['sdkAcp']);
+const PARSE_INT_PREFIX_FAMILIES = new Set<string>(['sdkAcp']);
 
 const BOOLEAN_LEGACY_STRINGS: Record<string, readonly [readonly string[], boolean, boolean?]> = {
   sqlQueryObservability: [['0', 'false', 'off'], false, true],
@@ -284,7 +271,6 @@ const BOOLEAN_LEGACY_STRINGS: Record<string, readonly [readonly string[], boolea
   lagProfile: [['1'], true],
   nativeLagProfile: [['1'], true],
   disableEventLoopWatchdog: [['1'], true],
-  workflowConnectors: [['0'], false],
   disableWorktrees: [['1'], true],
 };
 
@@ -357,7 +343,7 @@ function parseBooleanValue(raw: unknown, entry: DaemonConfigKeyEntry): boolean |
   if (raw === 1) return true;
   if (raw === 0) return false;
   if (typeof raw === 'string') {
-    const legacy = BOOLEAN_LEGACY_STRINGS[entry.key];
+    const legacy = entry.legacyStrings ?? BOOLEAN_LEGACY_STRINGS[entry.key];
     if (legacy) {
       const value = legacy[2] ? raw.trim().toLowerCase() : raw;
       return legacy[0].includes(value) ? legacy[1] : !legacy[1];
@@ -383,10 +369,11 @@ export function resolveDaemonConfig(
 ): DaemonBehaviorConfig {
   const resolved: DaemonBehaviorConfig = {};
   for (const entry of DAEMON_CONFIG_KEY_CATALOG) {
-    const familyStored = stored?.[entry.family] as Record<string, unknown> | undefined;
+    const family = entry.family as DaemonConfigFamily;
+    const familyStored = stored?.[family] as Record<string, unknown> | undefined;
     const raw = familyStored?.[entry.key];
     const value = parseDaemonConfigValue(raw, entry) ?? entry.default;
-    const familyConfig = (resolved[entry.family] ??= {}) as Record<string, unknown>;
+    const familyConfig = (resolved[family] ??= {}) as Record<string, unknown>;
     familyConfig[entry.key] = value;
   }
   return resolved;
