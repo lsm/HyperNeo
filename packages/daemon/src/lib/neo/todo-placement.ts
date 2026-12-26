@@ -1,4 +1,5 @@
 import type { NeoAsk, NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import { NEO_GOAL_REQUIRED, NEO_GOAL_UNUSED } from './matter-goal.ts';
 import { proposalQuestionId, requireAcceptedAsk, requireNeoTodoAddAsk } from './proposal.ts';
 import { neoSourcePlanAfter } from './source-plan.ts';
 import { neoTodoAfterRefusal } from './todo-dependencies.ts';
@@ -27,11 +28,12 @@ export type NeoTodoPlacementRequest = {
   askId?: string;
   after?: readonly string[];
   desktopApps?: readonly string[];
+  goal?: string | false;
 };
 
 type OpenMatter = Pick<
   NeoAsk,
-  'sessionId' | 'originMessageId' | 'projectId' | 'topic' | 'title' | 'request'
+  'sessionId' | 'originMessageId' | 'projectId' | 'topic' | 'title' | 'request' | 'doneWhen'
 >;
 export type NeoTodoPlacement =
   | { kind: 'join'; matterId: string; after: string[] }
@@ -192,8 +194,18 @@ export function planNeoTodoPlacement(
       projectId: source.projectId,
       topic: source.topic,
       title: request.title,
+      ...(request.goal ? { doneWhen: request.goal } : {}),
       request: `Follows ${prerequisites.map((todo) => `${todo.title} (${todo.id})`).join(', ')}.`,
     },
     after: [],
   };
+}
+
+export function requireNeoPlacementGoal(
+  placement: NeoTodoPlacement,
+  goal: string | false | undefined
+): NeoTodoPlacement {
+  if (placement.kind === 'open' && goal === undefined) return refuse(NEO_GOAL_REQUIRED);
+  if (placement.kind === 'join' && typeof goal === 'string') return refuse(NEO_GOAL_UNUSED);
+  return placement;
 }

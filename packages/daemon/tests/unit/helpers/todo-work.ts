@@ -9,10 +9,10 @@ function withTodoWork(input: unknown) {
 }
 
 export function withTodoOperationWork(name: string, input: unknown): unknown {
-  if (name === 'neo.todo.add') return withTodoWork(input);
+  if (name === 'neo.todo.add') return { goal: false, ...withTodoWork(input) };
   if (name === 'neo.matter.propose') {
     const proposal = input as { todos?: unknown[] };
-    return { ...proposal, todos: proposal.todos?.map(withTodoWork) };
+    return { goal: false, ...proposal, todos: proposal.todos?.map(withTodoWork) };
   }
   return input;
 }

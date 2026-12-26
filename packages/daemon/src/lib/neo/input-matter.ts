@@ -4,6 +4,7 @@ import type { NeoConversationAsk } from '@hyperneo/shared/types/neo-conversation
 import type { NeoPublication } from '@hyperneo/shared/types/neo-publication';
 import type { NeoMatterRepository } from '../../storage/repositories/neo-matter-repository.ts';
 import type { OperationCaller } from '../operations/registry.ts';
+import { NEO_GOAL_REQUIRED, NEO_GOAL_UNUSED } from './matter-goal.ts';
 import { readNeoReply } from './reply-facts.ts';
 import type { HumanMessageRef } from './stale-card-decision.ts';
 
@@ -18,7 +19,8 @@ export type NeoInputReads = {
 export const noNeoInputReads: NeoInputReads = { input: () => null, publication: () => null };
 
 export type NeoInputBinding<T = never> =
-  { value: { matterId: string } | T } | { reason: { ok: false; reason: string } };
+  | { value: { matterId: string; doneWhen?: string } | T }
+  | { reason: { ok: false; reason: string } };
 
 export const neoInputWords = (content: NeoConversationAsk['content']) =>
   typeof content === 'string'
@@ -48,6 +50,8 @@ type Request = {
   sessionId: string;
   statesSourcePlan?: boolean;
   sourcePlan?: string | null;
+  goal?: string | false;
+  unstartedMatterId?: string;
   standaloneQuestion?: boolean;
 };
 type Plan =
@@ -126,10 +130,21 @@ function neoInputSourcePlan(plan: Plan, request: Request): Plan {
     : plan;
 }
 
+const neoInputOpens = (plan: Plan, request: Request) =>
+  'open' in plan || ('use' in plan && plan.use === request.unstartedMatterId);
+
+function neoInputGoal(plan: Plan, request: Request): Plan {
+  if (!request.statesSourcePlan || 'refuse' in plan) return plan;
+  if (neoInputOpens(plan, request))
+    return request.goal === undefined ? { refuse: NEO_GOAL_REQUIRED } : plan;
+  return typeof request.goal === 'string' ? { refuse: NEO_GOAL_UNUSED } : plan;
+}
+
 const neoInputMatter = (superpipe({})('neo.input.matter') as PipelineAPI)
   .input(['facts', 'request', 'claim'])
   .pipe(planNeoInputMatter, ['facts', 'request'], 'plan')
   .pipe(neoInputSourcePlan, ['plan', 'request'], 'plan')
+  .pipe(neoInputGoal, ['plan', 'request'], 'plan')
   .pipe(
     (plan: Plan, claim: (plan: Plan) => Promise<NeoInputBinding<unknown>>) => claim(plan),
     ['plan', 'claim'],
@@ -139,7 +154,7 @@ const neoInputMatter = (superpipe({})('neo.input.matter') as PipelineAPI)
 
 export async function resolveNeoInputMatter<T = never>(
   store: Parameters<typeof readNeoReply>[1] &
-    Pick<NeoMatterRepository, 'findMatter' | 'findInputMatter' | 'claimNeoInputMatter'>,
+    Pick<NeoMatterRepository, 'findMatter' | 'findInputMatter' | 'claimNeoInputMatter' | 'read'>,
   reads: NeoInputReads,
   caller: OperationCaller,
   request: Omit<Request, 'sessionId' | 'standaloneQuestion'> & {
@@ -151,14 +166,16 @@ export async function resolveNeoInputMatter<T = never>(
   if (!request.input)
     return request.matterId && request.statesSourcePlan && request.sourcePlan !== undefined
       ? { reason: { ok: false, reason: SOURCE_PLAN_FIXED } }
-      : request.matterId
-        ? { value: { matterId: request.matterId } }
-        : {
-            reason: {
-              ok: false,
-              reason: NEO_INPUT_REQUIRED,
-            },
-          };
+      : request.matterId && typeof request.goal === 'string'
+        ? { reason: { ok: false, reason: NEO_GOAL_UNUSED } }
+        : request.matterId
+          ? { value: { matterId: request.matterId } }
+          : {
+              reason: {
+                ok: false,
+                reason: NEO_INPUT_REQUIRED,
+              },
+            };
   const human = await reads.input(caller, request.input);
   if (!human)
     return {
@@ -180,11 +197,28 @@ export async function resolveNeoInputMatter<T = never>(
     boundMatterId: await store.findInputMatter(sessionId, messageId),
     target: request.matterId ? store.getMatter(request.matterId) : null,
   };
+  const started =
+    request.statesSourcePlan && facts.originMatter
+      ? await store.read('matterFacts', { matterId: facts.originMatter.id })
+      : null;
+  const unstartedMatterId =
+    started && !started.todos.length && !started.questions.length
+      ? facts.originMatter?.id
+      : undefined;
   const { standaloneQuestion, ...binding } = request;
-  const decision = { ...binding, sessionId, standaloneQuestion: !!standaloneQuestion };
+  const decision = {
+    ...binding,
+    sessionId,
+    unstartedMatterId,
+    standaloneQuestion: !!standaloneQuestion,
+  };
   return neoInputMatter(facts, decision, async (plan: Plan) => {
     if ('refuse' in plan) return { reason: { ok: false, reason: plan.refuse } };
-    if ('use' in plan) return { value: { matterId: plan.use } };
+    const goal =
+      typeof request.goal === 'string' && neoInputOpens(plan, decision)
+        ? { doneWhen: request.goal }
+        : {};
+    if ('use' in plan) return { value: { matterId: plan.use, ...goal } };
     if ('standalone' in plan) return { value: standaloneQuestion!(human) };
     const winner = await store.claimNeoInputMatter({
       sessionId,
@@ -202,6 +236,6 @@ export async function resolveNeoInputMatter<T = never>(
     if (typeof winner !== 'string') return { reason: { ok: false, reason: winner.reason } };
     if ('bind' in plan && winner !== plan.bind)
       return { reason: { ok: false, reason: mismatch(request.input, winner, plan.bind) } };
-    return { value: { matterId: winner } };
+    return { value: { matterId: winner, ...goal } };
   }) as Promise<NeoInputBinding<T>>;
 }

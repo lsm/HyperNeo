@@ -131,7 +131,7 @@ try {
   new NeoRepository(db).reserveBinding({ sessionId, kind: 'neo', projectId: null });
   new NeoAskTodoRepository(db).openMatter({
     id: 'synthetic-ask', projectId: null, sessionId, originMessageId: 'neo-track:synthetic-ask',
-    title: 'Synthetic queued sends', sourcePlan: null, request: 'Queue work on a Codex worker', createdAt: 1,
+    title: 'Synthetic queued sends', sourcePlan: null, goal: false, request: 'Queue work on a Codex worker', createdAt: 1,
   });
   const handler = createOperationMcpHandler(
     () => app.sessionManager.getOperationRegistry(),

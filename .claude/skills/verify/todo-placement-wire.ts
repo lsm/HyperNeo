@@ -62,7 +62,7 @@ try {
   });
   const add = (title: string, patch: object = {}) => neo('neo.todo.add', withTodoOperationWork('neo.todo.add', draft(title, patch)));
   const propose = (title: string, todos: object[]) =>
-    neo('neo.matter.propose', withTodoOperationWork('neo.matter.propose', { title, request: title, sourcePlan: null, todos }));
+    neo('neo.matter.propose', withTodoOperationWork('neo.matter.propose', { title, request: title, sourcePlan: null, goal: false, todos }));
   const card = async (matterId: string) =>
     (await human<{ entry: { matter: NeoAsk; todos: NeoTodo[]; questions: unknown[] } }>('neo.matter.read', { matterId })).entry;
   const matter = (id: string, patch: Partial<NeoAsk> = {}) =>

@@ -496,6 +496,7 @@ export const en = {
   'question.planSignoffCiNone': 'no required checks.',
   'question.desktopTask':
     'One yes covers the whole task, on any site it needs. Paying, sending, deleting and account changes still ask.',
+  'question.proposalGoal': '\n\nGoal, done when: {goal}',
   'question.proposalSourcePlan': '{request}\n\nSource plan: {plan}{apps}',
   'question.proposalNoSourcePlan': '{request}\n\nNo source plan.{apps}',
   'question.proposalSourcePlanApps':

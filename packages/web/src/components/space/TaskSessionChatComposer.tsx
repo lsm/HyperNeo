@@ -187,7 +187,6 @@ export function TaskSessionChatComposer({
         thinkingLevel={thinkingLevel}
         features={{
           worktree: false,
-          rewind: false,
           archive: false,
           sessionInfo: false,
         }}

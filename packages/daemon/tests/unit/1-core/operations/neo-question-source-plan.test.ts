@@ -22,7 +22,7 @@ let db: Awaited<ReturnType<typeof createTestDb>>;
 let service: ReturnType<typeof createNeoService>;
 const invoke = (name: string, input: unknown, caller = neo) =>
   invokeOperation(createOperationRegistry(createNeoOperations(service)), name, input, caller);
-const question = { kind: 'reply', text: 'Which draft?', retireWhen: pendingTodoCheck };
+const question = { kind: 'reply', text: 'Which draft?', retireWhen: pendingTodoCheck, goal: false };
 
 async function received(content: string) {
   const id = crypto.randomUUID();

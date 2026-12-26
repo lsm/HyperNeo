@@ -237,13 +237,6 @@ export default function ChatContainer({
     new Map()
   );
 
-  const [rewindModeChoice, setRewindModeChoice] = useState<'files' | 'conversation' | 'both'>(
-    'both'
-  );
-
-  const [rewindTargetUuid, setRewindTargetUuid] = useState<string | null>(null);
-  const [isRewinding, setIsRewinding] = useState(false);
-
   const [showWorktreeChoice, setShowWorktreeChoice] = useState(false);
   const [pendingWorktreeMode, setPendingWorktreeMode] = useState<'worktree' | 'direct'>('worktree');
 
@@ -257,54 +250,6 @@ export default function ChatContainer({
   const resetConfirmModal = useModal();
   const toolsModal = useModal();
   const errorDialog = useModal();
-  const rewindConfirmModal = useModal();
-
-  const handleRewindClick = useCallback(
-    (uuid: string) => {
-      setRewindTargetUuid(uuid);
-      setRewindModeChoice('both');
-      rewindConfirmModal.open();
-    },
-    [rewindConfirmModal]
-  );
-
-  const handleRewindConfirm = useCallback(async () => {
-    if (!rewindTargetUuid) return;
-    if (store.isRecovering.value) {
-      toast.warning('Please wait — this session is reconnecting.');
-      return;
-    }
-
-    setIsRewinding(true);
-    try {
-      const { result } = await import('../lib/api-helpers.ts').then((m) =>
-        m.executeRewind(sessionId, rewindTargetUuid, rewindModeChoice)
-      );
-
-      if (result.success) {
-        toast.success(
-          `Rewound successfully: ${result.messagesDeleted || 0} messages removed, ${
-            result.filesChanged?.length || 0
-          } files restored`
-        );
-        await store.refresh();
-      } else {
-        toast.error(`Rewind failed: ${result.error || 'Unknown error'}`);
-      }
-    } catch (err) {
-      toast.error(`Rewind failed: ${err instanceof Error ? err.message : 'Unknown error'}`);
-    } finally {
-      setIsRewinding(false);
-      setRewindTargetUuid(null);
-      rewindConfirmModal.close();
-    }
-  }, [rewindTargetUuid, sessionId, rewindModeChoice, rewindConfirmModal]);
-
-  const handleRewindCancel = useCallback(() => {
-    setRewindTargetUuid(null);
-    rewindConfirmModal.close();
-  }, [rewindConfirmModal]);
-
   const [contextUsage, setContextUsage] = useState(store.contextInfo.value);
   const [agentState, setAgentState] = useState(store.agentState.value);
   const [storeError, setStoreError] = useState(store.error.value);
@@ -1174,15 +1119,6 @@ export default function ChatContainer({
             />
           )}
 
-          {isRewinding && (
-            <div class="absolute inset-0 z-50 bg-surface/80 backdrop-blur-sm flex items-center justify-center">
-              <div class="bg-surface-raised border border-warning/30 rounded-xl p-6 flex flex-col items-center gap-4 shadow-2xl">
-                <Spinner size="lg" color="border-warning" />
-                <div class="text-warning-soft text-sm font-medium">Rewinding conversation...</div>
-                <div class="text-fg-muted text-xs">This may take a moment</div>
-              </div>
-            </div>
-          )}
           {messages.length === 0 ? (
             showWorkspaceSelector && session ? (
               <WorkspaceSelector
@@ -1263,8 +1199,6 @@ export default function ChatContainer({
                           toolSelection={'oxap' in msg ? session?.config.toolSelection : undefined}
                           resolvedQuestions={allResolvedQuestions}
                           pendingQuestion={isRecovering ? null : pendingQuestion}
-                          onRewind={isRecovering ? undefined : handleRewindClick}
-                          rewindingMessageUuid={isRewinding ? rewindTargetUuid : null}
                           onQuestionResolved={handleQuestionResolved}
                           replacementStatus={
                             msg.uuid ? maps.replacementStatusMap.get(msg.uuid) : undefined
@@ -1437,63 +1371,6 @@ export default function ChatContainer({
         error={store.getErrorDetails()}
         isDev={import.meta.env.DEV === 'true' || import.meta.env.MODE === 'development'}
       />
-
-      <Modal
-        isOpen={rewindConfirmModal.isOpen}
-        onClose={handleRewindCancel}
-        title="Rewind Conversation"
-        size="sm"
-      >
-        <div class="space-y-4">
-          <p class="text-fg-soft text-sm">
-            This will rewind the conversation to before this message. Choose what to restore:
-          </p>
-          <div class="space-y-2">
-            <label class="flex items-center gap-2 cursor-pointer">
-              <input
-                type="radio"
-                name="perMessageRewindMode"
-                value="both"
-                checked={rewindModeChoice === 'both'}
-                onChange={() => setRewindModeChoice('both')}
-                class="text-warning focus:ring-amber-500"
-              />
-              <span class="text-sm text-fg-soft">Files & Conversation</span>
-            </label>
-            <label class="flex items-center gap-2 cursor-pointer">
-              <input
-                type="radio"
-                name="perMessageRewindMode"
-                value="files"
-                checked={rewindModeChoice === 'files'}
-                onChange={() => setRewindModeChoice('files')}
-                class="text-warning focus:ring-amber-500"
-              />
-              <span class="text-sm text-fg-soft">Files only</span>
-            </label>
-            <label class="flex items-center gap-2 cursor-pointer">
-              <input
-                type="radio"
-                name="perMessageRewindMode"
-                value="conversation"
-                checked={rewindModeChoice === 'conversation'}
-                onChange={() => setRewindModeChoice('conversation')}
-                class="text-warning focus:ring-amber-500"
-              />
-              <span class="text-sm text-fg-soft">Conversation only</span>
-            </label>
-          </div>
-          <p class="text-warning text-xs">This action cannot be undone.</p>
-          <div class="flex gap-3 justify-end">
-            <Button variant="secondary" onClick={handleRewindCancel} disabled={isRewinding}>
-              Cancel
-            </Button>
-            <Button variant="danger" onClick={handleRewindConfirm} loading={isRewinding}>
-              {isRewinding ? 'Rewinding...' : 'Rewind'}
-            </Button>
-          </div>
-        </div>
-      </Modal>
     </div>
   );
 }

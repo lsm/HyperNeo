@@ -1310,7 +1310,6 @@ describe('QueryRunner', () => {
       const fake = {
         close: () => {},
         interrupt: async () => undefined,
-        rewindFiles: async () => ({}),
         [Symbol.asyncIterator]: async function* () {
           yield message;
         },
@@ -3390,13 +3389,9 @@ describe('QueryRunner', () => {
       expect(userMessage).not.toContain('attempt(s)');
     });
 
-    it('retains the captured guard when retrying a missing resume message', async () => {
-      mockSession.sdkSessionId = 'sdk-session-id';
-      mockSession.sdkOriginPath = mockSession.workspacePath;
+    it('retains the captured guard when retrying after a transient error', async () => {
       buildSpy
-        .mockRejectedValueOnce(
-          new Error('No message found with message.uuid of: missing-message-uuid')
-        )
+        .mockRejectedValueOnce(new Error('TypeError: fetch failed'))
         .mockResolvedValueOnce({ model: 'claude-sonnet-4-20250514', canUseTool: undefined });
       const check = mock(() => {
         throw Object.assign(new Error('Stopped direct owner'), { name: 'AbortError' });
@@ -3408,72 +3403,6 @@ describe('QueryRunner', () => {
       expect(buildSpy).toHaveBeenCalledTimes(2);
       expect(check).toHaveBeenCalledTimes(1);
       expect(handleErrorSpy).not.toHaveBeenCalled();
-    });
-
-    it('should preserve SDK state and retry without one-shot resumeSessionAt when its message is missing', async () => {
-      mockSession.sdkSessionId = 'sdk-session-id';
-      mockSession.sdkOriginPath = mockSession.workspacePath;
-
-      buildSpy
-        .mockRejectedValueOnce(
-          new Error('No message found with message.uuid of: missing-message-uuid')
-        )
-        .mockRejectedValueOnce(new Error('stop after retry'));
-
-      const ctx = createContext();
-      runner = new QueryRunner(ctx);
-      runner.start();
-      await ctx.queryPromise?.catch(() => {});
-
-      expect(buildSpy).toHaveBeenCalledTimes(2);
-      expect(mockSession.sdkSessionId).toBe('sdk-session-id');
-      expect(mockSession.sdkOriginPath).toBe(mockSession.workspacePath);
-      expect(updateSessionSpy).not.toHaveBeenCalledWith(
-        'test-session-id',
-        expect.objectContaining({
-          sdkSessionId: undefined,
-        })
-      );
-      expect(saveSDKMessageSpy).not.toHaveBeenCalledWith(
-        'test-session-id',
-        expect.objectContaining({
-          type: 'assistant',
-        })
-      );
-    });
-
-    it('should not fall back to another resume point before retrying no-message-found', async () => {
-      mockSession.sdkSessionId = 'sdk-session-id';
-
-      getSDKMessagesSpy.mockImplementation(() => ({
-        messages: [
-          {
-            type: 'assistant',
-            uuid: 'newer-existing-message-uuid',
-            timestamp: 2000,
-          },
-        ],
-        hasMore: false,
-      }));
-      buildSpy
-        .mockRejectedValueOnce(
-          new Error('No message found with message.uuid of: missing-message-uuid')
-        )
-        .mockRejectedValueOnce(new Error('stop after retry'));
-
-      const ctx = createContext();
-      runner = new QueryRunner(ctx);
-      runner.start();
-      await ctx.queryPromise?.catch(() => {});
-
-      expect(buildSpy).toHaveBeenCalledTimes(2);
-      expect(mockSession.sdkSessionId).toBe('sdk-session-id');
-      expect(updateSessionSpy).not.toHaveBeenCalledWith(
-        'test-session-id',
-        expect.objectContaining({
-          metadata: expect.anything(),
-        })
-      );
     });
 
     it('should call stateManager.setIdle after handling startup timeout error', async () => {
@@ -3993,26 +3922,6 @@ describe('QueryRunner', () => {
       expect(buildSpy).toHaveBeenCalledTimes(1);
     });
 
-    it('pins: message-not-found arm awaits setIdle after consuming the resume pointer, before its first staleness guard', async () => {
-      const consumeSpy = mock(() => 'consumed-uuid');
-      buildSpy.mockRejectedValue(new Error('No message found with message.uuid of: stale-uuid'));
-      const ctx = createContext({ consumePendingResumeSessionAt: consumeSpy });
-      runner = new QueryRunner(ctx);
-      const idle = gateSetIdle();
-      runner.start();
-      await idle.waitCalled();
-      ctx.incrementQueryGeneration();
-      idle.release();
-      await ctx.queryPromise?.catch(() => {});
-
-      expect(consumeSpy).toHaveBeenCalledTimes(1);
-      expect(setIdleSpy).toHaveBeenCalled();
-      expect(terminateTrackedAgentProcessesSpy).not.toHaveBeenCalled();
-      expect(clearSpy).not.toHaveBeenCalled();
-      expect(handleErrorSpy).not.toHaveBeenCalled();
-      expect(buildSpy).toHaveBeenCalledTimes(1);
-    });
-
     it('pins: transient arm resnapshot suppresses re-enqueue when superseded during setIdle', async () => {
       const consumedUuid = 'stale-uuid';
       const consumedContent = [{ type: 'text' as const, text: 'OLD' }];
@@ -4049,24 +3958,6 @@ describe('QueryRunner', () => {
         (runner as unknown as { _consumedUserMessages: Map<number, unknown> })._consumedUserMessages
           .size
       ).toBe(0);
-    });
-
-    it('pins: message-not-found resume-pointer consumption is NOT an unfenced window (stale generation reaches it with no intervening await)', async () => {
-      const consumeSpy = mock(() => 'consumed-uuid');
-      buildSpy.mockRejectedValue(new Error('No message found with message.uuid of: stale-uuid'));
-      let gen = 0;
-      const ctx = createContext({
-        consumePendingResumeSessionAt: consumeSpy,
-        incrementQueryGeneration: () => ++gen,
-        getQueryGeneration: () => 2,
-      });
-      runner = new QueryRunner(ctx);
-      runner.start();
-      await ctx.queryPromise?.catch(() => {});
-
-      expect(consumeSpy).not.toHaveBeenCalled();
-      expect(setIdleSpy).not.toHaveBeenCalled();
-      expect(buildSpy).toHaveBeenCalledTimes(1);
     });
 
     it('pins: startup arm revalidates after the publication await — a replacement during the publication does not launch another attempt', async () => {
@@ -4164,60 +4055,6 @@ describe('QueryRunner', () => {
       expect(terminateTrackedAgentProcessesSpy).toHaveBeenCalledTimes(1);
     });
 
-    it('pins: message-not-found arm resnapshots the route across the setIdle await — a cleanup flip abandons before teardown', async () => {
-      const consumeSpy = mock(() => 'consumed-uuid');
-      buildSpy.mockRejectedValue(new Error('No message found with message.uuid of: stale-uuid'));
-      let cleaningUp = false;
-      const ctx = createContext({
-        consumePendingResumeSessionAt: consumeSpy,
-        isCleaningUp: () => cleaningUp,
-      });
-      runner = new QueryRunner(ctx);
-      const idle = gateSetIdle();
-      runner.start();
-      await idle.waitCalled();
-      cleaningUp = true;
-      idle.release();
-      await ctx.queryPromise?.catch(() => {});
-
-      expect(consumeSpy).toHaveBeenCalledTimes(1);
-      expect(setIdleSpy).toHaveBeenCalled();
-      expect(terminateTrackedAgentProcessesSpy).not.toHaveBeenCalled();
-      expect(buildSpy).toHaveBeenCalledTimes(1);
-    });
-
-    it('pins: message-not-found arm revalidates immediately before recursion — a cleanup flip across the exit await does not launch another attempt', async () => {
-      const consumeSpy = mock(() => 'consumed-uuid');
-      buildSpy.mockRejectedValue(new Error('No message found with message.uuid of: stale-uuid'));
-      let cleaningUp = false;
-      let releaseExit!: () => void;
-      const exitGate = new Promise<void>((resolve) => {
-        releaseExit = resolve;
-      });
-      let markTerminate!: () => void;
-      const terminateReached = new Promise<void>((resolve) => {
-        markTerminate = resolve;
-      });
-      terminateTrackedAgentProcessesSpy.mockImplementation(() => {
-        markTerminate();
-      });
-      const ctx = createContext({
-        consumePendingResumeSessionAt: consumeSpy,
-        isCleaningUp: () => cleaningUp,
-        processExitedPromise: exitGate,
-      });
-      runner = new QueryRunner(ctx);
-      runner.start();
-      await terminateReached;
-      cleaningUp = true;
-      releaseExit();
-      await ctx.queryPromise?.catch(() => {});
-
-      expect(consumeSpy).toHaveBeenCalledTimes(1);
-      expect(terminateTrackedAgentProcessesSpy).toHaveBeenCalledTimes(1);
-      expect(buildSpy).toHaveBeenCalledTimes(1);
-    });
-
     it('pins: startup arm pre-recursion gate abandons when a completed interrupt stops the queue during the publication', async () => {
       buildSpy.mockRejectedValue(new Error('SDK startup timeout - query aborted'));
       const ctx = createContext();
@@ -4298,36 +4135,6 @@ describe('QueryRunner', () => {
       expect(setIdleSpy).toHaveBeenCalled();
       expect(terminateTrackedAgentProcessesSpy).not.toHaveBeenCalled();
       expect(enqueueWithIdSpy).not.toHaveBeenCalled();
-      expect(buildSpy).toHaveBeenCalledTimes(1);
-    });
-
-    it('pins: message-not-found arm does not launch the retry against a queue stopped by a completed interrupt', async () => {
-      const consumeSpy = mock(() => 'consumed-uuid');
-      buildSpy.mockRejectedValue(new Error('No message found with message.uuid of: stale-uuid'));
-      let releaseExit!: () => void;
-      const exitGate = new Promise<void>((resolve) => {
-        releaseExit = resolve;
-      });
-      let markTerminate!: () => void;
-      const terminateReached = new Promise<void>((resolve) => {
-        markTerminate = resolve;
-      });
-      terminateTrackedAgentProcessesSpy.mockImplementation(() => {
-        markTerminate();
-      });
-      const ctx = createContext({
-        consumePendingResumeSessionAt: consumeSpy,
-        processExitedPromise: exitGate,
-      });
-      runner = new QueryRunner(ctx);
-      runner.start();
-      await terminateReached;
-      isRunningSpy.mockReturnValue(false);
-      releaseExit();
-      await ctx.queryPromise?.catch(() => {});
-
-      expect(consumeSpy).toHaveBeenCalledTimes(1);
-      expect(terminateTrackedAgentProcessesSpy).toHaveBeenCalledTimes(1);
       expect(buildSpy).toHaveBeenCalledTimes(1);
     });
   });
@@ -5422,7 +5229,6 @@ describe('QueryRunner', () => {
       errorName?: string;
       consumedEntries?: ConsumedEntry[];
       lastConsumedUuid?: string;
-      withResumeConsumer?: boolean;
       stopQueueAfterFirstBuild?: boolean;
       overrides?: Partial<QueryRunnerContext>;
     }): Promise<{ events: string[]; notices: LiturgyNotice[]; ctx: QueryRunnerContext }> {
@@ -5430,12 +5236,6 @@ describe('QueryRunner', () => {
       const notices: LiturgyNotice[] = [];
       const { ctx, markQueueStopped } = createLiturgyContext(events);
       const getTimer = installLiturgyAccessors(ctx, events);
-      if (config.withResumeConsumer) {
-        ctx.consumePendingResumeSessionAt = () => {
-          events.push('resume.consume');
-          return undefined;
-        };
-      }
       Object.assign(ctx, config.overrides);
       const seededTimer = setTimeout(() => {}, 60000);
       ctx.startupTimeoutTimer = seededTimer;
@@ -5532,40 +5332,6 @@ describe('QueryRunner', () => {
       expect(notices.length).toBe(1);
       expect(notices[0]?.markAsError).toBe(false);
       expect(notices[0]?.text).toContain('Retrying…');
-    });
-
-    it('message-not-found arm consumes resume point without replay or notice', async () => {
-      const { events, notices } = await runLiturgyRow({
-        errorMessage: 'No message found for one-shot resumeSessionAt uuid-123',
-        consumedEntries: [{ uuid: 'u9', content: 'map-only prompt' }],
-        lastConsumedUuid: 'u9',
-        withResumeConsumer: true,
-      });
-
-      expect(events).toEqual([
-        'queue.start',
-        'firstMsg.reset',
-        'build#1',
-        'resume.consume',
-        'timer.clear',
-        'firstMsg.reset',
-        'idle:suppress',
-        'procs.terminate',
-        'query.close',
-        'exit.reset',
-        'build#2',
-        'queue.clear',
-        'terminal.begin',
-        'error.handle',
-        'idle',
-        'exit.reset',
-        'queue.stop',
-        'idle',
-        'exit.reset',
-        'queue.stop',
-        'idle',
-      ]);
-      expect(notices).toEqual([]);
     });
 
     it('transient arm re-enqueues only lastConsumedUserMessage', async () => {
@@ -5768,34 +5534,8 @@ describe('QueryRunner', () => {
     });
   });
 
-  describe('generation-gated consumePendingResumeSessionAt', () => {
-    it('should consume resumeSessionAt before isMessageNotFound retry', async () => {
-      const savedApiKey = process.env.ANTHROPIC_API_KEY;
-      process.env.ANTHROPIC_API_KEY = 'sk-test-key';
-      try {
-        mockSession.workspacePath = tmpdir();
-        mockSession.sdkSessionId = 'sdk-session-id';
-        mockSession.sdkOriginPath = mockSession.workspacePath;
-        const consumeSpy = mock(() => 'consumed-uuid');
-        buildSpy
-          .mockRejectedValueOnce(new Error('No message found with message.uuid of: stale-uuid'))
-          .mockRejectedValueOnce(new Error('stop after retry'));
-        const ctx = createContext({ consumePendingResumeSessionAt: consumeSpy });
-        runner = new QueryRunner(ctx);
-        runner.start();
-        await ctx.queryPromise?.catch(() => {});
-
-        expect(consumeSpy).toHaveBeenCalledTimes(1);
-      } finally {
-        if (savedApiKey === undefined) {
-          delete process.env.ANTHROPIC_API_KEY;
-        } else {
-          process.env.ANTHROPIC_API_KEY = savedApiKey;
-        }
-      }
-    });
-
-    it('should use same generation guard pattern as messageQueue.stop() and close()', async () => {
+  describe('generation-gated query close', () => {
+    it('should close and clear the query when the generation matches', async () => {
       const closeSpy = mock(() => {});
       let gen = 0;
       const ctx = createContext({
@@ -5814,7 +5554,7 @@ describe('QueryRunner', () => {
       expect(ctx.queryObject).toBeNull();
     });
 
-    it('should skip consume on generation mismatch (same pattern as close() guard)', async () => {
+    it('should leave the query alone on a generation mismatch', async () => {
       const closeSpy = mock(() => {});
       let gen = 0;
       const originalQueryObject = {
@@ -7037,7 +6777,6 @@ describe('QueryRunner', () => {
     });
 
     const STARTUP_TIMEOUT_MSG = 'SDK startup timeout - query aborted';
-    const NO_MESSAGE_FOUND_MSG = 'No message found with message.uuid of: u-1';
     const TRANSIENT_MSG = 'TypeError: fetch failed';
     const PROVIDER_5XX_MSG = '503 Service Unavailable';
     const ABORT_MSG = 'the query was aborted';
@@ -7064,7 +6803,6 @@ describe('QueryRunner', () => {
       notice?: number;
       stop?: number;
       terminate?: number;
-      consume?: number;
     }
 
     function routeAllZero(overrides: Partial<RouteExpectation> = {}): RouteExpectation {
@@ -7078,7 +6816,6 @@ describe('QueryRunner', () => {
         notice: 0,
         stop: 0,
         terminate: 0,
-        consume: 0,
         ...overrides,
       };
     }
@@ -7115,7 +6852,7 @@ describe('QueryRunner', () => {
       });
     }
 
-    function expectRoute(expected: RouteExpectation, consumeSpy?: ReturnType<typeof mock>) {
+    function expectRoute(expected: RouteExpectation) {
       expect(buildSpy).toHaveBeenCalledTimes(expected.build);
       if (expected.handle !== undefined) {
         expect(handleErrorSpy).toHaveBeenCalledTimes(expected.handle[0]);
@@ -7131,7 +6868,6 @@ describe('QueryRunner', () => {
         [saveSDKMessageSpy, expected.notice],
         [stopSpy, expected.stop],
         [terminateTrackedAgentProcessesSpy, expected.terminate],
-        [consumeSpy, expected.consume],
       ];
       for (const [spy, count] of counts) {
         if (spy !== undefined && count !== undefined) {
@@ -7170,13 +6906,11 @@ describe('QueryRunner', () => {
       const onRateLimitExhausted = options.onRateLimit
         ? mock(async (msg: string) => options.onRateLimit!(msg))
         : undefined;
-      const consumeSpy = mock(() => 'consumed-resume-uuid');
 
       const ctx = createContext({
         queryAbortController: options.abortedController ? abortController : null,
         isCleaningUp: () => !!options.cleaningUp,
         onRateLimitExhausted,
-        consumePendingResumeSessionAt: consumeSpy,
         isLimitRecoveryPending: options.isLimitRecoveryPending ? () => true : undefined,
         ...(options.superseded ? { getQueryGeneration: () => 2 } : {}),
       });
@@ -7211,7 +6945,7 @@ describe('QueryRunner', () => {
         runner.start();
         await ctx.queryPromise?.catch(() => {});
       }
-      return { ctx, runnerPrivate, consumeSpy };
+      return { ctx, runnerPrivate };
     }
 
     describe('arm-gate lifecycle matrix (status × abort controller × cleaning-up × superseded)', () => {
@@ -7263,26 +6997,6 @@ describe('QueryRunner', () => {
         {
           name: 'transient × cleaning-up returns before the arm, tears down but never idles',
           options: { message: TRANSIENT_MSG, consumed: true, cleaningUp: true },
-          expect: routeAllZero({ stop: 1 }),
-        },
-        {
-          name: 'message-not-found × idle baseline retries once, SYSTEM surfaces on the retry',
-          options: { message: NO_MESSAGE_FOUND_MSG },
-          expect: routeRetriedOnce(ErrorCategory.SYSTEM, { notice: 0, enqueue: 0, consume: 1 }),
-        },
-        {
-          name: 'message-not-found × interrupted processing still retries (no status gate)',
-          options: { message: NO_MESSAGE_FOUND_MSG, status: 'interrupted' },
-          expect: routeRetriedOnce(ErrorCategory.SYSTEM, { notice: 0, enqueue: 0, consume: 1 }),
-        },
-        {
-          name: 'message-not-found × aborted controller still retries (no interrupt gate)',
-          options: { message: NO_MESSAGE_FOUND_MSG, abortedController: true },
-          expect: routeRetriedOnce(ErrorCategory.SYSTEM, { notice: 0, enqueue: 0, consume: 1 }),
-        },
-        {
-          name: 'message-not-found × cleaning-up skips the resume pointer and never idles',
-          options: { message: NO_MESSAGE_FOUND_MSG, cleaningUp: true },
           expect: routeAllZero({ stop: 1 }),
         },
         {
@@ -7343,8 +7057,8 @@ describe('QueryRunner', () => {
 
       for (const row of matrixRows) {
         it(row.name, async () => {
-          const { consumeSpy } = await runLifecycleRow(row.options);
-          expectRoute(row.expect, consumeSpy);
+          await runLifecycleRow(row.options);
+          expectRoute(row.expect);
         });
       }
     });

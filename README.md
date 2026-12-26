@@ -86,7 +86,6 @@ browser with that address before opening the card.
 - **Model switching** — swap models mid-conversation, with extended-thinking budgets from 8k to 64k tokens
 - **MCP server support** — connect external tools via the Model Context Protocol
 - **Skills** — plugin and MCP skills extend sessions; Fetch, Chrome DevTools, and Playwright ship built in
-- **Rewind** — roll back file changes, the conversation, or both, to any earlier point
 - **Runs on your machine** — npm binaries for macOS, Linux, and Windows; desktop installers; and a standalone daemon
 
 ## Development

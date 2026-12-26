@@ -32,7 +32,7 @@ row metadata, in the same transaction as the status mutation. It does not cache
 or suppress a required count. The real retry receipt took 7 ms with 1.1 ms
 heartbeat lag and no full recount; stored badge, row count and body bytes match.
 The RPC itself is also required to finish below 250 ms. The explicit repair and
-rewind/delete recounts remain available; this journey does not claim those are
+delete recounts remain available; this journey does not claim those are
 bounded on every data size.
 
 Read-only deployed follow-up (run from a checkout containing the merge):

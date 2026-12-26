@@ -77,7 +77,7 @@ try {
     projectId: null,
     originMessageId: 'neo-track:synthetic-ask',
     title: 'Synthetic ask',
-    sourcePlan: null,
+    sourcePlan: null, goal: false,
     request: 'Track work',
     createdAt: 1,
   });

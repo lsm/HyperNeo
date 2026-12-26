@@ -12,7 +12,6 @@ const signal: QueryRetryErrorSignal = {
   errorName: undefined,
   isStartupTimeout: false,
   isConversationNotFound: false,
-  isMessageNotFound: false,
   isTransientConnectionError: false,
   isRetryableProviderError: false,
   isRateLimit: false,
@@ -76,7 +75,6 @@ const handoff: QueryRetryRoute = { action: 'rate_limit_handoff', hint };
 describe('query retry finalizer flags', () => {
   test.each<[QueryRetryRoute, string[]]>([
     [{ action: 'startup_timeout_retry', redeliver: 'queue' }, retry],
-    [{ action: 'message_not_found_retry' }, retry],
     [{ action: 'transient_retry' }, retry],
     [{ action: 'claude_auth_retry' }, retry],
     [{ action: 'stream_stall_retry' }, retry],

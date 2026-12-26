@@ -84,7 +84,7 @@ try {
   }) as typeof db.prepare;
   restorePrepare = () => { db.prepare = prepare; };
   const check = { pack: 'core', kind: 'evidence', params: { path: join(run, 'finished.md') } };
-  const first = await addTodo({ plan: false, sourcePlan: null, after: [], input: await human('Make the query faster'), title: 'Index the query', check });
+  const first = await addTodo({ plan: false, sourcePlan: null, goal: false, after: [], input: await human('Make the query faster'), title: 'Index the query', check });
   assert(first.ok, JSON.stringify(first));
   const follow = await human('Also check the count query');
   const bound = await addTodo({ plan: false, after: [], input: follow, askId: first.todo.askId, title: 'Index the count query', check });
@@ -108,14 +108,14 @@ try {
   evidence.todoAskIds = [bound.todo.askId, reused.todo.askId];
   const settled = await call('neo.matter.settle', { matterId: first.todo.askId, status: 'dropped', outcome: 'Synthetic matter ended' });
   assert(settled.ok, JSON.stringify(settled));
-  const afterSettlement = await addTodo({ plan: false, sourcePlan: null, after: [], input: follow, title: 'Check the query again', check });
+  const afterSettlement = await addTodo({ plan: false, sourcePlan: null, goal: false, after: [], input: follow, title: 'Check the query again', check });
   assert(afterSettlement.ok && afterSettlement.todo, JSON.stringify(afterSettlement));
   assert.notEqual(afterSettlement.todo.askId, first.todo.askId);
   assert.equal(store.getMatter(first.todo.askId)?.status, 'dropped');
   const parallelInput = await human('Check another query');
   const parallel = await Promise.all([
-    addTodo({ plan: false, sourcePlan: null, after: [], input: parallelInput, title: 'Index another query', check }),
-    addTodo({ plan: false, sourcePlan: null, after: [], input: parallelInput, title: 'Verify another query', check }),
+    addTodo({ plan: false, sourcePlan: null, goal: false, after: [], input: parallelInput, title: 'Index another query', check }),
+    addTodo({ plan: false, sourcePlan: null, goal: false, after: [], input: parallelInput, title: 'Verify another query', check }),
   ]);
   for (const receipt of parallel) assert(receipt.ok && receipt.todo, JSON.stringify(receipt));
   assert.equal(parallel[0].todo.askId, parallel[1].todo.askId);
@@ -128,7 +128,7 @@ try {
     const input = await human(`Continue the query with ${firstClaim} submitted first`);
     const before = store.listOpenMatters().length;
     const base = { plan: false, after: [], input, title: 'Check the query', check };
-    const open = { ...base, sourcePlan: null };
+    const open = { ...base, sourcePlan: null, goal: false };
     const bind = { ...base, askId: afterSettlement.todo.askId };
     const receipts = await Promise.all((firstClaim === 'open' ? [open, bind] : [bind, open])
       .map(request => addTodo(request)));
@@ -148,7 +148,7 @@ try {
   console.log('PASS mixed bind/open MCP calls select one owner in both submission orders');
   const claimRefusals = [];
   for (const kind of ['settled', 'missing', 'foreign']) {
-    const target = await addTodo({ plan: false, sourcePlan: null, after: [], input: await human(`Synthetic ${kind} target`), title: 'Check a target', check });
+    const target = await addTodo({ plan: false, sourcePlan: null, goal: false, after: [], input: await human(`Synthetic ${kind} target`), title: 'Check a target', check });
     assert(target.ok && target.todo, JSON.stringify(target));
     const askId = target.todo.askId;
     const input = await human(`Continue the ${kind} target`);

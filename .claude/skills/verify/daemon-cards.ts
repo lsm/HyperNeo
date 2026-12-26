@@ -62,7 +62,7 @@ try {
   step('check-only step: no card; it is on Neo’s list once as having no instruction', { cards: allCards(), lists: wakes('first-todo') });
 
   seedHistoricalAsk(service!.todos, root, { title: 'Synthetic failing start', sourcePlan: null, request: 'Start on a missing daemon' });
-  const ask = await neo('neo.matter.propose', { title: 'Synthetic failing start', sourcePlan: null, request: 'Start on a missing daemon' });
+  const ask = await neo('neo.matter.propose', { title: 'Synthetic failing start', sourcePlan: null, goal: false, request: 'Start on a missing daemon' });
   assert.equal(ask.ok, true, JSON.stringify(ask));
   const added = await neo('neo.todo.add', { askId: ask.matter.id, title: 'Remote step', plan: false, after: [], instruction: 'Synthetic instruction', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'never-written') } }, target: { verb: 'start', adapter: 'hyperneo', place: { daemon: 'synthetic-missing-daemon', machine: 'synthetic-machine', name: 'synthetic', folder: join(run, 'workspace') } } });
   step('failed start: add', added);

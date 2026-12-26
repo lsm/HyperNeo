@@ -202,27 +202,6 @@ describe('badge instruction interpretation (chain B3)', () => {
       }
   });
 
-  test('rewind operators notify only when the recount changes the stored count', () => {
-    repo.saveSDKMessage(SID, assistantMessage('r-1'));
-    repo.saveSDKMessage(SID, assistantMessage('r-2'));
-    expect(badgeOf()).toBe(2);
-    notifySpy.mockClear();
-
-    expect(repo.deleteMessagesAfter(SID, Date.now() + 60_000)).toBe(0);
-    expect(badgeOf()).toBe(2);
-    expect(sessionsNotified()).toEqual([]);
-    notifySpy.mockClear();
-
-    const earliest = (
-      db.prepare(`SELECT MIN(timestamp) AS t FROM sdk_messages WHERE session_id = ?`).get(SID) as {
-        t: string;
-      }
-    ).t;
-    expect(repo.deleteMessagesAtAndAfter(SID, Date.parse(earliest))).toBeGreaterThan(0);
-    expect(badgeOf()).toBe(0);
-    expect(sessionsNotified()).toEqual([SID]);
-  });
-
   test('deletePendingUserMessage recounts the badge without notifying sessions', () => {
     const id = repo.saveUserMessageCore(SID, userMessage('u-pending'), 'deferred').id;
     db.prepare(`UPDATE sessions SET visible_message_count = 7 WHERE id = ?`).run(SID);

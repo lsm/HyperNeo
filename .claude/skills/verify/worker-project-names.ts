@@ -98,7 +98,7 @@ try {
   };
   const opened = await call('neo.matter.propose', {
     title: 'Synthetic matter',
-    sourcePlan: null,
+    sourcePlan: null, goal: false,
     request: 'Name the workers',
     todos: [],
   });

@@ -52,13 +52,13 @@ try {
 
   const unstated = await call('proposal without sourcePlan', 'neo.matter.propose', { title: 'Unstated', request: 'No source stated' });
   assert.match(unstated.error, /sourcePlan/);
-  const proposed = await call('proposal with a source plan', 'neo.matter.propose', { title: 'Lanes', request: 'Carry out the plan', sourcePlan: 'https://example.test/plan' });
+  const proposed = await call('proposal with a source plan', 'neo.matter.propose', { title: 'Lanes', request: 'Carry out the plan', sourcePlan: 'https://example.test/plan', goal: false });
   const card = store.getQuestion(proposed.proposal.questionId)!.text;
   observed.push({ step: 'proposal card text', card });
   assert.equal(card, 'Carry out the plan\n\nSource plan: https://example.test/plan');
   const { textCodes } = neoSystemCardCodes(store.getQuestion(proposed.proposal.questionId)!);
   assert.equal(textCodes?.[0].code, 'question.proposalSourcePlan');
-  const none = await call('proposal with no source plan', 'neo.matter.propose', { title: 'Chores', request: 'Tidy up', sourcePlan: null });
+  const none = await call('proposal with no source plan', 'neo.matter.propose', { title: 'Chores', request: 'Tidy up', sourcePlan: null, goal: false });
   assert.equal(store.getQuestion(none.proposal.questionId)!.text, 'Tidy up\n\nNo source plan.');
 
   store.openMatter({ id: 'ask', projectId: null, sessionId: owner, originMessageId: 'neo-track:ask', title: 'Approved lanes', request: 'Carry out the plan', sourcePlan: 'https://example.test/plan', createdAt: 1 });
@@ -71,7 +71,7 @@ try {
   await add('second lane after plan', { plan: false, after: [plan] });
   assert.match((await call('edit lane off the plan', 'neo.todo.edit', { todoId: lane, after: [] })).reason, /^plan_todo_missing:/);
   assert.match((await call('remove the plan', 'neo.todo.remove', { todoId: plan, reason: 'Not needed', dependents: 'continue' })).reason, /^plan_todo_missing:/);
-  assert.match((await add('restate source plan', { plan: false, after: [plan], sourcePlan: null })).reason, /^source_plan_fixed:/);
+  assert.match((await add('restate source plan', { plan: false, after: [plan], sourcePlan: null, goal: false })).reason, /^source_plan_fixed:/);
   assert.deepEqual(store.getTodo(lane)!.dependsOn, [plan]);
   assert.equal(store.getTodo(plan)!.state, 'todo');
   const human = async (content: string) => {
@@ -85,10 +85,10 @@ try {
   const question = { kind: 'reply', text: 'Which draft?', retireWhen: check };
   assert.match((await call('question opens ask without sourcePlan', 'neo.question.ask', { ...question, input: await human('Carry out the plan') })).reason, /^source_plan_required:/);
   const input = await human('Carry out docs/plan.md');
-  const asked = await call('question opens ask with a source plan', 'neo.question.ask', { ...question, input, sourcePlan: 'https://example.test/plan' });
+  const asked = await call('question opens ask with a source plan', 'neo.question.ask', { ...question, input, sourcePlan: 'https://example.test/plan', goal: false });
   assert.equal(store.getMatter(asked.question.askId)!.sourcePlan, 'https://example.test/plan');
   observed.push({ step: 'question ask source plan', sourcePlan: store.getMatter(asked.question.askId)!.sourcePlan });
-  assert.match((await call('question restates source plan', 'neo.question.ask', { ...question, input, sourcePlan: null })).reason, /^source_plan_fixed:/);
+  assert.match((await call('question restates source plan', 'neo.question.ask', { ...question, input, sourcePlan: null, goal: false })).reason, /^source_plan_fixed:/);
   console.log('PASS: card shows source plan; plan required; lanes refused unless after the plan on add, edit and removal; source plan fixed; question input states source plan; refusals=8');
 } catch (error) {
   observed.push({ error: String(error) });

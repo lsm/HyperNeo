@@ -366,7 +366,7 @@ jobs:
   # Run on: PR to dev (daemon paths), push to dev, workflow_dispatch
   # Real-key shards are manual-only in real-api-tests.yml.
   # 3 legs: files run in parallel inside each leg, so scripts/test-online.sh
-  # merges the directories into rpc-a, convo-space and features-rewind, each
+  # merges the directories into rpc-a, convo-space and features, each
   # under the slowest daemon unit shard. All modules run mocked through the
   # Dev Proxy.
   # ============================================
@@ -383,7 +383,7 @@ jobs:
       matrix:
         module:
           - convo-space
-          - features-rewind
+          - features
           # Codex bridge tests disabled — requires OPENAI_API_KEY (real API, not mocked)
           # - providers-anthropic-to-codex-bridge
           # Copilot bridge tests disabled — COPILOT_GITHUB_TOKEN credential issue causing hard-fail

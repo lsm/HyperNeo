@@ -13,7 +13,7 @@ type ProposalRow = Omit<NeoMatterProposalDraft, 'desktopApps'> & {
 };
 
 const PROPOSAL_SELECT = `SELECT p.question_id AS questionId, p.project_id AS projectId,
-  p.title, p.topic, p.request, p.source_plan AS sourcePlan,
+  p.title, p.topic, p.request, p.source_plan AS sourcePlan, p.done_when AS doneWhen,
   p.desktop_apps_json AS desktopAppsJson, p.matter_id AS matterId,
   q.session_id AS sessionId, q.created_at AS createdAt
   FROM neo_matter_proposals p JOIN neo_questions q ON q.id = p.question_id`;
@@ -48,8 +48,8 @@ const writeMatterProposal = (superpipe({})('neo.matterProposal.write') as Pipeli
       return (
         db
           .prepare(`INSERT INTO neo_matter_proposals
-          (question_id, project_id, title, topic, request, source_plan, desktop_apps_json)
-          VALUES (?, ?, ?, ?, ?, ?, ?)`)
+          (question_id, project_id, title, topic, request, source_plan, desktop_apps_json, done_when)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
           .run(
             write.questionId,
             draft.projectId,
@@ -57,7 +57,8 @@ const writeMatterProposal = (superpipe({})('neo.matterProposal.write') as Pipeli
             draft.topic,
             draft.request,
             draft.sourcePlan,
-            draft.desktopApps ? JSON.stringify(draft.desktopApps) : null
+            draft.desktopApps ? JSON.stringify(draft.desktopApps) : null,
+            draft.doneWhen ?? null
           ).changes === 1
       );
     },

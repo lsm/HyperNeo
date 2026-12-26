@@ -493,7 +493,7 @@ failed`) is mapped from `send_status` (+ the active `message_delivery` job's
 - **Widen visibility** so `deferred`/`enqueued`/`submitted` user rows appear
   (previously filtered to `consumed`/`failed`). Daemon-side reads
   (`SDKMessageRepository.getSDKMessages`) keep the old filter, so prompt context
-  and rewind see only settled rows — only the web transcript feed widens.
+  sees only settled rows — only the web transcript feed widens.
 - **Emit `deliveryStatus`** (ordinary chat) / the full lifecycle (Space threads,
   expanded from `delivered`/`failed`) via the shared mapper.
 - **Surface retrying** through a session-scoped `EXISTS` against the active

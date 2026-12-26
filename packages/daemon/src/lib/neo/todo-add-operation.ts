@@ -34,12 +34,14 @@ import type {
   ResolvedNeoTodoDraft,
 } from './todo-operations.ts';
 
-export type NeoTodoDestination = { ask: NeoAsk } | { placement: NeoTodoPlacementWrite };
+export type NeoTodoDestination =
+  { ask: NeoAsk; goal?: string } | { placement: NeoTodoPlacementWrite };
 type AddInput = z.infer<typeof NeoTodoDraftSchema> & {
   askId?: string;
   input?: string;
   topic?: string;
   sourcePlan?: string | null;
+  goal?: string | false;
   desktopApps?: string[];
   rankingId?: string;
   routingWarning?: string;
@@ -186,7 +188,7 @@ async function admitNeoTodo(
     return recordNeoTodo(store, sessions, controls, destination, draft, packs);
   }
   const input = {
-    ...('ask' in destination ? { askId: destination.ask.id } : destination),
+    ...('ask' in destination ? { askId: destination.ask.id, goal: destination.goal } : destination),
     todoId: crypto.randomUUID(),
     scheduledTodo,
     routingRefusal,
@@ -238,13 +240,14 @@ export function wireNeoTodoAdd(
         if (input.input || caller.source === 'internal') return { value: null };
         if (caller.role !== 'neo' || !caller.sessionId)
           return { reason: { ok: false, reason: NEO_INPUT_REQUIRED } };
-        const { askId, title, after, desktopApps } = input;
+        const { askId, title, after, desktopApps, goal } = input;
         return planNeoTodoDestination(store, {
           sessionId: caller.sessionId,
           title,
           askId,
           after: after.map(String),
           desktopApps,
+          goal,
         });
       },
       ['outcome', 'caller'],
@@ -277,6 +280,7 @@ export function wireNeoTodoAdd(
                 ? placement.planned.matterId
                 : (opened?.id ?? input.askId),
             statesSourcePlan: true,
+            goal: input.input ? input.goal : undefined,
           },
           input.title
         ),
@@ -425,20 +429,23 @@ export function wireNeoTodoAdd(
         ask: NeoAsk,
         placement: NeoTodoPlacementWrite | null,
         input: AddInput,
-        caller: OperationCaller
+        caller: OperationCaller,
+        binding: NeoInputBinding
       ) =>
         recordNeoTodoAdmission(
           store,
           sessions,
           controls,
-          placement ? { placement } : { ask },
+          placement
+            ? { placement }
+            : { ask, goal: 'value' in binding ? binding.value.doneWhen : undefined },
           draft,
           packs(),
           input.rankingId,
           caller.source === 'internal' ? caller.scheduledTodo : undefined,
           input.routingRefusal
         ),
-      ['outcome', 'ask', 'placement', 'selected', 'caller'],
+      ['outcome', 'ask', 'placement', 'selected', 'caller', 'binding'],
       'outcome'
     )
     .pipe(

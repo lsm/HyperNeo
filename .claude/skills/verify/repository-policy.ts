@@ -63,7 +63,7 @@ try {
     return result;
   };
   const retryDraft = { plan: false, after: [], title: 'Recorded retry', check: { pack: 'coding', kind: 'pr_merged', params: { urls: ['https://github.com/synthetic/retry/pull/1'] } } };
-  const retryInput = { title: 'Repository read budget', sourcePlan: null, request: 'Keep the same card', todos: [retryDraft] };
+  const retryInput = { title: 'Repository read budget', sourcePlan: null, goal: false, request: 'Keep the same card', todos: [retryDraft] };
   seedHistoricalAsk(store, root, retryInput);
   const opened = await call('neo.matter.propose', retryInput);
   const prepare = db.prepare;

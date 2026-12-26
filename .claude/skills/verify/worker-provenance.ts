@@ -254,7 +254,7 @@ proof: try {
     appendFileSync(transcript, JSON.stringify({ type: 'assistant', uuid: crypto.randomUUID(), effort: 'medium', message: { model: 'claude-opus-5-5', content: [] } }) + '\n');
     const check = { pack: 'core', kind: 'evidence', params: { path: join(run, 'report.md') } };
     seedHistoricalAsk(store, caller, { title: 'Production bind', sourcePlan: null, request: 'Track coding work' });
-    const opened = await invokeTodo('neo.matter.propose', withTodoOperationWork('neo.matter.propose', { title: 'Production bind', sourcePlan: null, request: 'Track coding work', todos: [{ plan: false, after: [], title: 'Bound worker', instruction: 'Track the bound worker.', check, target: { verb: 'bind', ref } }] }));
+    const opened = await invokeTodo('neo.matter.propose', withTodoOperationWork('neo.matter.propose', { title: 'Production bind', sourcePlan: null, goal: false, request: 'Track coding work', todos: [{ plan: false, after: [], title: 'Bound worker', instruction: 'Track the bound worker.', check, target: { verb: 'bind', ref } }] }));
     const boundId = opened.todos[0].id;
     assert.equal(sessions.readCard(boundId)?.model, 'claude-opus-5-5', 'production bind of an ask-open todo must refresh observed identity');
     assert.equal(sessions.readCard(boundId)?.effort, 'medium');

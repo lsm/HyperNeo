@@ -45,7 +45,7 @@ try {
     const cards = (askId: string) =>
       (db.prepare('SELECT id, state, kind, options, todos, cause, text FROM neo_questions WHERE matter_id = ? AND cause IS NOT NULL').all(askId) as { id: string; state: string; kind: string; options: string; todos: string; cause: string; text: string }[]);
     const chain = async (name: string) => {
-      const ask = await invoke(`${name}: open the ask`, 'neo.matter.propose', { title: `Synthetic ${name}`, sourcePlan: null, request: `Synthetic request for ${name}` });
+      const ask = await invoke(`${name}: open the ask`, 'neo.matter.propose', { title: `Synthetic ${name}`, sourcePlan: null, goal: false, request: `Synthetic request for ${name}` });
       assert.equal(ask.ok, true, JSON.stringify(ask));
       const matter = await approveStandaloneProposal(new NeoAskTodoRepository(db), ask);
       const add = async (title: string, after: string[]) => {

@@ -64,7 +64,7 @@ export const proposalCardRecord = (questionId: string) =>
 export type NeoMatterProposalDraft = Pick<
   NeoAsk,
   'projectId' | 'title' | 'topic' | 'request' | 'desktopApps'
-> & { sourcePlan: string | null };
+> & { sourcePlan: string | null; doneWhen?: string | null };
 
 export type NeoMatterKey = (
   draft: Pick<NeoAsk, 'title' | 'request' | 'projectId'>
@@ -110,6 +110,7 @@ export function planNeoProposalYes(
 ) {
   const { questionId, sessionId, projectId, title, topic, request, sourcePlan, desktopApps } =
     draft;
+  const { doneWhen } = draft;
   if (projectId && !facts.projectExists)
     return { reason: `proposal_stale: unknown_project: no project ${projectId}.` };
   const conflicts = (candidate: ProposalCandidate) =>
@@ -130,6 +131,7 @@ export function planNeoProposalYes(
       topic,
       request,
       sourcePlan,
+      doneWhen,
       ...(desktopApps ? { desktopApps } : {}),
       originMessageId: null,
     },

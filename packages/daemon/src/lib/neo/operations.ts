@@ -986,6 +986,8 @@ export function createNeoOperations(
     input: z.infer<typeof SaveRules>,
     caller: OperationCaller
   ) => Promise<z.infer<typeof RulesResult>>;
+  const isNeoSession = (sessionId: string) =>
+    service.repo.getBindingBySession(sessionId)?.kind === 'neo';
   const inputReads: NeoInputReads = {
     input: async (caller, id) =>
       caller.sessionId ? (await service.receivedHumanInputs(caller.sessionId, [id]))[0] : null,
@@ -1064,7 +1066,7 @@ export function createNeoOperations(
     ),
     ...createMemoryOperations(
       new NeoMemoryRepository(service.db.gateway, () => service.db.getEmbedder()),
-      (sessionId) => service.repo.getBindingBySession(sessionId)?.kind === 'neo'
+      isNeoSession
     ),
     createNeoConversationReadOperation(
       service.repo,
@@ -1183,10 +1185,7 @@ export function createNeoOperations(
       service.todoSessions,
       todoControls,
       (projectId) => service.repo.resolveProjectRef(projectId),
-      (sessionId) => {
-        const binding = service.repo.getBindingBySession(sessionId);
-        return binding?.kind === 'neo';
-      },
+      isNeoSession,
       () => service.repo.listProjects(),
       () => service.installedPacks(),
       (todos) => service.todoWorkers(todos),
@@ -1233,18 +1232,13 @@ export function createNeoOperations(
               input.replyTo.kind === 'message' ||
               readNeoReply(input.replyTo, service.todos)?.ask?.id === askId)
         );
-        if (!ids)
-          return conversationId && relatedInputs.length
-            ? {
-                conversationId,
-                sourceMessageIds: relatedInputs.map((input) => input.requestId),
-                language: service.db.getGlobalSettings().language,
-              }
-            : null;
-        return conversationId && inputs.length && relatedInputs.length === inputs.length
+        const complete = ids
+          ? inputs.length && relatedInputs.length === inputs.length
+          : relatedInputs.length;
+        return conversationId && complete
           ? {
               conversationId,
-              sourceMessageIds: source,
+              sourceMessageIds: ids ? source : relatedInputs.map((input) => input.requestId),
               language: service.db.getGlobalSettings().language,
             }
           : null;

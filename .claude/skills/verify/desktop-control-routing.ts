@@ -121,7 +121,7 @@ async function verifyRoutingDoesNotOverrideDesktopList() {
   mkdirSync(repoFolder, { recursive: true });
   const place = { machine: hostname(), folder: repoFolder, name: 'repo' };
   const desktopTodo = async (title: string, identity: Record<string, string> | null = null) => {
-    const opened = await fromNeo('neo.matter.propose', { title, sourcePlan: null, request: `${title}?`, desktopApps: ['com.apple.calculator'] });
+    const opened = await fromNeo('neo.matter.propose', { title, sourcePlan: null, goal: false, request: `${title}?`, desktopApps: ['com.apple.calculator'] });
     const matter = await approveStandaloneProposal(ask, opened, (questionId) =>
       hub.request<{ ok: boolean }>('operation.invoke', {
         name: 'neo.question.answer', input: { questionId, answer: 'yes' },

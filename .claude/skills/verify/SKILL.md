@@ -38,6 +38,7 @@ For a site added by a todo the human asked for directly, check [the direct site]
 
 For a turn stuck on a confirmation, check [stop then archive](journeys/stale-waiting-turn.md).
 For an idle matter reminder, check [stalled ask wake batching](journeys/stalled-ask-wake.md).
+For the goal a new matter is opened with, check [the matter goal](journeys/neo-matter-goal.md).
 
 For desktop action placement, check [worker report validation](journeys/worker-report-action.md).
 
@@ -80,8 +81,6 @@ For Codex opening turn ownership, check [start delivery keys](journeys/codex-sta
 For concurrent Codex status reads, check [project roots per batch](journeys/codex-batch-roots.md).
 
 For multi-day block counts, check [the lag event archive](journeys/lag-event-archive.md).
-
-For conversation rewind, follow [the responsiveness and resume point check](journeys/rewind-resume-read.md).
 
 For question removal, follow [Remove an open question](journeys/remove-open-question.md).
 

@@ -46,10 +46,12 @@ export function createMemoryOperations(
 ) {
   const neoSession = (caller: OperationCaller) =>
     !!caller.sessionId && isNeoSession(caller.sessionId);
-  const save = (superpipe({})('memory.save') as PipelineAPI)
-    .input(['input', 'caller'])
-    .pipe(neoSession, 'caller', 'neoSession')
-    .pipe(admitMemoryWriter, ['caller', 'neoSession'], 'result:caller')
+  const admitted = (pipeline: PipelineAPI, admit: typeof admitMemoryWriter) =>
+    pipeline
+      .input(['input', 'caller'])
+      .pipe(neoSession, 'caller', 'neoSession')
+      .pipe(admit, ['caller', 'neoSession'], 'result:caller');
+  const save = admitted(superpipe({})('memory.save') as PipelineAPI, admitMemoryWriter)
     .pipe(
       async (input: z.infer<typeof SaveInput>, caller: OperationCaller) => ({
         ok: true as const,
@@ -62,10 +64,7 @@ export function createMemoryOperations(
     input: z.infer<typeof SaveInput>,
     caller: OperationCaller
   ) => Promise<{ ok: true; key: string } | Denied>;
-  const search = (superpipe({})('memory.search') as PipelineAPI)
-    .input(['input', 'caller'])
-    .pipe(neoSession, 'caller', 'neoSession')
-    .pipe(admitMemoryReader, ['caller', 'neoSession'], 'result:caller')
+  const search = admitted(superpipe({})('memory.search') as PipelineAPI, admitMemoryReader)
     .pipe(
       async (input: z.infer<typeof SearchInput>) => ({
         ok: true as const,
@@ -78,10 +77,7 @@ export function createMemoryOperations(
     input: z.infer<typeof SearchInput>,
     caller: OperationCaller
   ) => Promise<{ ok: true; memories: z.infer<typeof Memory>[] } | Denied>;
-  const read = (superpipe({})('memory.read') as PipelineAPI)
-    .input(['input', 'caller'])
-    .pipe(neoSession, 'caller', 'neoSession')
-    .pipe(admitMemoryReader, ['caller', 'neoSession'], 'result:caller')
+  const read = admitted(superpipe({})('memory.read') as PipelineAPI, admitMemoryReader)
     .pipe(
       async (input: z.infer<typeof KeyInput>) => ({
         ok: true as const,
@@ -94,10 +90,7 @@ export function createMemoryOperations(
     input: z.infer<typeof KeyInput>,
     caller: OperationCaller
   ) => Promise<{ ok: true; memory: z.infer<typeof Memory> | null } | Denied>;
-  const remove = (superpipe({})('memory.delete') as PipelineAPI)
-    .input(['input', 'caller'])
-    .pipe(neoSession, 'caller', 'neoSession')
-    .pipe(admitMemoryWriter, ['caller', 'neoSession'], 'result:caller')
+  const remove = admitted(superpipe({})('memory.delete') as PipelineAPI, admitMemoryWriter)
     .pipe(
       async (input: z.infer<typeof KeyInput>) => ({
         ok: true as const,

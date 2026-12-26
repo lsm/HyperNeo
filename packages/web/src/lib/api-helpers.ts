@@ -276,56 +276,6 @@ export async function updateGlobalSettings(
   }>('settings.global.update', { updates, voiceBaseline }, options);
 }
 
-export async function getRewindPoints(sessionId: string): Promise<{
-  rewindPoints: Array<{ uuid: string; timestamp: number; content: string; turnNumber: number }>;
-  error?: string;
-}> {
-  const hub = getHubOrThrow();
-  return await hub.request<{
-    rewindPoints: Array<{ uuid: string; timestamp: number; content: string; turnNumber: number }>;
-    error?: string;
-  }>('rewind.checkpoints', { sessionId });
-}
-
-export async function previewRewind(
-  sessionId: string,
-  checkpointId: string
-): Promise<{ preview: import('@hyperneo/shared').RewindPreview }> {
-  const hub = getHubOrThrow();
-  return await hub.request<{ preview: import('@hyperneo/shared').RewindPreview }>(
-    'rewind.preview',
-    {
-      sessionId,
-      checkpointId,
-    }
-  );
-}
-
-export async function executeRewind(
-  sessionId: string,
-  checkpointId: string,
-  mode: import('@hyperneo/shared').RewindMode = 'files'
-): Promise<{ result: import('@hyperneo/shared').RewindResult }> {
-  const hub = getHubOrThrow();
-  return await hub.request<{ result: import('@hyperneo/shared').RewindResult }>('rewind.execute', {
-    sessionId,
-    checkpointId,
-    mode,
-  });
-}
-
-export async function executeSelectiveRewind(
-  sessionId: string,
-  messageIds: string[],
-  mode: import('@hyperneo/shared').RewindMode = 'both'
-): Promise<{ result: import('@hyperneo/shared').SelectiveRewindResult }> {
-  const hub = getHubOrThrow();
-  return await hub.request<{ result: import('@hyperneo/shared').SelectiveRewindResult }>(
-    'rewind.executeSelective',
-    { sessionId, messageIds, mode }
-  );
-}
-
 export async function createAppMcpServer(
   req: CreateAppMcpServerRequest
 ): Promise<McpRegistryCreateResponse> {

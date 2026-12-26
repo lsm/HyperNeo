@@ -255,10 +255,6 @@
       "maxLines": 1160,
       "followUp": "M6 extension registry split"
     },
-    "packages/daemon/src/lib/agent/rewind-handler.ts": {
-      "maxLines": 801,
-      "followUp": "M7 agent runtime boundary split"
-    },
     "packages/web/src/components/space/TaskArtifactsPanel.tsx": {
       "maxLines": 795,
       "followUp": "M8/UI focused view split"

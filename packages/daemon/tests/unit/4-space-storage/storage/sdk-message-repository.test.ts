@@ -2103,19 +2103,6 @@ describe('SDKMessageRepository', () => {
       expect(badgeCount()).toBe(freshBadgeCount());
     });
 
-    it('recomputes after rewind deletes messages', () => {
-      badgeRepo.saveSDKMessage(SID, createAssistantMessage('a'));
-      badgeRepo.saveSDKMessage(SID, createAssistantMessage('b'));
-      badgeRepo.saveSDKMessage(SID, createAssistantMessage('c'));
-      expect(badgeCount()).toBe(3);
-      const earliest = badgeDb
-        .prepare(`SELECT MIN(timestamp) AS t FROM sdk_messages WHERE session_id = ?`)
-        .get(SID) as { t: string };
-      badgeRepo.deleteMessagesAtAndAfter(SID, Date.parse(earliest.t));
-      expect(badgeCount()).toBe(0);
-      expect(badgeCount()).toBe(freshBadgeCount());
-    });
-
     it('recomputeVisibleMessageCount repairs drift after a bypass insert', () => {
       const insertRaw = badgeDb.prepare(
         `INSERT INTO sdk_messages
@@ -2143,12 +2130,8 @@ describe('SDKMessageRepository', () => {
         uuid: 'hidden',
       } as unknown as SDKMessage);
       expect(badgeCount()).toBe(freshBadgeCount());
-      const mid = badgeDb
-        .prepare(
-          `SELECT timestamp FROM sdk_messages WHERE session_id = ? ORDER BY timestamp ASC LIMIT 1 OFFSET 2`
-        )
-        .get(SID) as { timestamp: string } | undefined;
-      if (mid) badgeRepo.deleteMessagesAtAndAfter(SID, Date.parse(mid.timestamp));
+      const removed = badgeRepo.saveUserMessage(SID, createUserMessage('r'), 'enqueued');
+      expect(badgeRepo.deletePendingUserMessage(SID, removed)).not.toBeNull();
       expect(badgeCount()).toBe(freshBadgeCount());
     });
 
@@ -4182,25 +4165,6 @@ describe('SDKMessageRepository', () => {
         expect(rows).toHaveLength(1);
         expect(rows[0].ended_at).toBe('t2');
       });
-
-      it('rewind (deleteMessagesAtAndAfter) clears markers for rewound UUIDs (P2)', () => {
-        repository.recordDeliveryTurnEnd('session-1', 'rewound-uuid', 't1');
-        expect(repository.hasDeliveryTurnEnd('session-1', 'rewound-uuid')).toBe(true);
-        db.prepare(
-          `INSERT INTO sdk_messages (id, session_id, message_type, sdk_message, timestamp, send_status, sdk_uuid)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`
-        ).run(
-          crypto.randomUUID(),
-          'session-1',
-          'user',
-          '{}',
-          '2026-08-11T16:00:00.000Z',
-          'consumed',
-          'rewound-uuid'
-        );
-        repository.deleteMessagesAtAndAfter('session-1', Date.parse('2026-08-11T16:00:00.000Z'));
-        expect(repository.hasDeliveryTurnEnd('session-1', 'rewound-uuid')).toBe(false);
-      });
     });
   });
 
@@ -4251,78 +4215,6 @@ describe('SDKMessageRepository', () => {
 
       expect(removed).toBeNull();
       expect(repository.getUserMessageIdsByStatus('session-2', 'deferred').length).toBe(1);
-    });
-  });
-
-  describe('deleteMessagesAfter', () => {
-    it('should delete messages after specified timestamp', async () => {
-      repository.saveSDKMessage('session-1', createUserMessage('First'));
-      await new Promise((r) => setTimeout(r, 10));
-      const middleTime = Date.now();
-      await new Promise((r) => setTimeout(r, 10));
-      repository.saveSDKMessage('session-1', createUserMessage('Second'));
-      repository.saveSDKMessage('session-1', createUserMessage('Third'));
-
-      const deletedCount = repository.deleteMessagesAfter('session-1', middleTime);
-
-      expect(deletedCount).toBe(2);
-      expect(repository.getSDKMessageCount('session-1')).toBe(1);
-    });
-
-    it('should return 0 when no messages to delete', () => {
-      repository.saveSDKMessage('session-1', createUserMessage('First'));
-      const futureTime = Date.now() + 10000;
-
-      const deletedCount = repository.deleteMessagesAfter('session-1', futureTime);
-
-      expect(deletedCount).toBe(0);
-    });
-
-    it('counts deleted messages, not rows a delete trigger also removes', async () => {
-      db.exec(`CREATE TABLE trigger_shadow (id TEXT PRIMARY KEY);
-        CREATE TRIGGER trigger_shadow_ad AFTER DELETE ON sdk_messages
-        BEGIN DELETE FROM trigger_shadow WHERE id = old.id; END;`);
-      const middleTime = Date.now() - 1;
-      repository.saveSDKMessage('session-1', createUserMessage('Second'));
-      repository.saveSDKMessage('session-1', createUserMessage('Third'));
-      db.exec('INSERT INTO trigger_shadow SELECT id FROM sdk_messages');
-
-      expect(repository.deleteMessagesAfter('session-1', middleTime)).toBe(2);
-      expect(repository.getSDKMessageCount('session-1')).toBe(0);
-    });
-
-    it('should only delete from specified session', async () => {
-      repository.saveSDKMessage('session-1', createUserMessage('Session 1'));
-      await new Promise((r) => setTimeout(r, 10));
-      const middleTime = Date.now();
-      await new Promise((r) => setTimeout(r, 10));
-      repository.saveSDKMessage('session-2', createUserMessage('Session 2'));
-
-      repository.deleteMessagesAfter('session-1', middleTime);
-
-      expect(repository.getSDKMessageCount('session-2')).toBe(1);
-    });
-  });
-
-  describe('deleteMessagesAtAndAfter', () => {
-    it('should delete messages at and after specified timestamp (inclusive)', async () => {
-      repository.saveSDKMessage('session-1', createUserMessage('First'));
-      await new Promise((r) => setTimeout(r, 10));
-      const middleTime = Date.now();
-      await new Promise((r) => setTimeout(r, 10));
-      repository.saveSDKMessage('session-1', createUserMessage('Second'));
-
-      const deletedCount = repository.deleteMessagesAtAndAfter('session-1', middleTime);
-
-      expect(deletedCount).toBe(1);
-    });
-
-    it('should return 0 when no messages to delete', () => {
-      const futureTime = Date.now() + 10000;
-
-      const deletedCount = repository.deleteMessagesAtAndAfter('session-1', futureTime);
-
-      expect(deletedCount).toBe(0);
     });
   });
 
@@ -4383,229 +4275,6 @@ describe('SDKMessageRepository', () => {
       const userMessages = repository.getUserMessages('session-1');
 
       expect(userMessages[0].content).toBe('Simple string content');
-    });
-  });
-
-  describe('getUserMessageByUuid', () => {
-    it('should return message by UUID', () => {
-      const uuid = 'specific-uuid-456';
-      repository.saveSDKMessage('session-1', createUserMessage('Target message', uuid));
-
-      const message = repository.getUserMessageByUuid('session-1', uuid);
-
-      expect(message).toBeDefined();
-      expect(message?.uuid).toBe(uuid);
-      expect(message?.content).toBe('Target message');
-    });
-
-    it('should return undefined for non-existent UUID', () => {
-      const message = repository.getUserMessageByUuid('session-1', 'non-existent-uuid');
-
-      expect(message).toBeUndefined();
-    });
-
-    it('should return undefined for wrong session', () => {
-      const uuid = 'session-specific-uuid';
-      repository.saveSDKMessage('session-1', createUserMessage('Session 1 message', uuid));
-
-      const message = repository.getUserMessageByUuid('session-2', uuid);
-
-      expect(message).toBeUndefined();
-    });
-
-    it('should find the right message among many user rows in the same session', () => {
-      const sessionId = 'session-busy';
-      for (let i = 0; i < 50; i++) {
-        repository.saveSDKMessage(sessionId, createUserMessage(`Message ${i}`, `uuid-${i}`));
-      }
-
-      const message = repository.getUserMessageByUuid(sessionId, 'uuid-37');
-
-      expect(message).toBeDefined();
-      expect(message?.uuid).toBe('uuid-37');
-      expect(message?.content).toBe('Message 37');
-    });
-
-    it('should find consumed user messages via the indexed path', () => {
-      const sessionId = 'session-consumed';
-      repository.saveUserMessage(
-        sessionId,
-        createUserMessage('Consumed message', 'uuid-consumed'),
-        'consumed'
-      );
-
-      const message = repository.getUserMessageByUuid(sessionId, 'uuid-consumed');
-
-      expect(message).toBeDefined();
-      expect(message?.uuid).toBe('uuid-consumed');
-      expect(message?.content).toBe('Consumed message');
-    });
-
-    it('should find failed user messages via the indexed path', () => {
-      const sessionId = 'session-failed';
-      repository.saveUserMessage(
-        sessionId,
-        createUserMessage('Failed message', 'uuid-failed'),
-        'failed'
-      );
-
-      const message = repository.getUserMessageByUuid(sessionId, 'uuid-failed');
-
-      expect(message).toBeDefined();
-      expect(message?.uuid).toBe('uuid-failed');
-      expect(message?.content).toBe('Failed message');
-    });
-
-    it('should find enqueued user messages via the indexed path', () => {
-      const sessionId = 'session-enqueued';
-      repository.saveUserMessage(
-        sessionId,
-        createUserMessage('Enqueued message', 'uuid-enqueued'),
-        'enqueued'
-      );
-
-      const message = repository.getUserMessageByUuid(sessionId, 'uuid-enqueued');
-
-      expect(message).toBeDefined();
-      expect(message?.uuid).toBe('uuid-enqueued');
-    });
-
-    it('should find deferred user messages via the indexed path', () => {
-      const sessionId = 'session-deferred';
-      repository.saveUserMessage(
-        sessionId,
-        createUserMessage('Deferred message', 'uuid-deferred'),
-        'deferred'
-      );
-
-      const message = repository.getUserMessageByUuid(sessionId, 'uuid-deferred');
-
-      expect(message).toBeDefined();
-      expect(message?.uuid).toBe('uuid-deferred');
-    });
-
-    it('should return the earliest match across send_status buckets', async () => {
-      const sessionId = 'session-dup';
-
-      repository.saveUserMessage(
-        sessionId,
-        createUserMessage('Earliest failed copy', 'shared-uuid'),
-        'failed'
-      );
-
-      await new Promise((r) => setTimeout(r, 5));
-
-      repository.saveUserMessage(
-        sessionId,
-        createUserMessage('Later consumed copy', 'shared-uuid'),
-        'consumed'
-      );
-
-      const message = repository.getUserMessageByUuid(sessionId, 'shared-uuid');
-
-      expect(message).toBeDefined();
-      expect(message?.content).toBe('Earliest failed copy');
-    });
-
-    it('breaks timestamp ties by earliest rowid across duplicate rows', () => {
-      const sessionId = 'session-tied';
-      const insert = db.prepare(
-        `INSERT INTO sdk_messages (id, session_id, message_type, sdk_message, timestamp, send_status, sdk_uuid)
-         VALUES (?, ?, 'user', ?, ?, ?, 'tied-uuid')`
-      );
-      insert.run(
-        'tied-a',
-        sessionId,
-        JSON.stringify({
-          type: 'user',
-          uuid: 'tied-uuid',
-          message: { role: 'user', content: [{ type: 'text', text: 'First copy' }] },
-        }),
-        '2026-08-11T15:20:00.000Z',
-        'failed'
-      );
-      insert.run(
-        'tied-b',
-        sessionId,
-        JSON.stringify({
-          type: 'user',
-          uuid: 'tied-uuid',
-          message: { role: 'user', content: [{ type: 'text', text: 'Second copy' }] },
-        }),
-        '2026-08-11T15:20:00.000Z',
-        'consumed'
-      );
-
-      const message = repository.getUserMessageByUuid(sessionId, 'tied-uuid');
-
-      expect(message).toBeDefined();
-      expect(message?.content).toBe('First copy');
-    });
-
-    it('resolves a same-millisecond uuid tie to whichever row the unordered scan returns first (A1)', () => {
-      const sessionId = 'session-ms-tie';
-      const tiedTimestamp = '2026-08-11T15:40:00.000Z';
-      const insertTied = db.prepare(
-        `INSERT INTO sdk_messages (id, session_id, message_type, sdk_message, timestamp, send_status, sdk_uuid)
-         VALUES (?, ?, 'user', ?, ?, 'consumed', ?)`
-      );
-      insertTied.run(
-        'tie-a',
-        sessionId,
-        JSON.stringify(createUserMessage('Tied copy A', 'uuid-ms-tie')),
-        tiedTimestamp,
-        'uuid-ms-tie'
-      );
-      insertTied.run(
-        'tie-b',
-        sessionId,
-        JSON.stringify(createUserMessage('Tied copy B', 'uuid-ms-tie')),
-        tiedTimestamp,
-        'uuid-ms-tie'
-      );
-
-      const firstReturned = (
-        db
-          .prepare(
-            `SELECT sdk_message, timestamp FROM sdk_messages
-              WHERE session_id = ?
-                AND message_type = 'user'
-                AND sdk_uuid = ?`
-          )
-          .all(sessionId, 'uuid-ms-tie') as Array<{ sdk_message: string; timestamp: string }>
-      )[0];
-      const expected = (
-        JSON.parse(firstReturned.sdk_message) as {
-          message?: { content?: Array<{ type: string; text?: string }> };
-        }
-      ).message?.content?.[0]?.text;
-
-      expect(['Tied copy A', 'Tied copy B']).toContain(expected);
-      expect(repository.getUserMessageByUuid(sessionId, 'uuid-ms-tie')?.content).toBe(expected);
-    });
-
-    it('earliest-wins under distinct timestamps regardless of insertion order (A1)', () => {
-      const sessionId = 'session-earliest';
-      const insert = db.prepare(
-        `INSERT INTO sdk_messages (id, session_id, message_type, sdk_message, timestamp, send_status, sdk_uuid)
-         VALUES (?, ?, 'user', ?, ?, 'consumed', 'uuid-earliest')`
-      );
-      insert.run(
-        'later-row',
-        sessionId,
-        JSON.stringify(createUserMessage('Later copy', 'uuid-earliest')),
-        '2026-08-11T15:41:01.000Z'
-      );
-      insert.run(
-        'earlier-row',
-        sessionId,
-        JSON.stringify(createUserMessage('Earlier copy', 'uuid-earliest')),
-        '2026-08-11T15:41:00.000Z'
-      );
-
-      expect(repository.getUserMessageByUuid(sessionId, 'uuid-earliest')?.content).toBe(
-        'Earlier copy'
-      );
     });
   });
 
@@ -4775,20 +4444,6 @@ describe('SDKMessageRepository', () => {
          WHERE session_id = ? AND send_status = ? AND sdk_uuid = ?
          ORDER BY timestamp ASC, rowid ASC LIMIT 1`,
         ['s1', 'consumed', 'uuid-5']
-      );
-      expect(plan).toContain('idx_sdk_messages_session_uuid');
-      expect(plan).not.toContain('SCAN sdk_messages');
-    });
-
-    it('getUserMessageByUuid seeks idx_sdk_messages_session_uuid', () => {
-      const plan = queryPlan(
-        `SELECT sdk_message, timestamp FROM sdk_messages
-         WHERE session_id = ?
-           AND message_type = 'user'
-           AND sdk_uuid = ?
-         ORDER BY timestamp ASC, rowid ASC
-         LIMIT 1`,
-        ['s1', 'uuid-5']
       );
       expect(plan).toContain('idx_sdk_messages_session_uuid');
       expect(plan).not.toContain('SCAN sdk_messages');
@@ -5166,42 +4821,6 @@ describe('SDKMessageRepository', () => {
     });
   });
 
-  describe('countMessagesAfter', () => {
-    it('should count messages after timestamp', async () => {
-      repository.saveSDKMessage('session-1', createUserMessage('First'));
-      await new Promise((r) => setTimeout(r, 10));
-      const middleTime = Date.now();
-      await new Promise((r) => setTimeout(r, 10));
-      repository.saveSDKMessage('session-1', createUserMessage('Second'));
-      repository.saveSDKMessage('session-1', createUserMessage('Third'));
-
-      const count = repository.countMessagesAfter('session-1', middleTime);
-
-      expect(count).toBe(2);
-    });
-
-    it('should return 0 when no messages after timestamp', () => {
-      repository.saveSDKMessage('session-1', createUserMessage('Only message'));
-      const futureTime = Date.now() + 10000;
-
-      const count = repository.countMessagesAfter('session-1', futureTime);
-
-      expect(count).toBe(0);
-    });
-
-    it('should only count messages from specified session', async () => {
-      repository.saveSDKMessage('session-1', createUserMessage('Session 1'));
-      await new Promise((r) => setTimeout(r, 10));
-      const middleTime = Date.now();
-      await new Promise((r) => setTimeout(r, 10));
-      repository.saveSDKMessage('session-2', createUserMessage('Session 2'));
-
-      const count = repository.countMessagesAfter('session-1', middleTime);
-
-      expect(count).toBe(0);
-    });
-  });
-
   describe('searchMessages', () => {
     function searchAfterFlush(params: MessageSearchParams): MessageSearchResponse {
       repository.flushMessageSearchIndex();
@@ -5497,13 +5116,21 @@ describe('SDKMessageRepository', () => {
 
     it('removes deleted messages from search index', () => {
       createSearchIndex();
-      const before = Date.now() - 1000;
-      repository.saveSDKMessage('session-1', createUserMessage('temporary rollback marker'));
+      const id = repository.saveUserMessage(
+        'session-1',
+        createUserMessage('temporary rollback marker'),
+        'consumed'
+      );
+      const indexed = () =>
+        db.prepare(`SELECT 1 FROM message_search_content WHERE source_id = ?`).all(id).length;
 
       expect(searchAfterFlush({ query: 'rollback' }).results.length).toBe(1);
-      repository.deleteMessagesAfter('session-1', before);
+      repository.updateMessageStatus([id], 'enqueued');
+      expect(indexed()).toBe(1);
 
-      expect(searchAfterFlush({ query: 'rollback' }).results.length).toBe(0);
+      repository.deletePendingUserMessage('session-1', id);
+
+      expect(indexed()).toBe(0);
     });
 
     it('defers indexing until the pending queue is flushed', () => {

@@ -20,7 +20,6 @@ import {
   isSDKControlRequestProgressMessage,
   isSDKConversationResetMessage,
   isSDKModelRefusalFallbackMessage,
-  isSDKModelRefusalNoFallbackMessage,
   isSDKRateLimitEvent,
   isSDKResultError,
   isSDKResultMessage,
@@ -1194,10 +1193,6 @@ export class SDKMessageHandler {
         await this.handleModelRefusalFallbackMessage(message);
       }
 
-      if (isSDKModelRefusalNoFallbackMessage(message)) {
-        await this.recordRefusalRewindTarget(message.refused_user_message_uuid);
-      }
-
       if (isSDKSessionStateChangedMessage(message)) {
         await this.handleSessionStateChangedMessage(message, invocationGeneration);
       }
@@ -1296,23 +1291,6 @@ export class SDKMessageHandler {
     }
   }
 
-  private async recordRefusalRewindTarget(refusedUserMessageUuid: string | null | undefined) {
-    const { session, db, internalEventBus } = this.ctx;
-    if (!refusedUserMessageUuid) return;
-    if (session.metadata?.refusalRewindTargetUuid === refusedUserMessageUuid) return;
-
-    session.metadata = {
-      ...session.metadata,
-      refusalRewindTargetUuid: refusedUserMessageUuid,
-    };
-    await db.updateSession(session.id, { metadata: session.metadata });
-    await internalEventBus.publish('session.updated', {
-      sessionId: session.id,
-      source: 'metadata',
-      session: { metadata: session.metadata },
-    });
-  }
-
   private async recordResultUsageMetadata(message: SDKResultMessage): Promise<void> {
     const { session, db, internalEventBus } = this.ctx;
 
@@ -1331,19 +1309,14 @@ export class SDKMessageHandler {
     );
 
     session.lastActiveAt = new Date().toISOString();
-    const hadRefusalRewindTarget = session.metadata?.refusalRewindTargetUuid != null;
-    const { refusalRewindTargetUuid: _clearedRefusalRewindTargetUuid, ...restMetadata } =
-      session.metadata ?? {};
     session.metadata = {
-      ...restMetadata,
+      ...session.metadata,
       ...usage,
     };
 
     await db.updateSession(session.id, {
       lastActiveAt: session.lastActiveAt,
-      metadata: hadRefusalRewindTarget
-        ? { ...session.metadata, refusalRewindTargetUuid: null }
-        : session.metadata,
+      metadata: session.metadata,
     });
 
     await internalEventBus.publish('session.updated', {
@@ -1672,7 +1645,6 @@ export class SDKMessageHandler {
   private async handleModelRefusalFallbackMessage(message: SDKMessage): Promise<void> {
     const { session, db, internalEventBus } = this.ctx;
     if (!isSDKModelRefusalFallbackMessage(message)) return;
-    await this.recordRefusalRewindTarget(message.refused_user_message_uuid);
     if (message.direction !== 'retry') return;
     if (message.scope === 'local') return;
     const providerId = session.config.provider ?? 'anthropic';

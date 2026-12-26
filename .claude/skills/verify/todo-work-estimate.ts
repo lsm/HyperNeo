@@ -75,7 +75,7 @@ try {
   const add = (title: string, fields: Record<string, unknown> = {}) =>
     operation('neo.todo.add', { ...draft(title), askId: matter.id, ...fields });
   const propose = (todo: Record<string, unknown>) =>
-    operation('neo.matter.propose', { title: matter.title, request: matter.request, sourcePlan: null, todos: [todo] });
+    operation('neo.matter.propose', { title: matter.title, request: matter.request, sourcePlan: null, goal: false, todos: [todo] });
   const refusal = (value: { ok: boolean; reason: string }, reason: RegExp) => {
     assert.equal(value.ok, false, JSON.stringify(value));
     assert.match(value.reason, reason);

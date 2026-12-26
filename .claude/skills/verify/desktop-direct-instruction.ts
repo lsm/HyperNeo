@@ -68,7 +68,7 @@ try {
   const base = { plan: false, after: [], title: 'Open the invoice', instruction: 'Open the invoice', check, desktopApps: ['com.apple.Safari'] };
 
   const input = await human('Use Safari to find the March invoice');
-  const direct = await neo('neo.todo.add', { ...base, input, sourcePlan: null });
+  const direct = await neo('neo.todo.add', { ...base, input, sourcePlan: null, goal: false });
   evidence.direct = direct;
   if (before) {
     assert.equal(direct.ok, false);
@@ -89,7 +89,7 @@ try {
     assert.equal(store.listTodos(matterId).length, 1);
 
     const request = await human('There are two invoices on the card');
-    const asked = await neo('neo.question.ask', { kind: 'reply', input: request, sourcePlan: null, text: 'Which invoice?', retireWhen: check });
+    const asked = await neo('neo.question.ask', { kind: 'reply', input: request, sourcePlan: null, goal: false, text: 'Which invoice?', retireWhen: check });
     assert(asked.ok && asked.question, JSON.stringify(asked));
     const reply = crypto.randomUUID();
     await new Promise<void>((resolve, reject) => {
@@ -98,7 +98,7 @@ try {
     });
     const rows = db.prepare('SELECT id FROM sdk_messages WHERE session_id=? AND sdk_uuid=?').all(root, reply) as { id: string }[];
     await app.db.writeSDKMessage('updateMessageStatus', rows.map((r) => r.id), 'consumed');
-    const cardReply = await neo('neo.todo.add', { ...base, input: reply, sourcePlan: null, title: 'Open the second invoice' });
+    const cardReply = await neo('neo.todo.add', { ...base, input: reply, sourcePlan: null, goal: false, title: 'Open the second invoice' });
     evidence.cardReply = cardReply;
     assert.equal(cardReply.ok, false, JSON.stringify(cardReply));
     assert.match(cardReply.reason ?? '', /^card_reply:/);

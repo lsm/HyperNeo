@@ -117,7 +117,7 @@ try {
     sessionId,
     originMessageId: 'neo-track:synthetic-ask',
     title: 'Synthetic start',
-    sourcePlan: null,
+    sourcePlan: null, goal: false,
     request: 'Start a Codex worker',
     createdAt: 1,
   });

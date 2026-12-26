@@ -896,7 +896,7 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
     expect(existsSync(newCwd)).toBe(false);
     expect(sent[0].system).toContain(expectedPrompt);
     expect(sent[0].system).not.toContain('On a scheduled goal wake, use its goalId');
-    expect(sent[0].system).toContain('neo.matter.doneWhen');
+    expect(sent[0].system).toContain('open the matter with goal');
     const human = (sent[0].human as { type: string; text?: string }[]).filter(
       (part) => part.type === 'text'
     );

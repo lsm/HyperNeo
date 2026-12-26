@@ -57,6 +57,7 @@ import {
   type NeoInputBinding,
   type NeoInputReads,
 } from './input-matter.ts';
+import { NeoGoal } from './matter-goal.ts';
 import { ArtifactRefSchema } from '../artifacts/file-contracts.ts';
 import { readCardArtifactFacts, unverifiedCardArtifact } from './card-artifact-admission.ts';
 import { PublicHandoffReference } from '../handoffs/outbox.ts';
@@ -226,6 +227,9 @@ export const expectedReportLanguage = (configured: LanguageSetting | undefined) 
 const APPROVAL_WAITING =
   'approval_waiting: your approval request still waits for its card, and this question would replace it. End the turn and wait, or report again without question and options.';
 
+const sameRef = (found: WorkRef | null | undefined, ref: WorkRef) =>
+  found?.adapter === ref.adapter && found.id === ref.id && found.daemon === ref.daemon;
+
 export async function stageNeoWorkerQuestion(
   store: NeoAskTodoRepository,
   sessions: NeoTodoSessionRepository,
@@ -248,9 +252,7 @@ export async function stageNeoWorkerQuestion(
     return todo &&
       store.getMatter(todo.askId)?.status === 'open' &&
       ['doing', 'blocked'].includes(todo.state) &&
-      assigned?.adapter === ref.adapter &&
-      assigned.id === ref.id &&
-      assigned.daemon === ref.daemon
+      sameRef(assigned, ref)
       ? todo
       : null;
   };
@@ -371,10 +373,7 @@ export function createNeoWorkerQuestionWriter(
     .pipe(
       async (ref: WorkRef) => {
         const source = await readSource(ref);
-        return source &&
-          source.adapter === ref.adapter &&
-          source.id === ref.id &&
-          source.daemon === ref.daemon
+        return source && sameRef(source, ref)
           ? { value: source }
           : fail('source_session_unavailable: no readable reporting worker.');
       },
@@ -431,14 +430,7 @@ export function createNeoWorkerQuestionWriter(
           }
           const todo = store.getTodo(input.todoId);
           const assigned = sessions.readRef(input.todoId);
-          if (
-            !todo ||
-            !['doing', 'blocked'].includes(todo.state) ||
-            !assigned ||
-            assigned.adapter !== ref.adapter ||
-            assigned.id !== ref.id ||
-            assigned.daemon !== ref.daemon
-          )
+          if (!todo || !['doing', 'blocked'].includes(todo.state) || !sameRef(assigned, ref))
             return null;
           if (store.getMatter(todo.askId)?.status !== 'open') {
             rejection = 'ask_settled: this ask is no longer open.';
@@ -527,11 +519,6 @@ const Artifacts = z
   .max(16)
   .readonly()
   .optional();
-const QuestionOutputArtifacts = z
-  .array(z.union([ArtifactRefSchema, PublicHandoffReference]))
-  .max(16)
-  .readonly()
-  .optional();
 const questionPolicies = () => [{ id: 'core', todos: coreTodoPolicy }];
 const Asked = {
   intent: z
@@ -552,6 +539,7 @@ const Asked = {
   input: Text.optional().describe(
     'The id on the `<human-message>` tag this question serves. A question on an unbound message stands alone unless the draft needs a matter.'
   ),
+  goal: NeoGoal,
   sourcePlan: Text.max(300)
     .nullable()
     .optional()
@@ -736,7 +724,7 @@ export const NeoQuestionSchema = z.object({
   discardAction: z.literal(true).optional(),
   retireWhen: TodoCheck.optional(),
   sourceSession: WorkerOpenSourceSchema.optional(),
-  artifacts: QuestionOutputArtifacts,
+  artifacts: Artifacts,
   todoId: z.string().nullable().optional(),
   document: z.string().nullable().optional(),
   replyTo: z.array(z.uuid()).optional(),
@@ -1341,6 +1329,15 @@ export function createNeoQuestionOperations(
       return { reason: { ok: true, question: projectNeoCardActions(question) } };
     });
   };
+  const replayed = <T>(
+    reply: { context: NeoCardReplyContext | null; mutationId: string },
+    value: T
+  ) => {
+    const existing = reply.context
+      ? store.cardReplyQuestion(reply.context.conversationId, reply.mutationId)
+      : null;
+    return existing ? { reason: { ok: true, question: existing } } : { value };
+  };
   const ask = (superpipe({ isRelay })('neo.question.ask') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(
@@ -1454,12 +1451,7 @@ export function createNeoQuestionOperations(
       'reply'
     )
     .pipe(
-      (reply: { context: NeoCardReplyContext | null; mutationId: string }) => {
-        const existing = reply.context
-          ? store.cardReplyQuestion(reply.context.conversationId, reply.mutationId)
-          : null;
-        return existing ? { reason: { ok: true, question: existing } } : { value: null };
-      },
+      (reply: { context: NeoCardReplyContext | null; mutationId: string }) => replayed(reply, null),
       'reply',
       'result:outcome'
     )
@@ -1533,12 +1525,8 @@ export function createNeoQuestionOperations(
       'result:outcome'
     )
     .pipe(
-      (plan: QuestionPlan, reply: { context: NeoCardReplyContext | null; mutationId: string }) => {
-        const existing = reply.context
-          ? store.cardReplyQuestion(reply.context.conversationId, reply.mutationId)
-          : null;
-        return existing ? { reason: { ok: true, question: existing } } : { value: plan };
-      },
+      (plan: QuestionPlan, reply: { context: NeoCardReplyContext | null; mutationId: string }) =>
+        replayed(reply, plan),
       ['outcome', 'reply'],
       'result:outcome'
     )
@@ -1585,8 +1573,11 @@ export function createNeoQuestionOperations(
       (
         plan: QuestionPlan & { replaced: NeoQuestion | null; verified: string | null },
         reply: { context: NeoCardReplyContext | null; mutationId: string },
-        input: Bound
+        input: Bound,
+        binding: NeoInputBinding<{ standalone: StandaloneInput }>
       ): QuestionReceipt | Rejection => {
+        const goal =
+          'value' in binding && 'matterId' in binding.value ? binding.value.doneWhen : undefined;
         let reason = 'question_closed: the question to replace is no longer open.';
         const question = store.writeCardReply(reply.context, reply.mutationId, () => {
           const decision = cardScope(input, plan.ask?.id);
@@ -1627,13 +1618,27 @@ export function createNeoQuestionOperations(
             reason = QUESTION_HELD;
             return null;
           }
+          const taken = goal && store.matterGoalRefusal(plan.ask!.id, goal);
+          if (taken) {
+            reason = taken;
+            return null;
+          }
           const id = reply.mutationId;
           const draft = input.standalone
             ? { ...plan.draft, inputMessageId: input.standalone.inputMessageId }
             : plan.draft;
-          return plan.replaced
+          const written = plan.replaced
             ? replaceHumanCard(store, plan.replaced, id, draft, Date.now())
             : openHumanCard(store, id, input.standalone ?? plan.ask!.id, draft, Date.now());
+          if (written && goal)
+            store.commitMatterEdit(
+              plan.ask!.id,
+              plan.ask!.sessionId,
+              'done_when',
+              goal,
+              Date.now()
+            );
+          return written;
         });
         if (question && reply.context) publicationChanged(reply.context.conversationId);
         return question
@@ -1644,7 +1649,7 @@ export function createNeoQuestionOperations(
             }
           : { ok: false, reason };
       },
-      ['outcome', 'reply', 'input'],
+      ['outcome', 'reply', 'input', 'binding'],
       'outcome'
     )
     .pipe(

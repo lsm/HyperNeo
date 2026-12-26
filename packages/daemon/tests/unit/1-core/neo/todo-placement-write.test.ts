@@ -89,7 +89,9 @@ function setup(route: string) {
           return { ok: true, todo: store.getTodo(id)! };
         },
       },
-      { placement: { request: { sessionId: neo, title: full.title, after }, planned } },
+      {
+        placement: { request: { sessionId: neo, title: full.title, after, goal: false }, planned },
+      },
       full,
       packs
     );

@@ -176,7 +176,7 @@ try {
     sessionId,
     originMessageId: 'neo-track:synthetic-ask',
     title: 'Synthetic follow-ups',
-    sourcePlan: null,
+    sourcePlan: null, goal: false,
     request: 'Send several follow-ups to one Codex worker',
     createdAt: 1,
   });

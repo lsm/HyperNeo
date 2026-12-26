@@ -313,8 +313,6 @@ export interface QueryOptionsBuilderContext {
   readonly settingsManager: SettingsManager;
   readonly desktopContextBudget?: DesktopContextBudget;
   readonly db?: Database;
-  consumePendingResumeSessionAt?(): string | undefined;
-  peekPendingResumeSessionAt?(): string | undefined;
   readonly skillsManager?: SkillsManager;
   readonly appMcpServerRepo?: AppMcpServerRepository;
   readonly mcpEnablementRepo?: McpEnablementRepository;
@@ -725,8 +723,6 @@ export class QueryOptionsBuilder {
 
       includePartialMessages: config.includePartialMessages ?? true,
 
-      enableFileCheckpointing: config.enableFileCheckpointing ?? true,
-
       hooks,
 
       canUseTool: overrides?.canUseTool,
@@ -913,11 +909,6 @@ export class QueryOptionsBuilder {
 
     if (this.ctx.session.sdkSessionId) {
       result.resume = this.ctx.session.sdkSessionId;
-    }
-
-    const resumeSessionAt = this.ctx.peekPendingResumeSessionAt?.();
-    if (resumeSessionAt && result.resume) {
-      result.resumeSessionAt = resumeSessionAt;
     }
 
     const { thinking: thinkingConfig, effort } = this.resolveThinkingOptions();

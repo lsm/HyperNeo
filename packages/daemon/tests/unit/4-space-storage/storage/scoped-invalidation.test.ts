@@ -160,18 +160,6 @@ describe('ReactiveDatabase — scope extraction', () => {
     expect(sdkEvent!.scope).toEqual({ sessionId: 'sess-2' });
   });
 
-  test('deleteMessagesAfter emits change event with sessionId scope', async () => {
-    const events: TableChangeEvent[] = [];
-    reactiveDb.on('change', (data) => events.push(data));
-
-    await reactiveDb.db.createSession(makeSession('sess-3'));
-    await reactiveDb.db.deleteMessagesAfter('sess-3', Date.now());
-
-    const sdkEvent = events.find((e) => e.tables.includes('sdk_messages'));
-    expect(sdkEvent).toBeDefined();
-    expect(sdkEvent!.scope).toEqual({ sessionId: 'sess-3' });
-  });
-
   test('updateMessageStatus emits scope when message ids resolve to one scope', async () => {
     const events: TableChangeEvent[] = [];
     reactiveDb.on('change', (data) => events.push(data));

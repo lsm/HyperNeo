@@ -61,6 +61,7 @@ function setup() {
   };
   const draft = (patch: Record<string, unknown> = {}) => ({
     ...todoWork,
+    goal: false,
     title: 'Fix the notes',
     instruction: 'Fix them.',
     check: pendingTodoCheck,
@@ -133,7 +134,7 @@ function setup() {
     propose: (title: string, todos: Record<string, unknown>[], caller = neo) =>
       call(
         'neo.matter.propose',
-        { title, request: title, sourcePlan: null, todos: todos.map(draft) },
+        { title, request: title, sourcePlan: null, goal: false, todos: todos.map(draft) },
         caller
       ),
   };

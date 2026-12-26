@@ -75,7 +75,7 @@ try {
   const rows = db.prepare('SELECT id FROM sdk_messages WHERE session_id=? AND sdk_uuid=?').all(root, input) as { id: string }[];
   await app.db.writeSDKMessage('updateMessageStatus', rows.map((row) => row.id), 'consumed');
   const reply = await mcp({ name: 'neo.todo.add', input: withTodoOperationWork('neo.todo.add', {
-    input, sourcePlan: null, plan: false, after: [], title: 'Look into it', instruction: 'Look into it and answer.',
+    input, sourcePlan: null, goal: false, plan: false, after: [], title: 'Look into it', instruction: 'Look into it and answer.',
     check: { pack: 'core', kind: 'worker_response', params: {} },
     target: { verb: 'start', adapter: 'claude-code', provider: 'anthropic', model: 'claude-sonnet-5-6', effort: 'medium', place: { machine: hostname(), folder: workspace, name: 'workspace' } },
   }) });

@@ -54,7 +54,7 @@ try {
     sessionId: root,
     originMessageId: 'neo-track:size-ask',
     title: 'Worker message size limit',
-    sourcePlan: null,
+    sourcePlan: null, goal: false,
     request: 'Verify the 20,000-unit worker message boundary',
     createdAt: 1,
   });

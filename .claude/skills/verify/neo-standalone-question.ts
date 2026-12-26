@@ -94,7 +94,7 @@ try {
 
   const answer = await human('I prefer the short one.', asked.question.id);
   evidence.refusal = await call('neo.todo.add', {
-    ...todoWork, input: answer, sourcePlan: null, title: 'Check the draft', instruction: 'Read it.',
+    ...todoWork, input: answer, sourcePlan: null, goal: false, title: 'Check the draft', instruction: 'Read it.',
     plan: false, after: [], check,
   });
   assert.deepEqual(evidence.refusal, {
