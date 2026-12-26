@@ -1385,7 +1385,7 @@ describe('SessionManager', () => {
       expect(mockDb.deleteSession).not.toHaveBeenCalled();
     });
 
-    it('interrupts only cached provider sessions without clearing resume state', async () => {
+    it('interrupts a cached session without clearing resume state', async () => {
       const cachedSession = {
         id: 'cached-glm-preserved',
         config: { provider: 'glm' },
@@ -1403,7 +1403,7 @@ describe('SessionManager', () => {
       } as unknown as AgentSession;
       sessionManager.registerSession(cachedAgent);
 
-      await sessionManager.interruptCachedProviderSessions('glm');
+      await sessionManager.interruptInMemorySession('cached-glm-preserved');
 
       expect(cachedAgent.cleanup).toHaveBeenCalledTimes(1);
       expect(sessionManager.getCachedSession('cached-glm-preserved')).toBeNull();
@@ -1411,53 +1411,13 @@ describe('SessionManager', () => {
       expect(mockDb.updateSession).not.toHaveBeenCalled();
     });
 
-    it('interrupts persisted and cached provider sessions while preserving resume state', async () => {
-      const persisted = {
-        id: 'persisted-glm',
-        config: { provider: 'glm' },
-        sdkSessionId: 'stored-sdk-session',
-        metadata: { totalTokens: 12000, preserved: true },
-      } as Session;
-      (mockDb.listSessions as ReturnType<typeof mock>).mockReturnValue([
-        persisted,
-        { id: 'anthropic', config: { provider: 'anthropic' } } as Session,
-      ]);
-      const cachedSession = {
-        id: 'cached-glm',
-        config: { provider: 'glm' },
-      } as Session;
-      const cachedAgent = {
-        setOperationRegistryProvider: mock(() => {}),
-        ensureOperationRegistryProvider: mock(() => {}),
-        setCallerScopeResolver: mock(() => {}),
-        setSpaceScopeResolver: mock(() => {}),
-        getSessionData: mock(() => cachedSession),
-        cleanup: mock(async () => {}),
-        getTrackedAgentRootPidsSplit: mock(() => ({ live: [], exited: [] })),
-        getExitedRootPidTimestamps: mock(() => new Map<number, number>()),
-      } as unknown as AgentSession;
-      sessionManager.registerSession(cachedAgent);
-
-      await sessionManager.interruptProviderSessions('glm');
-
-      expect(mockDb.updateSession).not.toHaveBeenCalled();
-      expect(persisted.sdkSessionId).toBe('stored-sdk-session');
-      expect(persisted.metadata).toEqual({ totalTokens: 12000, preserved: true });
-      expect(cachedAgent.cleanup).toHaveBeenCalledTimes(1);
-      expect(sessionManager.getCachedSession('cached-glm')).toBeNull();
-    });
-
-    it('interrupts only the given provider session ids', async () => {
+    it('interrupts only the given session', async () => {
       const persisted = {
         id: 'persisted-glm',
         config: { provider: 'glm' },
         sdkSessionId: 'stored-sdk-session',
         metadata: { totalTokens: 9000, preserved: true },
       } as Session;
-      (mockDb.listSessions as ReturnType<typeof mock>).mockReturnValue([
-        persisted,
-        { id: 'anthropic', config: { provider: 'anthropic' } } as Session,
-      ]);
       const cachedSession = {
         id: 'cached-glm',
         config: { provider: 'glm' },
@@ -1482,7 +1442,7 @@ describe('SessionManager', () => {
       } as unknown as AgentSession;
       sessionManager.registerSession(selectedAgent);
 
-      await sessionManager.interruptProviderSessionsById(['persisted-glm']);
+      await sessionManager.interruptInMemorySession('persisted-glm');
 
       expect(mockDb.updateSession).not.toHaveBeenCalled();
       expect(selectedAgent.cleanup).toHaveBeenCalledTimes(1);
@@ -1921,15 +1881,6 @@ describe('SessionManager', () => {
     });
   });
 
-  describe('getTotalSessions', () => {
-    it('should return the maintained session counter without listing sessions', () => {
-      (mockDb.countHumanSessions as ReturnType<typeof mock>).mockReturnValue(2);
-
-      expect(sessionManager.getTotalSessions()).toBe(2);
-      expect(mockDb.listSessions).not.toHaveBeenCalled();
-    });
-  });
-
   describe('getGlobalToolsConfig', () => {
     it('should delegate to toolsConfigManager', () => {
       const result = sessionManager.getGlobalToolsConfig();
@@ -1986,26 +1937,6 @@ describe('SessionManager', () => {
       sessionManager.getSession('test-id');
 
       const result = await sessionManager.generateTitleAndRenameBranch('test-id', 'test message');
-
-      expect(result).toBeDefined();
-    });
-  });
-
-  describe('initializeSessionWorkspace (deprecated)', () => {
-    it('should delegate to generateTitleAndRenameBranch', async () => {
-      const mockSession: Session = {
-        id: 'test-id',
-        title: 'Test',
-        workspacePath: '/test',
-        status: 'active',
-        config: {},
-        metadata: { titleGenerated: true },
-      };
-      (mockDb.getSession as ReturnType<typeof mock>).mockReturnValue(mockSession);
-
-      sessionManager.getSession('test-id');
-
-      const result = await sessionManager.initializeSessionWorkspace('test-id', 'test message');
 
       expect(result).toBeDefined();
     });

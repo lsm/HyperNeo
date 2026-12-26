@@ -1374,22 +1374,6 @@ describe('MessageQueue', () => {
       q.stop();
     });
 
-    it('removes the boundary marker when a delivered compaction is revoked', () => {
-      const q = new MessageQueue();
-      q.start();
-      q.noteInternalCompactionSent({
-        id: 'daemon-revoked',
-        content: '/compact',
-        internal: true,
-      } as never);
-      expect(q.nextCompactionBoundaryIsDaemon()).toBe(true);
-
-      expect(q.revokeDeliveredCompaction('daemon-revoked')).toBe(true);
-      expect(q.nextCompactionBoundaryIsDaemon()).toBe(false);
-      expect(q.hasCompactionsAwaitingBoundary()).toBe(false);
-      q.stop();
-    });
-
     it('removes the boundary marker when the turn-end janitor acks a boundary-less daemon compaction', () => {
       const q = new MessageQueue();
       q.start();
@@ -2157,62 +2141,7 @@ describe('MessageQueue', () => {
     });
   });
 
-  describe('delivered-compaction revocation', () => {
-    it('revokes a delivered internal compaction by its id and clears the outstanding flag', async () => {
-      const q = new MessageQueue();
-      q.start();
-
-      const sent = q.enqueueWithId('compact-1', '/compact', true, { durable: true });
-      const generator = q.messageGenerator(testSessionId);
-      const result = await generator.next();
-      result.value.onSent();
-      await sent;
-      expect(q.hasCompactionsAwaitingBoundary()).toBe(true);
-
-      expect(q.revokeDeliveredCompaction('compact-1')).toBe(true);
-      expect(q.hasCompactionsAwaitingBoundary()).toBe(false);
-      expect(q.hasOutstandingInternalCompaction()).toBe(false);
-      q.stop();
-    });
-
-    it('returns false for a non-compaction or unknown id', async () => {
-      const q = new MessageQueue();
-      q.start();
-
-      const sent = q.enqueueWithId('prompt-1', 'hello', false, { durable: true });
-      const generator = q.messageGenerator(testSessionId);
-      const result = await generator.next();
-      result.value.onSent();
-      await sent;
-
-      expect(q.revokeDeliveredCompaction('prompt-1')).toBe(false);
-      expect(q.revokeDeliveredCompaction('nope')).toBe(false);
-      expect(q.hasCompactionsAwaitingBoundary()).toBe(false);
-      q.stop();
-    });
-
-    it('tracks delivered compaction ids so a boundary acknowledges the oldest first', async () => {
-      const q = new MessageQueue();
-      q.start();
-
-      const first = q.enqueueWithId('compact-a', '/compact', true, { durable: true });
-      const second = q.enqueueWithId('compact-b', '/compact', true, { durable: true });
-      const generator = q.messageGenerator(testSessionId);
-      const a = await generator.next();
-      a.value.onSent();
-      await first;
-      const b = await generator.next();
-      b.value.onSent();
-      await second;
-
-      expect(q.revokeDeliveredCompaction('compact-b')).toBe(true);
-      expect(q.hasCompactionsAwaitingBoundary()).toBe(true);
-      q.acknowledgeCompactionsAwaitingBoundary();
-      expect(q.hasCompactionsAwaitingBoundary()).toBe(false);
-      expect(q.revokeDeliveredCompaction('compact-a')).toBe(false);
-      q.stop();
-    });
-
+  describe('pending internal compaction removal', () => {
     it('removePendingInternalCompactions cancels queued internal compactions and reports the count', async () => {
       const q = new MessageQueue();
       q.start();

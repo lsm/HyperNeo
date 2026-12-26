@@ -1,8 +1,5 @@
 import { beforeEach, describe, expect, it } from 'bun:test';
-import {
-  COMPACTION_THRESHOLD,
-  reserveBasedThreshold,
-} from '../../../../src/lib/agent/context-tracker';
+import { reserveBasedThreshold } from '../../../../src/lib/agent/context-tracker';
 import {
   buildProviderSettings,
   NATIVE_CONTEXT_WINDOW_PROVIDER_IDS,
@@ -154,10 +151,6 @@ describe('provider context-window & capability contract', () => {
   });
 
   describe('shared compaction constants', () => {
-    it('uses an 0.85 fraction for the non-native fallback trigger', () => {
-      expect(COMPACTION_THRESHOLD).toBe(0.85);
-    });
-
     it('applies a larger reserve for Kimi than the default (provider-aware)', () => {
       expect(reserveBasedThreshold(200_000, 'anthropic')).toBe(167_000);
       expect(reserveBasedThreshold(200_000, 'kimi')).toBe(155_000);
