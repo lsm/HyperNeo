@@ -1229,14 +1229,14 @@ export function createNeoOperations(
           question.subject.attempt &&
           [question.answer].flat()[0] !== question.options?.at(-1)
         ) {
-          const retry = await service.todoRunner.recheckPlan(
+          await service.todoRunner.recheckPlan(
             question.todoId,
             Date.now(),
-            'Plan settings applied',
+            undefined,
             owner,
             question.subject.attempt
           );
-          if (retry.accepted) return;
+          return;
         }
         if (service.todos.getMatter(question.askId)?.doneWhen) return service.advanceGoals();
         return service.deliverForward(

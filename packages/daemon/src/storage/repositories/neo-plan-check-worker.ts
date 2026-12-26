@@ -72,6 +72,16 @@ class NeoPlanCheckWorker {
     };
   }
 
+  settingsApplied(askId: string, todoId: string, attempt: string): boolean {
+    return !!this.db
+      .prepare(`SELECT 1 FROM neo_questions q
+        JOIN neo_pack_preference_proposals p ON p.question_id = q.id
+        WHERE q.matter_id = ? AND q.state = 'answered' AND q.todo_id = ?
+          AND json_extract(q.subject_json, '$.attempt') = ? AND p.applied_at IS NOT NULL
+        LIMIT 1`)
+      .get(askId, todoId, attempt);
+  }
+
   doer(todoId: string): { ref: WorkRef; model?: string | null } | null {
     const local = readTodoRoles(this.db, todoId).find(({ role }) => role === 'do');
     const remote = new WorkDeliveryInputRepository(this.db)
@@ -215,7 +225,7 @@ export const neoPlanCheckReads = defineRepositoryOp(
   'neo.planCheckReads',
   'read',
   NeoPlanCheckWorker,
-  ['checkScope', 'doer', 'remaining']
+  ['checkScope', 'doer', 'remaining', 'settingsApplied']
 );
 export const neoPlanCheckWrites = defineRepositoryOp(
   'neo.planCheckWrites',

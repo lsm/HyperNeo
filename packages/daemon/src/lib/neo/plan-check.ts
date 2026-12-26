@@ -119,7 +119,20 @@ export function createNeoPlanChecker(
       'result:check'
     )
     .pipe(() => crypto.randomUUID(), 'check', 'id')
-    .pipe(planNeoCheckAttempt, ['check', 'now', 'id', 'reason'], 'attempt')
+    .pipe(
+      async (facts: CheckFacts, reason?: string) => {
+        const attempt = currentPlanAttempt(facts);
+        if (reason || !attempt?.outcome || attempt.outcome === 'pass') return reason;
+        const applied = await write(neoPlanCheckReads, {
+          method: 'settingsApplied',
+          args: [facts.todo.askId, facts.todo.id, attempt.id],
+        });
+        return applied ? 'Plan settings applied' : undefined;
+      },
+      ['check', 'reason'],
+      'retryReason'
+    )
+    .pipe(planNeoCheckAttempt, ['check', 'now', 'id', 'retryReason'], 'attempt')
     .pipe(
       async (facts: CheckFacts & { ask: NeoAsk }, attempt: NeoPlanAttempt | null) => {
         const { todo, ask } = facts;
