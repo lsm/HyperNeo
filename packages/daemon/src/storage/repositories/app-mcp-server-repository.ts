@@ -129,22 +129,6 @@ export class AppMcpServerRepository {
     return this.get(id)!;
   }
 
-  listBySourcePath(sourcePath: string): AppMcpServer[] {
-    return this.servers.list(`WHERE source_path = ? AND source = 'imported'`, sourcePath);
-  }
-
-  listImported(): AppMcpServer[] {
-    return this.servers.list(`WHERE source = 'imported'`);
-  }
-
-  getImportedByPathAndName(sourcePath: string, name: string): AppMcpServer | null {
-    return this.servers.find(
-      `source = 'imported' AND source_path = ? AND name = ?`,
-      sourcePath,
-      name
-    );
-  }
-
   get(id: string): AppMcpServer | null {
     return this.servers.find('id = ?', id);
   }

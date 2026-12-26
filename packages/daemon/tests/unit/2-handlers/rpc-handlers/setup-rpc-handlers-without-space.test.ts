@@ -104,7 +104,6 @@ describe('setupRPCHandlers without an extension', () => {
       reactiveDb,
       liveQueries: noopProxy(),
       skillsManager: noopProxy(),
-      mcpImportService: noopProxy(),
       fileIndex: {
         search: () => [{ path: 'src/shared-index.ts', name: 'shared-index.ts', type: 'file' }],
       },

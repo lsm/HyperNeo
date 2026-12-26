@@ -1461,13 +1461,7 @@ function completeSpaceSetup(
 
 export async function createSpaceRpc(deps: SpaceRpcDependencies, core: ExtensionCoreCalls) {
   setupSpaceExternalEventHandlers(deps);
-  setupSpaceMcpHandlers(
-    deps.messageHub,
-    deps.internalEventBus,
-    deps.db,
-    deps.spaceManager,
-    deps.mcpImportService
-  );
+  setupSpaceMcpHandlers(deps.messageHub, deps.internalEventBus, deps.db, deps.spaceManager);
   let registryProvider: () => OperationRegistry;
   const services = await setupSpaceServices(deps, {
     spaceOperationRegistryProvider: () => registryProvider(),

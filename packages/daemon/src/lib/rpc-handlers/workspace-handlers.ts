@@ -1,17 +1,12 @@
 import { createHash } from 'node:crypto';
 import { basename } from 'node:path';
 import type { MessageHub, WorkspaceHistoryEntry } from '@hyperneo/shared';
-import type { McpImportService } from '../mcp/index.ts';
-import type { DaemonInternalEventMap, InternalEventBus } from '../internal-event-bus.ts';
-import { Logger } from '../logger.ts';
 import { validateWorkspaceDirectory } from '../workspace-path.ts';
 import type { WorkspaceHistoryRepository } from '../../storage/repositories/workspace-history-repository.ts';
 import { identifyWorkspaces } from '../drivers/code-identity.ts';
 import { mergePlaceGroups } from '../drivers/places.ts';
 import type { Place } from '../drivers/types.ts';
 import { neoRepositoryIdentity } from '../neo/project-mirror.ts';
-
-const log = new Logger('workspace-handlers');
 
 function repositoryKeys(place: Place): string[] {
   return [neoRepositoryIdentity(place.remotes?.[0]), place.codeIdentity].flatMap(
@@ -59,9 +54,7 @@ async function groupWorkspaceHistory(
 
 export function setupWorkspaceHandlers(
   messageHub: MessageHub,
-  workspaceHistoryRepo: WorkspaceHistoryRepository,
-  mcpImportService?: McpImportService,
-  internalEventBus?: InternalEventBus<DaemonInternalEventMap>
+  workspaceHistoryRepo: WorkspaceHistoryRepository
 ): void {
   messageHub.onRequest('workspace.history', async (data) => {
     const entries = workspaceHistoryRepo.entries();
@@ -79,17 +72,6 @@ export function setupWorkspaceHandlers(
     }
     const workspacePath = await validateWorkspaceDirectory(path);
     await workspaceHistoryRepo.upsertAsync(workspacePath);
-
-    if (mcpImportService) {
-      try {
-        const result = await mcpImportService.refreshAllForPath(workspacePath);
-        if (internalEventBus && (result.added > 0 || result.updated > 0 || result.removed > 0)) {
-          internalEventBus.publishAsync('mcp.registry.changed', { sessionId: 'global' });
-        }
-      } catch (err) {
-        log.warn(`[workspace.add] MCP import scan failed for ${workspacePath}:`, err);
-      }
-    }
 
     return {
       entry: workspaceHistoryRepo.entries().find((entry) => entry.path === workspacePath)!,
