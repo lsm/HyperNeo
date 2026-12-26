@@ -142,8 +142,6 @@ import {
 import {
   DEFAULT_EXTERNAL_EVENT_QUEUE_TTL_MS,
   isQueuedExternalEventExpired,
-} from '../../../daemon/src/lib/external-events/event-delivery-rules.ts';
-import {
   evaluateRequeueTaskLifecycle,
   isPublishedExternalEventExpired,
   isWorkflowTargetOwnedBySpace,

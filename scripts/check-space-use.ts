@@ -1,5 +1,7 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
+import { spaceOnlyExports } from './space-only-exports.ts';
+import { spaceOnlyExports } from './space-only-exports.ts';
 
 const source = 'packages/daemon/src';
 
@@ -37,6 +39,67 @@ const specifiers = /(?:\bfrom|\bimport|\brequire)\s*\(?\s*['"`]([^'"`]+)['"`]/g;
 const declared =
   /\b(?:type|interface|class|function|enum)[\s*]+[Ss]paces?(?![a-z])|\b(?:const|let)\s+[Ss]paces?(?![a-z])\w*\s*(?::(?:=>|\{[^{}]*\}|[^=;{])+)?=\s*(?:async\b\s*)?(?:\(|<|function\b|[A-Za-z_$][\w$]*\s*=>)/;
 
+const sharedWithSpace: Record<string, Record<string, string>> = {
+  'Session interface an extension drives; holds no Space logic': {
+    'lib/agent/agent-session.ts': `AgentSession.clearConversationContext AgentSession.fromInit
+      AgentSession.getOperationMcpServer AgentSession.getSDKMessageCount
+      AgentSession.handleQueryTrigger AgentSession.isRateLimitBannerCancelled
+      AgentSession.markPendingQuestionOrphaned AgentSession.refreshProcessExitedPromise
+      AgentSession.renderPendingDigest AgentSession.restore
+      AgentSession.sendEnqueuedMessagesOnTurnEnd AgentSession.setRuntimeSystemPrompt
+      AgentSession.slotResetsContext AgentSession.startStreamingQuery
+      AgentSession.terminateTrackedAgentProcesses`,
+    'lib/session/session-manager.ts': `SessionManager.coalesceDirectStopVerification
+      SessionManager.getCleanupState SessionManager.registerSession
+      SessionManager.registerSessionResetSubscriber SessionManager.setCallerScopeResolver
+      SessionManager.unregisterSession`,
+    'lib/session/session-reads.ts': 'SESSION_MESSAGE_LIMIT_DEFAULT',
+    'lib/sdk-session-file-manager.ts': 'sanitizeAssistantUsageInSDKSessionFile',
+  },
+  'Message delivery and job queue an extension sends through': {
+    'lib/agent/message-delivery-outbox.ts': 'verifyPromptContent',
+    'lib/agent/message-delivery-pipeline.ts': 'decideInjectDelivery',
+    'lib/agent/message-delivery.ts': 'waitForDeliveryConsumption',
+    'lib/mailbox/enqueue.ts': 'assertNoPendingMailboxContentConflict',
+    'storage/repositories/job-queue-repository.ts': 'JobQueueRepository.enqueueUniquePendingAsync',
+  },
+  'Model and provider inference': {
+    'lib/model-service.ts': 'getModelInfoUnfiltered',
+    'lib/providers/registry.ts':
+      'inferAvailableSpawnRoute inferPersistableProviderForModel providerMayOfferModel',
+    'lib/thinking-level-write.ts': 'canonicalThinkingFields',
+  },
+  'Small tool with no Space logic': {
+    'lib/record.ts': 'asRecord',
+    'lib/scheduler/cron-utils.ts': 'isValidCronExpression',
+    'lib/utils/script-utils.ts': 'deepMergeWithDepthLimit',
+    'lib/work-queue/dependency-plan.ts': 'requireDependencyTarget',
+    'lib/github/gh-lookup-helpers.ts': 'resolveGithubConfigDir',
+    'storage/db-gateway/db-gateway.ts': 'boundGateway',
+    'storage/index.ts': 'Database.getDatabasePath',
+    'storage/sqlite-prefix-range.ts': 'createSQLiteAsciiPrefixRange',
+  },
+  'GitHub subsystem interface: these read and write the poller private state': {
+    'lib/external-events/github/github-event-extension.ts': `
+      GitHubEventExtension.disablePollingCapabilityIfUnused GitHubEventExtension.readHealthState
+      GitHubEventExtension.resetRateLimitObservation GitHubEventExtension.stopIdlePollingOnReader`,
+    'lib/external-events/github/github-repository.ts':
+      'GitHubEventExtensionRepository.getPollingIntent',
+  },
+  'Agent address: the input format of message.send and the form the mailbox stores': {
+    'lib/messaging/agent-reference-schema.ts': 'AgentReference',
+  },
+};
+
+const allowed = Object.values(sharedWithSpace).flatMap((files) =>
+  Object.entries(files).flatMap(([file, names]) =>
+    names
+      .trim()
+      .split(/\s+/)
+      .map((name) => `${source}/${file} ${name}`)
+  )
+);
+
 type Lists = { imports: string[]; tables: string[]; names: string[] };
 const kinds = ['imports', 'tables', 'names'] as const;
 const messages = {
@@ -72,10 +135,21 @@ function scan(root: string): Lists {
 }
 
 if (import.meta.main) {
-  const found = scan(resolve(process.argv[2] ?? join(import.meta.dir, '..')));
+  const root = resolve(process.argv[2] ?? join(import.meta.dir, '..'));
+  const found = scan(root);
   for (const kind of kinds) {
     console.log(`Space use: ${found[kind].length} files that ${messages[kind]}`);
     for (const path of found[kind]) console.error(`${path} ${messages[kind]}`);
   }
-  process.exitCode = kinds.some((kind) => found[kind].length) ? 1 : 0;
+  const only = spaceOnlyExports(root);
+  const added = only.filter((entry) => !allowed.includes(entry));
+  const stale = allowed.filter(
+    (entry) => existsSync(join(root, entry.split(' ')[0])) && !only.includes(entry)
+  );
+  console.log(`Space use: ${added.length} daemon exports that only packages/space uses`);
+  for (const entry of added)
+    console.error(`${entry} is used only by packages/space; move it there`);
+  for (const entry of stale) console.error(`${entry} is allowed but not Space-only; drop it`);
+  const failed = added.length + stale.length + kinds.reduce((n, kind) => n + found[kind].length, 0);
+  process.exitCode = failed ? 1 : 0;
 }

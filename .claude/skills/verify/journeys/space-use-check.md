@@ -10,7 +10,8 @@ bun run test:space-use
 ```
 
 The first command must exit zero and print zero files that import
-`packages/space`, zero that name a Space table and zero that declare a Space type or function. The second runs the same CLI in
+`packages/space`, zero that name a Space table, zero that declare a Space type or
+function and zero daemon exports that only `packages/space` uses. The second runs the same CLI in
 disposable folders and checks the table list against the schema that only Space
 creates.
 
@@ -20,9 +21,18 @@ For a full-source proof, add a disposable `.ts` file beneath
 the file three times.
 Delete it and rerun for exit zero.
 
+For the export proof, add `export function extensionOnlyProof() {}` to a new file under
+`packages/daemon/src` and call it from a new file under `packages/space/src`. The
+check must exit one and name the export. Delete both and rerun for exit zero.
+
+The export check resolves references with TypeScript, over exports and public class
+members; tests do not count as use. What an extension is meant to call is listed with
+its reason in `sharedWithSpace` in `scripts/check-space-use.ts`, and an entry that
+the daemon starts using, or nobody uses, fails too.
+
 There is no list of tolerated files. Only `space-module-loader.ts` may import
 Space or declare names starting with `Space`. A query that needs a Space table takes it from the extension:
 `SchemaExtension` in `packages/daemon/src/storage/schema/extensions.ts`.
 
-Matching is lexical over every file under `packages/daemon/src`. `spaces` counts
+The other three matches are lexical over every file under `packages/daemon/src`. `spaces` counts
 only as a quoted name or after an SQL keyword.

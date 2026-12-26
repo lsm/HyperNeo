@@ -1,7 +1,6 @@
 import { generateUUID } from '@hyperneo/shared';
 import type { SDKUserMessage } from '@hyperneo/shared/sdk';
 import {
-  digestGroupKey,
   digestGroupKind,
   essenceTime,
   renderEventBlock,
@@ -15,6 +14,27 @@ interface DigestGroup {
   kind: DigestGroupKind;
   key: string;
   events: ExternalEventEssenceEntry[];
+}
+
+function digestGroupKey(entry: ExternalEventEssenceEntry, kind: DigestGroupKind): string {
+  const scope = `${entry.repo ?? ''}|${entry.prNumber ?? entry.prUrl ?? ''}`;
+  switch (kind) {
+    case 'check':
+      return `check|${scope}|${entry.checkName ?? `event ${entry.eventId}`}`;
+    case 'review':
+      return `review|${scope}|${entry.inReplyToId ?? entry.commentId ?? entry.eventId}`;
+    case 'pr_comment':
+      return `pr_comment|${scope}|${entry.commentId ?? entry.eventId}`;
+    case 'state':
+      return `state|${scope}`;
+    case 'reaction':
+      if (!entry.body && !entry.actor) return `reaction|${scope}|event ${entry.eventId}`;
+      return `reaction|${scope}|${entry.body ?? ''}|${entry.actor ?? ''}`;
+    case 'other':
+      return `other|${entry.topic}|${
+        entry.reviewId ?? entry.context ?? entry.threadId ?? `event ${entry.eventId}`
+      }`;
+  }
 }
 
 function orderTime(entry: ExternalEventEssenceEntry): number {

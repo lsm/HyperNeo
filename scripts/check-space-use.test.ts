@@ -111,3 +111,44 @@ test('every table only Space creates is checked for', () => {
   expect(added).toContain('space_tasks');
   expect(added.filter((name) => !/_fts_/.test(name) && !spaceTables.includes(name))).toEqual([]);
 });
+
+const helper = 'packages/daemon/src/helper.ts';
+const spaceUser = 'packages/space/src/user.ts';
+const daemonHelper = `export function shared() {}
+export class Door {
+  open() {}
+  private shut() {}
+}`;
+const usesBoth = `import { Door, shared } from '../../daemon/src/helper.ts';
+shared();
+new Door().open();`;
+
+test('a daemon export and method only Space uses fail', () => {
+  const f = fixture();
+  f.put(helper, daemonHelper);
+  f.put(spaceUser, usesBoth);
+  const result = f.run();
+  for (const name of ['shared', 'Door', 'Door.open']) {
+    expect(result.output).toContain(`${helper} ${name} is used only by packages/space`);
+  }
+  expect(result.code).toBe(1);
+});
+
+test('a daemon export the daemon also uses passes, and tests do not count as use', () => {
+  const f = fixture();
+  f.put(helper, daemonHelper);
+  f.put(spaceUser, usesBoth);
+  f.put('packages/daemon/src/own.ts', usesBoth.replace('../../daemon/src/', './'));
+  expect(f.run().code).toBe(0);
+  f.put('packages/daemon/src/own.ts', '');
+  f.put('packages/daemon/tests/own.test.ts', usesBoth.replace('../../daemon/src/', '../src/'));
+  expect(f.run().code).toBe(1);
+});
+
+test('an allowed export the daemon now uses must leave the list', () => {
+  const f = fixture();
+  f.put('packages/daemon/src/lib/record.ts', 'export function asRecord() {}');
+  const result = f.run();
+  expect(result.output).toContain('asRecord is allowed but not Space-only');
+  expect(result.code).toBe(1);
+});
