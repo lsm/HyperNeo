@@ -124,15 +124,10 @@ export interface SessionFifoDequeueOptions {
   waitsBehind?: SessionFifoPredecessorLane[];
 }
 
-export interface JobQueueSessionFifoSelectionInput {
+export interface JobQueueSessionFifoSelectionInput extends SessionFifoDequeueOptions {
   queue: string;
   now: number;
   limit: number;
-  sessionIdPath?: string;
-  releasedPath?: string;
-  exclude?: PayloadMatch;
-  excludeIds?: string[];
-  waitsBehind?: SessionFifoPredecessorLane[];
 }
 
 export function buildJobQueueSessionFifoSelection(
@@ -284,22 +279,9 @@ export class JobQueueRepository {
   }
 
   dequeue(queue: string, limit: number = 1, exclude?: PayloadMatch, excludeIds?: string[]): Job[] {
-    const claimed: Job[] = [];
-
-    const txn = this.db.transaction(() => {
-      const { sql, params } = buildJobQueueCandidateSelection({
-        queue,
-        now: Date.now(),
-        limit,
-        exclude,
-        excludeIds,
-      });
-      const rows = this.db.prepare(sql).all(...params) as Record<string, unknown>[];
-      this.claimRows(rows, claimed);
-    }, 'immediate');
-
-    withBusyRetry(() => txn());
-    return claimed;
+    return this.claim((now) =>
+      buildJobQueueCandidateSelection({ queue, now, limit, exclude, excludeIds })
+    );
   }
 
   dequeueExempt(
@@ -309,62 +291,48 @@ export class JobQueueRepository {
     excludeIds?: string[],
     excludeSessionIds?: string[]
   ): Job[] {
-    const claimed: Job[] = [];
-
-    const txn = this.db.transaction(() => {
-      const { sql, params } = buildJobQueueCandidateSelection({
+    return this.claim((now) =>
+      buildJobQueueCandidateSelection({
         queue,
-        now: Date.now(),
+        now,
         limit,
         requireEqual: spec,
         excludeIds,
         excludeSessionIds,
-      });
-      const rows = this.db.prepare(sql).all(...params) as Record<string, unknown>[];
-      this.claimRows(rows, claimed);
-    }, 'immediate');
-
-    withBusyRetry(() => txn());
-    return claimed;
+      })
+    );
   }
 
   dequeueSessionFifo(queue: string, limit: number = 1, options?: SessionFifoDequeueOptions): Job[] {
+    return this.claim((now) =>
+      buildJobQueueSessionFifoSelection({ ...options, queue, now, limit })
+    );
+  }
+
+  private claim(select: (now: number) => JobQueueCandidateSelection): Job[] {
     const claimed: Job[] = [];
 
     const txn = this.db.transaction(() => {
-      const { sql, params } = buildJobQueueSessionFifoSelection({
-        queue,
-        now: Date.now(),
-        limit,
-        sessionIdPath: options?.sessionIdPath,
-        releasedPath: options?.releasedPath,
-        exclude: options?.exclude,
-        excludeIds: options?.excludeIds,
-        waitsBehind: options?.waitsBehind,
-      });
+      const { sql, params } = select(Date.now());
       const rows = this.db.prepare(sql).all(...params) as Record<string, unknown>[];
-      this.claimRows(rows, claimed);
+      const now = Date.now();
+      for (const row of rows) {
+        const claimToken = generateUUID();
+        this.db
+          .prepare(
+            `UPDATE job_queue
+              SET status = 'processing', started_at = ?, heartbeat_at = ?,
+                  payload = json_set(payload, '$.__claimToken', ?)
+            WHERE id = ? AND status = 'pending'`
+          )
+          .run(now, now, claimToken, row.id as string);
+        const job = this.getJob(row.id as string);
+        if (job?.claimToken === claimToken) claimed.push(job);
+      }
     }, 'immediate');
 
     withBusyRetry(() => txn());
     return claimed;
-  }
-
-  private claimRows(rows: Record<string, unknown>[], claimed: Job[]): void {
-    const now = Date.now();
-    for (const row of rows) {
-      const claimToken = generateUUID();
-      this.db
-        .prepare(
-          `UPDATE job_queue
-              SET status = 'processing', started_at = ?, heartbeat_at = ?,
-                  payload = json_set(payload, '$.__claimToken', ?)
-            WHERE id = ? AND status = 'pending'`
-        )
-        .run(now, now, claimToken, row.id as string);
-      const job = this.getJob(row.id as string);
-      if (job?.claimToken === claimToken) claimed.push(job);
-    }
   }
 
   requeue(jobId: string, runAt: number, claimToken?: string | null): Job | null {
@@ -678,11 +646,7 @@ export class JobQueueRepository {
             AND status IN ('pending', 'processing')`
       )
       .all(sessionId) as Array<{ uuid: string | null }>;
-    const out = new Set<string>();
-    for (const r of rows) {
-      if (typeof r.uuid === 'string') out.add(r.uuid);
-    }
-    return out;
+    return uuidSet(rows);
   }
 
   activeMailboxMessageUuids(sessionId: string): Set<string> {
@@ -696,11 +660,9 @@ export class JobQueueRepository {
             AND status IN ('pending', 'processing')`
       )
       .all(sessionId) as Array<{ uuid: string | null }>;
-    const out = new Set<string>();
-    for (const r of rows) {
-      if (typeof r.uuid === 'string' && r.uuid.length > 0) out.add(r.uuid);
-    }
-    return out;
+    const uuids = uuidSet(rows);
+    uuids.delete('');
+    return uuids;
   }
 
   cancelHeldDeliveryJob(sessionId: string, messageUuid: string): boolean {
@@ -744,51 +706,34 @@ export class JobQueueRepository {
   }
 
   fail(jobId: string, error: string, claimToken?: string | null): Job | null {
-    const row = this.db.prepare(`SELECT * FROM job_queue WHERE id = ?`).get(jobId) as
-      | Record<string, unknown>
-      | undefined;
-
+    const row = this.claimedRow(jobId, claimToken);
     if (!row) return null;
-    if (claimToken) {
-      const payload = JSON.parse(row.payload as string) as Record<string, unknown>;
-      if (row.status !== 'processing' || payload.__claimToken !== claimToken) return null;
-    }
 
     const retryCount = row.retry_count as number;
-    const maxRetries = row.max_retries as number;
+    if (retryCount >= (row.max_retries as number)) return this.writeDead(jobId, error, claimToken);
 
-    let result: { changes: number };
-    if (retryCount < maxRetries) {
-      const delay = 2 ** retryCount * 1000;
-      result = withBusyRetry(() =>
-        this.db
-          .prepare(
-            `UPDATE job_queue
+    const delay = 2 ** retryCount * 1000;
+    const result = withBusyRetry(() =>
+      this.db
+        .prepare(
+          `UPDATE job_queue
                 SET retry_count = retry_count + 1, status = 'pending', error = ?,
                     run_at = ?, started_at = NULL, heartbeat_at = NULL
               WHERE id = ?
                 AND (? IS NULL OR (status = 'processing'
                   AND json_extract(payload, '$.__claimToken') = ?))`
-          )
-          .run(error, Date.now() + delay, jobId, claimToken ?? null, claimToken ?? null)
-      );
-    } else {
-      result = withBusyRetry(() =>
-        this.db
-          .prepare(
-            `UPDATE job_queue SET status = 'dead', error = ?, completed_at = ?, heartbeat_at = NULL
-              WHERE id = ?
-                AND (? IS NULL OR (status = 'processing'
-                  AND json_extract(payload, '$.__claimToken') = ?))`
-          )
-          .run(error, Date.now(), jobId, claimToken ?? null, claimToken ?? null)
-      );
-    }
-
+        )
+        .run(error, Date.now() + delay, jobId, claimToken ?? null, claimToken ?? null)
+    );
     return result.changes > 0 ? this.getJob(jobId) : null;
   }
 
   markDead(jobId: string, error: string, claimToken?: string | null): Job | null {
+    if (!this.claimedRow(jobId, claimToken)) return null;
+    return this.writeDead(jobId, error, claimToken);
+  }
+
+  private claimedRow(jobId: string, claimToken?: string | null): Record<string, unknown> | null {
     const row = this.db.prepare(`SELECT * FROM job_queue WHERE id = ?`).get(jobId) as
       | Record<string, unknown>
       | undefined;
@@ -797,6 +742,10 @@ export class JobQueueRepository {
       const payload = JSON.parse(row.payload as string) as Record<string, unknown>;
       if (row.status !== 'processing' || payload.__claimToken !== claimToken) return null;
     }
+    return row;
+  }
+
+  private writeDead(jobId: string, error: string, claimToken?: string | null): Job | null {
     const result = withBusyRetry(() =>
       this.db
         .prepare(
@@ -1040,6 +989,10 @@ export class JobQueueRepository {
       claimToken: typeof rawPayload.__claimToken === 'string' ? rawPayload.__claimToken : null,
     };
   }
+}
+
+function uuidSet(rows: Array<{ uuid: string | null }>): Set<string> {
+  return new Set(rows.flatMap((row) => (typeof row.uuid === 'string' ? [row.uuid] : [])));
 }
 
 const INDEXED_PAYLOAD_KEYS = new Set(['messageUuid', 'neoAttention.subject.id']);
