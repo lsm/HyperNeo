@@ -1,8 +1,4 @@
-import {
-  SPACE_TOOL_DEFAULTS,
-  spaceSlotSkillVetoes,
-  spaceWorkspaceSources,
-} from '../space-storage-hooks.ts';
+import { SPACE_TOOL_DEFAULTS, spaceSlotSkillVetoes } from '../space-storage-hooks.ts';
 import type { Database as BunDatabase } from '../../../../daemon/src/storage/sqlite-compat.ts';
 import type { SchemaExtension } from '../../../../daemon/src/storage/schema/extensions.ts';
 import { migrateLegacyArtifactsToShapes } from './workflow-artifact-shapes.ts';
@@ -287,7 +283,6 @@ export const SPACE_SCHEMA: SchemaExtension = {
     upgradeFloor: 'space_migration_444',
   },
   sessionSkillVetoes: spaceSlotSkillVetoes,
-  workspaceSources: spaceWorkspaceSources,
   repair: migrateLegacyArtifactsToShapes,
   toolDefaults: SPACE_TOOL_DEFAULTS,
   githubTables: {

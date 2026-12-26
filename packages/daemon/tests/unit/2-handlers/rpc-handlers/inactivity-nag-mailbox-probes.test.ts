@@ -118,7 +118,6 @@ describe('inactivity nag probes reconciled with mailbox admissions', () => {
       reactiveDb,
       liveQueries: noopProxy(),
       skillsManager: noopProxy(),
-      mcpImportService: noopProxy(),
     } as unknown as RPCHandlerDependencies;
     let rpc: Awaited<ReturnType<typeof createSpaceRpc>> | undefined;
     deps.extensions.register({

@@ -3,7 +3,7 @@ import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { MessageHub, Space, McpImportsRefreshResponse } from '@hyperneo/shared';
+import type { MessageHub, Space } from '@hyperneo/shared';
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { createTables } from '../../../../src/storage/schema';
 import { createReactiveDatabase } from '../../../../src/storage/reactive-database';
@@ -13,7 +13,6 @@ import { SpaceRepository } from '../../../../../space/src/storage/space-reposito
 import { SpaceWorkspaceRepository } from '../../../../../space/src/storage/space-workspace-repository';
 import { WorkspaceHistoryRepository } from '../../../../src/storage/repositories/workspace-history-repository';
 import { setupSpaceMcpHandlers } from '../../../../../space/src/rpc/space-mcp-handlers';
-import { McpImportService } from '../../../../src/lib/mcp/mcp-import-service';
 import { createSpaceTables } from '../../helpers/space-test-db';
 import type { Database } from '../../../../src/storage/database';
 import type { DaemonHub } from '../../../helpers/daemon-hub';
@@ -93,7 +92,6 @@ describe('space-mcp-handlers', () => {
   let db: Database;
   let appMcpRepo: AppMcpServerRepository;
   let enablementRepo: McpEnablementRepository;
-  let mcpImportService: McpImportService;
   let tmpRoot: string;
   let originalHome: string | undefined;
 
@@ -121,7 +119,6 @@ describe('space-mcp-handlers', () => {
       getDatabase: () => bunDb,
       workspaceHistory,
     } as unknown as Database;
-    mcpImportService = new McpImportService(db);
 
     tmpRoot = mkdtempSync(join(tmpdir(), 'space-mcp-handlers-'));
     originalHome = process.env.HOME;
@@ -295,155 +292,5 @@ describe('space-mcp-handlers', () => {
       await expect(handler({ serverId: 'x' })).rejects.toThrow('spaceId is required');
       await expect(handler({ spaceId: 'space-A' })).rejects.toThrow('serverId is required');
     });
-  });
-
-  describe('mcp.imports.refresh', () => {
-    test('scans the given workspace and imports new rows', async () => {
-      const wsPath = join(tmpRoot, 'ws');
-      const fs = await import('node:fs');
-      fs.mkdirSync(wsPath, { recursive: true });
-      writeFileSync(
-        join(wsPath, '.mcp.json'),
-        JSON.stringify({ mcpServers: { foo: { command: 'x' } } })
-      );
-
-      const { hub, handlers } = createMockHub();
-      const spaceManager = createSpaceManagerMock([]);
-      const internalEventBus = createMockInternalEventBus();
-      const publish = internalEventBus.publish as ReturnType<typeof mock>;
-      setupSpaceMcpHandlers(hub, internalEventBus, db, spaceManager, mcpImportService);
-
-      const handler = handlers.get('mcp.imports.refresh')!;
-      const result = (await handler({ workspacePath: wsPath })) as McpImportsRefreshResponse;
-
-      expect(result.ok).toBe(true);
-      expect(result.imported).toBe(1);
-      expect(result.removed).toBe(0);
-      expect(appMcpRepo.getByName('foo')?.source).toBe('imported');
-      expect(publish).toHaveBeenCalledWith('mcp.registry.changed', {
-        sessionId: 'global',
-      });
-    });
-
-    test('scans the space registry when no workspacePath narrow is given', async () => {
-      const ws1 = join(tmpRoot, 'ws1');
-      const ws2 = join(tmpRoot, 'ws2');
-      const fs = await import('node:fs');
-      fs.mkdirSync(ws1, { recursive: true });
-      fs.mkdirSync(ws2, { recursive: true });
-      writeFileSync(
-        join(ws1, '.mcp.json'),
-        JSON.stringify({ mcpServers: { one: { command: 'x' } } })
-      );
-      writeFileSync(
-        join(ws2, '.mcp.json'),
-        JSON.stringify({ mcpServers: { two: { command: 'y' } } })
-      );
-
-      const spaceRepo = new SpaceRepository(bunDb);
-      const workspaceRepo = new SpaceWorkspaceRepository(bunDb);
-      const spaceA = spaceRepo.createSpace({
-        workspacePath: ws1,
-        name: 'Repo A',
-        slug: 'repo-a',
-      });
-      workspaceRepo.create({
-        spaceId: spaceA.id,
-        path: ws1,
-        label: 'repo-a',
-        isPrimary: true,
-      });
-      const spaceB = spaceRepo.createSpace({
-        workspacePath: ws2,
-        name: 'Repo B',
-        slug: 'repo-b',
-      });
-      workspaceRepo.create({
-        spaceId: spaceB.id,
-        path: ws2,
-        label: 'repo-b',
-        isPrimary: true,
-      });
-
-      const { hub, handlers } = createMockHub();
-      const spaceManager = createSpaceManagerMock([fakeSpace('sA', ws1), fakeSpace('sB', ws2)]);
-      setupSpaceMcpHandlers(hub, createMockInternalEventBus(), db, spaceManager, mcpImportService);
-
-      const handler = handlers.get('mcp.imports.refresh')!;
-      const result = (await handler({})) as McpImportsRefreshResponse;
-
-      expect(result.imported).toBe(2);
-      expect(appMcpRepo.getByName('repo-a:one')).toBeTruthy();
-      expect(appMcpRepo.getByName('repo-b:two')).toBeTruthy();
-    });
-
-    test('does not emit when no import rows changed', async () => {
-      const wsPath = join(tmpRoot, 'empty-ws');
-      const fs = await import('node:fs');
-      fs.mkdirSync(wsPath, { recursive: true });
-
-      const { hub, handlers } = createMockHub();
-      const internalEventBus = createMockInternalEventBus();
-      const publish = internalEventBus.publish as ReturnType<typeof mock>;
-      const spaceManager = createSpaceManagerMock([]);
-      setupSpaceMcpHandlers(hub, internalEventBus, db, spaceManager, mcpImportService);
-
-      const handler = handlers.get('mcp.imports.refresh')!;
-      const result = (await handler({ workspacePath: wsPath })) as McpImportsRefreshResponse;
-
-      expect(result.imported).toBe(0);
-      expect(result.removed).toBe(0);
-      expect(publish).not.toHaveBeenCalled();
-    });
-
-    test('surfaces parse-error notes from the scanner', async () => {
-      const wsPath = join(tmpRoot, 'bad-ws');
-      const fs = await import('node:fs');
-      fs.mkdirSync(wsPath, { recursive: true });
-      writeFileSync(join(wsPath, '.mcp.json'), '{ not valid json');
-
-      const { hub, handlers } = createMockHub();
-      const spaceManager = createSpaceManagerMock([]);
-      setupSpaceMcpHandlers(hub, createMockInternalEventBus(), db, spaceManager, mcpImportService);
-
-      const handler = handlers.get('mcp.imports.refresh')!;
-      const result = (await handler({ workspacePath: wsPath })) as McpImportsRefreshResponse;
-
-      expect(result.notes.some((n) => n.includes('parse failed'))).toBe(true);
-    });
-
-    test.each([true, false])(
-      'reports reserved names without a parse-error label (narrow=%s)',
-      async (narrow) => {
-        const rejection = {
-          sourcePath: '/workspace/.mcp.json',
-          status: 'malformed' as const,
-          added: 0,
-          updated: 0,
-          removed: 0,
-          error:
-            'MCP server names reserved for built-in servers: agent-memory. Rename these entries.',
-        };
-        const service = {
-          refreshAllForPath: () => rejection,
-          refreshAll: () => ({ results: [rejection], orphanPruned: 0 }),
-        } as unknown as McpImportService;
-        const { hub, handlers } = createMockHub();
-        setupSpaceMcpHandlers(
-          hub,
-          createMockInternalEventBus(),
-          db,
-          createSpaceManagerMock([]),
-          service
-        );
-
-        const result = (await handlers.get('mcp.imports.refresh')!(
-          narrow ? { workspacePath: '/workspace' } : {}
-        )) as McpImportsRefreshResponse;
-
-        expect(result.notes[0]).toContain(rejection.error);
-        expect(result.notes[0]).not.toContain('parse error');
-      }
-    );
   });
 });
