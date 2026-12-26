@@ -35,6 +35,7 @@ import {
   recordWorkDeliveryOutcome,
 } from '../../../../src/storage/repositories/work-delivery-input-repository';
 import { neoNamedFolderReads } from '../../../../src/storage/repositories/neo-named-folder-worker';
+import { neoTodoReads } from '../../../../src/storage/repositories/neo-matter-repository';
 import { neoTodoSessionReads } from '../../../../src/storage/repositories/neo-todo-session-repository';
 import { workCleanupReads } from '../../../../src/storage/repositories/work-cleanup-worker';
 import { workStartedSessionReads } from '../../../../src/storage/repositories/work-started-sessions-worker';
@@ -115,8 +116,11 @@ describe('DbGateway', () => {
       gateway.call(codingTurnPrReads, 'mentions', []),
       gateway.call(codingLedgerReads, 'ownerFacts'),
       gateway.call(neoTodoSessionReads, 'finishedWorkers', 0),
+      gateway.call(neoTodoSessionReads, 'neoStepFacts'),
+      gateway.call(neoTodoSessionReads, 'queueFacts'),
       gateway.call(neoNamedFolderReads, 'named', crypto.randomUUID(), 'neo', '/synthetic'),
     ];
+    const card = gateway.call(neoTodoReads, 'getQuestion', 'card');
     const trusted = gateway.call(workStartedSessionReads, 'trustedWorker', worker);
     const kept = gateway.call(workCleanupReads, 'protection', '/synthetic', worker);
     await tick();
@@ -125,11 +129,14 @@ describe('DbGateway', () => {
     expect(workers).toHaveLength(2);
     expect(sweeper.requests).toHaveLength(background.length);
     expect(reader.requests.map(({ args }) => (args as { method: string }).method)).toEqual([
+      'getQuestion',
       'trustedWorker',
       'protection',
     ]);
-    reader.emit({ id: reader.requests[0].id, result: true });
-    reader.emit({ id: reader.requests[1].id, result: 'marked' });
+    reader.emit({ id: reader.requests[0].id, result: { askId: 'matter' } });
+    expect((await card)?.askId).toBe('matter');
+    reader.emit({ id: reader.requests[1].id, result: true });
+    reader.emit({ id: reader.requests[2].id, result: 'marked' });
     expect(await trusted).toBe(true);
     expect(await kept).toBe('marked');
     for (const { id } of sweeper.requests) sweeper.emit({ id, result: null });
