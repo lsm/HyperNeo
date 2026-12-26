@@ -31,7 +31,7 @@ export function signoffImages(url: string, body: string) {
   const repo = url.split('/pull/')[0].toLowerCase();
   const images: { sha: string; path: string; label: string }[] = [];
   let headers: string[] = [];
-  const lines = body.split(/\r?\n/);
+  const lines = body.replace(/<!--[\s\S]*?-->/g, '').split(/\r?\n/);
   for (const [index, line] of lines.entries()) {
     if (/^\s*\|?\s*:?-{3,}\s*\|/.test(line)) headers = lines[index - 1]?.split('|') ?? [];
     if (!line.includes('|')) headers = [];
@@ -39,7 +39,7 @@ export function signoffImages(url: string, body: string) {
       /<img\b[^>]*?\ssrc\s*=\s*["']([^"']+)["'][^>]*>|!\[([^\]]*)\]\(\s*<?([^\s)>]+)>?[^)]*\)/gi
     )) {
       const blob =
-        /^(https:\/\/github\.com\/[\w.-]+\/[\w.-]+)\/blob\/([a-f0-9]{40})\/([^?#]+)/i.exec(
+        /^(https:\/\/github\.com\/[\w.-]+\/[\w.-]+)\/(?:blob|raw)\/([a-f0-9]{40})\/([^?#]+)/i.exec(
           match[1] ?? match[3]
         );
       if (!blob || blob[1].toLowerCase() !== repo) continue;

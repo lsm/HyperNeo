@@ -37,7 +37,9 @@ export function missingScreenshots({
     files?.some(
       (path) =>
         !/(?:^|\/)(__tests__|tests?)\/|\.(test|spec)\./i.test(path) &&
-        /\.(tsx|jsx|vue|svelte|css|scss|storyboard)$/i.test(path)
+        (/\.(tsx|jsx|vue|svelte|css|scss|storyboard)$/i.test(path) ||
+          (!/(?:^|\/)[^/]*Tests\//i.test(path) &&
+            /(?:(?:^|\/)Views?\/.*|(?:View|Screen|ViewController))\.swift$/i.test(path)))
     ) ||
     /\b(?:screenshots?|phone[ -](?:test(?:ing)?|qa)|test on (?:your |the )?(?:phone|iphone))\b|截图|截圖|手机测试|手機測試/iu.test(
       wording

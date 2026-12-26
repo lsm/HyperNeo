@@ -7,8 +7,7 @@ import { NeoMatterRepository } from '../../../../storage/repositories/neo-matter
 import { withCodingWorkerStartBrief } from './worker-worktree-brief.ts';
 import { createCodingHumanMergeOperation } from './human-merge-operation.ts';
 import { CODING_MERGE_SIGNOFF } from './merge-signoff-text.ts';
-import { refreshMergePreview } from './refresh-merge-preview.ts';
-import { codingMergeSignoffWrites } from './merge-signoff-write.ts';
+import { askMergeSignoff, refreshMergePreview } from './refresh-merge-preview.ts';
 import { createCodingRetryMergeOperation } from './retry-merge-operation.ts';
 import { admitCodingDaemonMerge, createCodingDaemonMergeSweep } from './daemon-merge-sweep.ts';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
@@ -165,8 +164,8 @@ export function createCodingPack(deps: {
       attend,
       signoff: async (url, facts, policy) => {
         const db = deps.database();
-        const gateway = gatewayFor(db);
-        const waiting = await gateway.call(codingMergeSignoffWrites, 'ask', url, facts, policy);
+        const waiting = await askMergeSignoff(db, url, facts, policy);
+        if (waiting === 'screenshots') return waiting;
         const key = url + ':' + facts.head;
         if (waiting && facts.body && !previews.has(key)) {
           previews.add(key);

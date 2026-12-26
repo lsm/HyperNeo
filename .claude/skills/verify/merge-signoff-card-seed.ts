@@ -1,15 +1,10 @@
 import { createHash } from 'node:crypto';
 import { bindGateway, DbGateway } from '../../../packages/daemon/src/storage/db-gateway/db-gateway.ts';
-import { refreshMergePreview } from '../../../packages/daemon/src/lib/neo/packs/coding/refresh-merge-preview.ts';
+import { askMergeSignoff, refreshMergePreview } from '../../../packages/daemon/src/lib/neo/packs/coding/refresh-merge-preview.ts';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
-import { openHumanCard } from '../../../packages/daemon/src/lib/neo/human-card.ts';
-import {
-  codingMergeSignoffCard,
-  codingMergeSignoffId,
-} from '../../../packages/daemon/src/lib/neo/packs/coding/merge-signoff.ts';
 import { CodingTodoPrRepository } from '../../../packages/daemon/src/lib/neo/packs/coding/todo-prs.ts';
 
 const [run, sessionId] = process.argv.slice(2);
@@ -64,19 +59,21 @@ try {
     '| <img src="' + root + '/old.png?raw=true"> | ![New](' + root + '/new.png) |',
     'Agent: synthetic',
   ].join('\n');
-  const card = openHumanCard(store, codingMergeSignoffId(url, head), ask.id, codingMergeSignoffCard(url, {
-    ok: true, body, head, state: 'OPEN', draft: false, mergeable: 'MERGEABLE', passingCommitStatus: true,
+  const request = (description: string) => askMergeSignoff(db, url, {
+    ok: true, body: description, head, state: 'OPEN', draft: false, mergeable: 'MERGEABLE', passingCommitStatus: true,
     requiredCi: { head, green: true, count: 3 }, threads: { head, unresolved: 0 },
-    reviews: [], files: [], labels: ['human-merge'],
-  }, { todoId: todo.id }, { mergePolicy: 'review_bot' }), now);
-  const refresh = () => refreshMergePreview(db, url, head, body);
-  const titles = () => store.getQuestion(card.id)?.artifacts?.map(file => file.title);
-  assert.equal(await refresh(), true);
-  assert.deepEqual(titles(), ['Before — old.png']);
+    reviews: [], files: ['App/Views/Home.swift'], labels: ['human-merge'],
+  }, { mergePolicy: 'review_bot' });
+  for (const description of ['', '![Before](' + root + '/old.png)', body]) {
+    assert.equal(await request(description), 'screenshots');
+    assert.equal(store.listQuestions(ask.id).length, 0);
+  }
   writeFileSync(run + '/recovered', '');
-  assert.equal(await refresh(), true);
-  assert.deepEqual(titles(), ['Before — old.png', 'After — new.png']);
-  assert.equal(await refresh(), false);
+  assert.equal(await request(body), true);
+  const [card] = store.listQuestions(ask.id);
+  assert.deepEqual(card.artifacts?.map(file => file.title), ['Before — old.png', 'After — new.png']);
+  assert.equal(await refreshMergePreview(db, url, head, body), false);
+  console.log('Missing, single or unreadable screenshots: 0 cards. Recovered: 1 card, 2 attachments.');
   assert.equal(store.listQuestions(ask.id).length, 1);
   assert.equal(card.document, 'Improve contrast on the Save button.\nVerified: Checked both layouts.');
   writeFileSync(`${run}/evidence/merge-signoff-card.json`, JSON.stringify({ questionId: card.id, url }, null, 2));

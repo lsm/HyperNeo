@@ -112,6 +112,8 @@ For duplicate pull request proposals, check [project repository reads](journeys/
 
 For a todo that waits on a review of one exact head, check [the pr_reviewed check](journeys/pr-reviewed-check.md).
 
+For UI merge approvals, check [raw screenshot attachments](journeys/merge-raw-screenshots.md).
+
 For withdrawn merge approvals, check [same-head reissue](journeys/merge-signoff-reissue.md).
 
 For human merge notices, check [candidate handoffs](journeys/candidate-handoffs.md).

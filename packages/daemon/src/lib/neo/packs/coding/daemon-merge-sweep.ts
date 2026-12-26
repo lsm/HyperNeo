@@ -1,4 +1,4 @@
-import { missingScreenshots, signoffScreenshotReason } from './ui-screenshots.ts';
+import { missingScreenshots } from './ui-screenshots.ts';
 import type { CodingMergeConsent } from './todo-prs.ts';
 import { CodingAssignmentsRepository } from './assignments.ts';
 import { type CodingAttend, codingPrHeadEvent } from './attention.ts';
@@ -91,7 +91,7 @@ export function createCodingDaemonMergeSweep(
       url: string,
       facts: Extract<Observed['facts'], { ok: true }>,
       policy: CodingMergePolicy
-    ) => Promise<boolean>;
+    ) => Promise<boolean | 'screenshots'>;
   },
   spawn: SpawnFn = spawnInWorker,
   planConsent?: (url: string, head: string) => Promise<CodingMergeConsent>
@@ -483,18 +483,36 @@ export function createCodingDaemonMergeSweep(
         )
       ) {
         const { facts: consented } = await withConsent({ ...candidate, facts: current });
-        if (
+        const signoff =
           consented.ok &&
           codingMergeNeedsOnlySignoff(consented, candidate.policy) &&
-          (await delivery.signoff?.(candidate.url, consented, candidate.policy))
-        )
-          continue;
+          (await delivery.signoff?.(candidate.url, consented, candidate.policy));
+        if (signoff === true) continue;
+        const screenshots =
+          signoff === 'screenshots' || (consented.ok && missingScreenshots(consented));
+        const request = `${candidate.url} Add before and after screenshots to the PR body as embedded images from this repository using /raw/ or /blob/ with a full commit SHA. The Merge card waits until both previews load.`;
+        if (screenshots) {
+          const { owner: org, repo, number } = parsePrUrl(candidate.url)!;
+          const { owner } = await events.routeLater({ repo: `${org}/${repo}`, number: +number });
+          if (
+            owner &&
+            (await delivery
+              .tell(
+                owner,
+                `coding-screenshots:${candidate.url}:${candidate.head}`,
+                request,
+                candidate.url
+              )
+              .catch(() => false))
+          )
+            continue;
+        }
         const notified = await attend(
           'coding.merge_held',
           candidate,
           0,
-          consented.ok && missingScreenshots(consented)
-            ? `${candidate.url} ${signoffScreenshotReason}`
+          screenshots
+            ? request
             : `${candidate.url} requires human sign-off or a resolved merge policy; daemon merge is held.`
         );
         if (!notified) signoffHolds.delete(candidate.url);

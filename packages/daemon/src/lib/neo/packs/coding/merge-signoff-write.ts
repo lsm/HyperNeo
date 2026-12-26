@@ -1,3 +1,5 @@
+import { missingScreenshots } from './ui-screenshots.ts';
+import { signoffImages } from './merge-preview.ts';
 import type { ArtifactRef } from '@hyperneo/shared/types/artifact-file';
 import type { ReactiveDatabase } from '../../../../storage/reactive-database.ts';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
@@ -48,8 +50,9 @@ class CodingMergeSignoffRepository {
   ask(
     url: string,
     facts: Extract<CodingDaemonMergeFacts, { ok: true }>,
-    policy: CodingMergePolicy
-  ): boolean {
+    policy: CodingMergePolicy,
+    preview?: { askId: string; files: ArtifactRef[] }
+  ): boolean | { askId: string } {
     const key = codingPrKey(url) ?? url;
     const scopes = new CodingTodoPrRepository(this.db).mergeCardReceipts(key, facts.head);
     if (!scopes.length || new Set(scopes.map(({ askId }) => askId)).size !== 1) return false;
@@ -63,11 +66,20 @@ class CodingMergeSignoffRepository {
       )
     );
     if (plan !== 'open') return plan === 'waiting';
+    if (missingScreenshots({ files: facts.files, labels: facts.labels })) {
+      if (!preview) return { askId: scopes[0].askId };
+      if (
+        preview.askId !== scopes[0].askId ||
+        preview.files.length < 2 ||
+        preview.files.length !== signoffImages(key, facts.body ?? '').length
+      )
+        return false;
+    }
     openDaemonCard(
       store,
       id,
       scopes[0].askId,
-      codingMergeSignoffCard(key, facts, scopes[0], policy),
+      { ...codingMergeSignoffCard(key, facts, scopes[0], policy), artifacts: preview?.files },
       Date.now(),
       [{ systemCards: codingSystemCards }]
     );

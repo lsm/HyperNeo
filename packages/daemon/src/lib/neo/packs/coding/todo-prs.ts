@@ -199,12 +199,15 @@ export class CodingTodoPrRepository {
     );
   }
 
-  mergePreviewOwner(url: string, head: string, count: number) {
+  mergePreviewOwner(url: string, head: string, count?: number) {
     const { card } = currentMergeSignoff(new NeoAskTodoRepository(this.db), url, head);
-    if (!card?.askId || card.state !== 'open' || (card.artifacts?.length ?? 0) >= count)
-      return null;
     const scopes = this.mergeCardReceipts(url, head);
-    return scopes.length && scopes.every((row) => row.askId === card.askId) ? card.askId : null;
+    const owner = scopes[0]?.askId;
+    if (!owner || scopes.some((row) => row.askId !== owner)) return null;
+    if (count === undefined) return card ? null : owner;
+    return card?.askId === owner && card.state === 'open' && (card.artifacts?.length ?? 0) < count
+      ? owner
+      : null;
   }
 
   hasMergeSignoffCard(url: string, head: string) {
