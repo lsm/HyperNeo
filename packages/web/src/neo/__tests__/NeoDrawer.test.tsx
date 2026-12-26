@@ -414,6 +414,13 @@ describe('NeoDrawer provider settings', () => {
     fireEvent.click(screen.getByLabelText('Back'));
     expect(screen.getByText('Kimi')).toBeTruthy();
   });
+  it('shows Add one when the only added provider is off', async () => {
+    listProviders.mockResolvedValue({ providers: [{ ...kimi, state: 'off' }] });
+    await open();
+    expect(screen.getByText(/Off/)).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Back'));
+    expect(screen.getByText('Add one')).toBeTruthy();
+  });
   it('checks a typed key once and leaves a refusal editable', async () => {
     await open();
     fireEvent.click(screen.getByText('Claude'));
@@ -421,15 +428,19 @@ describe('NeoDrawer provider settings', () => {
     hub.request.mockResolvedValue({ success: false, keyCheck: 'refused' });
     submit();
     expect((await screen.findByRole('alert')).textContent).toContain('refused');
-    expect(hub.request).toHaveBeenCalledExactlyOnceWith('providers.create', {
-      checkKey: true,
-      credentials: { apiKey: 'candidate' },
-      params: expect.objectContaining({
-        providerId: 'anthropic',
-        kind: 'built_in',
-        authType: 'api_key',
-      }),
-    });
+    expect(hub.request).toHaveBeenCalledExactlyOnceWith(
+      'providers.create',
+      {
+        checkKey: true,
+        credentials: { apiKey: 'candidate' },
+        params: expect.objectContaining({
+          providerId: 'anthropic',
+          kind: 'built_in',
+          authType: 'api_key',
+        }),
+      },
+      { timeout: 35000 }
+    );
     expect(screen.getByLabelText('API key')).toBeTruthy();
   });
   it('preserves model choices when replacing a Kimi key in another region', async () => {
@@ -442,12 +453,16 @@ describe('NeoDrawer provider settings', () => {
     hub.request.mockResolvedValue({ success: false, keyCheck: 'unknown' });
     submit();
     expect((await screen.findByRole('alert')).textContent).toContain('Could not check');
-    expect(hub.request).toHaveBeenCalledExactlyOnceWith('providers.update', {
-      id: 'record',
-      checkKey: true,
-      credentials: { apiKey: 'candidate' },
-      params: expect.objectContaining({ configJson: '{"region":"china","models":[]}' }),
-    });
+    expect(hub.request).toHaveBeenCalledExactlyOnceWith(
+      'providers.update',
+      {
+        id: 'record',
+        checkKey: true,
+        credentials: { apiKey: 'candidate' },
+        params: expect.objectContaining({ configJson: '{"region":"china","models":[]}' }),
+      },
+      { timeout: 35000 }
+    );
   });
   it('offers removal without a key field on plain network connections', async () => {
     getKeyConnection.mockReturnValue(null);
@@ -456,10 +471,7 @@ describe('NeoDrawer provider settings', () => {
     fireEvent.click(screen.getByText('Kimi'));
     expect(screen.getByText(/HTTPS or the relay/)).toBeTruthy();
     expect(screen.queryByLabelText('API key')).toBeNull();
-    const confirm = vi
-      .spyOn(window, 'confirm')
-      .mockReturnValueOnce(false)
-      .mockReturnValueOnce(true);
+    vi.stubGlobal('confirm', vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true));
     deleteProvider.mockResolvedValue({ success: true });
     try {
       fireEvent.click(screen.getByText('Remove Kimi'));
@@ -468,7 +480,7 @@ describe('NeoDrawer provider settings', () => {
       expect(deleteProvider).toHaveBeenCalledExactlyOnceWith('record');
       await screen.findByText('Added');
     } finally {
-      confirm.mockRestore();
+      vi.unstubAllGlobals();
     }
   });
   it('identifies an inherited Claude sign-in without offering removal', async () => {
