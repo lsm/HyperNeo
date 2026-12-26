@@ -4,11 +4,12 @@ import {
   loginProvider,
   submitProviderCallback,
 } from '../../lib/api-helpers.ts';
-import { t } from '../../lib/i18n/index.ts';
+import { locale, t } from '../../lib/i18n/index.ts';
 import { Modal } from '../ui/Modal.tsx';
 import { OAuthSignIn, type OAuthFlowState } from './OAuthSignIn.tsx';
 
 export function useProviderSignIn(options?: {
+  inDrawer?: boolean;
   prepare?: () => Promise<unknown>;
   onStarted?: () => Promise<void>;
   onComplete?: () => void;
@@ -20,7 +21,6 @@ export function useProviderSignIn(options?: {
     failure && typeof failure !== 'string'
       ? t('providers.signInFailed', {
           name: failure.providerName,
-          failed: t('session.toolStatus.failed'),
           retry: t('live.tryAgain'),
         })
       : failure;
@@ -62,16 +62,18 @@ export function useProviderSignIn(options?: {
     providerName = providerId === 'anthropic' ? 'Claude' : providerId
   ) => {
     if (pending) return;
+    const failureMessage = (error?: string) =>
+      (options?.inDrawer && locale.value !== 'en' ? undefined : error) || { providerName };
     setPending(true);
     setFailure(null);
     try {
       if (options?.prepare) await options.prepare();
       const response = await loginProvider(providerId);
-      if (!response.success) return setFailure(response.error || { providerName });
+      if (!response.success) return setFailure(failureMessage(response.error));
       if (options?.onStarted) await options.onStarted();
       setFlow({ ...response, providerId, providerName });
     } catch (err) {
-      setFailure(err instanceof Error && err.message ? err.message : { providerName });
+      setFailure(failureMessage(err instanceof Error ? err.message : undefined));
     } finally {
       setPending(false);
     }
@@ -79,6 +81,7 @@ export function useProviderSignIn(options?: {
 
   const form = flow && (
     <OAuthSignIn
+      inDrawer={options?.inDrawer}
       authUrl={flow.authUrl}
       userCode={flow.userCode}
       verificationUri={flow.verificationUri}

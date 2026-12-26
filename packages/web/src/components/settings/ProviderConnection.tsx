@@ -1,3 +1,4 @@
+import { english } from '../../lib/i18n/index.ts';
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import {
@@ -209,7 +210,10 @@ export function ProviderConnection({
           <SettingsRow label="Region" description="Must match where your Kimi account was made.">
             <SettingsSelect
               value={readProviderConfig(provider).region === 'global' ? 'global' : 'china'}
-              options={Object.entries(KIMI_REGIONS).map(([value, { label }]) => ({ value, label }))}
+              options={Object.entries(KIMI_REGIONS).map(([value, { label }]) => ({
+                value,
+                label: english(label),
+              }))}
               disabled={busy !== null}
               onChange={saveRegion}
             />

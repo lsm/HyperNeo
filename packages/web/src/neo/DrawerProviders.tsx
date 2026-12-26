@@ -26,6 +26,8 @@ const presets = BUILT_IN_PROVIDERS.filter((p) => p.authType === 'api_key' || p.s
 type Entry = BuiltInProviderPreset | EnrichedProvider;
 type Candidate = Parameters<ProviderConnectFormProps['onConnect']>[0];
 type Reply = { success: boolean; keyCheck?: string; configChanged?: boolean };
+type KeyError = 'providers.changed' | 'providers.rejected' | 'providers.unknown';
+type DetailError = KeyError | 'providers.reconnect' | 'providers.failed' | 'providers.removeError';
 type Link = NonNullable<ReturnType<typeof connectionManager.getKeyConnection>>;
 const name = (p: Entry) =>
   p.providerId === 'anthropic'
@@ -78,20 +80,32 @@ const saveKey = (superpipe({})('drawer-provider-key-save') as PipelineAPI)
   .pipe(
     ({ success, keyCheck, configChanged }: Reply) =>
       success && keyCheck === 'accepted'
-        ? ''
+        ? null
         : configChanged
-          ? t('providers.changed')
+          ? 'providers.changed'
           : keyCheck === 'refused'
-            ? t('providers.rejected')
-            : t('providers.unknown'),
+            ? 'providers.rejected'
+            : 'providers.unknown',
     'reply',
     'error'
   )
-  .endAsync('error') as (link: Link, entry: Entry, candidate: Candidate) => Promise<string>;
+  .endAsync('error') as (
+  link: Link,
+  entry: Entry,
+  candidate: Candidate
+) => Promise<KeyError | null>;
 
-function ProviderDetail({ entry, back }: { entry: Entry; back: () => void }) {
+function ProviderDetail({
+  entry,
+  back,
+  showConnection,
+}: {
+  entry: Entry;
+  back: () => void;
+  showConnection: () => void;
+}) {
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<DetailError | null>(null);
   const record = 'id' in entry ? entry : undefined;
   const preset =
     record?.kind === 'custom_endpoint'
@@ -106,17 +120,18 @@ function ProviderDetail({ entry, back }: { entry: Entry; back: () => void }) {
     if (!disabledId) return back();
     setBusy(true);
     try {
-      if (!signal || signal.aborted) return setError(t('providers.reconnect'));
+      if (!signal || signal.aborted) return setError('providers.reconnect');
       const result = await updateProvider(disabledId, { isEnabled: true });
-      if (!result.success) return setError(t('providers.failed'));
+      if (!result.success) return setError('providers.failed');
       back();
     } catch {
-      setError(t('providers.failed'));
+      setError('providers.failed');
     } finally {
       setBusy(false);
     }
   }, [disabledId, back, signal]);
   const login = useProviderSignIn({
+    inDrawer: true,
     onComplete: finishSignIn,
     onStarted: async () => {
       if (record || providerId === 'anthropic') return;
@@ -135,17 +150,17 @@ function ProviderDetail({ entry, back }: { entry: Entry; back: () => void }) {
     record?.authStatus?.credentialSource === 'inherited' && record.authStatus.method === 'oauth';
   async function submit(candidate?: Candidate) {
     setBusy(true);
-    setError('');
+    setError(null);
     try {
       if (candidate && link) {
         const failure = await saveKey(link, entry, candidate);
         if (failure) return setError(failure);
       } else if (!candidate && record) {
-        if (!(await deleteProvider(record.id)).success) return setError(t('providers.removeError'));
+        if (!(await deleteProvider(record.id)).success) return setError('providers.removeError');
       } else return;
       back();
     } catch {
-      setError(t('providers.failed'));
+      setError('providers.failed');
     } finally {
       setBusy(false);
     }
@@ -153,13 +168,15 @@ function ProviderDetail({ entry, back }: { entry: Entry; back: () => void }) {
   if (login.form) return <div class="px-2">{login.form}</div>;
   return (
     <div class="space-y-4 px-2 text-sm">
-      {record && <p class="break-words text-fg-muted">{providerStatus(record).text}</p>}
+      {record && <p class="break-words text-fg-muted">{providerStatus(record, true).text}</p>}
       {preset &&
         (remoteChatGPT ? (
           <p>{t('providers.localChatGPT')}</p>
         ) : link ? (
           <ProviderConnectForm
             preset={preset}
+            inDrawer
+            onRegionChange={() => setError(null)}
             busy={login.pending ? 'sign-in' : busy ? 'key' : null}
             error={login.error}
             onSignIn={() => void login.signIn(providerId, name(entry))}
@@ -170,11 +187,16 @@ function ProviderDetail({ entry, back }: { entry: Entry; back: () => void }) {
             onConnect={submit}
           />
         ) : (
-          <p>{t('providers.connection')}</p>
+          <div class="space-y-3">
+            <p>{t('providers.connection')}</p>
+            <button type="button" class="neo-drawer-action" onClick={showConnection}>
+              {t('providers.connectionSettings')}
+            </button>
+          </div>
         ))}
       {error && (
         <p role="alert" class="text-danger">
-          {error}
+          {t(error)}
         </p>
       )}
       {record && !inherited && (
@@ -193,7 +215,11 @@ function ProviderDetail({ entry, back }: { entry: Entry; back: () => void }) {
   );
 }
 
-export function useDrawerProviders(open: boolean, connection: ConnectionState) {
+export function useDrawerProviders(
+  open: boolean,
+  connection: ConnectionState,
+  onShowConnection: () => void
+) {
   const [records, setRecords] = useState<EnrichedProvider[]>();
   const [view, setView] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -291,6 +317,10 @@ export function useDrawerProviders(open: boolean, connection: ConnectionState) {
       key={'id' in selected && selected.authType !== 'oauth' ? selected.id : selected.providerId}
       entry={selected}
       back={back}
+      showConnection={() => {
+        onShowConnection();
+        setView(null);
+      }}
     />
   ) : (
     <>

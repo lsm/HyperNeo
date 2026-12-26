@@ -525,8 +525,8 @@ describe('NeoDrawer provider settings', () => {
     createProvider.mockResolvedValue({ success: true });
     await open();
     fireEvent.click(screen.getByText('GitHub Copilot'));
-    fireEvent.click(screen.getByText('Sign in with GitHub'));
-    await screen.findByText('Cancel');
+    fireEvent.click(screen.getByText(t('providers.signInWith', { name: 'GitHub' })));
+    await screen.findByText(t('providers.oauth.cancel'));
     listProviderAuthStatus.mockResolvedValue({
       providers: [{ id: 'anthropic-copilot', signIn: 'failed' }],
     });
@@ -534,7 +534,7 @@ describe('NeoDrawer provider settings', () => {
     expect(alert.textContent).toContain('GitHub Copilot');
     expect(alert.textContent).toContain(t('live.tryAgain'));
     expect(alert.textContent).not.toContain('sign-in did not finish');
-    expect(screen.getByText('Sign in with GitHub')).toBeTruthy();
+    expect(screen.getByText(t('providers.signInWith', { name: 'GitHub' }))).toBeTruthy();
   });
   it('directs remote ChatGPT users to the daemon computer', async () => {
     await open();

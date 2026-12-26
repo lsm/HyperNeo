@@ -43,7 +43,10 @@ try {
       await open(local);
 
       const drawer = page.locator('.neo-drawer');
-      const capture = (name) => page.screenshot({ path: join(output, `${prefix}-${name}.png`), animations: 'disabled' });
+      const capture = async (name) => {
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+        await page.screenshot({ path: join(output, `${prefix}-${name}.png`), animations: 'disabled' });
+      };
       const providerRow = drawer.getByRole('button', { name: /AI (providers|服务商)/ });
       const openKimi = async () => {
         await providerRow.click();
@@ -78,6 +81,7 @@ try {
       await drawer.locator('form button[type=submit]').click();
       await alert.waitFor();
       await capture('refusal');
+      assert.match(await alert.innerText(), /provider refused|服务商拒绝/);
       check(!chinese || han.test(await alert.innerText()), `${prefix}: key refusal language`);
       await region.selectOption('global');
       await capture('switched');
@@ -99,8 +103,20 @@ try {
       if (await drawer.getByRole('button', { name: /^(Connection settings|连接设置)$/ }).count()) {
         await drawer.getByRole('button', { name: /^(Connection settings|连接设置)$/ }).click();
         await drawer.getByRole('heading', { name: /^(Connection|连接)$/ }).waitFor();
+        await drawer.getByRole('button', { name: /^(Reconnect|重新连接)$/ }).waitFor();
       }
-      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+
+      await open(local);
+      await providerRow.click();
+      await drawer.getByRole('button', { name: /^Claude/ }).click();
+      await capture('claude');
+      await drawer.getByRole('button', { name: /^(Sign in with Claude|使用 Claude 登录)$/ }).click();
+      const callback = drawer.locator('#oauth-callback');
+      await callback.waitFor();
+      check(!chinese || han.test(await callback.getAttribute('placeholder')), `${prefix}: sign-in form language`);
+      await capture('claude-code');
+      await drawer.getByRole('button', { name: /^(Cancel|取消)$/ }).click();
+      await key.waitFor();
     }
   }
 } finally {
