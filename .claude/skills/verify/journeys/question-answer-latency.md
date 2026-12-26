@@ -16,3 +16,11 @@ button a distinct label. Open Inbox and wait for both buttons to be enabled.
 4. Refuse the next answer. Check the notice and retry the same card.
    Accept the retry and fail the refresh. The error should be visible and
    the accepted choice should remain unavailable.
+
+To verify both screenshot links even when a text diff omits binaries, run
+this from the repository root at the reviewed commit. Expect two nonzero
+blob sizes, then open each image and check that it shows only synthetic data.
+
+```sh
+git ls-tree -l HEAD .claude/skills/verify/evidence/question-answer/{before,after}.png
+```
