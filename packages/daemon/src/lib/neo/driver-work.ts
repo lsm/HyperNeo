@@ -620,6 +620,14 @@ export function readDriverInputAttribution(
   };
 }
 
+export function isDriverReplyComplete(
+  outcome: OperationOutcome,
+  receipt: WorkDelivery['receipt'] | undefined
+): boolean {
+  const found = readDriverInputAttribution(outcome, receipt);
+  return found?.state === 'observed' && found.replyAvailability === 'complete';
+}
+
 export const NEO_WORK_LATER_REPLIES_CUT =
   '(Later replies were not read; this is not the whole exchange.)';
 
