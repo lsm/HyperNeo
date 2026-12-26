@@ -10,7 +10,7 @@ export type NeoRemaining =
   | { legacy: true }
   | {
       asked?: { at: number; key: string; input: string | null; doer: string; again?: true };
-      report?: NeoRemainingReport;
+      report?: Omit<NeoRemainingReport, 'items'> & { items?: string[] };
       bare?: number;
     };
 
@@ -76,8 +76,8 @@ export function neoDoneByDoer(facts: {
       kind: 'unsent',
       reason: `remaining_unsent: the question to its doer was not delivered (${input.failure}).`,
     };
-  if (!report || report.at <= asked.at) {
-    if (bare <= asked.at) return { kind: 'wait' };
+  if (!report?.items || report.at < asked.at) {
+    if (bare < asked.at) return { kind: 'wait' };
     if (asked.again)
       return {
         kind: 'unanswered',

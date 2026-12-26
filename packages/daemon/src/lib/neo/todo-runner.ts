@@ -589,14 +589,23 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       ) => {
         const { remaining } = receipt;
         if (!remaining) return todo;
-        const result = await proceed(todo.id, remaining.message);
+        const asked = { ...remaining.asked, at: Date.now(), input: null };
+        const record = (value: typeof asked | { input: string } | undefined) =>
+          deps.write(neoPlanCheckWrites, {
+            method: 'recordAsked',
+            args: [todo.id, value && { ...asked, ...value }],
+          });
+        await record(asked);
+        const result = await proceed(todo.id, remaining.message).catch(async (error: unknown) => {
+          await record(undefined);
+          throw error;
+        });
         const sent = result.ok && 'sent' in result ? result.sent : undefined;
         if (sent) {
-          const input = 'input' in sent ? sent.input : null;
-          const asked = { ...remaining.asked, at: Date.now(), input };
-          await deps.write(neoPlanCheckWrites, { method: 'recordAsked', args: [todo.id, asked] });
+          if ('input' in sent) await record({ input: sent.input });
           return todo;
         }
+        await record(undefined);
         const reason = `remaining_unsent: the question to its doer was not sent (${result.ok ? (result.records?.join(' ') ?? 'no delivery') : result.reason}).`;
         const blocked = { state: 'blocked', blockedBy: 'check', blockedReason: reason } as const;
         await deps.write(neoTodoRunnerWrites, {
