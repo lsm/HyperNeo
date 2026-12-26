@@ -64,7 +64,7 @@ export function claudeModelArgs({ model, effort }: ClaudeModelChoice): string[] 
   return [...(model ? ['--model', model] : []), ...(effort ? ['--effort', effort] : [])];
 }
 
-const NO_AUTO_MODE = /^claude-(3-|haiku-4|(opus|sonnet)-4(-[0-5])?(-\d{8})?(\[1m\])?$)/;
+const NO_AUTO_MODE = /^claude-(3-|haiku-4)|^claude-(opus|sonnet)-4(-[0-5])?(-\d{8})?(\[1m\])?$/;
 
 export function autoModeRefusal(model: string | undefined, permissionMode: string | undefined) {
   return permissionMode === 'auto' && model && NO_AUTO_MODE.test(model)
