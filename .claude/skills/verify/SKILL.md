@@ -107,6 +107,7 @@ For project cleanup access, check [cleanup session bindings](journeys/cleanup-se
 
 For the nightly Desktop sweep, check [the sweep line in review delivery](journeys/nightly-desktop-sweep.md).
 
+For mailbox retries, check [P2 handoff batching](journeys/neo-attention-mailbox-handoffs.md).
 For mailbox entries without a message UUID, check [fallback identity](journeys/mailbox-fallback-identity.md).
 
 For nightly wake delivery, check [the mailbox recipient](journeys/nightly-wake-recipient.md).

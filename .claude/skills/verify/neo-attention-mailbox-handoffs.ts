@@ -51,6 +51,7 @@ const transport = new WebSocketClientTransport({
 });
 hub.registerTransport(transport);
 
+const realNow = Date.now;
 const evidence: Record<string, unknown> = {};
 const jobs = app.jobQueue;
 const raw = app.db.getDatabase();
@@ -234,10 +235,19 @@ try {
       undefined,
     'handoff did not retry after the attention target returned'
   );
-  await app.internalEventBus.publish('session.updated', {
-    sessionId: neo,
-    processingState: { status: 'idle' },
-  });
+  const settle = () =>
+    app.internalEventBus.publish('session.updated', {
+      sessionId: neo,
+      processingState: { status: 'idle' },
+    });
+  await settle();
+  const held = jobs.listActiveByPayload('neo_notes', { 'to.sessionId': neo });
+  assert.equal(held.length, 1, 'expected one held retry after settling');
+  assert.deepEqual(await matches(neo, retryText), [], 'the retry bypassed P2 batching');
+  const deadline = held[0].createdAt + 10 * 60_000;
+  const offset = deadline - realNow();
+  Date.now = () => realNow() + offset;
+  await settle();
   const retried = await waitFor(
     async () => (await matches(neo, retryText))[0],
     'the retried handoff did not arrive'
@@ -246,6 +256,7 @@ try {
   assert(retried.text.includes(retryId));
   evidence.retried = retried;
 } finally {
+  Date.now = realNow;
   evidence.held = jobs.listJobs({ queue: 'neo_notes', limit: 20 }).map(({ payload, status }) => ({
     kind: (payload.neoAttention as { kind?: string } | undefined)?.kind ?? null,
     status,
