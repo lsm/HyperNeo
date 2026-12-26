@@ -83,6 +83,19 @@ export class ConnectionManager {
     this.setupVisibilityHandlers();
   }
 
+  private keyConnection = new AbortController();
+
+  getKeyConnection() {
+    const hub = this.getHubIfConnected();
+    if (!hub || this.keyConnection.signal.aborted) return null;
+    const { protocol, hostname } = new URL(this.baseUrl);
+    const local =
+      hostname === 'localhost' || hostname === '[::1]' || /^127(?:\.\d+){3}$/.test(hostname);
+    return protocol === 'wss:' || protocol === 'relay:' || (protocol === 'ws:' && local)
+      ? { hub, signal: this.keyConnection.signal }
+      : null;
+  }
+
   getHubIfConnected(): MessageHub | null {
     if (this.messageHub && this.transport?.isReady()) {
       return this.messageHub;
@@ -177,6 +190,8 @@ export class ConnectionManager {
       getReconnectAttempts: () => this.transport?.getReconnectAttempts(),
     });
     this.messageHub.onConnection((state, error) => {
+      this.keyConnection.abort();
+      if (state === 'connected') this.keyConnection = new AbortController();
       runConnectionEvent(eventEffects, state, error, this._isResuming);
       if (state === 'connected' && typeof __WEB_BUILD_COMMIT__ === 'string')
         void reloadStaleWebBuild(this.messageHub!, __WEB_BUILD_COMMIT__, () =>
