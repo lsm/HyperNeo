@@ -113,31 +113,26 @@ describe('sdkFallbackProviders', () => {
 });
 
 describe('effectiveOxapConfig', () => {
-  const global = { permissionMode: 'plan', sandbox: { enabled: true }, coordinatorMode: true };
+  const global = { permissionMode: 'plan', sandbox: { enabled: true } };
 
-  it('fills permission, sandbox and coordinator mode from global settings when the chat has none', () => {
+  it('fills permission and sandbox from global settings when the chat has none', () => {
     expect(effectiveOxapConfig({ model: 'm' }, global as never)).toEqual({
       model: 'm',
       permissionMode: 'plan',
       sandbox: { enabled: true },
-      coordinatorMode: true,
     });
     expect(
       effectiveOxapConfig(
-        { permissionMode: 'default', sandbox: { enabled: false }, coordinatorMode: false },
+        { permissionMode: 'default', sandbox: { enabled: false } },
         global as never
       )
-    ).toEqual({ permissionMode: 'default', sandbox: { enabled: false }, coordinatorMode: false });
+    ).toEqual({ permissionMode: 'default', sandbox: { enabled: false } });
   });
 
-  it('makes a global plan mode or coordinator mode a refusal', () => {
+  it('makes a global plan mode a refusal', () => {
     expect(codexSessionRefusal(effectiveOxapConfig({}, global as never), false, false)).toMatch(
       /restriction is not supported/
     );
-    expect(codexSessionRefusal({ coordinatorMode: true }, false, false)).toMatch(
-      /restriction is not supported/
-    );
-    expect(codexSessionRefusal({ coordinatorMode: false }, false, false)).toBeUndefined();
   });
 });
 

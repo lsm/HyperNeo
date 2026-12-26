@@ -28,13 +28,6 @@ import mdagentsSystemContractsReviewerSystemContract from './agents/system-contr
 import mdcommandsMergeSession from './commands/merge-session.md' with { type: 'text' };
 import mdcodingReview from './coding/review.md' with { type: 'text' };
 import mdcodingVerify from './coding/verify.md' with { type: 'text' };
-import mdcoordinatorCoder from './coordinator/coder.md' with { type: 'text' };
-import mdcoordinatorCoordinator from './coordinator/coordinator.md' with { type: 'text' };
-import mdcoordinatorDebugger from './coordinator/debugger.md' with { type: 'text' };
-import mdcoordinatorReviewer from './coordinator/reviewer.md' with { type: 'text' };
-import mdcoordinatorTester from './coordinator/tester.md' with { type: 'text' };
-import mdcoordinatorVcs from './coordinator/vcs.md' with { type: 'text' };
-import mdcoordinatorVerifier from './coordinator/verifier.md' with { type: 'text' };
 import mdgithubRouterSystemPrompt from './github/router-system-prompt.md' with { type: 'text' };
 import mdgithubSecuritySystemPrompt from './github/security-system-prompt.md' with { type: 'text' };
 import mdNeoSystemPackCheck from './neo/system/pack-check.md' with { type: 'text' };
@@ -116,7 +109,6 @@ import mdprovidersCodexProbeInstructions from './providers/codex-probe-instructi
 };
 import mdneoSystemAttentionClone from './neo/system/attention-clone.md' with { type: 'text' };
 import mdneoSystemGoalRound from './neo/system/goal-round.md' with { type: 'text' };
-import mdsessionCloneBrief from './session/clone-brief.md' with { type: 'text' };
 import mdspaceScopeBriefing from './space/scope/briefing.md' with { type: 'text' };
 import mdspaceScopeRoleAgent from './space/scope/role-agent.md' with { type: 'text' };
 import mdspaceScopeRoleDirectWorker from './space/scope/role-direct-worker.md' with {
@@ -419,13 +411,6 @@ const registry: Record<string, string> = {
   'commands/merge-session.md': mdcommandsMergeSession,
   'coding/review.md': mdcodingReview,
   'coding/verify.md': mdcodingVerify,
-  'coordinator/coder.md': mdcoordinatorCoder,
-  'coordinator/coordinator.md': mdcoordinatorCoordinator,
-  'coordinator/debugger.md': mdcoordinatorDebugger,
-  'coordinator/reviewer.md': mdcoordinatorReviewer,
-  'coordinator/tester.md': mdcoordinatorTester,
-  'coordinator/vcs.md': mdcoordinatorVcs,
-  'coordinator/verifier.md': mdcoordinatorVerifier,
   'github/router-system-prompt.md': mdgithubRouterSystemPrompt,
   'github/security-system-prompt.md': mdgithubSecuritySystemPrompt,
   'neo/session-track.md': mdneoSessionTrack,
@@ -477,7 +462,6 @@ const registry: Record<string, string> = {
   'providers/codex-probe-instructions.md': mdprovidersCodexProbeInstructions,
   'neo/system/attention-clone.md': mdneoSystemAttentionClone,
   'neo/system/goal-round.md': mdneoSystemGoalRound,
-  'session/clone-brief.md': mdsessionCloneBrief,
   'space/scope/briefing.md': mdspaceScopeBriefing,
   'space/scope/role-agent.md': mdspaceScopeRoleAgent,
   'space/scope/role-direct-worker.md': mdspaceScopeRoleDirectWorker,
@@ -582,13 +566,6 @@ export const {
   CODING_REVIEW_BRIEF,
   CODING_VERIFY_BRIEF,
   MERGE_SESSION_COMMAND_PROMPT,
-  SUBAGENT_CODER_PROMPT,
-  COORDINATOR_PROMPT,
-  SUBAGENT_DEBUGGER_PROMPT,
-  SUBAGENT_REVIEWER_PROMPT,
-  SUBAGENT_TESTER_PROMPT,
-  SUBAGENT_VCS_PROMPT,
-  SUBAGENT_VERIFIER_PROMPT,
   GITHUB_ROUTER_SYSTEM_PROMPT,
   GITHUB_SECURITY_SYSTEM_PROMPT,
   NEO_PACK_CODING_WORKER_RULES,
@@ -639,7 +616,6 @@ export const {
   CODEX_PROBE_INSTRUCTIONS,
   NEO_ATTENTION_CLONE,
   NEO_GOAL_ROUND,
-  SESSION_CLONE_BRIEF,
   SPACE_SCOPE_BRIEFING,
   SPACE_SCOPE_ROLE_AGENT,
   SPACE_SCOPE_ROLE_DIRECT_WORKER,

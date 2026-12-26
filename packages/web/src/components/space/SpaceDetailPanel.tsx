@@ -663,18 +663,7 @@ export function SpaceDetailPanel({
                           : getSpaceSessionUnreadCount(clone.id, clone.messageCount)
                       }
                       onClick={() => handleCloneClick(clone.id)}
-                    >
-                      {clone.returnedAt && (
-                        <span
-                          role="img"
-                          class="text-fg-faint"
-                          title={`Returned ${clone.returnedAt}`}
-                          aria-label="Returned"
-                        >
-                          ✓
-                        </span>
-                      )}
-                    </ConversationRow>
+                    />
                   ))}
                 </div>
               );

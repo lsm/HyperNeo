@@ -56,13 +56,12 @@ export function sdkFallbackProviders<T extends { id: string }>(
 
 export function effectiveOxapConfig(
   config: Partial<SessionConfig>,
-  global: Pick<GlobalSettings, 'permissionMode' | 'sandbox' | 'coordinatorMode'>
+  global: Pick<GlobalSettings, 'permissionMode' | 'sandbox'>
 ): Partial<SessionConfig> {
   return {
     ...config,
     permissionMode: config.permissionMode ?? global.permissionMode,
     sandbox: config.sandbox ?? global.sandbox,
-    coordinatorMode: config.coordinatorMode ?? global.coordinatorMode,
   };
 }
 
@@ -79,7 +78,6 @@ function unenforced(config: Partial<SessionConfig>): boolean {
   const sandbox = config.sandbox;
   return (
     (config.permissionMode !== undefined && config.permissionMode !== 'default') ||
-    config.coordinatorMode === true ||
     (['tools', 'sdkToolsPreset', 'allowedTools', 'disallowedTools'] as const).some(
       (field) => config[field] !== undefined
     ) ||

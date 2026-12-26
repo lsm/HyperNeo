@@ -20,7 +20,6 @@ import type {
 } from '@anthropic-ai/claude-agent-sdk';
 import { fillPrompt, MINIMAL_WORKTREE_PROMPT, WORKTREE_ISOLATION_PROMPT } from '@hyperneo/prompts';
 import type {
-  AgentDefinition,
   AppMcpServer,
   DeclarativeToolGuard,
   Session,
@@ -97,7 +96,6 @@ import {
 } from './builtin-skill-plugin-wrapper.ts';
 import type { DesktopContextBudget } from './context-budget-enforcement.ts';
 import { autoCompactReserveTokens } from './context-tracker.js';
-import { getCoordinatorAgents } from './coordinator-agents.ts';
 import { type ExaWebToolsActivation, resolveExaWebToolsActivation } from './exa-web-tools.ts';
 import { decideFallbackModelCuration } from './fallback-model-curation.ts';
 import { createLoopDetectorHooks } from './loop-detector-hook.ts';
@@ -775,29 +773,6 @@ export class QueryOptionsBuilder {
       },
       supportedDialogKinds: sdkFallbackModel ? ['refusal_fallback_prompt'] : undefined,
     };
-
-    if (config.coordinatorMode && !desktop) {
-      queryOptions.agent = 'Coordinator';
-      const agents = getCoordinatorAgents(
-        config.agents as Record<string, AgentDefinition> | undefined
-      );
-
-      if (this.ctx.session.worktree) {
-        const worktreeText = this.getWorktreeIsolationText();
-        for (const [name, agent] of Object.entries(agents)) {
-          if (name === 'Coordinator') continue;
-          agents[name] = {
-            ...agent,
-            prompt: agent.prompt + '\n\n' + worktreeText,
-          };
-        }
-      }
-
-      queryOptions.agents = agents as Options['agents'];
-
-      const existing = queryOptions.allowedTools ?? [];
-      queryOptions.allowedTools = [...new Set([...existing, ...FULL_BUILTIN_TOOL_LIST])];
-    }
 
     queryOptions.tools = ensureAgentTools(
       queryOptions.tools,

@@ -344,7 +344,6 @@ describe('Sandbox Default Configuration', () => {
         config: {
           model: 'opus',
           maxTokens: 4096,
-          coordinatorMode: true,
           thinkingLevel: 'xhigh',
         },
       });
@@ -355,7 +354,6 @@ describe('Sandbox Default Configuration', () => {
           config: expect.objectContaining({
             model: 'opus',
             maxTokens: 4096,
-            coordinatorMode: true,
             thinkingLevel: 'xhigh',
             sandbox: expect.objectContaining({
               enabled: true,

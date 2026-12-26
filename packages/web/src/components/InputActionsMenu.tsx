@@ -19,9 +19,6 @@ export interface InputActionsMenuProps {
   onOpenTools: () => void;
   onAttachFile: () => void;
   showTools?: boolean;
-  coordinatorMode?: boolean;
-  coordinatorSwitching?: boolean;
-  onCoordinatorModeChange?: (enabled: boolean) => void;
   sandboxEnabled?: boolean;
   sandboxSwitching?: boolean;
   onSandboxModeChange?: (enabled: boolean) => void;
@@ -43,9 +40,6 @@ export function InputActionsMenu({
   onOpenTools,
   onAttachFile,
   showTools = true,
-  coordinatorMode = false,
-  coordinatorSwitching = false,
-  onCoordinatorModeChange,
   sandboxEnabled = false,
   sandboxSwitching = false,
   onSandboxModeChange,
@@ -58,11 +52,6 @@ export function InputActionsMenu({
   const buttonRef = externalButtonRef || internalButtonRef;
 
   useClickOutside(menuRef, onClose, isOpen, [buttonRef]);
-
-  const handleCoordinatorToggle = () => {
-    onCoordinatorModeChange?.(!coordinatorMode);
-    onClose();
-  };
 
   const handleSandboxToggle = () => {
     onSandboxModeChange?.(!sandboxEnabled);
@@ -116,45 +105,6 @@ export function InputActionsMenu({
           ref={menuRef}
           class="absolute bottom-full left-0 mb-2 bg-surface-raised border border-line-strong rounded-xl shadow-2xl overflow-hidden animate-slideIn min-w-[220px] z-50"
         >
-          {features.coordinator && (
-            <button
-              type="button"
-              onClick={handleCoordinatorToggle}
-              disabled={coordinatorSwitching || modelSwitching}
-              class="w-full px-4 py-3 text-left flex items-center justify-between transition-colors text-fg-soft hover:bg-fill-strong/50 disabled:opacity-50"
-            >
-              <span class="flex items-center gap-3">
-                <svg
-                  class={cn('w-5 h-5', coordinatorMode ? 'text-cat-purple' : 'text-fg-muted')}
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    stroke-width={2}
-                    d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"
-                  />
-                </svg>
-                <span class="text-sm">Coordinator Mode</span>
-              </span>
-              {coordinatorMode && (
-                <CheckGlyph
-                  class="w-4 h-4 text-cat-purple"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                  pathProps={{
-                    'stroke-linecap': 'round',
-                    'stroke-linejoin': 'round',
-                    'stroke-width': 2.5,
-                  }}
-                />
-              )}
-            </button>
-          )}
-
           {features.worktree && (
             <button
               type="button"

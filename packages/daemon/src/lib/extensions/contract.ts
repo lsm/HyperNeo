@@ -66,9 +66,6 @@ export interface SessionHooks {
     session: Session,
     stalled: { attempts: number; episode: number }
   ): Promise<boolean>;
-  copyRefusal?(parent: Session): Promise<string | null>;
-  copied?(parent: Session, sessionId: string): Promise<void>;
-  reportRefusal?(parent: Session): Promise<string | null>;
   removed?(sessionId: string, spaceId: string): Promise<void>;
   allowsSessionSettings?(
     caller: OperationCaller,
