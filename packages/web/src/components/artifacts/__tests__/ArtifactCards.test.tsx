@@ -22,9 +22,16 @@ const before = {
   byteLength: 1,
 };
 const after = { ...before, artifactId: 'b', title: 'After' };
+const decode = vi.fn(async () => {});
 const previous = connectionState.value;
 beforeEach(() => {
   connectionState.value = 'connected';
+  vi.stubGlobal(
+    'Image',
+    class {
+      decode = decode;
+    }
+  );
   vi.stubGlobal(
     'URL',
     class extends URL {
@@ -56,4 +63,14 @@ it('opens one saved image in the same lightbox', async () => {
   render(<ArtifactCards artifacts={[before]} />);
   fireEvent.click(await screen.findByAltText('Before'));
   expect(screen.getByRole('dialog', { name: 'Before' })).toBeTruthy();
+});
+
+it('keeps the preview link for an undecodable image alongside a working thumbnail', async () => {
+  decode.mockRejectedValueOnce(new Error('Invalid image'));
+  render(<ArtifactCards artifacts={[before, after]} />);
+  fireEvent.click(await screen.findByAltText('After'));
+  expect(screen.queryByText('2 / 2')).toBeNull();
+  fireEvent.keyDown(document, { key: 'Escape' });
+  expect(screen.queryByAltText('Before')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Open preview: Before' })).toBeTruthy();
 });
