@@ -27,8 +27,8 @@ import {
   type OpencodeModelMetadata,
 } from './opencode-catalogue.js';
 import { opencodeUsageWindows } from './opencode-usage.ts';
-import { PROVIDER_REQUEST_TIMEOUT_MS } from './shared/request-timeout.ts';
 import { sessionThinkingForLevel } from './shared/session-thinking.ts';
+import { anthropicSdkConfig, singleModelEnv } from './shared/sdk-config.js';
 
 export interface OpencodeProviderOptions {
   bridgeFactory?: (
@@ -379,27 +379,16 @@ export class OpencodeProvider extends ApiKeyProvider implements Provider {
       throw new Error('OpenCode Go API key not configured');
     }
     const contextWindow = this.contextWindowFor(modelId);
-    const routingEnvVars: Record<string, string> = {
-      API_TIMEOUT_MS: PROVIDER_REQUEST_TIMEOUT_MS,
-      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-      CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(contextWindow),
-      ANTHROPIC_DEFAULT_HAIKU_MODEL: modelId,
-      ANTHROPIC_DEFAULT_SONNET_MODEL: modelId,
-      ANTHROPIC_DEFAULT_OPUS_MODEL: modelId,
-    };
+    const routingEnvVars = singleModelEnv(modelId, contextWindow);
 
     if (this.usesAnthropicMessages(modelId)) {
-      return {
-        envVars: {
-          ANTHROPIC_BASE_URL: sessionConfig?.baseUrl || OpencodeProvider.BASE_URL,
-          ANTHROPIC_AUTH_TOKEN: apiKey,
-          ANTHROPIC_API_KEY: '',
-          ANTHROPIC_CUSTOM_HEADERS: OpencodeProvider.customHeadersLine(sessionConfig?.sessionId),
-          ...routingEnvVars,
-        },
-        isAnthropicCompatible: true,
-        apiVersion: 'v1',
-      };
+      return anthropicSdkConfig({
+        ANTHROPIC_BASE_URL: sessionConfig?.baseUrl || OpencodeProvider.BASE_URL,
+        ANTHROPIC_AUTH_TOKEN: apiKey,
+        ANTHROPIC_API_KEY: '',
+        ANTHROPIC_CUSTOM_HEADERS: OpencodeProvider.customHeadersLine(sessionConfig?.sessionId),
+        ...routingEnvVars,
+      });
     }
 
     const bridge = this.bridges.get(
@@ -415,16 +404,12 @@ export class OpencodeProvider extends ApiKeyProvider implements Provider {
           'Await ensureBridgeStarted() before calling buildSdkConfig().'
       );
     }
-    return {
-      envVars: {
-        ANTHROPIC_BASE_URL: `http://127.0.0.1:${bridge.port}`,
-        ANTHROPIC_AUTH_TOKEN: OpencodeProvider.sessionAuthToken(sessionConfig?.sessionId),
-        ANTHROPIC_API_KEY: '',
-        ...routingEnvVars,
-      },
-      isAnthropicCompatible: true,
-      apiVersion: 'v1',
-    };
+    return anthropicSdkConfig({
+      ANTHROPIC_BASE_URL: `http://127.0.0.1:${bridge.port}`,
+      ANTHROPIC_AUTH_TOKEN: OpencodeProvider.sessionAuthToken(sessionConfig?.sessionId),
+      ANTHROPIC_API_KEY: '',
+      ...routingEnvVars,
+    });
   }
 
   translateModelIdForSdk(_modelId: string): string {

@@ -15,7 +15,7 @@ import {
   type OllamaBridgeServer,
 } from './ollama-bridge-server.js';
 import { DEFAULT_PROBE_TIMEOUT_MS } from './shared/credential-probe.js';
-import { PROVIDER_REQUEST_TIMEOUT_MS } from './shared/request-timeout.ts';
+import { anthropicSdkConfig, singleModelEnv } from './shared/sdk-config.js';
 
 type OllamaProviderKind = 'local' | 'cloud';
 
@@ -241,20 +241,12 @@ export class OllamaProvider implements Provider {
         : this.kind === 'cloud'
           ? OllamaProvider.DEFAULT_CLOUD_MODEL
           : OllamaProvider.DEFAULT_LOCAL_MODEL;
-    return {
-      envVars: {
-        ANTHROPIC_BASE_URL: `http://127.0.0.1:${bridge.port}`,
-        ANTHROPIC_AUTH_TOKEN: 'ollama-bridge',
-        ANTHROPIC_API_KEY: '',
-        API_TIMEOUT_MS: PROVIDER_REQUEST_TIMEOUT_MS,
-        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-        ANTHROPIC_DEFAULT_HAIKU_MODEL: routingModelId,
-        ANTHROPIC_DEFAULT_SONNET_MODEL: routingModelId,
-        ANTHROPIC_DEFAULT_OPUS_MODEL: routingModelId,
-      },
-      isAnthropicCompatible: true,
-      apiVersion: 'v1',
-    };
+    return anthropicSdkConfig({
+      ANTHROPIC_BASE_URL: `http://127.0.0.1:${bridge.port}`,
+      ANTHROPIC_AUTH_TOKEN: 'ollama-bridge',
+      ANTHROPIC_API_KEY: '',
+      ...singleModelEnv(routingModelId),
+    });
   }
 
   translateModelIdForSdk(_modelId: string): string {

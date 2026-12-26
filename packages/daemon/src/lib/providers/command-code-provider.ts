@@ -17,9 +17,9 @@ import {
 import { ApiKeyProvider } from './shared/api-key-provider.ts';
 import { probeAnthropicCompatCredentials } from './shared/credential-probe.js';
 import { PROVIDER_DISCOVERY_CACHE_TTL_MS } from './shared/discovery-cache.js';
-import { PROVIDER_REQUEST_TIMEOUT_MS } from './shared/request-timeout.ts';
 import { sessionThinkingForLevel } from './shared/session-thinking.ts';
 import { commandCodeUsage } from './command-code-usage.ts';
+import { anthropicSdkConfig, singleModelEnv } from './shared/sdk-config.js';
 
 type Wire = 'anthropic-messages' | 'openai-chat';
 type CatalogEntry = { id: string; name: string; contextWindow: number; wire: Wire };
@@ -329,20 +329,11 @@ export class CommandCodeProvider extends ApiKeyProvider implements Provider {
     const apiKey = sessionConfig?.apiKey || this.getApiKey();
     if (!apiKey) throw new Error('Command Code API key not configured');
     const model = this.entryFor(modelId);
-    return {
-      envVars: {
-        ...this.routeFor(model, apiKey, sessionConfig),
-        ANTHROPIC_API_KEY: '',
-        API_TIMEOUT_MS: PROVIDER_REQUEST_TIMEOUT_MS,
-        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-        CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(model.contextWindow),
-        ANTHROPIC_DEFAULT_HAIKU_MODEL: modelId,
-        ANTHROPIC_DEFAULT_SONNET_MODEL: modelId,
-        ANTHROPIC_DEFAULT_OPUS_MODEL: modelId,
-      },
-      isAnthropicCompatible: true,
-      apiVersion: 'v1',
-    };
+    return anthropicSdkConfig({
+      ...this.routeFor(model, apiKey, sessionConfig),
+      ANTHROPIC_API_KEY: '',
+      ...singleModelEnv(modelId, model.contextWindow),
+    });
   }
 
   private routeFor(
