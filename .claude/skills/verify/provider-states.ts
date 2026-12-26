@@ -9,6 +9,7 @@ import { createWebSocketHandlers } from '../../../packages/daemon/src/routes/set
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { setModelsCache } from '../../../packages/daemon/src/lib/model-service.ts';
 import { AnthropicProvider } from '../../../packages/daemon/src/lib/providers/anthropic-provider.ts';
+import { OllamaProvider } from '../../../packages/daemon/src/lib/providers/ollama-provider.ts';
 import { OpenRouterProvider } from '../../../packages/daemon/src/lib/providers/openrouter-provider.ts';
 import { getProviderRegistry } from '../../../packages/daemon/src/lib/providers/registry.ts';
 import { recordClassifiedProviderFailure } from '../../../packages/daemon/src/lib/providers/provider-failure-store.ts';
@@ -147,6 +148,22 @@ const fixtures: Fixture[] = [
     status: 'Last connection check failed',
   },
   {
+    providerId: 'ollama-cloud',
+    displayName: 'Ollama Cloud',
+    authType: 'api_key',
+    available: true,
+    state: 'refused',
+    status: 'Ollama API key was rejected. Check OLLAMA_CLOUD_API_KEY.',
+  },
+  {
+    providerId: 'ollama',
+    displayName: 'Ollama (Local)',
+    authType: 'api_key',
+    available: false,
+    state: 'unreachable',
+    status: 'Last connection check failed',
+  },
+  {
     providerId: 'local-stopped',
     displayName: 'Stopped Local',
     authType: 'none',
@@ -209,6 +226,20 @@ try {
   assert.deepEqual(await router.getModels(), []);
   registry.unregister(router.id);
   registry.register(router);
+  for (const kind of ['cloud', 'local'] as const) {
+    const provider = new OllamaProvider({
+      kind,
+      env: {},
+      fetchImpl: async () => {
+        if (kind === 'local') throw new Error('Connection refused');
+        return new Response(null, { status: 401 });
+      },
+    });
+    provider.setCredentials({ type: 'api_key', apiKey: 'proof-secret' });
+    if (kind === 'cloud') assert.deepEqual(await provider.getModels(), []);
+    registry.unregister(provider.id);
+    registry.register(provider);
+  }
   const inherited = new AnthropicProvider({ CLAUDE_CODE_OAUTH_TOKEN: 'proof-secret' });
   let accountQueries = 0;
   Object.defineProperty(inherited, 'readControlQuery', {
@@ -218,7 +249,7 @@ try {
     },
   });
   for (const fixture of fixtures) {
-    if (fixture.providerId === 'switched-off' || fixture.providerId === router.id) continue;
+    if (['switched-off', router.id, 'ollama', 'ollama-cloud'].includes(fixture.providerId)) continue;
     registry.register({
       id: fixture.providerId,
       displayName: fixture.displayName,

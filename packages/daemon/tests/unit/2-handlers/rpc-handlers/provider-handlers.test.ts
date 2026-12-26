@@ -279,6 +279,7 @@ describe('Provider RPC handlers', () => {
         ['disabled', 'api_key', false, 'off'],
         ['missing', 'api_key', false, 'needs_sign_in'],
         ['local', 'none', false, 'unreachable'],
+        ['ollama', 'api_key', false, 'unreachable'],
         ['refresh', 'oauth', false, 'ready'],
         ['inherited', 'api_key', true, 'ready'],
         ['key-refused', 'api_key', true, 'refused'],
@@ -311,7 +312,7 @@ describe('Provider RPC handlers', () => {
           displayName: id,
           isAvailable: async () => available,
           getAuthStatus: async () => ({
-            isAuthenticated: available,
+            isAuthenticated: available || id === 'ollama',
             needsRefresh: id === 'refresh',
             credentialSource: id === 'inherited' ? 'inherited' : undefined,
           }),
