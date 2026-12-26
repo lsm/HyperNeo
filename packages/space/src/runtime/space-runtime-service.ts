@@ -105,7 +105,7 @@ import type { SelectWorkflowWithLlm } from '../workflows/llm-workflow-selector.t
 import { selectWorkflowWithLlmDefault } from '../workflows/llm-workflow-selector.ts';
 import type { PostApprovalRouteResult } from '../workflows/post-approval-router.ts';
 import { createDirectKickoffReconciler } from '../tasks/reconcile-direct-kickoff.ts';
-import type { RenderPendingDigestOutcome } from '../../../daemon/src/lib/messaging/render-pending-digest-pipeline.ts';
+import type { PendingDigestOutcome } from '../../../daemon/src/lib/messaging/pending-digest.ts';
 import type { ReplyRoutingRegistry } from '../messaging/reply-routing-registry.ts';
 import {
   FAIL_CLOSED_LONG_HORIZON_AGENT_REPO,
@@ -957,7 +957,7 @@ export class SpaceRuntimeService {
   renderPendingDigestForSession(
     sessionId: string,
     taskId?: string
-  ): Promise<RenderPendingDigestOutcome | null> {
+  ): Promise<PendingDigestOutcome | null> {
     return this.runtime.renderPendingDigestForSession(sessionId, taskId, {
       waitForReconciliation: false,
     });

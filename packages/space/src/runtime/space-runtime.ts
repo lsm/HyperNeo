@@ -168,11 +168,11 @@ import {
   runRestoreIdleSessions,
 } from '../tasks/restore-idle-sessions-pipeline.ts';
 import {
-  DETERMINISTIC_DIGEST_UUID_PREFIX,
-  type RenderPendingDigestDeps,
-  type RenderPendingDigestOutcome,
-  runRenderPendingDigest,
-} from '../../../daemon/src/lib/messaging/render-pending-digest-pipeline.ts';
+  PENDING_DIGEST_UUID_PREFIX,
+  type PendingDigestOutcome,
+} from '../../../daemon/src/lib/messaging/pending-digest.ts';
+import { runRenderPendingDigest } from '../messaging/render-pending-digest-pipeline.ts';
+import type { RenderPendingDigestDeps } from '../messaging/render-pending-digest-types.ts';
 import { classifyLastMessageForIdleAgent } from '../../../daemon/src/lib/session/last-message-classifier.ts';
 import type { SelectWorkflowWithLlm } from '../workflows/llm-workflow-selector.ts';
 import {
@@ -834,7 +834,7 @@ export class SpaceRuntime {
   private readonly restoreRetryCounts = new Map<string, number>();
   private readonly renderPendingDigestQueues = new Map<
     string,
-    Promise<RenderPendingDigestOutcome | null>
+    Promise<PendingDigestOutcome | null>
   >();
   private readonly digestPullTriggers = new Map<string, DigestPullTriggerState>();
   private readonly cancelledLongHorizonDeliveries = new Set<string>();
@@ -1965,7 +1965,7 @@ export class SpaceRuntime {
   private hasUnconsumedDigestForSession(sessionId: string): boolean {
     for (const row of this.getSdkMessageRepo().listUserMessagesByUuidPrefix(
       sessionId,
-      DETERMINISTIC_DIGEST_UUID_PREFIX
+      PENDING_DIGEST_UUID_PREFIX
     )) {
       const status = row.sendStatus;
       if (!status || status === 'consumed' || status === 'failed') continue;
@@ -1978,7 +1978,7 @@ export class SpaceRuntime {
     return false;
   }
 
-  private isDigestOutcomeRetryable(outcome: RenderPendingDigestOutcome | null): boolean {
+  private isDigestOutcomeRetryable(outcome: PendingDigestOutcome | null): boolean {
     return (
       outcome?.action === 'failed' ||
       outcome?.action === 'held' ||
@@ -2013,8 +2013,8 @@ export class SpaceRuntime {
   private async renderPendingDigestScopesForSession(
     sessionId: string,
     fallbackTaskId?: string
-  ): Promise<Array<RenderPendingDigestOutcome | null>> {
-    const outcomes: Array<RenderPendingDigestOutcome | null> = [];
+  ): Promise<Array<PendingDigestOutcome | null>> {
+    const outcomes: Array<PendingDigestOutcome | null> = [];
     for (const scopeTaskId of this.listPendingDigestTaskScopes(sessionId, fallbackTaskId)) {
       const outcome = await this.renderPendingDigestForSession(sessionId, scopeTaskId);
       outcomes.push(outcome);
@@ -2088,7 +2088,7 @@ export class SpaceRuntime {
     sessionId: string,
     taskId?: string,
     options?: { waitForReconciliation?: boolean }
-  ): Promise<RenderPendingDigestOutcome | null> {
+  ): Promise<PendingDigestOutcome | null> {
     if (this.isStopped) return null;
     for (;;) {
       const gate = this.currentReconciliation;
@@ -2122,7 +2122,7 @@ export class SpaceRuntime {
     sessionId: string,
     taskId?: string,
     generation?: number
-  ): Promise<RenderPendingDigestOutcome | null> {
+  ): Promise<PendingDigestOutcome | null> {
     if (this.isStopped || (generation !== undefined && this.runtimeGeneration !== generation)) {
       return null;
     }
@@ -2352,7 +2352,7 @@ export class SpaceRuntime {
     const targetNodeId = execution?.workflowNodeId;
     const targetAgentName = execution?.agentName;
     const rows = messages
-      .listUserMessagesByUuidPrefix(sessionId, DETERMINISTIC_DIGEST_UUID_PREFIX)
+      .listUserMessagesByUuidPrefix(sessionId, PENDING_DIGEST_UUID_PREFIX)
       .filter((row) => row.sendStatus === 'deferred');
     for (const row of rows) {
       const uuid = String(row.uuid);
@@ -2402,7 +2402,7 @@ export class SpaceRuntime {
     const targetNodeId = execution?.workflowNodeId;
     const targetAgentName = execution?.agentName;
     const rows = messages
-      .listUserMessagesByUuidPrefix(sessionId, DETERMINISTIC_DIGEST_UUID_PREFIX)
+      .listUserMessagesByUuidPrefix(sessionId, PENDING_DIGEST_UUID_PREFIX)
       .filter(
         (row) =>
           row.sendStatus === 'deferred' &&
@@ -5349,9 +5349,7 @@ export class SpaceRuntime {
     this.pruneDigestHandoffDebt();
     const store = this.config.externalEventStore;
     if (!store) return;
-    const { lowerBound, upperBound } = createSQLiteAsciiPrefixRange(
-      DETERMINISTIC_DIGEST_UUID_PREFIX
-    );
+    const { lowerBound, upperBound } = createSQLiteAsciiPrefixRange(PENDING_DIGEST_UUID_PREFIX);
     const rows = this.config.db
       .prepare(
         `SELECT id, session_id, ${sdkMessageBodyAt('sdk_messages.rowid')} AS sdk_message, task_id FROM sdk_messages

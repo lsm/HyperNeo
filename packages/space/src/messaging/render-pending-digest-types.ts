@@ -1,6 +1,10 @@
 import type { SDKUserMessage } from '@hyperneo/shared/sdk';
-import type { ExternalEventEssenceEntry } from '../external-events/deferred-event-digest.ts';
-import type { ExternalEventDeliveryRecord, ExternalEventRecord } from '../external-events/types.ts';
+import type { PendingDigestOutcome } from '../../../daemon/src/lib/messaging/pending-digest.ts';
+import type { ExternalEventEssenceEntry } from '../../../daemon/src/lib/external-events/deferred-event-digest.ts';
+import type {
+  ExternalEventDeliveryRecord,
+  ExternalEventRecord,
+} from '../../../daemon/src/lib/external-events/types.ts';
 
 export interface RenderPendingDigestTarget {
   workflowRunId: string;
@@ -80,53 +84,6 @@ export interface RenderPendingDigestInput {
   taskId?: string;
 }
 
-export type RenderPendingDigestSkipReason =
-  | 'no_execution'
-  | 'no_pending_events'
-  | 'session_not_current'
-  | 'session_interrupted'
-  | 'task_not_admissible'
-  | 'space_paused'
-  | 'no_claimable_events'
-  | 'no_renderable_events';
-
-export interface RenderPendingDigestSkip {
-  action: 'skip';
-  reason: RenderPendingDigestSkipReason;
-  heldDigestInFlight?: boolean;
-}
-
-export interface RenderPendingDigestHeld {
-  action: 'held';
-  reason: 'mailbox_rejected' | 'append_error';
-  uuid: string;
-  dbId: string;
-  error?: unknown;
-}
-
-export interface RenderPendingDigestFailed {
-  action: 'failed';
-  stage: string;
-  error: unknown;
-}
-
-export interface RenderPendingDigestDelivered {
-  action: 'delivered';
-  uuid: string;
-  dbId: string;
-  text: string;
-  eventIds: string[];
-  deliveryKeys: string[];
-  replayed: boolean;
-  taskId: string;
-}
-
-export type RenderPendingDigestOutcome =
-  | RenderPendingDigestSkip
-  | RenderPendingDigestHeld
-  | RenderPendingDigestFailed
-  | RenderPendingDigestDelivered;
-
 export interface RenderPendingDigestCtx extends RenderPendingDigestInput {
   deps: RenderPendingDigestDeps;
   execution?: TurnEndExecutionRef;
@@ -143,7 +100,7 @@ export interface RenderPendingDigestCtx extends RenderPendingDigestInput {
   digestMessage?: SDKUserMessage;
   digestUuid?: string;
   digestDbId?: string;
-  outcome?: RenderPendingDigestOutcome;
+  outcome?: PendingDigestOutcome;
 }
 
 export const TURN_END_DIGEST_PENDING_ROW_CAP = 200;

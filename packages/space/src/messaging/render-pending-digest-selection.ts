@@ -1,12 +1,15 @@
 import type { SDKUserMessage } from '@hyperneo/shared/sdk';
-import type { ExternalEventEssenceEntry } from '../external-events/deferred-event-digest.ts';
-import { essenceEntryFromExternalEvent } from '../external-events/event-essence-entry.ts';
-import type { ExternalEventDeliveryRecord, ExternalEventRecord } from '../external-events/types.ts';
+import type { ExternalEventEssenceEntry } from '../../../daemon/src/lib/external-events/deferred-event-digest.ts';
+import { essenceEntryFromExternalEvent } from '../../../daemon/src/lib/external-events/event-essence-entry.ts';
+import type {
+  ExternalEventDeliveryRecord,
+  ExternalEventRecord,
+} from '../../../daemon/src/lib/external-events/types.ts';
 import {
   buildImmediateEventMessageUuid,
   isQueuedExternalEventExpired,
-} from '../external-events/event-delivery-rules.ts';
-import { DETERMINISTIC_DIGEST_UUID_PREFIX } from './render-pending-digest-rendering.ts';
+} from '../../../daemon/src/lib/external-events/event-delivery-rules.ts';
+import { PENDING_DIGEST_UUID_PREFIX } from '../../../daemon/src/lib/messaging/pending-digest.ts';
 import {
   type RenderPendingDigestCtx,
   type RenderPendingDigestLedgerMark,
@@ -24,7 +27,7 @@ function eventRecordEssence(record: ExternalEventRecord): ExternalEventEssenceEn
 export function resolveTarget(ctx: RenderPendingDigestCtx): RenderPendingDigestCtx {
   const execution = ctx.deps.getExecutionByAgentSessionId(ctx.sessionId);
   if (!execution) {
-    return { ...ctx, outcome: { action: 'skip', reason: 'no_execution' } };
+    return { ...ctx, outcome: { action: 'skip', reason: 'no_target' } };
   }
   const scopedRows = ctx.deps.listPendingDeliveries({
     workflowRunId: execution.workflowRunId,
@@ -67,7 +70,7 @@ function skipWhenInadmissible(
     return { ...ctx, outcome: { action: 'skip', reason: 'task_not_admissible' } };
   }
   if (ctx.deps.isSpacePaused(execution.workflowRunId)) {
-    return { ...ctx, outcome: { action: 'skip', reason: 'space_paused' } };
+    return { ...ctx, outcome: { action: 'skip', reason: 'paused' } };
   }
   if (ctx.deps.isSessionInterruptInProgress(ctx.sessionId)) {
     return { ...ctx, outcome: { action: 'skip', reason: 'session_interrupted' } };
@@ -106,7 +109,7 @@ export function admitTurnEnd(ctx: RenderPendingDigestCtx): RenderPendingDigestCt
     return { ...ctx, outcome: { action: 'skip', reason: 'task_not_admissible' } };
   }
   if (ctx.deps.isSpacePaused(target.workflowRunId)) {
-    return { ...ctx, outcome: { action: 'skip', reason: 'space_paused' } };
+    return { ...ctx, outcome: { action: 'skip', reason: 'paused' } };
   }
   if (ctx.deps.isSessionInterruptInProgress(ctx.sessionId)) {
     return { ...ctx, outcome: { action: 'skip', reason: 'session_interrupted' } };
@@ -118,7 +121,7 @@ function collectConsumedEvidence(ctx: RenderPendingDigestCtx): Set<string> {
   const ids = new Set<string>();
   for (const row of ctx.deps.listUserMessagesByUuidPrefix(
     ctx.sessionId,
-    DETERMINISTIC_DIGEST_UUID_PREFIX
+    PENDING_DIGEST_UUID_PREFIX
   )) {
     if (row.sendStatus !== 'consumed') continue;
     const membership = (row as { externalEventIds?: unknown }).externalEventIds;
@@ -136,7 +139,7 @@ export function reconcileDurable(ctx: RenderPendingDigestCtx): RenderPendingDige
   const digestMembershipEventIds = new Set<string>();
   for (const row of ctx.deps.listUserMessagesByUuidPrefix(
     ctx.sessionId,
-    DETERMINISTIC_DIGEST_UUID_PREFIX
+    PENDING_DIGEST_UUID_PREFIX
   )) {
     const membership = (row as { externalEventIds?: unknown }).externalEventIds;
     if (!Array.isArray(membership) || membership.length === 0) continue;

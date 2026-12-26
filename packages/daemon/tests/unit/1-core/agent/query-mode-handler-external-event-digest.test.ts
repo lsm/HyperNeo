@@ -6,7 +6,7 @@ import {
   QueryModeHandler,
   type QueryModeHandlerContext,
 } from '../../../../src/lib/agent/query-mode-handler';
-import type { RenderPendingDigestOutcome } from '../../../../src/lib/messaging/render-pending-digest-pipeline';
+import type { PendingDigestOutcome } from '../../../../src/lib/messaging/pending-digest';
 import type { InternalEventBus } from '../../../../src/lib/internal-event-bus';
 import type { Logger } from '../../../../src/lib/logger';
 import type { Database } from '../../../../src/storage/database';
@@ -154,7 +154,7 @@ describe('QueryModeHandler deferred external-event digest flush', () => {
   describe('turn-end digest pull', () => {
     let pullCalls: string[];
     let pullError: Error | null;
-    let pullImpl: () => Promise<RenderPendingDigestOutcome>;
+    let pullImpl: () => Promise<PendingDigestOutcome>;
 
     beforeEach(() => {
       pullCalls = [];
@@ -236,7 +236,7 @@ describe('QueryModeHandler deferred external-event digest flush', () => {
     });
 
     it('a null digest-pull result excludes deterministic digest rows from the flush', async () => {
-      pullImpl = async () => null as unknown as RenderPendingDigestOutcome;
+      pullImpl = async () => null as unknown as PendingDigestOutcome;
       seedDeferred(deferredRow('uuid-task', '─── Message from coder ───'));
       seedDeferred(deferredRow('digest-00000000-0000-0000-0000-000000000000', 'stale digest'));
 
@@ -295,10 +295,14 @@ describe('QueryModeHandler deferred external-event digest flush', () => {
       };
       seedDeferred(deferredRow('uuid-task', '─── Message from coder ───'));
       seedDeferred(
-        deferredRow('digest-scoped-0005', 'scoped digest', { externalEventTaskId: 'task-admitted' })
+        deferredRow('digest-scoped-0005', 'scoped digest', {
+          externalEventTaskId: 'task-admitted',
+        })
       );
       seedDeferred(
-        deferredRow('digest-other-0006', 'other task digest', { externalEventTaskId: 'task-other' })
+        deferredRow('digest-other-0006', 'other task digest', {
+          externalEventTaskId: 'task-other',
+        })
       );
       seedDeferred(deferredRow('digest-legacy-0007', 'legacy digest'));
 

@@ -622,9 +622,7 @@ export class AgentSession
   renderPendingDigest?: (
     sessionId: string,
     taskId?: string
-  ) => Promise<
-    import('../messaging/render-pending-digest-pipeline.ts').RenderPendingDigestOutcome | null
-  >;
+  ) => Promise<import('../messaging/pending-digest.ts').PendingDigestOutcome | null>;
 
   get mcpEnablementRepo(): import('../../storage/repositories/mcp-enablement-repository.ts').McpEnablementRepository {
     return this.db.mcpEnablement;

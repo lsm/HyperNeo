@@ -7,31 +7,31 @@ import type {
   ExternalEventRecord,
 } from '../../../../src/lib/external-events/types';
 import { buildImmediateEventMessageUuid } from '../../../../src/lib/external-events/event-delivery-rules';
+import { PENDING_DIGEST_UUID_PREFIX } from '../../../../src/lib/messaging/pending-digest';
 import {
-  DETERMINISTIC_DIGEST_UUID_PREFIX,
   persistAndAppend,
   runRenderPendingDigest,
-} from '../../../../src/lib/messaging/render-pending-digest-pipeline';
+} from '../../../../../space/src/messaging/render-pending-digest-pipeline';
 import {
   aggregateRender,
   buildMessage,
   capDigestBatch,
   orderAndDedupe,
-} from '../../../../src/lib/messaging/render-pending-digest-rendering';
+} from '../../../../../space/src/messaging/render-pending-digest-rendering';
 import {
   admitTurnEnd,
   claimPending,
   loadPending,
   reconcileDurable,
   resolveTarget,
-} from '../../../../src/lib/messaging/render-pending-digest-selection';
+} from '../../../../../space/src/messaging/render-pending-digest-selection';
 import {
   TURN_END_DIGEST_MESSAGE_BYTE_CAP,
   TURN_END_DIGEST_PENDING_ROW_CAP,
   type RenderPendingDigestCtx,
   type RenderPendingDigestDeps,
   type RenderPendingDigestLedgerMark,
-} from '../../../../src/lib/messaging/render-pending-digest-types';
+} from '../../../../../space/src/messaging/render-pending-digest-types';
 
 const SESSION_ID = 'session-digest';
 const TARGET = {
@@ -263,7 +263,7 @@ function digestMembershipRow(
   const row = buildSyntheticExternalEventMessage(
     SESSION_ID,
     'digest',
-    `${DETERMINISTIC_DIGEST_UUID_PREFIX}fixture-${eventIds.length}`
+    `${PENDING_DIGEST_UUID_PREFIX}fixture-${eventIds.length}`
   );
   return { ...row, externalEventIds: eventIds, sendStatus } as SDKUserMessage & {
     sendStatus?: string;
@@ -344,7 +344,7 @@ describe('render-pending-digest pipeline', () => {
   it('resolveTarget skips when the session owns no execution', () => {
     const h = harness({ getExecutionByAgentSessionId: () => null });
     const ctx = resolveTarget(ctxOf(h));
-    expect(ctx.outcome).toEqual({ action: 'skip', reason: 'no_execution' });
+    expect(ctx.outcome).toEqual({ action: 'skip', reason: 'no_target' });
   });
 
   it('resolveTarget skips when no scoped ledger rows are pending', () => {
@@ -393,7 +393,7 @@ describe('render-pending-digest pipeline', () => {
       { ownsCurrentExecution: false, reason: 'session_not_current' },
       { interruptInProgress: true, reason: 'session_interrupted' },
       { taskAdmissible: false, reason: 'task_not_admissible' },
-      { spacePaused: true, reason: 'space_paused' },
+      { spacePaused: true, reason: 'paused' },
     ];
     for (const { reason, ...flags } of cases) {
       const h = harness();
@@ -781,7 +781,7 @@ describe('render-pending-digest pipeline', () => {
         replayEventIds: new Set(['ev-b']),
       })
     );
-    expect(ctx.digestUuid).toBe(`${DETERMINISTIC_DIGEST_UUID_PREFIX}fixture-2`);
+    expect(ctx.digestUuid).toBe(`${PENDING_DIGEST_UUID_PREFIX}fixture-2`);
     expect(ctx.digestMessage).toBe(stored);
   });
 
@@ -1002,7 +1002,7 @@ describe('render-pending-digest pipeline', () => {
     });
     expect(outcome.action).toBe('delivered');
     if (outcome.action !== 'delivered') return;
-    expect(outcome.uuid).not.toBe(`${DETERMINISTIC_DIGEST_UUID_PREFIX}fixture-2`);
+    expect(outcome.uuid).not.toBe(`${PENDING_DIGEST_UUID_PREFIX}fixture-2`);
     expect(outcome.replayed).toBe(false);
     expect(outcome.eventIds).toEqual(['ev-b']);
     expect(h.marks).toEqual([{ eventId: 'ev-b', deliveryKey: 'delivery-ev-b' }]);
@@ -1024,12 +1024,12 @@ describe('render-pending-digest pipeline', () => {
     });
     expect(outcome.action).toBe('delivered');
     if (outcome.action !== 'delivered') return;
-    expect(outcome.uuid).toBe(`${DETERMINISTIC_DIGEST_UUID_PREFIX}fixture-2`);
+    expect(outcome.uuid).toBe(`${PENDING_DIGEST_UUID_PREFIX}fixture-2`);
     expect(outcome.replayed).toBe(true);
     expect(outcome.text).toBe('digest');
     expect(h.marks).toHaveLength(2);
     expect(h.reopened).toEqual([
-      { sessionId: SESSION_ID, uuid: `${DETERMINISTIC_DIGEST_UUID_PREFIX}fixture-2` },
+      { sessionId: SESSION_ID, uuid: `${PENDING_DIGEST_UUID_PREFIX}fixture-2` },
     ]);
   });
 
@@ -1114,7 +1114,7 @@ describe('render-pending-digest pipeline', () => {
     });
     expect(outcome.action).toBe('delivered');
     if (outcome.action !== 'delivered') return;
-    expect(outcome.uuid).not.toBe(`${DETERMINISTIC_DIGEST_UUID_PREFIX}fixture-2`);
+    expect(outcome.uuid).not.toBe(`${PENDING_DIGEST_UUID_PREFIX}fixture-2`);
     expect(outcome.eventIds).toEqual(['ev-a']);
     expect(h.failedDeliveries).toEqual([
       { eventId: 'ev-b', deliveryKey: 'delivery-ev-b', reason: 'ttl_expired' },
@@ -1208,8 +1208,8 @@ describe('render-pending-digest pipeline', () => {
     expect(outcome.action).toBe('delivered');
     if (outcome.action !== 'delivered') return;
     expect(outcome.eventIds).toEqual(['ev-a', 'ev-b']);
-    expect(outcome.uuid).not.toBe(`${DETERMINISTIC_DIGEST_UUID_PREFIX}fixture-1`);
-    expect(outcome.uuid).not.toBe(`${DETERMINISTIC_DIGEST_UUID_PREFIX}fixture-2`);
+    expect(outcome.uuid).not.toBe(`${PENDING_DIGEST_UUID_PREFIX}fixture-1`);
+    expect(outcome.uuid).not.toBe(`${PENDING_DIGEST_UUID_PREFIX}fixture-2`);
     expect(h.marks).toHaveLength(2);
   });
 
