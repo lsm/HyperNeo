@@ -37,6 +37,13 @@ export function requireGitHubScopeSettingsTable(db: Database, spaceId: string): 
   return table;
 }
 
+export function requireSpaceId(spaceId: string): string {
+  if (!spaceId || spaceId.trim().length === 0 || spaceId !== spaceId.trim()) {
+    throw new Error('Space id must be non-empty and must not include edge whitespace');
+  }
+  return spaceId;
+}
+
 export function gitHubWatchedTables(db: Database): { table: string; where: string }[] {
   return [
     { table: GITHUB_SESSION_TABLES.watched, where: '1 = 1' },
