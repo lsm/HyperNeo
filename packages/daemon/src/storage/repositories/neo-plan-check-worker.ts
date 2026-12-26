@@ -1,4 +1,4 @@
-import type { NeoPlanAttempt, NeoPlanCheck } from '@hyperneo/shared/types/neo-ask';
+import type { NeoPlanAttempt, NeoPlanCheck, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { WorkRef } from '../../lib/drivers/types.ts';
 import {
   currentPlanAttempt,
@@ -10,7 +10,11 @@ import {
   type PlanCheckRefusal,
 } from '../../lib/neo/todo-follow-up.ts';
 import { parseAddress } from '../../lib/mailbox/address.ts';
-import type { NeoRemaining, NeoRemainingReport } from '../../lib/neo/todo-remaining.ts';
+import {
+  neoRemainingKey,
+  type NeoRemaining,
+  type NeoRemainingReport,
+} from '../../lib/neo/todo-remaining.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
 import { NeoAskTodoRepository } from './neo-ask-todo-repository.ts';
@@ -113,6 +117,17 @@ class NeoPlanCheckWorker {
             '$.asked', json(?1)) END
         WHERE id = ?2 AND json_extract(COALESCE(remaining_json, '{}'), '$.legacy') IS NULL`)
       .run(asked ? JSON.stringify(asked) : null, todoId);
+  }
+
+  keepRemainingAnswer(before: NeoTodo, doneWhen: string): void {
+    this.db
+      .prepare(`UPDATE neo_todos SET remaining_json = json_set(remaining_json, '$.asked.key', ?1)
+        WHERE id = ?2 AND json_extract(remaining_json, '$.asked.key') = ?3`)
+      .run(
+        neoRemainingKey({ instruction: before.instruction, doneWhen }),
+        before.id,
+        neoRemainingKey(before)
+      );
   }
 
   recordRemaining(

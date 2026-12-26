@@ -14,6 +14,7 @@ import { gatewayFor } from '../../../../storage/db-gateway/db-gateway.ts';
 import { defineRepositoryOp } from '../../../../storage/db-gateway/db-op.ts';
 import { WorkDeliveryInputRepository } from '../../../../storage/repositories/work-delivery-input-repository.ts';
 import { WorkTurnRepository } from '../../../../storage/repositories/work-turn-repository.ts';
+import { neoPlanCheckWrites } from '../../../../storage/repositories/neo-plan-check-worker.ts';
 import {
   readTurnTodoFacts,
   readWorkerCompactions,
@@ -200,11 +201,9 @@ export class CodingTurnPrRepository {
           const todo = store.getTodo(candidate.id)!;
           const check = policy.addUrls(todo, [pr.url]);
           if (!check) return;
-          store.updateTodo(
-            todo,
-            { check, doneWhen: policy.doneWhen(check) ?? todo.doneWhen },
-            Date.now()
-          );
+          const doneWhen = policy.doneWhen(check) ?? todo.doneWhen;
+          new neoPlanCheckWrites.Repository(this.db).keepRemainingAnswer(todo, doneWhen);
+          store.updateTodo(todo, { check, doneWhen }, Date.now());
           named.add(pr.url);
           attached.set(pr.url, candidate.ref);
         },
