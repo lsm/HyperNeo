@@ -1779,6 +1779,14 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     if (codexSetup && (existsSync(codexStatePath(homedir())) || codexBridge?.decision))
       codexSetup.check();
 
+    const releaseShutdownObservers = async () => {
+      stopEventLoopLagLog();
+      unsubscribeStructuredLogs();
+      await flushLogEvidence();
+      unsubscribeProviderFailureChanges?.();
+      await invalidateInFlightModelLoads();
+    };
+
     let isCleanedUp = false;
     const cleanup = async () => {
       if (isCleanedUp) {
@@ -1909,11 +1917,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
           if (provider instanceof AnthropicToCodexBridgeProvider) provider.stopAllBridgeServers();
         }
 
-        stopEventLoopLagLog();
-        unsubscribeStructuredLogs();
-        await flushLogEvidence();
-        unsubscribeProviderFailureChanges?.();
-        await invalidateInFlightModelLoads();
+        await releaseShutdownObservers();
 
         stopProjectMirror(db.getDbPath());
         await db.close();
@@ -1921,11 +1925,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         logInfo('[Daemon] Graceful shutdown complete');
       } catch (error) {
         logError('Error during cleanup:', error);
-        stopEventLoopLagLog();
-        unsubscribeStructuredLogs();
-        await flushLogEvidence();
-        unsubscribeProviderFailureChanges?.();
-        await invalidateInFlightModelLoads();
+        await releaseShutdownObservers();
         throw error;
       } finally {
         try {
