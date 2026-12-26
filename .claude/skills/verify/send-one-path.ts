@@ -127,15 +127,20 @@ try {
   db.prepare(
     "INSERT INTO sdk_messages(id,session_id,sdk_uuid,message_type,sdk_message,timestamp,send_status,consumed_seq,is_terminal) VALUES (?,?,?,'result',?,?,'consumed',9001,1)"
   ).run(crypto.randomUUID(), worker, body.uuid, JSON.stringify(body), turnAt);
+  db.prepare('UPDATE sessions SET last_active_at=? WHERE id=?').run(turnAt, worker);
   await new Promise((done) => setTimeout(done, 1200));
   await refresh();
   const answered = store.getTodo('answered')!;
   const other = store.getTodo('other')!;
+  const blockerReport = sessions.readNudge('answered')?.blockerReport;
   evidence.todos = {
-    answered: { state: answered.state, blockedBy: answered.blockedBy, reason: answered.blockedReason },
+    answered: { state: answered.state, blockedBy: answered.blockedBy, report: answered.report, blockerReport },
     other: { state: other.state, report: other.report },
   };
-  assert.equal(answered.blockedReason, 'confirm the staging window.');
+  assert.equal(answered.report, body.result, 'the turn is recorded on the answered todo');
+  assert.equal(typeof blockerReport?.triagedAt, 'number', 'its needs_human line is left with Neo');
+  assert.deepEqual([answered.state, answered.blockedBy], ['doing', null], 'only a card makes it wait');
+  assert.equal(sessions.readNudge('other')?.blockerReport, undefined);
   assert.equal(other.state, 'doing');
   assert.equal(other.report, 'other report', 'the answered turn must not touch the other todo');
 
@@ -158,6 +163,14 @@ try {
       { source: 'internal', role: 'neo', sessionId: root }
     );
   const twice = [await repeat(), await repeat()].map((sent) => sent.kind);
+  const queued = db.prepare(
+    "SELECT count(*) AS sends, sum(status='completed') AS done FROM job_queue WHERE queue='worker_input' AND json_extract(payload,'$.idempotencyKey')=?"
+  );
+  const deadline = performance.now() + 25000;
+  const settled = () => queued.get(key) as { sends: number; done: number };
+  while (settled().done < 2 && performance.now() < deadline)
+    await new Promise((done) => setTimeout(done, 20));
+  assert.deepEqual(settled(), { sends: 2, done: 2 }, 'both queued sends were processed');
   const copies = (
     db.prepare("SELECT count(*) AS n FROM job_queue WHERE queue='mailbox' AND json_extract(payload,'$.messageUuid')=?").get(key) as { n: number }
   ).n;

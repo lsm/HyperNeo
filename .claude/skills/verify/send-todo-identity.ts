@@ -35,7 +35,7 @@ try {
     return JSON.parse(reply.content[0].text);
   };
   const check = { pack: 'core', kind: 'evidence', params: { path: join(run, 'missing-proof') } };
-  const gate = (await call('neo.todo.add', { askId: 'synthetic-ask', title: 'Unfinished gate', plan: false, after: [], check })).todo.id as string;
+  const gate = (await call('neo.todo.add', { askId: 'synthetic-ask', title: 'Unfinished gate', plan: false, after: [], check, instruction: 'Synthetic gate instruction' })).todo.id as string;
   const add = (target: object) => call('neo.todo.add', { askId: 'synthetic-ask', title: 'Synthetic todo', plan: false, after: [gate], check, instruction: 'Synthetic instruction', target });
   const inputs = () => (db.prepare('SELECT COUNT(*) AS n FROM work_delivery_inputs').get() as { n: number }).n;
   const ref = { adapter: 'hyperneo', id: worker };
@@ -44,13 +44,16 @@ try {
   const before = todos.listTodos('synthetic-ask').length;
   const start = await add({ verb: 'start', adapter: 'hyperneo', model: 'synthetic-model', effort: 'high' });
   assert.equal(start.ok, false);
-  assert.match(start.reason, /^identity_required: .*\(missing: provider\)$/);
+  assert.equal(start.reason, 'identity_required: no eligible start line for hyperneo (no matching models).');
   const send = await add({ verb: 'send', ref });
   assert.equal(send.ok, false);
   assert.match(send.reason, /^identity_required: .*\(missing: provider, model, effort\)$/);
   assert.equal(todos.listTodos('synthetic-ask').length, before, 'A refused target added a todo');
-  const remote = await add({ verb: 'start', adapter: 'hyperneo', place: { machine: 'other', daemon: 'other', name: 'synthetic' } });
-  assert.doesNotMatch(String(remote.reason ?? ''), /^identity_required/, 'Remote targets keep today’s admission');
+  const place = { machine: 'other', daemon: 'other', name: 'synthetic' };
+  const remote = await add({ verb: 'start', adapter: 'hyperneo', place });
+  assert.equal(remote.reason, 'identity_required: no eligible start line for hyperneo (no matching models).');
+  const remoteNamed = await add({ verb: 'start', adapter: 'hyperneo', place, ...triple });
+  assert.equal(remoteNamed.ok, true, JSON.stringify(remoteNamed));
   const named = await add({ verb: 'send', ref, ...triple });
   assert.equal(named.ok, true, JSON.stringify(named));
   const stored = sessions.get(named.todo.id) as Record<string, unknown> | null;

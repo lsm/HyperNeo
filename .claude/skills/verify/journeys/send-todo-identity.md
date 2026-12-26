@@ -10,11 +10,13 @@ The helper owns a real daemon on an ephemeral port, a fresh HOME and synthetic
 database. It registers no provider and starts no model turn. Through the
 production MCP handler as Neo:
 
-- `neo.todo.add` with a local HyperNeo start target missing provider, or a send
-  target missing the whole triple, is refused `identity_required` naming the
-  missing fields, and no todo is added.
-- A remote start target on a daemon that is not attached defers to dispatch (no
-  `identity_required`); `remote-start-identity.md` covers an attached remote.
+- `neo.todo.add` with a local HyperNeo start target missing provider is ranked
+  as the todo is added; with no models it is refused `identity_required` for
+  having no eligible start line. A send target missing the whole triple is
+  refused naming the missing fields. Neither adds a todo.
+- A remote start target on a daemon that is not attached is ranked the same way
+  when incomplete, and is added for dispatch to decide when it names the triple;
+  `remote-start-identity.md` covers an attached remote.
 - A send target naming the triple is stored with it.
 - `work.send` and `work.queue` giving the seeded worker a todo it is not running,
   without the triple, are refused `identity_required` with `notSent: true`.
