@@ -13,4 +13,5 @@ node "$HERE/palette-install-web.mjs" "$PORT" "$RUN" mono new-install
 sqlite3 "$RUN/data/daemon.db" \
   "UPDATE global_settings SET settings = json_remove(settings, '\$.defaultPalette') WHERE id = 1"
 "$HERE/launch.sh" "$PORT" "$RUN"
-node "$HERE/palette-install-web.mjs" "$PORT" "$RUN" apricot existing-install mono
+node "$HERE/palette-install-web.mjs" "$PORT" "$RUN" apricot existing-install /neo mono
+node "$HERE/palette-install-web.mjs" "$PORT" "$RUN" apricot existing-install-workspace /settings

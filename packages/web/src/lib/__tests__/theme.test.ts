@@ -101,6 +101,27 @@ describe('theme', () => {
     expect(reloaded.palette.value).toBe('apricot');
   });
 
+  it.each([
+    ['an install that predates the palette', {}, 'apricot'],
+    ['a new install', { defaultPalette: 'mono' }, 'mono'],
+  ] as const)('adopts the palette of %s once', async (_name, settings, expected) => {
+    stubMatchMedia(false);
+    const theme = await importTheme();
+    theme.adoptInstallPalette(null);
+    expect(localStorage.getItem('palette')).toBeNull();
+    theme.adoptInstallPalette(settings as Parameters<typeof theme.adoptInstallPalette>[0]);
+    expect(document.documentElement.dataset.palette).toBe(expected);
+    expect(localStorage.getItem('palette')).toBe(expected);
+  });
+
+  it('keeps a chosen palette over the install default', async () => {
+    stubMatchMedia(false);
+    const theme = await importTheme();
+    theme.setPalette('mono');
+    theme.adoptInstallPalette({} as Parameters<typeof theme.adoptInstallPalette>[0]);
+    expect(theme.palette.value).toBe('mono');
+  });
+
   it('follows a palette chosen in another tab', async () => {
     stubMatchMedia(true);
     const theme = await importTheme();

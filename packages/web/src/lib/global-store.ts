@@ -12,6 +12,7 @@ import type { LiveQueryDeltaEvent, LiveQuerySnapshotEvent } from '@hyperneo/shar
 import { GLOBAL_SYSTEM_SNAPSHOT_REQUEST, STATE_CHANNELS } from '@hyperneo/shared';
 import type { GlobalSettings } from '@hyperneo/shared/types/settings';
 import { connectionManager } from './connection-manager';
+import { adoptInstallPalette } from './theme.ts';
 
 const SESSIONS_SUBSCRIPTION_ID = 'sessions-list';
 
@@ -323,3 +324,4 @@ export class GlobalStore {
 }
 
 export const globalStore = new GlobalStore();
+globalStore.settings.subscribe(adoptInstallPalette);

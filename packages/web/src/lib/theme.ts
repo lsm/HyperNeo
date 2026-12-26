@@ -1,3 +1,4 @@
+import type { GlobalSettings } from '@hyperneo/shared';
 import { signal } from '@preact/signals';
 
 export type ThemeSetting = 'light' | 'dark' | 'system';
@@ -48,6 +49,14 @@ export const setPalette = (value: Palette): void => {
     localStorage.setItem(PALETTE_STORAGE_KEY, value);
   } catch {}
   applyPalette(value);
+};
+
+export const adoptInstallPalette = (settings: GlobalSettings | null | undefined): void => {
+  if (!settings) return;
+  try {
+    if (localStorage.getItem(PALETTE_STORAGE_KEY) !== null) return;
+  } catch {}
+  setPalette(settings.defaultPalette ?? 'apricot');
 };
 
 export const themeSetting = signal<ThemeSetting>(readStoredSetting());

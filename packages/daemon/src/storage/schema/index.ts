@@ -221,7 +221,7 @@ export function createTables(db: BunDatabase): void {
 
   db.exec(`
       INSERT OR IGNORE INTO global_settings (id, settings, updated_at)
-      VALUES (1, '${JSON.stringify(DEFAULT_GLOBAL_SETTINGS)}', datetime('now'))
+      VALUES (1, '${JSON.stringify({ ...DEFAULT_GLOBAL_SETTINGS, defaultPalette: 'mono' })}', datetime('now'))
     `);
 
   db.exec(`

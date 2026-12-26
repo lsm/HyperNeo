@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 
-const [port, run, expected, shot, choose] = process.argv.slice(2);
+const [port, run, expected, shot, path = '/neo', choose] = process.argv.slice(2);
 assert(
   port && run && expected && shot && port !== '8399',
-  'usage: palette-install-web.mjs <port> <run-dir> <expected> <shot> [choose]'
+  'usage: palette-install-web.mjs <port> <run-dir> <expected> <shot> [path] [choose]'
 );
 const { chromium } = createRequire(import.meta.url)('playwright');
 const browser = await chromium.launch({
@@ -35,13 +35,19 @@ try {
   });
   assert.equal(paired.status(), 200);
   const shown = async () => {
-    await page.locator('textarea').first().waitFor({ timeout: 30000 });
-    await page.waitForTimeout(3000);
+    await page
+      .waitForFunction(() => localStorage.getItem('palette') !== null, null, { timeout: 15000 })
+      .catch(() => {});
     return page.evaluate(() => document.documentElement.dataset.palette);
   };
-  await page.goto(`${origin}/neo`);
+  await page.goto(`${origin}${path}`);
   const first = await shown();
-  await page.screenshot({ path: `${run}/evidence/${shot}.png` });
+  if (path === '/neo') await page.locator('textarea').first().waitFor({ timeout: 30000 });
+  await page.waitForTimeout(3000);
+  for (const colorScheme of ['dark', 'light']) {
+    await page.emulateMedia({ colorScheme });
+    await page.screenshot({ path: `${run}/evidence/${shot}-${colorScheme}.png` });
+  }
   console.log(`${shot}: palette=${first} expected=${expected}`);
   assert.equal(first, expected);
   await page.reload();

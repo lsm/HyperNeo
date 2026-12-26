@@ -12,5 +12,6 @@ NODE_PATH=<playwright node_modules> VERIFY_BROWSER=<chromium> \
 ```
 
 It opens `/neo` in a fresh browser on a new database (black & white), removes the
-record to stand for an older database, restarts, and opens `/neo` in another fresh
-browser (Apricot). It then picks Black & white in the drawer and reloads.
+record to stand for an older database and restarts. A fresh browser then opens
+`/neo` (Apricot), picks Black & white in the drawer and reloads. Another fresh
+browser opens `/settings` (Apricot).

@@ -53,6 +53,13 @@ describe('useNeoLanguageSetting', () => {
     expect(locale.value).toBe('en');
   });
 
+  it('adopts the install palette from the snapshot', async () => {
+    localStorage.removeItem('palette');
+    hub.request.mockResolvedValue(snapshot('en'));
+    render(<Probe />);
+    await waitFor(() => expect(document.documentElement.dataset.palette).toBe('apricot'));
+  });
+
   it('re-reads the snapshot after reconnecting', async () => {
     hub.request.mockResolvedValue(snapshot('en'));
     render(<Probe />);

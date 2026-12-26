@@ -217,6 +217,7 @@ export interface DriverHealth {
 }
 
 export interface GlobalSettings extends SDKSupportedSettings, FileOnlySettings {
+  defaultPalette?: 'mono' | 'apricot';
   driverHealth?: Record<string, DriverHealth>;
   workerSandbox?: WorkerSandboxMode;
   desktopObservationCollapse?: boolean;

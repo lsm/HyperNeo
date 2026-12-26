@@ -1,6 +1,7 @@
 import { describe, expect, it, beforeEach, afterEach } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { SettingsRepository } from '../../../../src/storage/repositories/settings-repository';
+import { createTables } from '../../../../src/storage/schema';
 import type { GlobalToolsConfig, GlobalSettings } from '@hyperneo/shared';
 import { DEFAULT_GLOBAL_TOOLS_CONFIG, DEFAULT_GLOBAL_SETTINGS } from '@hyperneo/shared';
 
@@ -28,6 +29,20 @@ describe('SettingsRepository', () => {
 
   afterEach(() => {
     db.close();
+  });
+
+  describe('default palette', () => {
+    it('is recorded for a new database only', () => {
+      const fresh = new Database(':memory:');
+      createTables(fresh as any);
+      expect(new SettingsRepository(fresh as any).getGlobalSettings().defaultPalette).toBe('mono');
+      fresh.close();
+
+      db.prepare(
+        `INSERT INTO global_settings (id, settings, updated_at) VALUES (1, ?, datetime('now'))`
+      ).run(JSON.stringify(DEFAULT_GLOBAL_SETTINGS));
+      expect(repository.getGlobalSettings().defaultPalette).toBeUndefined();
+    });
   });
 
   describe('global GitHub polling setting', () => {
