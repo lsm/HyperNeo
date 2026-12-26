@@ -6,7 +6,7 @@ Status: proposal, 2026-12-25, tracked in #14771 under epic #13825. Design only; 
 
 The goal is to take the daemon from about 250,000 production lines to about 150,000, with the same behaviour and the same features.
 
-The slices below keep every feature and should end near 228,000 lines, about 21,000 fewer. That is a forecast from a small sample, not a proven floor: the code may shrink more or less than this. If an earlier, better trial held everywhere, the daemon would end near 205,000. No safe route to 150,000 is known today.
+The slices below keep every feature and should end near 228,000 lines, about 21,000 fewer. That is an estimate from a small sample, not a floor: the code may shrink more or less than this. If an earlier, better trial held everywhere, the daemon would end near 205,000. No safe route to 150,000 is known today. Going further by removing features is separate work: the owner will go through a list of candidates and decide on each one.
 
 So this plan does the safe part and measures again early. It does not hide the gap by moving code to another package, turning code into JSON, or widening the line limit.
 
@@ -197,4 +197,4 @@ After steps 1 to 3 and the first 10 PRs of step 5, count again. Ten PRs cover ab
 - **At 15% or more**, continue and update the forecast.
 - **Below 15%**, show the owner the measured rate and ask whether more of this work is worth it. At 7.2%, the other 87 PRs would remove about 15,600 lines.
 
-This design keeps every feature and does not ask the owner to choose any to remove.
+This design removes no feature. The owner's decisions on the separate feature list are not part of this forecast; each one that is approved gets its own plan.
