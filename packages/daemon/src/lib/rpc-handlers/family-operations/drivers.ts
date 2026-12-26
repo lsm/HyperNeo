@@ -40,7 +40,6 @@ import {
 import { gitWorktreeProject } from '../../drivers/worktree-project.ts';
 import { resolveNewSessionModel } from '../../session/new-session-model.ts';
 import { sdkPendingRemoval } from '../../../storage/repositories/sdk-message-transactions.ts';
-import { copilotWorkerIds } from '../../drivers/copilot-find.ts';
 import { createDriverHealthRuntime } from '../../drivers/driver-health-runtime.ts';
 import {
   claudeLoginUsageSource,
@@ -636,10 +635,7 @@ function copilotAdapters(
       async () => listCopilotSessions(await resolveCliPath(PACKAGE_DOWNLOAD_WAIT_MS)),
       Date.now
     ),
-    ownSessions: async () => {
-      const [ids, workers] = await Promise.all([ownSessions(), copilotWorkerIds(directory)]);
-      return new Set([...ids, ...workers]);
-    },
+    ownSessions,
     projectFolder: gitWorktreeProject,
     ...(existsSync(COPILOT_CLIENT.app.path) ? { link: COPILOT_CLIENT.app.link } : {}),
   });

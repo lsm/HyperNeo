@@ -45,7 +45,7 @@ status with an explicit watchHint; uncertain later acceptance is queued, never
 borrowed completion. A queued summary does not prove input was consumed or work
 started. Receipt evidence retains that distinction.
 
-Owned listing reads directory batches of 64, scans at most 4,096 entries and
+Owned listing reads all worker names once, checks timestamps within the first 4,096 entries and
 loads the 200 most recently modified ownership records, then applies existing
 place/text filters and the 20-work-per-place window. Concurrent directory scans
 share an in-flight read; SDK discovery retains its existing in-flight/60-second listing
