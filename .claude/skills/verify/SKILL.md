@@ -107,6 +107,8 @@ For project cleanup access, check [cleanup session bindings](journeys/cleanup-se
 
 For the nightly Desktop sweep, check [the sweep line in review delivery](journeys/nightly-desktop-sweep.md).
 
+For mailbox entries without a message UUID, check [fallback identity](journeys/mailbox-fallback-identity.md).
+
 For nightly wake delivery, check [the mailbox recipient](journeys/nightly-wake-recipient.md).
 For nightly workspace discovery, check [local project identities](journeys/nightly-identity-folders.md).
 For project cleanup, check [project history](journeys/cleanup-project-history.md).
