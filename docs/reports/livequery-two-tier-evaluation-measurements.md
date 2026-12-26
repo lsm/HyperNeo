@@ -12,7 +12,8 @@ query that had silently reintroduced the very cost the earlier fixes removed.
 
 ## Harness
 
-`packages/daemon/scripts/benchmark/live-query-evaluation.ts` drives the real
+[`packages/daemon/scripts/benchmark/live-query-evaluation.ts`](https://github.com/lsm/HyperNeo/blob/750efa541f2ac76771d1d306761ac22c448da23e/packages/daemon/scripts/benchmark/live-query-evaluation.ts)
+(since removed; check out that commit to run it) drives the real
 engine through the production `liveQuery.subscribe` handler (real
 `MESSAGES_BY_SESSION_SQL`, `rowFingerprint`, `scopeFilter`, debounce, and the
 `activeRegistry` `mapResult` that runs `BACKGROUND_TASK_METADATA_SQL` on every
