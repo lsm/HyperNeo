@@ -7,6 +7,7 @@ import {
   codexProjectFolder,
   createCodexDesktopAdapter,
   readCodexThread,
+  readOpenCodexTurn,
   readCodexSnapshot,
   type CodexSnapshot,
 } from '../../../../src/lib/drivers/codex-desktop-adapter';
@@ -19,6 +20,42 @@ const NOW = Date.parse('2026-10-04T12:00:00.000Z');
 const unusedSpawn: SpawnFn = () => {
   throw new Error('find never spawns');
 };
+
+describe('readOpenCodexTurn', () => {
+  const start = '{"type":"event_msg","payload":{"type":"task_started","turn_id":"a🌙b"}}';
+  let dir: string;
+  let path: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'codex-turn-'));
+    path = join(dir, 'rollout.jsonl');
+  });
+
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  test('decodes a split turn id behind a multi-chunk line and an incomplete write', async () => {
+    const suffix = start.slice(start.indexOf('🌙')) + '\n';
+    const tail = '{"text":""}\n{"type":';
+    const padding = 5 * 1024 * 1024 - Buffer.byteLength(suffix + tail) + 2;
+    writeFileSync(path, start + '\n' + tail.replace('""', '"' + 'x'.repeat(padding) + '"'));
+    expect(await readOpenCodexTurn(path)).toBe('a🌙b');
+  });
+
+  for (const type of ['task_complete', 'turn_aborted']) {
+    test(`stops at ${type} before an older start`, async () => {
+      const marker = JSON.stringify({ type: 'event_msg', payload: { type } });
+      writeFileSync(path, start + '\n' + marker + '\n' + ' '.repeat(300_000));
+      expect(await readOpenCodexTurn(path)).toBeNull();
+    });
+  }
+
+  test('accepts an unterminated final marker and returns null without a marker', async () => {
+    writeFileSync(path, start);
+    expect(await readOpenCodexTurn(path)).toBe('a🌙b');
+    writeFileSync(path, '{}\n');
+    expect(await readOpenCodexTurn(path)).toBeNull();
+  });
+});
 
 describe('codexProjectFolder', () => {
   const roots = [
