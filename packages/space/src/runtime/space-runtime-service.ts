@@ -19,6 +19,7 @@ import { DirectTaskExecutionRepository } from '../storage/direct-task-execution-
 import { McpAuditLogRepository } from '../../../daemon/src/storage/repositories/mcp-audit-log-repository.ts';
 import { NodeExecutionRepository } from '../storage/node-execution-repository.ts';
 import { SessionRepository } from '../../../daemon/src/storage/repositories/session-repository.ts';
+import type { SpaceSessionRepository } from '../storage/space-session-repository.ts';
 import type { SpaceSessionEventSubscriptionRepository } from '../storage/space-session-event-subscription-repository.ts';
 import type { SpaceAgentGoalScopeRepository } from '../storage/space-agent-goal-scope-repository.ts';
 import type { SpaceAgentReminderRepository } from '../storage/space-agent-reminder-repository.ts';
@@ -173,7 +174,7 @@ export interface SpaceRuntimeServiceConfig {
   memoryRepo?: AgentMemoryRepository;
   actorRegistryRepos?: {
     spaceRepo: SpaceRepository;
-    sessionRepo: SessionRepository;
+    sessionRepo: SpaceSessionRepository;
     longHorizonAgentRepo?: SpaceLongHorizonAgentRepository;
     workflowRepo: SpaceWorkflowRepository;
     workflowRunRepo: SpaceWorkflowRunRepository;

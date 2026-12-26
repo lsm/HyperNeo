@@ -63,7 +63,6 @@ export interface DaemonBehaviorConfig {
   startup?: {
     maxSubscriptionsPerClient?: number;
     disableWorktrees?: boolean;
-    disableGoalProcessing?: boolean;
     logMaxBytes?: number;
     logRetainedFiles?: number;
     logMaxPendingBytes?: number;
@@ -170,7 +169,6 @@ const FAMILY_ROWS: FamilyRows = {
   startup: {
     maxSubscriptionsPerClient: [128, 'max MessageHub subscriptions per client'],
     disableWorktrees: [false, 'disable worktree session isolation'],
-    disableGoalProcessing: [false, 'disable Space goal processing'],
     logMaxBytes: [10_485_760, 'max size of one structured log file'],
     logRetainedFiles: [5, 'retained structured log files before rotation'],
     logMaxPendingBytes: [2_097_152, 'max in-memory bytes for pending log writes'],
@@ -288,7 +286,6 @@ const BOOLEAN_LEGACY_STRINGS: Record<string, readonly [readonly string[], boolea
   disableEventLoopWatchdog: [['1'], true],
   workflowConnectors: [['0'], false],
   disableWorktrees: [['1'], true],
-  disableGoalProcessing: [['1'], true],
 };
 
 function legacyEnvNameFor(key: string): string {

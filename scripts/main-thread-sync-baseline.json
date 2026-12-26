@@ -552,7 +552,7 @@
     "db": 4
   },
   "packages/daemon/src/storage/repositories/session-repository.ts": {
-    "db": 70
+    "db": 66
   },
   "packages/daemon/src/storage/repositories/session-schedule-repository.ts": {
     "db": 36
@@ -767,6 +767,9 @@
   },
   "packages/space/src/storage/space-session-event-subscription-repository.ts": {
     "db": 10
+  },
+  "packages/space/src/storage/space-session-repository.ts": {
+    "db": 4
   },
   "packages/space/src/storage/space-storage-hooks.ts": {
     "db": 4

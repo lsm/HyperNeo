@@ -1,6 +1,6 @@
 import { decodeLegacyThinking } from '@hyperneo/shared/thinking';
-import { asRecord } from '../../lib/record.ts';
-import type { Database } from '../sqlite-compat.ts';
+import { asRecord } from '../../../../daemon/src/lib/record.ts';
+import type { Database } from '../../../../daemon/src/storage/sqlite-compat.ts';
 
 type JsonEdit = (value: unknown) => void;
 

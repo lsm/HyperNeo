@@ -74,7 +74,7 @@ import {
   SPACE_CONVERSATION_FRICTION_ANALYZE,
 } from '../job-queue-constants.ts';
 import { ChannelCycleRepository } from '../storage/channel-cycle-repository.ts';
-import { SessionRepository } from '../../../daemon/src/storage/repositories/session-repository.ts';
+import { SpaceSessionRepository } from '../storage/space-session-repository.ts';
 import { setupSpaceAgentReminderHandlers } from './space-agent-reminder-handlers.ts';
 import { setupSpaceAgentSubscriptionHandlers } from './space-agent-subscription-handlers.ts';
 import { setupSpaceAgentTemplateHandlers } from './space-agent-template-handlers.ts';
@@ -230,7 +230,7 @@ async function setupSpaceServices(
   const taskScheduleRepo = new TaskScheduleRepository(deps.db.getDatabase());
   const spaceRepo = new SpaceRepository(deps.db.getDatabase());
   const sqlite = deps.db.getDatabase();
-  const sessionRepo = new SessionRepository(sqlite);
+  const sessionRepo = new SpaceSessionRepository(sqlite);
   const evolutionRepo = new EvolutionRepository(sqlite);
   const agentMemoryRepo = new AgentMemoryRepository(sqlite, deps.reactiveDb, deps.db.getEmbedder());
   agentMemoryRepo.backfillPendingEmbeddings();
@@ -1000,7 +1000,7 @@ async function setupSpaceServices(
   setupSpaceHandlers(
     deps.messageHub,
     deps.spaceManager,
-    (request) => deps.db.runSpaceTaskOp(spaceTaskViews, request),
+    (request) => deps.db.runDbOp(spaceTaskViews, request),
     deps.internalEventBus,
     spaceWorkflowManager,
     deps.sessionManager,
@@ -1280,7 +1280,7 @@ function completeSpaceSetup(
       hasDirectWorkerProvenance: (sessionId) =>
         directTaskExecutionRepo.hasSessionProvenance(sessionId),
       resolveDirectWorker: directTaskWorkerResolver,
-      runOp: deps.db.runSpaceTaskOp,
+      runOp: deps.db.runDbOp,
       workflowRunRepo: spaceWorkflowRunRepo,
       getWorkflowForRun: (run) => spaceWorkflowManager.getWorkflowForRun(run),
       taskAgentManager,
@@ -1350,7 +1350,7 @@ function completeSpaceSetup(
       hasDirectWorkerProvenance: (sessionId) =>
         directTaskExecutionRepo.hasSessionProvenance(sessionId),
       resolveDirectWorker: directTaskWorkerResolver,
-      runOp: deps.db.runSpaceTaskOp,
+      runOp: deps.db.runDbOp,
       emitTaskUpdated: async (spaceId, task) => {
         await deps.internalEventBus.publish('space.task.updated', {
           sessionId: 'global',

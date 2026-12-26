@@ -68,7 +68,7 @@ import {
   spaceTaskWrites,
   type WriteSpaceTask,
 } from '../storage/space-task-repository.ts';
-import { spaceTaskLaneFor } from '../../../daemon/src/storage/db-gateway/db-gateway.ts';
+import { spaceTaskLaneFor } from '../storage/space-task-lane.ts';
 import { SpaceWorkflowEventSubscriptionRepository } from '../storage/space-workflow-event-subscription-repository.ts';
 import type { SpaceWorkflowRunRepository } from '../storage/space-workflow-run-repository.ts';
 import { TERMINAL_RUN_RECONCILE_SETTLED_TASK_STATUSES } from '../storage/space-workflow-run-repository.ts';

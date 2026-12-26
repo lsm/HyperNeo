@@ -2,7 +2,7 @@ import { uniqueStrings } from '../utils/unique-strings.ts';
 import type { ActorRef, ActorStatus } from '../../../messaging/src/types.ts';
 import type { NodeExecution, Session, SpaceLongHorizonAgent } from '@hyperneo/shared';
 import type { NodeExecutionRepository } from '../storage/node-execution-repository.ts';
-import type { SessionRepository } from '../../../daemon/src/storage/repositories/session-repository.ts';
+import type { SpaceSessionRepository } from '../storage/space-session-repository.ts';
 import type { SpaceLongHorizonAgentRepository } from '../storage/space-long-horizon-agent-repository.ts';
 import { MIGRATED_WORKER_TEMPLATE_KEY } from '../agents/worker-long-horizon-mapper.ts';
 import type { SpaceRepository } from '../storage/space-repository.ts';
@@ -21,7 +21,7 @@ export const SPACE_SYSTEM_ACTORS = [
 
 export interface SpaceActorRegistryRepositories {
   spaceRepo: SpaceRepository;
-  sessionRepo: SessionRepository;
+  sessionRepo: SpaceSessionRepository;
   longHorizonAgentRepo?: SpaceLongHorizonAgentRepository;
   workflowRepo: SpaceWorkflowRepository;
   workflowRunRepo: SpaceWorkflowRunRepository;

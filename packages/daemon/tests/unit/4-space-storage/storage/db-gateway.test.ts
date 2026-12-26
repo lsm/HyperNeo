@@ -2,13 +2,12 @@ import { describe, expect, spyOn, test } from 'bun:test';
 import { Logger } from '../../../../src/lib/logger';
 import {
   bindGateway,
-  bindSpaceTaskLane,
   DbGateway,
   gatewayFor,
-  spaceTaskLaneFor,
   type DbGatewayReply,
   type DbGatewayRequest,
 } from '../../../../src/storage/db-gateway/db-gateway';
+import { spaceTaskLaneFor } from '../../../../../space/src/storage/space-task-lane';
 import { defineDbOp, defineRepositoryOp } from '../../../../src/storage/db-gateway/db-op';
 import { DB_OPS } from '../../../../src/storage/db-gateway/db-ops';
 import { recordWouldRefuse } from '../../../../src/storage/repositories/device-pairing-repository';
@@ -488,7 +487,7 @@ describe('spaceTaskLaneFor', () => {
     const lane = new DbGateway(':memory:', db);
     const replayed: string[] = [];
     lane.onChanges = (changes) => replayed.push(...changes.map((change) => change.table));
-    bindSpaceTaskLane(db, lane);
+    bindGateway(db, lane);
     const fallback: string[] = [];
 
     await spaceTaskLaneFor(db, { notifyChange: (table) => fallback.push(table) }).run(

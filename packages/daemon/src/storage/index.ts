@@ -3,7 +3,7 @@ import { readSearchRows } from './work-chat-search.ts';
 import { searchNeoCards, type NeoCardSearchPage } from './neo-card-search.ts';
 import { readHyperneoTurnEnds } from './hyperneo-turn-ends-read.ts';
 import { readHyperneoTurnFacts } from './hyperneo-turn-facts-read.ts';
-import { bindGateway, bindSpaceTaskLane, DbGateway } from './db-gateway/db-gateway.ts';
+import { bindGateway, DbGateway } from './db-gateway/db-gateway.ts';
 import type { RunDbOp, TableChange } from './db-gateway/db-op.ts';
 import { type PersistedAckRows, persistedAckReads } from './repositories/persisted-ack-read.ts';
 import { oxapSessionModelReads } from './repositories/oxap-session-models-read.ts';
@@ -134,7 +134,7 @@ export class Database {
     return this.core.getDbPath();
   }
 
-  readonly runSpaceTaskOp: RunDbOp = (op, args) => this.gateway.run(op, args);
+  readonly runDbOp: RunDbOp = (op, args) => this.gateway.run(op, args);
 
   notifyChange(table: string, scope?: { sessionId?: string; taskId?: string }): void {
     this.reactiveDb?.notifyChange(table, scope);
@@ -144,7 +144,6 @@ export class Database {
     await this.core.initialize();
     this.reactiveDb = reactiveDb;
     bindGateway(this.core.getDb(), this.gateway);
-    bindSpaceTaskLane(this.core.getDb(), this.gateway);
     if (reactiveDb) {
       const replay = (changes: TableChange[]) => {
         reactiveDb.beginTransaction();
@@ -231,10 +230,6 @@ export class Database {
 
   countHumanSessions(): number {
     return this.sessionRepo.countHumanSessions();
-  }
-
-  listSessionsBySpaceAgent(spaceId: string, agentId: string): Session[] {
-    return this.sessionRepo.listSessionsBySpaceAgent(spaceId, agentId);
   }
 
   listOxapSessionModels(harness: string): Promise<string[]> {

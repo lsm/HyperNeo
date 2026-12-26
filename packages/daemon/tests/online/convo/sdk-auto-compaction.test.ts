@@ -272,7 +272,6 @@ test.each([
             dbPath: join(run, 'daemon.db'),
             workspaceRoot: join(run, 'workspace'),
           }),
-          disableGoalProcessing: true,
           disableWorktrees: true,
         },
         verbose: false,

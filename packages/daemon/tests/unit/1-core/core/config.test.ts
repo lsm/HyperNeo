@@ -297,13 +297,13 @@ describe('getConfig', () => {
     });
   });
 
-  test('config.json ignores settings nothing reads yet', () => {
-    delete process.env.HYPERNEO_DISABLE_GOAL_PROCESSING;
+  test('config.json sets startup settings', () => {
+    delete process.env.HYPERNEO_DISABLE_WORKTREES;
     writeFileSync(
       join(dataDir, 'config.json'),
-      JSON.stringify({ startup: { disableGoalProcessing: true, disableWorktrees: true } })
+      JSON.stringify({ startup: { disableWorktrees: true } })
     );
-    expect(getConfig()).toMatchObject({ disableGoalProcessing: false, disableWorktrees: true });
+    expect(getConfig()).toMatchObject({ disableWorktrees: true });
   });
 
   test('an unreadable config.json does not stop getConfig', () => {
