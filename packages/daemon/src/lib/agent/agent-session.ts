@@ -2835,6 +2835,26 @@ export class AgentSession
     this.scheduleTaskNotificationRequery(delayMs);
   }
 
+  private parkBlockedTaskNotificationRequery({ restarted }: { restarted: boolean }): boolean {
+    if (this.taskNotificationRequeryAwaitingSdkIdle || this.hasQueuedFollowUpDelivery()) {
+      this.taskNotificationRequeryPending = true;
+      this.taskNotificationRequeryPendingDelayMs = 0;
+      return true;
+    }
+    if (
+      this.stateManager.getState().status !== 'idle' &&
+      !(restarted && this.isLimitRecoveryPending())
+    ) {
+      this.taskNotificationRequeryPending = true;
+      return true;
+    }
+    if (!this.isLimitRecoveryPending()) return false;
+    this.taskNotificationRequeryPending = true;
+    this.taskNotificationRequeryPendingDelayMs = 0;
+    this.scheduleTaskNotificationRequery(1000);
+    return true;
+  }
+
   private async runTaskNotificationRequeryContinue(): Promise<void> {
     if (this._isCleaningUp) return;
     if (this.db.getSession(this.session.id)?.status === 'archived') return;
@@ -2857,26 +2877,7 @@ export class AgentSession
     ) {
       return;
     }
-    if (this.taskNotificationRequeryAwaitingSdkIdle) {
-      this.taskNotificationRequeryPending = true;
-      this.taskNotificationRequeryPendingDelayMs = 0;
-      return;
-    }
-    if (this.hasQueuedFollowUpDelivery()) {
-      this.taskNotificationRequeryPending = true;
-      this.taskNotificationRequeryPendingDelayMs = 0;
-      return;
-    }
-    if (this.stateManager.getState().status !== 'idle') {
-      this.taskNotificationRequeryPending = true;
-      return;
-    }
-    if (this.isLimitRecoveryPending()) {
-      this.taskNotificationRequeryPending = true;
-      this.taskNotificationRequeryPendingDelayMs = 0;
-      this.scheduleTaskNotificationRequery(1000);
-      return;
-    }
+    if (this.parkBlockedTaskNotificationRequery({ restarted: false })) return;
     if (!this.messageQueue.isRunning() || !this.queryPromise) {
       if (!this.messageQueue.isRunning() && this.queryPromise) {
         this.scheduleTaskNotificationRequery(200);
@@ -2903,26 +2904,7 @@ export class AgentSession
         ) {
           return;
         }
-        if (this.hasQueuedFollowUpDelivery()) {
-          this.taskNotificationRequeryPending = true;
-          this.taskNotificationRequeryPendingDelayMs = 0;
-          return;
-        }
-        if (this.taskNotificationRequeryAwaitingSdkIdle) {
-          this.taskNotificationRequeryPending = true;
-          this.taskNotificationRequeryPendingDelayMs = 0;
-          return;
-        }
-        if (this.isLimitRecoveryPending()) {
-          this.taskNotificationRequeryPending = true;
-          this.taskNotificationRequeryPendingDelayMs = 0;
-          this.scheduleTaskNotificationRequery(1000);
-          return;
-        }
-        if (this.stateManager.getState().status !== 'idle') {
-          this.taskNotificationRequeryPending = true;
-          return;
-        }
+        if (this.parkBlockedTaskNotificationRequery({ restarted: true })) return;
         this.taskNotificationRequeryInterruptionGeneration = this.getQueryGeneration();
       } catch (error) {
         if (episodeToken !== this.taskNotificationRequeryEpisodeToken) return;
@@ -3781,23 +3763,27 @@ export class AgentSession
     }
   }
 
+  private async failDelivery(messageUuid: string): Promise<boolean> {
+    const dbId = await this.db.writeSDKMessage(
+      'markDeliveryFailedByUuid',
+      this.session.id,
+      messageUuid
+    );
+    if (!dbId) return false;
+    void this.internalEventBus
+      .publish('messages.statusChanged', {
+        sessionId: this.session.id,
+        messageIds: [dbId],
+        status: 'failed',
+      })
+      .catch(() => {});
+    return true;
+  }
+
   async deliverChatMessage(messageUuid: string): Promise<void> {
     await withSessionLock(this.session.id, async () => {
       if (this.db.getSession(this.session.id)?.status === 'archived') {
-        const failedDbId = await this.db.writeSDKMessage(
-          'markDeliveryFailedByUuid',
-          this.session.id,
-          messageUuid
-        );
-        if (failedDbId) {
-          void this.internalEventBus
-            .publish('messages.statusChanged', {
-              sessionId: this.session.id,
-              messageIds: [failedDbId],
-              status: 'failed',
-            })
-            .catch(() => {});
-        }
+        await this.failDelivery(messageUuid);
         throw new Error(`Session ${this.session.id} is archived`);
       }
       try {
@@ -3806,20 +3792,7 @@ export class AgentSession
         });
       } catch (err) {
         if (!(err instanceof DeliveryEnqueueRejectedError)) throw err;
-        const failedDbId = await this.db.writeSDKMessage(
-          'markDeliveryFailedByUuid',
-          this.session.id,
-          messageUuid
-        );
-        if (failedDbId) {
-          void this.internalEventBus
-            .publish('messages.statusChanged', {
-              sessionId: this.session.id,
-              messageIds: [failedDbId],
-              status: 'failed',
-            })
-            .catch(() => {});
-        }
+        await this.failDelivery(messageUuid);
         throw err;
       }
       const status = this.stateManager.getState().status;
@@ -3930,21 +3903,7 @@ export class AgentSession
       for (const uuid of staleSubmitted) {
         if (!submitted.isUnchanged()) break;
         if (heldInMemory(uuid)) continue;
-        const dbId = await this.db.writeSDKMessage(
-          'markDeliveryFailedByUuid',
-          this.session.id,
-          uuid
-        );
-        if (dbId) {
-          settled++;
-          void this.internalEventBus
-            .publish('messages.statusChanged', {
-              sessionId: this.session.id,
-              messageIds: [dbId],
-              status: 'failed',
-            })
-            .catch(() => {});
-        }
+        if (await this.failDelivery(uuid)) settled++;
       }
     });
     if (reEnqueued > 0 || settled > 0) {
