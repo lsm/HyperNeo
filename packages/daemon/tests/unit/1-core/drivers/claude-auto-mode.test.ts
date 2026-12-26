@@ -10,6 +10,9 @@ describe('autoModeRefusal', () => {
     'claude-opus-4-1',
     'claude-haiku-4-5',
     'claude-3-5-sonnet-20241022',
+    'claude-haiku-4-5-20251001',
+    'claude-3-5-haiku-20241022',
+    'claude-3-opus-20240229',
   ])('refuses %s in auto mode', (model) => {
     expect(autoModeRefusal(model, 'auto')).toContain(`${model} has no auto mode`);
   });
