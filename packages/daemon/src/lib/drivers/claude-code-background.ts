@@ -87,6 +87,8 @@ async function launch(
       '--bg',
       '-n',
       request.sessionTitle ?? request.title,
+      '--remote-control',
+      request.sessionTitle ?? request.title,
       ...claudeModelArgs(request),
       ...(request.permissionMode ? ['--permission-mode', request.permissionMode] : []),
       '--',

@@ -13,7 +13,7 @@ import type {
   UsageWindow,
 } from '@hyperneo/shared/provider';
 import { CuratedModelsProvider } from './shared/curated-models-provider.ts';
-import { buildModelListUrl, fetchRemoteModelList } from './shared/model-list.js';
+import { buildModelListUrl } from './shared/model-list.js';
 import { providerDiscoveryFingerprint } from './shared/discovery-cache.js';
 import { PROVIDER_REQUEST_TIMEOUT_MS } from './shared/request-timeout.ts';
 
@@ -573,29 +573,20 @@ export class KimiProvider extends CuratedModelsProvider implements Provider {
   }
 
   async listRemoteModels(options: ListRemoteModelsOptions = {}): Promise<ModelInfo[]> {
-    const apiKey = this.getApiKey();
-    if (!apiKey) {
-      throw new Error('Kimi API key not configured. Set KIMI_API_KEY or MOONSHOT_API_KEY.');
-    }
-    const cacheable = options.baseUrl === undefined;
-    const fingerprint = this.discoveryFingerprint();
-    if (!options.force && cacheable) {
-      const cached = this.discoveryCache.get(fingerprint);
-      if (cached) return this.finishDiscoveredModels(cached, options);
-    }
-    const baseUrl = this.resolveModelListBaseUrl(options.baseUrl);
-    const models = await fetchRemoteModelList({
-      url: buildModelListUrl(baseUrl, 'openai-chat'),
-      headers: { Authorization: `Bearer ${apiKey}` },
-      fetchImpl: this.fetchImpl,
+    const apiKey = this.requireApiKey(
+      'Kimi API key not configured. Set KIMI_API_KEY or MOONSHOT_API_KEY.'
+    );
+    const discovered = await this.discoverModels(apiKey, {
+      url: buildModelListUrl(this.resolveModelListBaseUrl(options.baseUrl), 'openai-chat'),
+      force: options.force,
+      skipCache: options.baseUrl !== undefined,
+      toModels: (models) => {
+        const knownModels = models
+          .map((model) => this.toRemoteModelInfo(model))
+          .filter((model): model is ModelInfo => model !== null);
+        return Array.from(new Map(knownModels.map((model) => [model.id, model])).values());
+      },
     });
-    const knownModels = models
-      .map((model) => this.toRemoteModelInfo(model))
-      .filter((model): model is ModelInfo => model !== null);
-    const discovered = Array.from(new Map(knownModels.map((model) => [model.id, model])).values());
-    if (cacheable) {
-      this.discoveryCache.set(fingerprint, discovered);
-    }
     return this.finishDiscoveredModels(discovered, options);
   }
 

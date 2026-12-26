@@ -45,8 +45,8 @@ describe('the attention decision', () => {
       { value: { level: 1, step: 0 } },
     ],
     [
-      'a report on a todo the daemon continues at a set time is progress',
-      event('turn.report', { status: 'done', todoState: 'blocked', timedWait: true }),
+      'a report on a todo whose wait the daemon watches is progress',
+      event('turn.report', { status: 'done', todoState: 'blocked', daemonWait: true }),
       { value: { level: 2, step: 0 } },
     ],
     [

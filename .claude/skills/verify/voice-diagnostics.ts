@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { readLocalCredential } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 
 const [run, daemonPort, asrPort] = process.argv.slice(2);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -30,7 +31,9 @@ const asr = Bun.serve({
     },
   },
 });
-const socket = new WebSocket(`ws://127.0.0.1:${daemonPort}/ws`);
+const socket = new WebSocket(`ws://127.0.0.1:${daemonPort}/ws`, {
+  headers: { authorization: `Bearer ${await readLocalCredential()}` },
+} as unknown as string[]);
 const pending = new Map<string, { resolve: (value: Record<string, unknown>) => void; reject: (error: Error) => void }>();
 let textReceived = false;
 socket.onmessage = (event) => {
@@ -82,6 +85,7 @@ try {
   await configure(endpoint);
   const disconnected = await call('voice.stream.start', { encoding: 'pcm16', sampleRate: 16_000 });
   await call('voice.stream.chunk', { streamId: disconnected.streamId, audioBase64: Buffer.alloc(3200).toString('base64') });
+  await call('voice.stream.cancel', { streamId: disconnected.streamId });
   socket.close(1001, 'PRIVATE_CLIENT_TEXT');
   await new Promise((resolve) => socket.addEventListener('close', resolve, { once: true }));
   let logs: Array<{ module: string; message: string; metadata: Record<string, unknown> }> = [];

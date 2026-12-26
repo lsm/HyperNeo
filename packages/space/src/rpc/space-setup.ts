@@ -1,3 +1,4 @@
+import { SpaceSessionRepository } from '../storage/space-session-repository.ts';
 import { setupAgentMemoryHandlers } from './agent-memory-handlers.ts';
 import { createWorkflowTaskRecoveryExecutor } from '../tasks/recovery-executor.ts';
 import { recoverTaskExecution } from '../tasks/recover-task-execution.ts';
@@ -49,7 +50,7 @@ import { Logger } from '../../../daemon/src/lib/logger.ts';
 import { setupSpaceHandlers } from './space-handlers.ts';
 import { publishUnifiedAgentCreated } from '../agents/unified-agent-events.ts';
 import { createResolveClones } from '../../../daemon/src/lib/session/clone-cascade.ts';
-import { nameClonedAgent } from '../agents/agent-identity.ts';
+import { createCloneAgentConversion } from '../agents/clone-agent-conversion.ts';
 import { nodeWorkspaceValidationIo } from '../workspaces/validation-pipeline.ts';
 import { createCloneLifecycleEffects } from '../../../daemon/src/lib/rpc-handlers/session-handlers.ts';
 import { NodeExecutionRepository } from '../storage/node-execution-repository.ts';
@@ -75,7 +76,6 @@ import {
   SPACE_CONVERSATION_FRICTION_ANALYZE,
 } from '../job-queue-constants.ts';
 import { ChannelCycleRepository } from '../storage/channel-cycle-repository.ts';
-import { SessionRepository } from '../../../daemon/src/storage/repositories/session-repository.ts';
 import { setupSpaceAgentReminderHandlers } from './space-agent-reminder-handlers.ts';
 import { setupSpaceAgentSubscriptionHandlers } from './space-agent-subscription-handlers.ts';
 import { setupSpaceAgentTemplateHandlers } from './space-agent-template-handlers.ts';
@@ -132,6 +132,7 @@ import type {
   ExtensionCoreCalls,
   SessionHooks,
 } from '../../../daemon/src/lib/extensions/contract.ts';
+import { createWorkflowSessionHooks } from '../session-resolution/workflow-session-hooks.ts';
 import { createSpaceSessionRunHooks } from '../runtime/session-run-hooks.ts';
 import { createSpaceSessionRemoval } from '../session-resolution/session-removal.ts';
 import type { FamilyOperationContext } from '../../../daemon/src/lib/rpc-handlers/family-operations/context.ts';
@@ -231,7 +232,7 @@ async function setupSpaceServices(
   const taskScheduleRepo = new TaskScheduleRepository(deps.db.getDatabase());
   const spaceRepo = new SpaceRepository(deps.db.getDatabase());
   const sqlite = deps.db.getDatabase();
-  const sessionRepo = new SessionRepository(sqlite);
+  const sessionRepo = new SpaceSessionRepository(sqlite);
   const evolutionRepo = new EvolutionRepository(sqlite);
   const agentMemoryRepo = new AgentMemoryRepository(sqlite, deps.reactiveDb, deps.db.getEmbedder());
   agentMemoryRepo.backfillPendingEmbeddings();
@@ -930,35 +931,35 @@ async function setupSpaceServices(
     }
   };
   spaceAgentV2Deps.stampProvenance = stampProvenance;
+  const convertCloneToAgent = createCloneAgentConversion({
+    agentOwning: (sessionId) => {
+      const id = spaceAgentRepo.getBySessionId(sessionId)?.id;
+      return id ? longHorizonAgentRepo.getById(id) : null;
+    },
+    listAgents: (spaceId) => longHorizonAgentRepo.listBySpaceId(spaceId),
+    createAgent: (params) => {
+      const agent = longHorizonAgentRepo.create(params);
+      const created = spaceAgentRepo.getById(agent.id);
+      if (created) {
+        deps.internalEventBus
+          .publish('spaceAgentV2.created', {
+            sessionId: `space:${agent.spaceId}`,
+            spaceId: agent.spaceId,
+            agent: created,
+          })
+          .catch(() => {});
+        void publishUnifiedAgentCreated(deps.internalEventBus, agent).catch(() => {});
+      }
+      return agent;
+    },
+    stampProvenance,
+  });
   const resolveClones = createResolveClones({
     listChildren: (parentId) => deps.db.listChildSessions(parentId),
     detach: async (sessionId) => {
       await deps.db.detachSessionFromParent(sessionId);
     },
-    agents: {
-      agentOwning: (sessionId) => {
-        const id = spaceAgentRepo.getBySessionId(sessionId)?.id;
-        return id ? longHorizonAgentRepo.getById(id) : null;
-      },
-      listAgents: (spaceId) => longHorizonAgentRepo.listBySpaceId(spaceId),
-      nameAgent: nameClonedAgent,
-      createAgent: (params) => {
-        const agent = longHorizonAgentRepo.create(params);
-        const created = spaceAgentRepo.getById(agent.id);
-        if (created) {
-          deps.internalEventBus
-            .publish('spaceAgentV2.created', {
-              sessionId: `space:${agent.spaceId}`,
-              spaceId: agent.spaceId,
-              agent: created,
-            })
-            .catch(() => {});
-          void publishUnifiedAgentCreated(deps.internalEventBus, agent).catch(() => {});
-        }
-        return agent;
-      },
-      stampProvenance,
-    },
+    beforeDetach: convertCloneToAgent,
     ...cloneLifecycle,
   });
   spaceAgentV2Deps.resolveClones = resolveClones;
@@ -1060,7 +1061,6 @@ async function setupSpaceServices(
     spaceAgentInactivityWatchdog,
     spaceAgentTemplateManager,
     spaceAgentV2Deps,
-    resolveClones,
     spaceWorktreeManager,
   };
 }
@@ -1390,7 +1390,6 @@ function completeSpaceSetup(
   );
 
   spaceRuntimeService.setTaskAgentManager(taskAgentManager);
-  deps.sessionManager.setSpaceRuntimeMcpProvider(spaceRuntimeService);
   spaceRuntimeService.start();
 
   setSessionResolutionDeps(
@@ -1518,8 +1517,10 @@ export async function createSpaceRpc(deps: SpaceRpcDependencies, core: Extension
       }),
       (session) => services.spaceRuntimeService.attachedCapabilitiesFor(session)
     ),
+    ...createWorkflowSessionHooks((session, options) =>
+      services.spaceRuntimeService.provisionWorkflowSession(session, options)
+    ),
     ensureSession: (target) => ensureSession(target, agents.sessionResolutionDeps()),
-    resolveClones: services.resolveClones,
     primaryAgentFor: (sessionId) => {
       const agent = services.spaceAgentRepo.getBySessionId(sessionId);
       return agent ? { id: agent.id, displayName: agent.displayName } : null;

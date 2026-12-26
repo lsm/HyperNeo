@@ -198,7 +198,9 @@ describe('question handlers — workflow provisioning gate', () => {
     const sessionManager = createMockSessionManager({
       getSessionData: () => ({ id: 'space:s1:task:t1:exec:e1', config: {} }),
     } as unknown as AgentSession);
-    setupQuestionHandlers(mockHub.hub, sessionManager, daemonHub, () => undefined);
+    setupQuestionHandlers(mockHub.hub, sessionManager, daemonHub, undefined, {
+      usable: () => false,
+    });
 
     await expect(
       mockHub.handlers.get('question.respond')!({
@@ -213,7 +215,9 @@ describe('question handlers — workflow provisioning gate', () => {
     const sessionManager = createMockSessionManager({
       getSessionData: () => ({ id: 'space:s1:task:t1:exec:e1', config: {} }),
     } as unknown as AgentSession);
-    setupQuestionHandlers(mockHub.hub, sessionManager, daemonHub, () => undefined);
+    setupQuestionHandlers(mockHub.hub, sessionManager, daemonHub, undefined, {
+      usable: () => false,
+    });
 
     await expect(
       mockHub.handlers.get('question.cancel')!({
@@ -232,7 +236,9 @@ describe('question handlers — workflow provisioning gate', () => {
       }),
       handleQuestionResponse,
     } as unknown as AgentSession);
-    setupQuestionHandlers(mockHub.hub, sessionManager, daemonHub, () => undefined);
+    setupQuestionHandlers(mockHub.hub, sessionManager, daemonHub, undefined, {
+      usable: () => true,
+    });
 
     const result = (await mockHub.handlers.get('question.respond')!({
       sessionId: 'space:s1:task:t1:exec:e1',

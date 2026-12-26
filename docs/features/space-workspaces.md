@@ -103,7 +103,7 @@ operation; `SpaceManager` exposes them as a thin facade.
 - **`removeWorkspace(spaceId, workspaceId)`** — refuses (throws `WorkspaceRemovalBlockedError`)
   when the row is the primary, or when non-archived sessions, tasks, or goals still reference
   the path; otherwise deletes. The counts come from
-  `SessionRepository.countActiveSessionsByWorkspacePath` (matching `workspace_path` or
+  `SpaceSessionRepository.countActiveSessionsByWorkspacePath` (matching `workspace_path` or
   `main_repo_path`),
   `SpaceTaskRepository.countNonArchivedByWorkspacePath`, and
   `SpaceGoalRepository.countNonArchivedByWorkspacePath`.

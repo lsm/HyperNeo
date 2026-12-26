@@ -109,6 +109,6 @@ export function nextStepOwner(facts: NeoStepFacts): NeoStepOwner {
   if (todo.state === 'blocked' && blocker) return neo(blocker, readyAt);
   if (facts.packWaiting) return pack();
   if (worker) return neo('idle_worker', worker.since);
-  if (facts.start) return { owner: 'daemon' };
+  if (facts.start || todo.state === 'doing') return { owner: 'daemon' };
   return noWorker();
 }

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import type { Session, Space } from '@hyperneo/shared';
 import { SpaceManager } from '../../../../../space/src/managers/space-manager';
 import { WorkspaceRemovalBlockedError } from '../../../../../space/src/workspaces/workspace-manager';
-import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
+import { SpaceSessionRepository } from '../../../../../space/src/storage/space-session-repository';
 import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
 import { SpaceWorkspaceRepository } from '../../../../../space/src/storage/space-workspace-repository';
 import { Database } from '../../../../src/storage/sqlite-compat';
@@ -428,7 +428,7 @@ describe('SpaceManager', () => {
     });
 
     it('holds removal guards end-to-end with real sessions', async () => {
-      const sessionRepo = new SessionRepository(db as any);
+      const sessionRepo = new SpaceSessionRepository(db as any);
       const { space, repoPath, recordId } = await spaceWithSecondaryWorkspace('Guarded');
       expect(manager.listWorkspaces(space.id)).toHaveLength(2);
 

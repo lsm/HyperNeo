@@ -50,10 +50,7 @@ import {
 import { isOxapHarness } from '@hyperneo/shared/types/oxap-harnesses';
 import { validateImageSizes } from '../session/message-persistence.ts';
 import type { StagedImages } from './attachment-upload-route.ts';
-import {
-  hasRuntimeWorkerOperations,
-  isWorkflowSubSessionIdentity,
-} from '../session/sub-session-identity.ts';
+import { assertSessionUsable } from '../session/session-usable.ts';
 import type { SessionHooks } from '../extensions/contract.ts';
 import type { SessionManager } from '../session-manager.ts';
 import type { EnsureSessionOutcome, SessionTarget } from '../session-resolution/target.ts';
@@ -161,7 +158,7 @@ export function setupSessionHandlers(
   messageHub: MessageHub,
   sessionManager: SessionManager,
   internalEventBus: InternalEventBus<DaemonInternalEventMap>,
-  hooks: Pick<SessionHooks, 'removed'> = {},
+  hooks: Pick<SessionHooks, 'removed' | 'usable'> = {},
   _unused?: unknown,
   deps?: SessionHandlerDeps
 ): void {
@@ -876,16 +873,7 @@ export function setupSessionHandlers(
     if (!agentSession) {
       throw new Error('Session not found');
     }
-    const resetData = agentSession.getSessionData();
-    if (
-      restartQuery &&
-      isWorkflowSubSessionIdentity(resetData.id) &&
-      !hasRuntimeWorkerOperations(resetData.config)
-    ) {
-      throw new Error(
-        `Workflow session ${targetSessionId} is not resumable — provisioning skipped`
-      );
-    }
+    if (restartQuery) assertSessionUsable(hooks, agentSession.getSessionData());
 
     const result = await agentSession.resetQuery({ restartQuery, hardReset: true });
 
@@ -1142,14 +1130,7 @@ export function setupSessionHandlers(
         throw new Error(`Session not found: ${targetSessionId}`);
       }
       const currentData = current.getSessionData();
-      if (
-        isWorkflowSubSessionIdentity(currentData.id) &&
-        !hasRuntimeWorkerOperations(currentData.config)
-      ) {
-        throw new Error(
-          `Workflow session ${targetSessionId} is not resumable — provisioning skipped`
-        );
-      }
+      assertSessionUsable(hooks, currentData);
       if (choice === 'start_fresh') {
         identityRollback = {
           session: currentData,

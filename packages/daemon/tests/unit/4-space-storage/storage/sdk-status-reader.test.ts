@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { createTestDb, createTestSession } from '../../../helpers/database';
 import type { SDKMessage } from '@hyperneo/shared/sdk';
+import { configureLogger, LogLevel, subscribeToStructuredLogs } from '../../../../src/lib/logger';
 import { capSdkMessage } from '../../../../src/lib/rpc-handlers/message-output-cap';
 import {
   SDKStatusReader,
@@ -10,6 +11,7 @@ import {
   type SDKStatusRequest,
 } from '../../../../src/storage/sdk-status-reader';
 import { Database } from '../../../../src/storage/index';
+import type { MessageFeedArgs } from '../../../../src/storage/sdk-message-feed-read';
 import type { WorkChatMatch } from '../../../../src/storage/work-chat-search';
 
 class TestWorker {
@@ -851,3 +853,48 @@ for (const failure of [
     await reader.close();
   });
 }
+
+test('each read reports its own operation name', async () => {
+  const { reader, workers } = fixture();
+  const names: unknown[] = [];
+  configureLogger({ level: LogLevel.INFO });
+  const unsubscribe = subscribeToStructuredLogs((event) => {
+    if (event.module === 'hyperneo:daemon:sqlite.worker') names.push(event.metadata?.operation);
+  });
+  const reads: [string, () => Promise<unknown>][] = [
+    ['sdk-status', () => reader.read(args)],
+    ['sdk-page', () => reader.readMessages({ sessionId: 's', page: {} })],
+    ['work-search', () => reader.readWorkChats({ query: 'q', limit: 1 })],
+    ['card-search', () => reader.readNeoCardSearch({ cardQuery: { query: 'q' } })],
+    ['message-feed', () => reader.readMessageFeed({ feed: {} } as unknown as MessageFeedArgs)],
+    ['neo-message-status', () => reader.readNeoMessageStatusFacts([])],
+    ['turn-vectors', () => reader.readPendingTurns('m', 1, 1)],
+    ['turn-vectors', () => reader.countPendingTurns('m', 1)],
+    ['hyperneo-turn-ends', () => reader.readHyperneoTurnEnds('s', 0)],
+    ['hyperneo-turn-facts', () => reader.readHyperneoTurnFacts('s')],
+    ['claude-records', () => reader.readClaudeRecords('/synthetic')],
+    ['copilot-desktop', () => reader.readCopilotDesktop({} as never)],
+    ['cursor-desktop', () => reader.readCursorDesktop({} as never)],
+    ['antigravity-desktop', () => reader.readAntigravityDesktop({} as never)],
+    ['antigravity-steps', () => reader.readAntigravitySteps({} as never)],
+    ['cursor-store', () => reader.readCursorStore({} as never)],
+    ['sdk-status', () => reader.readCodexApprovalReviews('/synthetic.db')],
+    ['codex-threads', () => reader.readCodexThread('/synthetic.db', 't')],
+    ['codex-snapshot', () => reader.readCodexSnapshot('/synthetic.db', false)],
+  ];
+  try {
+    for (const [, read] of reads) {
+      const done = read();
+      await tick();
+      await tick();
+      const worker = workers[0];
+      worker.reply(worker.requests.at(-1)!, []);
+      await done;
+    }
+    await reader.close();
+  } finally {
+    unsubscribe();
+    configureLogger({ level: LogLevel.SILENT });
+  }
+  expect(names).toEqual([...reads.map(([name]) => name), 'close']);
+});

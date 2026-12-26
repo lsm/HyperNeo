@@ -8,7 +8,7 @@ import {
   rewriteJson,
   rewriteLevel,
   rewriteLevels,
-} from '../../../../daemon/src/storage/schema/m566-thinking-levels.ts';
+} from './m566-thinking-levels.ts';
 import type { Database } from '../../../../daemon/src/storage/sqlite-compat.ts';
 import {
   computeDefinitionVersion,

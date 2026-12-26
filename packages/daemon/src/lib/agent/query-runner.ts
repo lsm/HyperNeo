@@ -40,7 +40,6 @@ import { NON_ANTHROPIC_PREFIX_PROVIDER_VARS } from '../provider-service.ts';
 import { resolveAvailableQueryProvider } from '../providers/registry.js';
 import { sleep } from '../utils/sleep.ts';
 import { QueryFailureGovernor, QueryFailureCapError } from './query-failure-episode.ts';
-import type { AgentSession } from './agent-session.ts';
 import type { AskUserQuestionHandler } from './ask-user-question-handler.ts';
 import { createFlagSettingsFileWriter } from './flag-settings-file.ts';
 import { assessLimitError, type LimitRetryHint } from './limit-error-classifier.ts';
@@ -422,10 +421,6 @@ export interface QueryRunnerContext {
   ): Promise<void>;
   onModelsFetched(queryGeneration?: number, attemptToken?: QueryAttemptToken): Promise<void>;
   onMarkApiSuccess(message: SDKMessage, queryGeneration?: number): Promise<void>;
-
-  onMissingWorkflowMcpServers?: (session: AgentSession, missing: string[]) => Promise<void>;
-
-  onMissingMemberSpaceMcpServers?: (sessionId: string, missing: string[]) => Promise<void>;
 
   onRateLimitExhausted?: (
     errorMessage: string,
@@ -2054,6 +2049,8 @@ export class QueryRunner {
             `(attempt ${retryAttempt + 1}/${maxProviderRetries})…`,
           backoffMs: delayMs,
           snapshotRequeueLabel: `provider error retry (attempt ${retryAttempt + 1}/${maxProviderRetries})`,
+          guardAfterExit: true,
+          restartQueue: true,
         });
       }
 

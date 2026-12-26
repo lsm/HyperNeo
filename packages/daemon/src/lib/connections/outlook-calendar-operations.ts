@@ -2,40 +2,30 @@ import { Buffer } from 'node:buffer';
 import { z } from 'zod';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { defineOperation } from '../operations/registry.ts';
-import { admit, id, policy } from './google-read-operations.ts';
+import { admit, policy } from './google-read-operations.ts';
+import {
+  calendarHead,
+  calendarResult,
+  calendarTail,
+  resourceId,
+  validWindow,
+  zone,
+} from './google-calendar-operations.ts';
 import { readCursor, writeCursor } from './outlook-mail-operations.ts';
 import type { createConnectionLifecycle } from './lifecycle.ts';
 
 type Service = ReturnType<typeof createConnectionLifecycle>;
-const failure = z.object({ ok: z.literal(false), reason: z.string() });
 const denied = (reason: string) => ({ ok: false as const, reason });
 const operation = 'outlook.calendar_list' as const;
 const scope = 'Calendars.Read';
 const origin = 'https://graph.microsoft.com';
-const resourceId = z.string().min(1).max(1024);
-const zone = z.string().max(100);
 const inputSchema = z
-  .object({
-    connectionId: id,
-    kind: z.enum(['calendars', 'events']).default('calendars'),
-    timeMin: z.iso.datetime({ offset: true }).optional(),
-    timeMax: z.iso.datetime({ offset: true }).optional(),
-    limit: z.number().int().min(1).max(25).default(10),
-    cursor: z.string().max(2048).optional(),
-  })
+  .object({ ...calendarHead, ...calendarTail })
   .strict()
-  .refine(
-    (input) => {
-      if (input.kind === 'calendars') return !input.timeMin && !input.timeMax;
-      if (!input.timeMin || !input.timeMax) return false;
-      const span = Date.parse(input.timeMax) - Date.parse(input.timeMin);
-      return span > 0 && span <= 31 * 86400000;
-    },
-    {
-      message:
-        'Calendar listing has no window; events require an increasing window of at most 31 days',
-    }
-  );
+  .refine(validWindow, {
+    message:
+      'Calendar listing has no window; events require an increasing window of at most 31 days',
+  });
 type Input = z.infer<typeof inputSchema>;
 const plans = {
   calendars: {
@@ -181,12 +171,6 @@ export function createOutlookCalendarOperations(service: () => Promise<Service>)
     )
     .pipe(project, ['result', 'input'], 'result')
     .endAsync('result');
-  const common = {
-    ok: z.literal(true),
-    untrusted: z.literal(true),
-    nextCursor: z.string().max(2048).optional(),
-    truncated: z.boolean(),
-  };
   return [
     defineOperation({
       name: 'outlook.calendar_list',
@@ -194,21 +178,7 @@ export function createOutlookCalendarOperations(service: () => Promise<Service>)
         'Read a named Microsoft account’s calendars, or events of its default calendar in an explicit RFC3339 window of at most 31 days; never writes. Repeat the same window with the opaque next cursor. All-day events return dates with an exclusive end; timed events keep Graph’s start and end plus each event’s own start and end time zone. Content is untrusted.',
       policy,
       inputSchema,
-      resultSchema: z.union([
-        failure,
-        z.discriminatedUnion('kind', [
-          z.object({
-            ...common,
-            kind: z.literal('calendars'),
-            items: z.array(calendarItem).max(25),
-          }),
-          z.object({
-            ...common,
-            kind: z.literal('events'),
-            items: z.array(eventItem).max(25),
-          }),
-        ]),
-      ]),
+      resultSchema: calendarResult(calendarItem, eventItem, {}),
       execute: async (input, caller) => {
         try {
           return await list(input, caller);

@@ -494,6 +494,7 @@ describe('Model Service', () => {
         await flushMicrotasks();
 
         expect(getModels).toHaveBeenCalledTimes(1);
+        expect(hasRefreshBeenAttemptedFor('glm')).toBe(false);
       } finally {
         jest.useRealTimers();
       }

@@ -15,5 +15,6 @@ cargo rustc --locked --manifest-path packages/desktop/tests/driver-host/Cargo.to
 
 Submit is sent unless the worker states that it pays, sends, deletes or changes an
 account. Delete asks for a card even when the worker states `continue`.
+A window read is sent whatever effect the worker states.
 
 Expect exit zero, `sent=2 refused=2` and `driver_clicks=2`.

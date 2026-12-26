@@ -127,7 +127,6 @@
 48	packages/daemon/tests/unit/1-core/core/error-manager.test.ts
 11	packages/daemon/tests/unit/1-core/core/internal-command-bus.test.ts
 186	packages/daemon/tests/unit/1-core/core/internal-event-bus.test.ts
-13	packages/daemon/tests/unit/1-core/core/internal-query-bus.test.ts
 18	packages/daemon/tests/unit/1-core/core/logger.test.ts
 4	packages/daemon/tests/unit/1-core/core/main-import-order.test.ts
 22	packages/daemon/tests/unit/1-core/core/model-service-settlement-fold.test.ts

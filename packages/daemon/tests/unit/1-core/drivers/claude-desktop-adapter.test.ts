@@ -1,3 +1,4 @@
+import { CLAUDE_DESKTOP_PREPARE } from '@hyperneo/prompts';
 import { createPushedWorkerRepo } from '../../../helpers/native-worker-worktree';
 import * as sandbox from '../../../../src/lib/drivers/worker-sandbox';
 import { prepareWorkerSandbox } from '../../../../src/lib/drivers/worker-sandbox';
@@ -1906,6 +1907,31 @@ describe('claudeTranscriptState', () => {
       });
     }
   );
+
+  test('the reply to the preparation prompt is not a turn end; the task after it is', () => {
+    const line = (uuid: string, type: string, timestamp: string, text: string, stop?: string) =>
+      JSON.stringify({
+        uuid,
+        type,
+        timestamp,
+        message: { ...(stop && { stop_reason: stop }), content: [{ type: 'text', text }] },
+      });
+    const lines = [
+      line('prepare', 'user', '2026-10-08T10:00:00.000Z', CLAUDE_DESKTOP_PREPARE),
+      line('ready', 'assistant', '2026-10-08T10:00:05.000Z', 'Ready for handoff.', 'end_turn'),
+    ];
+    expect(claudeTranscriptState(lines, 0).turnEnds).toBeUndefined();
+    expect(
+      claudeTranscriptState(
+        [
+          ...lines,
+          line('task', 'user', '2026-10-08T10:00:10.000Z', 'Fix the bug'),
+          line('fixed', 'assistant', '2026-10-08T10:01:00.000Z', 'Fixed.', 'end_turn'),
+        ],
+        0
+      ).turnEnds
+    ).toMatchObject([{ id: 'fixed', message: 'Fixed.' }]);
+  });
 
   test('counts typed, relayed and notified messages as input, not tool results or bare notes', () => {
     const user = (timestamp: string, fields: Record<string, unknown>) =>

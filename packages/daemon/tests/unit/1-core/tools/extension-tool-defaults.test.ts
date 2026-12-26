@@ -104,7 +104,7 @@ describe('extension tool defaults', () => {
     expect(transition(enable).ok).toBe(true);
     expect(stored('global_settings', 'settings').toolSelectionDefaults).toEqual(selection(true));
     expect(stored('spaces', 'config').toolSelectionDefaults).toEqual(selection(false));
-    expect(transition({ spaceId: 'team', mutations: [], edits: [] })).toEqual({
+    expect(transition({ extensionScopeId: 'team', mutations: [], edits: [] })).toEqual({
       ok: false,
       reason: 'default_target_not_found',
     });

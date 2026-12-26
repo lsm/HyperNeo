@@ -3056,7 +3056,9 @@ describe('Session RPC Handlers — session.sdkResumeChoice', () => {
     const { setupSessionHandlers } = await import(
       '../../../../src/lib/rpc-handlers/session-handlers'
     );
-    setupSessionHandlers(messageHubData.hub, sessionManager, createMockInternalEventBus(), {});
+    setupSessionHandlers(messageHubData.hub, sessionManager, createMockInternalEventBus(), {
+      usable: () => false,
+    });
 
     await expect(
       messageHubData.handlers.get('session.sdkResumeChoice')!(
@@ -3086,7 +3088,9 @@ describe('Session RPC Handlers — session.sdkResumeChoice', () => {
     const { setupSessionHandlers } = await import(
       '../../../../src/lib/rpc-handlers/session-handlers'
     );
-    setupSessionHandlers(messageHubData.hub, sessionManager, createMockInternalEventBus(), {});
+    setupSessionHandlers(messageHubData.hub, sessionManager, createMockInternalEventBus(), {
+      usable: () => false,
+    });
 
     await expect(
       messageHubData.handlers.get('session.sdkResumeChoice')!(
@@ -3199,7 +3203,9 @@ describe('Session RPC Handlers — session.resetQuery', () => {
     const { setupSessionHandlers } = await import(
       '../../../../src/lib/rpc-handlers/session-handlers'
     );
-    setupSessionHandlers(messageHubData.hub, sessionManager, createMockInternalEventBus(), {});
+    setupSessionHandlers(messageHubData.hub, sessionManager, createMockInternalEventBus(), {
+      usable: (session) => session.id !== 'space:s1:task:t1:exec:e1',
+    });
   });
 
   it('rejects a restarting reset for an unprovisioned workflow worker', async () => {

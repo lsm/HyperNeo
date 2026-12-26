@@ -580,10 +580,6 @@ export class AgentSession
   settingsManager: SettingsManager;
   readonly logger: Logger;
 
-  onMissingWorkflowMcpServers?: (session: AgentSession, missing: string[]) => Promise<void>;
-
-  onMissingMemberSpaceMcpServers?: (sessionId: string, missing: string[]) => Promise<void>;
-
   suppressDeferredReplay?: (sessionId: string) => void;
 
   slotResetsContext?: () => boolean;

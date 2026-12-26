@@ -1,6 +1,7 @@
 import { describe, expect, it, beforeEach, mock } from 'bun:test';
 import {
   AskUserQuestionHandler,
+  QUESTION_CANCEL_MESSAGE,
   type AskUserQuestionHandlerContext,
 } from '../../../../src/lib/agent/ask-user-question-handler';
 import type { ProcessingStateManager } from '../../../../src/lib/agent/processing-state-manager';
@@ -1332,5 +1333,174 @@ describe('AskUserQuestionHandler', () => {
       };
       expect(newerResult.hookSpecificOutput.permissionDecision).toBe('allow');
     });
+  });
+
+  describe('submit and cancel: what is recorded, when, and what the query is told', () => {
+    const ID = 'pin-question';
+    const card = {
+      question: 'Pick?',
+      header: 'Pick',
+      options: [
+        { label: 'A', description: 'A' },
+        { label: 'B', description: 'B' },
+      ],
+      multiSelect: false,
+    };
+    const picked = [{ questionIndex: 0, selectedLabels: ['A'] }];
+    const superseded =
+      'The query attempt that asked this question was superseded; the answer could not be delivered.';
+    let events: string[];
+    let live: boolean;
+
+    beforeEach(() => {
+      events = [];
+      live = true;
+      updateSessionSpy.mockImplementation(async (_id: string, patch: Partial<Session>) => {
+        const record = patch.metadata?.resolvedQuestions?.[ID];
+        if (record) {
+          events.push(
+            `record ${record.state} ${record.cancelReason ?? '-'} ${record.responses.length}`
+          );
+        }
+      });
+    });
+
+    const surface = (toolUseID: string, token = { isLive: () => live }) =>
+      handler.createCanUseToolCallback(token)(
+        'AskUserQuestion',
+        { questions: [card] },
+        { signal: new AbortController().signal, toolUseID, requestId: toolUseID }
+      );
+
+    const ask = async () => {
+      const result = surface(ID);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      return { result };
+    };
+
+    const onTransition = (effect: () => void) => {
+      setProcessingSpy.mockImplementation(async () => {
+        events.push('processing');
+        effect();
+      });
+    };
+
+    const replaceQuestion = () => surface('newer-question', { isLive: () => true });
+
+    const paths = [
+      {
+        action: 'submit',
+        run: () => handler.handleQuestionResponse(ID, picked),
+        first: 'record submitted - 1',
+        retracted: ['record cancelled - 1'],
+        dead: 'record cancelled - 1',
+        deadMessage: superseded,
+        notDone: 'not answered',
+      },
+      {
+        action: 'cancel',
+        run: () => handler.handleQuestionCancel(ID),
+        first: 'record cancelled user_cancelled 0',
+        retracted: [] as string[],
+        dead: 'record cancelled - 0',
+        deadMessage: QUESTION_CANCEL_MESSAGE,
+        notDone: 'not cancelled',
+      },
+    ];
+
+    for (const path of paths) {
+      describe(path.action, () => {
+        it('records before leaving the waiting state', async () => {
+          const { result } = await ask();
+          onTransition(() => {});
+          await path.run();
+
+          expect(events).toEqual([path.first, 'processing']);
+          await result;
+        });
+
+        it('denies and rethrows when the transition fails', async () => {
+          const { result } = await ask();
+          onTransition(() => {
+            throw new Error('publish failed');
+          });
+
+          await expect(path.run()).rejects.toThrow('publish failed');
+          expect(events).toEqual([path.first, 'processing', ...path.retracted]);
+          expect(await result).toEqual({
+            behavior: 'deny',
+            message: `AskUserQuestion failed to transition; the question was ${path.notDone}.`,
+          });
+        });
+
+        it('restores the newer card when replaced during the transition', async () => {
+          const { result } = await ask();
+          onTransition(() => void replaceQuestion());
+          await path.run();
+
+          expect(events).toEqual([path.first, 'processing', ...path.retracted]);
+          expect(currentState).toMatchObject({
+            status: 'waiting_for_input',
+            pendingQuestion: { toolUseId: 'newer-question' },
+          });
+          await result;
+        });
+
+        it('denies the newer question when its card cannot be restored', async () => {
+          const { result } = await ask();
+          let newer: Promise<unknown> | undefined;
+          onTransition(() => {
+            newer = replaceQuestion();
+            setWaitingForInputSpy.mockImplementationOnce(async () => {
+              throw new Error('restore failed');
+            });
+          });
+
+          await expect(path.run()).rejects.toThrow('restore failed');
+          await result;
+          expect(await newer).toEqual({
+            behavior: 'deny',
+            message: `AskUserQuestion failed to restore the card; the question was ${path.notDone}.`,
+          });
+        });
+
+        it('denies when the attempt dies during the transition', async () => {
+          const { result } = await ask();
+          onTransition(() => {
+            live = false;
+          });
+          await path.run();
+
+          expect(events).toEqual([path.first, 'processing', ...path.retracted]);
+          expect(await result).toEqual({ behavior: 'deny', message: path.deadMessage });
+        });
+
+        it('records once when the attempt was already dead', async () => {
+          const { result } = await ask();
+          onTransition(() => {});
+          live = false;
+          await path.run();
+
+          expect(events).toEqual([path.dead]);
+          expect(await result).toEqual({ behavior: 'deny', message: path.deadMessage });
+        });
+
+        it('leaves the state alone when a newer question holds the resolver', async () => {
+          await ask();
+          void replaceQuestion();
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          events.length = 0;
+          currentState = {
+            status: 'waiting_for_input',
+            pendingQuestion: { toolUseId: ID, questions: [card], askedAt: 1 },
+          };
+          onTransition(() => {});
+          await path.run();
+
+          expect(events).toEqual([path.first, ...path.retracted]);
+          expect(setIdleSpy).not.toHaveBeenCalled();
+        });
+      });
+    }
   });
 });

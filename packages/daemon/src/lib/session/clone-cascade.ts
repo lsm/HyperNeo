@@ -1,4 +1,4 @@
-import type { Session, SessionMetadata, SpaceLongHorizonAgent } from '@hyperneo/shared';
+import type { Session } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
 
 export type CloneChoice = 'cascade' | 'flatten';
@@ -15,39 +15,12 @@ export interface ClonesRejection {
   clones: CloneSummary[];
 }
 
-export interface CloneAgentDependencies {
-  readonly agentOwning: (sessionId: string) => SpaceLongHorizonAgent | null;
-  readonly listAgents: (spaceId: string) => SpaceLongHorizonAgent[];
-  readonly nameAgent: (
-    agents: readonly SpaceLongHorizonAgent[],
-    title: string
-  ) => { handle: string; displayName: string };
-  readonly createAgent: (
-    params: Pick<
-      SpaceLongHorizonAgent,
-      | 'spaceId'
-      | 'handle'
-      | 'displayName'
-      | 'sessionId'
-      | 'instructions'
-      | 'autonomyLevel'
-      | 'model'
-      | 'thinkingLevel'
-      | 'provider'
-      | 'settingSources'
-      | 'toolPermissions'
-    >
-  ) => SpaceLongHorizonAgent;
-  readonly stampProvenance: (
-    sessionId: string,
-    provenance: NonNullable<SessionMetadata['promptProvenance']>
-  ) => Promise<void>;
-}
+export type BeforeCloneDetach = (parentId: string, child: Session) => Promise<void>;
 
 export interface CloneCascadeDependencies {
   readonly listChildren: (parentId: string) => Session[];
   readonly detach: (sessionId: string) => Promise<void>;
-  readonly agents?: CloneAgentDependencies;
+  readonly beforeDetach?: BeforeCloneDetach;
   readonly archiveChild: (sessionId: string) => Promise<void>;
   readonly deleteChild: (sessionId: string) => Promise<void>;
 }
@@ -86,34 +59,8 @@ export async function applyCloneChoice(
     }
     return true;
   }
-  const agents = deps.agents;
-  const owner = agents?.agentOwning(parentId);
   for (const child of children) {
-    if (agents && owner) {
-      const { handle, displayName } = agents.nameAgent(
-        agents.listAgents(owner.spaceId),
-        child.title
-      );
-      const agent = agents.createAgent({
-        spaceId: owner.spaceId,
-        handle,
-        displayName,
-        sessionId: child.id,
-        instructions: owner.instructions,
-        autonomyLevel: owner.autonomyLevel,
-        model: owner.model,
-        thinkingLevel: owner.thinkingLevel,
-        provider: owner.provider,
-        settingSources: owner.settingSources,
-        toolPermissions: owner.toolPermissions,
-      });
-      await agents.stampProvenance(child.id, {
-        source: 'flattened_clone',
-        hash: agent.id,
-        agentId: agent.id,
-        agentName: agent.handle,
-      });
-    }
+    await deps.beforeDetach?.(parentId, child);
     await deps.detach(child.id);
   }
   return true;

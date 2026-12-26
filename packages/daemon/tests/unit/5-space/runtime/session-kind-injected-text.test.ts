@@ -310,7 +310,9 @@ describe('session kind injected text', () => {
     seedCreationConfig(kind, session);
     const agentSession = makeRecordingAgentSession(session);
     const service = buildService(kind, agentSession);
-    await service.reattachMemberSpaceTools(session.id);
+    await service['attachLongTermAgentMcpServersForSession'](session, {
+      replayPendingMessages: false,
+    });
     return {
       session,
       briefing: briefingFor(kind, session, service.attachedCapabilitiesFor(agentSession)),
@@ -496,7 +498,9 @@ describe('session kind injected text', () => {
       const service = buildService('agent_card', agentSession);
       (service as unknown as { config: SpaceRuntimeServiceConfig }).config.dbPath = undefined;
 
-      await service.reattachMemberSpaceTools(session.id);
+      await service['attachLongTermAgentMcpServersForSession'](session, {
+        replayPendingMessages: false,
+      });
 
       const scope = scopeFor('agent_card', session);
       const assembled = assembleSessionBriefing({
@@ -695,7 +699,9 @@ describe('session kind injected text', () => {
         seedCreationConfig(kind, session);
         const agentSession = makeRecordingAgentSession(session);
         const service = buildService(kind, agentSession);
-        await service.reattachMemberSpaceTools(session.id);
+        await service['attachLongTermAgentMcpServersForSession'](session, {
+          replayPendingMessages: false,
+        });
 
         const contributed = new Set([
           OPERATIONS_CONTRIBUTION.server.name,
@@ -736,7 +742,9 @@ describe('session kind injected text', () => {
         seedCreationConfig(kind, session);
         const agentSession = makeRecordingAgentSession(session);
         const service = buildService(kind, agentSession);
-        await service.reattachMemberSpaceTools(session.id);
+        await service['attachLongTermAgentMcpServersForSession'](session, {
+          replayPendingMessages: false,
+        });
 
         for (const entry of service.attachedCapabilitiesFor(agentSession)) {
           const config = entry.server.config as { type?: string; instance?: unknown };

@@ -1,4 +1,5 @@
 import { fillPrompt, GOAL_OUTCOME_READY } from '@hyperneo/prompts';
+import type { SpaceSessionRepository } from '../storage/space-session-repository.ts';
 import type { TaskTransitionExpectation } from '../tasks/task-manager.ts';
 import type {
   McpServerConfig,
@@ -57,6 +58,7 @@ import type {
   DaemonInternalEventMap,
   InternalEventBus,
 } from '../../../daemon/src/lib/internal-event-bus.ts';
+import { isWorkflowSubSessionIdentity } from '../session-resolution/sub-session-ids.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
 import {
   assertNoPendingMailboxContentConflict,
@@ -173,7 +175,7 @@ export interface SpaceRuntimeServiceConfig {
   memoryRepo?: AgentMemoryRepository;
   actorRegistryRepos?: {
     spaceRepo: SpaceRepository;
-    sessionRepo: SessionRepository;
+    sessionRepo: SpaceSessionRepository;
     longHorizonAgentRepo?: SpaceLongHorizonAgentRepository;
     workflowRepo: SpaceWorkflowRepository;
     workflowRunRepo: SpaceWorkflowRunRepository;
@@ -890,14 +892,6 @@ export class SpaceRuntimeService {
         await buildAgentSessionConfig({ agent }, space)
       );
     }
-    agentSession.onMissingMemberSpaceMcpServers = async (_sessionId, missing) => {
-      log.warn(
-        `Long-term Space agent session ${session.id} missing MCP servers [${missing.join(', ')}]; re-installing Space operations before query start`
-      );
-      await this.attachLongTermAgentMcpServersForSession(session, {
-        replayPendingMessages: false,
-      });
-    };
     if (options.replayPendingMessages !== false) {
       await this.replayPendingMessagesAfterRuntimeProvisioning(agentSession);
     }
@@ -1296,10 +1290,7 @@ export class SpaceRuntimeService {
     options: { replayPendingMessages: boolean }
   ): Promise<void> {
     if (this.resolveMcpSessionPolicy(session).role === 'direct_task_worker') return;
-    const isWorkflowSubSession =
-      session.id.includes(':task:') &&
-      (session.id.includes(':exec:') || session.id.includes(':post-approval:'));
-    const workflowSession = isWorkflowSubSession
+    const workflowSession = isWorkflowSubSessionIdentity(session.id)
       ? this.config.sessionManager?.getCachedSession(session.id)
       : null;
     if (workflowSession && this.taskAgentManager) {
@@ -1349,36 +1340,6 @@ export class SpaceRuntimeService {
     } catch (err) {
       log.error('Failed to iterate existing sessions for space-tool attachment:', err);
     }
-  }
-
-  async reattachMemberSpaceTools(sessionId: string): Promise<void> {
-    const { sessionManager } = this.config;
-    if (!sessionManager) return;
-    const cached = sessionManager.getCachedSession(sessionId);
-    const agentSession = cached ?? (await sessionManager.getSessionAsync(sessionId));
-    if (!agentSession) {
-      log.warn(`reattachMemberSpaceTools: agent session not found for ${sessionId}`);
-      return;
-    }
-    const session = agentSession.getSessionData();
-    const policy = this.resolveMcpSessionPolicy(session);
-    if (policy.attachLongTermAgentTools) {
-      await this.attachLongTermAgentMcpServersForSession(session, {
-        replayPendingMessages: false,
-      });
-    }
-  }
-
-  async reattachWorkflowMcpServers(session: AgentSession, missing: string[]): Promise<void> {
-    if (this.resolveMcpSessionPolicy(session.getSessionData()).role === 'direct_task_worker')
-      return;
-    if (!this.taskAgentManager) {
-      log.warn(
-        `reattachWorkflowMcpServers: TaskAgentManager unavailable; cannot heal session ${session.getSessionData().id} missing [${missing.join(', ')}]`
-      );
-      return;
-    }
-    await this.taskAgentManager.mcpSelfHeal(session, missing);
   }
 
   async provisionWorkflowSession(

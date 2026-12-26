@@ -109,7 +109,7 @@ export function setupSpaceGitHubHandlers(
       pollingEnabled: params.pollingEnabled,
       enabled: params.enabled,
     };
-    const watchedRepo = await github.runExclusiveWebhookConfig(
+    const watchedRepo = await github.webhooks.runExclusiveWebhookConfig(
       params.owner,
       params.repo,
       async (): Promise<GitHubWatchedRepo> => {
@@ -128,7 +128,7 @@ export function setupSpaceGitHubHandlers(
           !existing.webhookAutoRegistered &&
           existing.webhookSecret !== params.webhookSecret;
         if ((replacingAutoSecret || disablingAutoWebhook) && existing?.webhookRemoteId) {
-          await github.deleteRemoteWebhookIfUnshared(existing);
+          await github.webhooks.deleteRemoteWebhookIfUnshared(existing);
         }
         return gatewayFor(github.db).run(gitHubWatchedConfigWrite, {
           params: upsertParams,
@@ -175,7 +175,7 @@ export function setupSpaceGitHubHandlers(
     if (!params.spaceId || !params.owner || !params.repo) {
       throw new Error('spaceId, owner and repo are required');
     }
-    const watchedRepo = await github.autoConfigureWebhook({
+    const watchedRepo = await github.webhooks.autoConfigureWebhook({
       spaceId: params.spaceId,
       owner: params.owner,
       repo: params.repo,
@@ -199,7 +199,11 @@ export function setupSpaceGitHubHandlers(
     if (!params.spaceId || !params.owner || !params.repo) {
       throw new Error('spaceId, owner and repo are required');
     }
-    const watchedRepo = await github.checkWebhook(params.spaceId, params.owner, params.repo);
+    const watchedRepo = await github.webhooks.checkWebhook(
+      params.spaceId,
+      params.owner,
+      params.repo
+    );
     return { watchedRepo: sanitizeWatchedRepo(watchedRepo) };
   });
 
@@ -221,10 +225,10 @@ export function setupSpaceGitHubHandlers(
       throw new Error('spaceId, owner and repo are required');
     }
     const { spaceId, owner, repo } = params;
-    const removed = await github.runExclusiveWebhookConfig(owner, repo, async () => {
+    const removed = await github.webhooks.runExclusiveWebhookConfig(owner, repo, async () => {
       const current = github.repo.getWatchedRepo(spaceId, owner, repo);
       if (current?.webhookRemoteId && current.webhookAutoRegistered) {
-        await github.deleteRemoteWebhookIfUnshared(current);
+        await github.webhooks.deleteRemoteWebhookIfUnshared(current);
       }
       return github.repo.removeWatchedRepo(spaceId, owner, repo);
     });
