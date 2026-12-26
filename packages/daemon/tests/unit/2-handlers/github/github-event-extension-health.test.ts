@@ -10,6 +10,9 @@ import { GitHubEventExtension } from '../../helpers/github-webhooks-extension';
 import type { ExternalEvent } from '../../../../src/lib/external-events';
 import { ExternalEventStore } from '../../../../../space/src/external-events/external-event-store';
 import type { ExternalEventExtensionConfigStore } from '../../../../src/lib/external-events/types';
+import { registerEventSources } from '../../../../src/lib/external-events/topic-validator';
+
+registerEventSources(['space']);
 
 function setupDb(): BunDatabase {
   const db = new BunDatabase(':memory:');

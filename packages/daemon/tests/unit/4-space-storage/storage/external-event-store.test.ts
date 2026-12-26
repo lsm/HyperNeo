@@ -5,6 +5,9 @@ import { ExternalEventValidationError } from '../../../../src/lib/external-event
 import type { ExternalEvent } from '../../../../src/lib/external-events/types';
 import { externalEventSweeps } from '../../../../../space/src/storage/space-external-event-sweep-repository';
 import { createSpaceTables } from '../../helpers/space-test-db';
+import { registerEventSources } from '../../../../src/lib/external-events/topic-validator';
+
+registerEventSources(['space']);
 
 let db: Database;
 let store: ExternalEventStore;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Database } from '../../../../src/storage/sqlite-compat.ts';
 import type { WorkAdapter } from '../../../../src/lib/drivers/types.ts';
+import { validateSource } from '../../../../src/lib/external-events/topic-validator.ts';
 import type { OperationDefinition } from '../../../../src/lib/operations/registry.ts';
 import {
   createDaemonExtensionsOperation,
@@ -44,18 +45,12 @@ describe('DaemonExtensions', () => {
   });
 });
 
-describe('DaemonExtensions.describe', () => {
-  it('adds the notes of each extension to the operations it names and leaves the rest alone', () => {
-    const find = { name: 'work.find', description: 'Find work.' } as unknown as OperationDefinition;
-    const send = { name: 'work.send', description: 'Send.' } as unknown as OperationDefinition;
-    const extensions = new DaemonExtensions(db);
-    expect(extensions.describe([find, send])).toEqual([find, send]);
-    extensions.register({ id: 'a', operationNotes: { 'work.find': 'A note.' } });
-    extensions.register({ id: 'b', operationNotes: { 'work.find': 'B note.' } });
-    expect(extensions.describe([find, send]).map((entry) => entry.description)).toEqual([
-      'Find work.\nA note.\nB note.',
-      'Send.',
-    ]);
+describe('DaemonExtensions.register', () => {
+  it('makes the event sources an extension names valid', () => {
+    expect(validateSource('test-source').valid).toBe(false);
+    const externalEvents = { sources: ['test-source'] } as never;
+    new DaemonExtensions(db).register({ id: 'a', externalEvents });
+    expect(validateSource('test-source').valid).toBe(true);
   });
 });
 

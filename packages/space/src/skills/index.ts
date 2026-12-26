@@ -10,7 +10,7 @@ export const SPACE_SKILLS: readonly ExtensionSkill[] = [
       'POC fallback for Space task/workflow coordination through local runtime APIs instead of MCP.',
     commandName: 'space-coordination',
     enabled: true,
-    spaceOnly: true,
+    needsScope: true,
     assets: fileURLToPath(new URL('./space-coordination', import.meta.url)),
   },
 ];

@@ -194,9 +194,7 @@ export function setupSessionHandlers(
   messageHub.onRequest('session.create', async (data) => {
     const req = data as CreateSessionRequest & { spaceId?: unknown };
     if (req.spaceId !== undefined) {
-      throw new Error(
-        'Sessions are no longer created inside a Space; talk to one of its agents instead'
-      );
+      throw new Error('session.create cannot create a session inside a scope; omit spaceId');
     }
     if (
       req.worktreeMode !== undefined &&
