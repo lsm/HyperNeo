@@ -18,7 +18,6 @@
         "vitest.online.config.ts",
         "scripts/**/*.ts",
         "tests/**/*.ts",
-        "claude-desktop-bridge/hooks/register.ts",
         "src/lib/event-loop-watchdog-worker.ts",
         "src/lib/artifact-open-worker.ts",
         "src/lib/message-search-merge-worker.ts",

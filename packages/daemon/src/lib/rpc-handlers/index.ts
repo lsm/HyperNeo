@@ -31,9 +31,9 @@ import { NeoMemoryRepository } from '../../storage/repositories/neo-memory-repos
 import { createContextHandoffOperation } from '../desktop/context-handoff.ts';
 import { createSessionScheduleOperations } from '../scheduler/operations.ts';
 import { claudeInboxName } from '../drivers/claude-inbox.ts';
+import { retireClaudeDesktopOutbox } from '../../storage/repositories/claude-desktop-outbox-retirement.ts';
 import { createClaudeInboxDriver } from '../drivers/claude-inbox-driver.ts';
 import { ClaudeInboxRouteRepository } from '../../storage/repositories/claude-inbox-route-repository.ts';
-import { createClaudeDesktopModsDriver } from '../drivers/claude-desktop-mods-driver.ts';
 import { createCodexSetupOperation } from '../drivers/codex-setup-operation.ts';
 import { codexSetupQuestion } from '../drivers/codex-setup-question.ts';
 import type { createCodexSetup } from '../drivers/codex-setup.ts';
@@ -420,17 +420,9 @@ export async function setupRPCHandlers(
     onError: (error) => log.warn('Claude inbox reply could not be persisted', error),
   });
   void claudeInbox.listen().catch((error) => log.warn('Claude reply inbox not reopened', error));
-  const claudeDesktopMods = createClaudeDesktopModsDriver({
-    db: deps.db.getDatabase(),
-    env: process.env,
-    registrationsDir: join(homedir(), '.claude', 'sessions'),
-    liveSessions: sharedLiveSessions(spawnInWorker).listed,
-    hasSession: (id) => {
-      const session = deps.sessionManager.getSessionFromDB(id);
-      return !!session && !['archived', 'ended'].includes(session.status);
-    },
-    onError: (error) => log.warn('Claude Desktop mods bridge unavailable', error),
-  });
+  void deps.db.gateway
+    .run(retireClaudeDesktopOutbox, null)
+    .catch((error) => log.warn('Claude Desktop bridge jobs not retired', error));
   void sharedLiveSessions(spawnInWorker)
     .listed()
     .catch(() => {});
@@ -443,7 +435,6 @@ export async function setupRPCHandlers(
     sessionScheduler,
     neoPacks: () => neoService.packs(),
     extensionAdapters: (host) => deps.extensions.adapters(host),
-    claudeDesktopMods,
     claudeInbox,
     deps,
   };
@@ -523,9 +514,7 @@ export async function setupRPCHandlers(
     workAdapters: (read) => {
       neoService.workAdapters = read;
     },
-    defaultNeoSession: () => neoService.defaultSessionId(),
     desktopQueued: neoService.desktopQueued,
-    neoChanged: () => neoService.notifyChanged(),
     neoSessionLinkChanged: neoService.notifySessionLinkChanged,
     ensureNeo: () => neoService.openDefault(),
     executionPreparations: () => neoService.packs(),
@@ -641,14 +630,10 @@ export async function setupRPCHandlers(
       stopDriverRefresh();
       try {
         try {
-          try {
-            await Promise.all([
-              ...driverChecks.map((check) => check.close?.()),
-              ...driverCleanup.map((close) => close()),
-            ]);
-          } finally {
-            await claudeDesktopMods?.close();
-          }
+          await Promise.all([
+            ...driverChecks.map((check) => check.close?.()),
+            ...driverCleanup.map((close) => close()),
+          ]);
         } finally {
           await claudeInbox.close();
         }

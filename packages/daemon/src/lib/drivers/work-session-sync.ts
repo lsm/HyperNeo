@@ -126,8 +126,7 @@ export function startWorkSessionSync(
 
 export function syncClaudeOnChange(
   syncNow: (adapter: string) => void,
-  registrationsDir: string,
-  mods?: { subscribe(listener: () => void): () => void }
+  registrationsDir: string
 ): DriverCheck {
   const sync = () => CLAUDE_ADAPTERS.forEach(syncNow);
   let watcher: FSWatcher | undefined;
@@ -144,12 +143,10 @@ export function syncClaudeOnChange(
     }
   };
   arm();
-  const unsubscribe = mods?.subscribe(sync);
   return {
     check: arm,
     close: async () => {
       watcher?.close();
-      unsubscribe?.();
     },
   };
 }

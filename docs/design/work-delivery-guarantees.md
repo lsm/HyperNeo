@@ -69,8 +69,7 @@ cases. HyperNeo must own its guarantee across that external scheduling boundary.
 Adapter differences matter. Claude CLI inbox submission
 (`drivers/claude-inbox-submit.ts:48`) returns unconfirmed after a transport write;
 Desktop direct/relay send (`claude-desktop-adapter.ts:914`) polls for transcript
-input. The optional Desktop mods channel verifies the connected owner and journals
-transport/turn facts (`claude-desktop-mods-control.ts:31`). HyperNeo's adapter
+input. HyperNeo's adapter
 (`hyperneo-adapter.ts:484`) accepts a mailbox handoff and infers delivered from
 non-deferred/non-busy state. Its mailbox has delivery jobs, deferred replay, TTL
 expiry and dead-letter sender notification (`mailbox/registration.ts:79`), but
