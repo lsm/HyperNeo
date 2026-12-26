@@ -2598,6 +2598,43 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     )
     .endAsync('stored') as (planId: string, jobs: readonly NeoTodo[]) => Promise<void>;
 
+  let releasing: Promise<void> | null = null;
+  const releaseWorkers = (warn: (message: string, error: unknown) => void) =>
+    releaseNeoTodoWorkers(
+      sessions,
+      deps.invoke,
+      warn,
+      Date.now(),
+      async (row, reason) => {
+        const todo = store.getTodo(row.todoId);
+        const ask = todo && store.getMatter(todo.askId);
+        if (!todo || !ask) throw new Error('Pending worker todo or ask is missing');
+        await deps.tell(
+          ask,
+          todo,
+          `Finished todo "${todo.title}" (${todo.id}) has a worker (${row.ref.adapter}:${row.ref.id}) that ${reason}.`,
+          neoDerivedId(JSON.stringify(['worker-release', todo.id, row.ref, reason])),
+          'todo.worker_release',
+          Date.now()
+        );
+      },
+      deps.workerCompact,
+      async (row, message) => {
+        const todo = store.getTodo(row.todoId);
+        const ask = todo && store.getMatter(todo.askId);
+        if (!ask) throw new Error('Pending worker todo or ask is missing');
+        const asked = readDriverOutcome(
+          { verb: 'send', ref: row.ref },
+          await deps.invoke(caller(ask), 'work.send', {
+            ref: row.ref,
+            message: withWorkerDeliveryId(message),
+            notice: true,
+          })
+        );
+        if ('failure' in asked) throw new Error(asked.failure);
+      }
+    ).catch((error) => warn('Todo worker release pending', error));
+
   return {
     start,
     retarget: moves.retarget,
@@ -2769,41 +2806,11 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         );
       }
       await fill().catch((error) => warn('Queued todo start pending', error));
-      await releaseNeoTodoWorkers(
-        sessions,
-        deps.invoke,
-        warn,
-        Date.now(),
-        async (row, reason) => {
-          const todo = store.getTodo(row.todoId);
-          const ask = todo && store.getMatter(todo.askId);
-          if (!todo || !ask) throw new Error('Pending worker todo or ask is missing');
-          await deps.tell(
-            ask,
-            todo,
-            `Finished todo "${todo.title}" (${todo.id}) has a worker (${row.ref.adapter}:${row.ref.id}) that ${reason}.`,
-            neoDerivedId(JSON.stringify(['worker-release', todo.id, row.ref, reason])),
-            'todo.worker_release',
-            Date.now()
-          );
-        },
-        deps.workerCompact,
-        async (row, message) => {
-          const todo = store.getTodo(row.todoId);
-          const ask = todo && store.getMatter(todo.askId);
-          if (!ask) throw new Error('Pending worker todo or ask is missing');
-          const asked = readDriverOutcome(
-            { verb: 'send', ref: row.ref },
-            await deps.invoke(caller(ask), 'work.send', {
-              ref: row.ref,
-              message: withWorkerDeliveryId(message),
-              notice: true,
-            })
-          );
-          if ('failure' in asked) throw new Error(asked.failure);
-        }
-      );
+      releasing ??= releaseWorkers(warn).finally(() => {
+        releasing = null;
+      });
     },
+    workerReleases: () => releasing ?? Promise.resolve(),
   };
 }
 

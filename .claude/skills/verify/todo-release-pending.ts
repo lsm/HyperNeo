@@ -55,8 +55,12 @@ try {
     db.prepare('UPDATE neo_todo_sessions SET ref = ? WHERE todo_id = ?').run(JSON.stringify({ adapter: 'hyperneo', id }), id);
     service.todos.updateTodo(item, { state: 'done', finishedAt: start }, start);
   }
+  const refresh = async () => {
+    await service.refreshDriverWork();
+    await service.todoRunner.workerReleases();
+  };
   db.run("CREATE TRIGGER fail_one_release BEFORE INSERT ON pack_facts WHEN NEW.todo_id = 'faulted-keep' AND NEW.key = 'released' BEGIN SELECT RAISE(FAIL, 'synthetic write failure'); END");
-  await service.refreshDriverWork();
+  await refresh();
   evidence.healthyKeep = db.prepare("SELECT value_json FROM pack_facts WHERE todo_id = 'healthy-keep' AND pack = 'core' AND key = 'released'").get();
   assert(evidence.healthyKeep, 'another worker must be settled after a write failure');
   db.run('DROP TRIGGER fail_one_release');
@@ -82,19 +86,19 @@ try {
   service.todoSessions.create(followUp.id, { verb: 'send', ref: reusedRef });
   service.todoSessions.queueOn(followUp.id, reusedRef, 'Follow up');
   const mailbox = (text: string) => (db.prepare("SELECT payload FROM job_queue WHERE queue IN ('mailbox', 'neo_notes') ORDER BY rowid").all() as { payload: string }[]).filter(row => row.payload.includes(text)).map(row => JSON.parse(row.payload));
-  const notices = () => mailbox('pending release for 24 hours');
-  await service.refreshDriverWork();
+  const notices = () => mailbox('pending release for 24 hours').filter(({ message }) => message.message.content.startsWith('Finished todo'));
+  await refresh();
   assert.equal((await app.db.getSession(reused))?.status, 'active');
   assert.equal(db.prepare("SELECT 1 FROM pack_facts WHERE todo_id = ? AND pack = 'core' AND key = 'released'").get(initial.id), null);
   db.prepare('UPDATE neo_todo_sessions SET ref = ? WHERE todo_id = ?').run(JSON.stringify(reusedRef), followUp.id);
   service.todos.updateTodo(service.todos.getTodo(followUp.id)!, { state: 'done', finishedAt: start }, start);
-  await service.refreshDriverWork();
+  await refresh();
   evidence.reusedStatus = (await app.db.getSession(reused))?.status;
   assert.equal(evidence.reusedStatus, 'archived');
   assert.equal(notices().length, 0);
   clock += 24 * 60 * 60 * 1000;
-  await service.refreshDriverWork();
-  await service.refreshDriverWork();
+  await refresh();
+  await refresh();
   evidence.notices = notices();
   assert.equal(notices().length, 1);
   const payload = JSON.stringify(notices()[0]);
@@ -103,8 +107,8 @@ try {
   busy.kill();
   await new Promise((done) => busy.once('exit', done));
   clock += 8 * 24 * 60 * 60 * 1000;
-  await service.refreshDriverWork();
-  await service.refreshDriverWork();
+  await refresh();
+  await refresh();
   evidence.releasedAfterAWeek = db.prepare("SELECT value_json FROM pack_facts WHERE todo_id = ? AND pack = 'core' AND key = 'released'").get(todo.id);
   assert(evidence.releasedAfterAWeek, 'a pending worker must still be retried after the 7-day window');
   evidence.stillPending = db.prepare(`SELECT s.todo_id, p.value_json FROM neo_todo_sessions s
@@ -114,7 +118,7 @@ try {
   assert.deepEqual(evidence.stillPending, [], 'every todo of the worker must be released');
   evidence.draftKept = existsSync(join(linked, 'draft'));
   assert.equal(evidence.draftKept, true, 'releasing must keep unsaved work');
-  evidence.unsavedNotices = mailbox('archived with unsaved work kept at');
+  evidence.unsavedNotices = mailbox('archived with unsaved work kept at').filter(({ message }) => message.message.content.startsWith('Finished todo'));
   assert.equal((evidence.unsavedNotices as unknown[]).length, 1);
   assert(JSON.stringify(evidence.unsavedNotices).includes(linked) && JSON.stringify(evidence.unsavedNotices).includes('uncommitted changes'));
   console.log('PASS: a worker held by a running process woke Neo once after 24 hours; once free a week later it was released with its uncommitted draft kept and Neo told once');
