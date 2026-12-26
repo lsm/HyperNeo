@@ -1,6 +1,5 @@
 import type { Session } from '@hyperneo/shared';
 import type { SDKUserMessage } from '@hyperneo/shared/sdk';
-import superpipe, { type PipelineAPI } from 'superpipe';
 import { durablePromptUuid } from '../agent/retry-prompt-identity.ts';
 import { Logger } from '../logger.ts';
 import { isDefiniteOxapRefusal, OxapHubRequestError } from './oxap-hub-client.ts';
@@ -67,11 +66,6 @@ function recoveryMessage(message: SDKUserMessage, recovery: Recovery): SDKUserMe
     },
   };
 }
-
-const prepareRecovery = (superpipe({})('oap.recovery.message') as PipelineAPI)
-  .input(['message', 'recovery'])
-  .pipe(recoveryMessage, ['message', 'recovery'], 'prepared')
-  .end('prepared') as (message: SDKUserMessage, recovery: Recovery) => SDKUserMessage;
 
 function sameRecovery(left: Recovery | undefined, right: Recovery): boolean {
   return (
@@ -170,7 +164,7 @@ export function withOxapRecovery(
         );
       if (input.isSynthetic || (input.inputKind && input.inputKind !== 'human'))
         return forward(message);
-      const prepared = prepareRecovery(message, recovery);
+      const prepared = recoveryMessage(message, recovery);
       const attempt = { owner, cancelled: false };
       pending = attempt;
       const claimed = { ...recovery, claim: deliveryUuid! };

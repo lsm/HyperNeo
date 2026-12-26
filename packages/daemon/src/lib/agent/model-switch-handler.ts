@@ -542,31 +542,34 @@ export class ModelSwitchHandler {
         if (!durableCommit)
           return { success: false, model: session.config.model, error: 'session_settings_changed' };
       }
-      if (!this.isQueryActiveOrStarting()) {
-        this.ctx.stopLoginHolds?.();
-        session.config.model = resolvedModel;
-        session.config.provider = nextProvider;
-        Object.assign(session.config, thinkingPatch);
-        if (!commit) {
-          await db.updateSession(session.id, {
-            config: {
-              model: resolvedModel,
-              provider: nextProvider,
-              ...thinkingPatch,
-            } as SessionConfig,
-          });
-        }
+      const idle = !this.isQueryActiveOrStarting();
+      this.ctx.stopLoginHolds?.();
+      session.config.model = resolvedModel;
+      session.config.provider = nextProvider;
+      Object.assign(session.config, thinkingPatch);
+      if (!idle || !commit) {
+        await db.updateSession(session.id, {
+          config: {
+            model: resolvedModel,
+            provider: nextProvider,
+            ...thinkingPatch,
+          } as SessionConfig,
+        });
+      }
 
-        contextTracker.setModel(resolvedModel);
-
-        if (nonInterrupting)
-          await this.rewriteHistoryForProviderSwitch(previousProvider, newProviderInstance.id);
-        const reevaluation = this.ctx.reevaluateContextBudgetAfterModelSwitch?.();
-        await internalEventBus.publish('session.updated', {
+      contextTracker.setModel(resolvedModel);
+      const publishSwitch = () =>
+        internalEventBus.publish('session.updated', {
           sessionId: session.id,
           source: 'model-switch',
           session: { config: session.config },
         });
+
+      if (idle) {
+        if (nonInterrupting)
+          await this.rewriteHistoryForProviderSwitch(previousProvider, newProviderInstance.id);
+        const reevaluation = this.ctx.reevaluateContextBudgetAfterModelSwitch?.();
+        await publishSwitch();
 
         if (!nonInterrupting)
           await this.rewriteHistoryForProviderSwitch(previousProvider, newProviderInstance.id);
@@ -579,25 +582,7 @@ export class ModelSwitchHandler {
           }
         }
       } else {
-        this.ctx.stopLoginHolds?.();
-        session.config.model = resolvedModel;
-        session.config.provider = nextProvider;
-        Object.assign(session.config, thinkingPatch);
-        await db.updateSession(session.id, {
-          config: {
-            model: resolvedModel,
-            provider: nextProvider,
-            ...thinkingPatch,
-          } as SessionConfig,
-        });
-
-        contextTracker.setModel(resolvedModel);
-
-        await internalEventBus.publish('session.updated', {
-          sessionId: session.id,
-          source: 'model-switch',
-          session: { config: session.config },
-        });
+        await publishSwitch();
 
         if (live && this.ctx.queryObject?.setModel) {
           await this.ctx.queryObject.setModel(this.liveWireModel(resolvedModel, nextProvider));

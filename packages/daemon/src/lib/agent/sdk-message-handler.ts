@@ -1229,7 +1229,7 @@ export class SDKMessageHandler {
   }
 
   private async handleSystemMessage(message: SDKMessage): Promise<void> {
-    const { session, db, internalEventBus } = this.ctx;
+    const { session } = this.ctx;
 
     if (!isSDKSystemMessage(message)) return;
 
@@ -1246,12 +1246,7 @@ export class SDKMessageHandler {
       const sdkCapabilities = [...(message.capabilities ?? [])];
       this.sdkCapabilities = new Set(sdkCapabilities);
       session.metadata = { ...session.metadata, sdkCapabilities };
-      await db.updateSession(session.id, { metadata: session.metadata });
-      await internalEventBus.publish('session.updated', {
-        sessionId: session.id,
-        source: 'metadata',
-        session: { metadata: session.metadata },
-      });
+      await this.saveAndPublish('metadata', { metadata: session.metadata });
       this.logger.debugWithMetadata({ sdkMessagePayload: message }, 'SDK system/init capabilities');
     }
 
@@ -1265,15 +1260,9 @@ export class SDKMessageHandler {
       const sdkOriginPath = sessionSdkPath(session) ?? undefined;
       session.sdkOriginPath = sdkOriginPath;
 
-      await db.updateSession(session.id, {
+      await this.saveAndPublish('sdk-session', {
         sdkSessionId: message.session_id,
         sdkOriginPath,
-      });
-
-      await internalEventBus.publish('session.updated', {
-        sessionId: session.id,
-        source: 'sdk-session',
-        session: { sdkSessionId: message.session_id, sdkOriginPath },
       });
     }
 
@@ -1292,7 +1281,7 @@ export class SDKMessageHandler {
   }
 
   private async recordResultUsageMetadata(message: SDKResultMessage): Promise<void> {
-    const { session, db, internalEventBus } = this.ctx;
+    const { session } = this.ctx;
 
     const usage = recordResultUsage(
       {
@@ -1314,18 +1303,19 @@ export class SDKMessageHandler {
       ...usage,
     };
 
-    await db.updateSession(session.id, {
+    await this.saveAndPublish('metadata', {
       lastActiveAt: session.lastActiveAt,
       metadata: session.metadata,
     });
+  }
 
+  private async saveAndPublish(source: string, patch: Partial<Session>): Promise<void> {
+    const { session, db, internalEventBus } = this.ctx;
+    await db.updateSession(session.id, patch);
     await internalEventBus.publish('session.updated', {
       sessionId: session.id,
-      source: 'metadata',
-      session: {
-        lastActiveAt: session.lastActiveAt,
-        metadata: session.metadata,
-      },
+      source,
+      session: patch,
     });
   }
 
@@ -1649,23 +1639,21 @@ export class SDKMessageHandler {
     if (message.scope === 'local') return;
     const providerId = session.config.provider ?? 'anthropic';
     const builtIdentity = getBuiltFallbackIdentity(session);
-    if (
-      !builtIdentity ||
-      builtIdentity.providerId !== providerId ||
-      builtIdentity.primaryModel !== session.config.model ||
-      builtIdentity.fallbackModel !== session.config.fallbackModel ||
-      builtIdentity.scopedApiKey !== session.config.providerConfig?.apiKey ||
-      builtIdentity.scopedBaseUrl !== session.config.providerConfig?.baseUrl ||
-      builtIdentity.scopedRegion !==
-        (typeof session.config.providerConfig?.region === 'string'
-          ? session.config.providerConfig.region
-          : undefined) ||
-      (builtIdentity.providerEpoch !== undefined &&
-        builtIdentity.providerEpoch !== getProviderCatalogEpoch(providerId))
-    ) {
-      return;
-    }
-    const fallbackModelBeforeResolve = this.ctx.session.config.fallbackModel;
+    if (!builtIdentity) return;
+    const configMatchesBuild = () => {
+      const liveConfig = this.ctx.session.config;
+      return (
+        (liveConfig.provider ?? 'anthropic') === builtIdentity.providerId &&
+        liveConfig.model === builtIdentity.primaryModel &&
+        liveConfig.fallbackModel === builtIdentity.fallbackModel &&
+        liveConfig.providerConfig?.apiKey === builtIdentity.scopedApiKey &&
+        liveConfig.providerConfig?.baseUrl === builtIdentity.scopedBaseUrl &&
+        liveConfig.providerConfig?.region === builtIdentity.scopedRegion &&
+        (builtIdentity.providerEpoch === undefined ||
+          builtIdentity.providerEpoch === getProviderCatalogEpoch(providerId))
+      );
+    };
+    if (!configMatchesBuild()) return;
     let fallbackModel: string | undefined;
     try {
       fallbackModel = await this.resolveConfiguredFallbackModel(message.fallback_model);
@@ -1677,28 +1665,11 @@ export class SDKMessageHandler {
     }
     if (!fallbackModel || session.config.model === fallbackModel) return;
     if (
-      fallbackModelBeforeResolve !== fallbackModel ||
-      fallbackModelBeforeResolve !== builtIdentity.fallbackModel ||
+      builtIdentity.fallbackModel !== fallbackModel ||
       this.ctx.session.config.fallbackModel !== fallbackModel
     ) {
       return;
     }
-    const guardsIntact = () => {
-      const liveConfig = this.ctx.session.config;
-      return (
-        (liveConfig.provider ?? 'anthropic') === providerId &&
-        liveConfig.fallbackModel === fallbackModel &&
-        liveConfig.model === builtIdentity.primaryModel &&
-        liveConfig.providerConfig?.apiKey === builtIdentity.scopedApiKey &&
-        liveConfig.providerConfig?.baseUrl === builtIdentity.scopedBaseUrl &&
-        liveConfig.providerConfig?.region ===
-          (typeof builtIdentity.scopedRegion === 'string'
-            ? builtIdentity.scopedRegion
-            : undefined) &&
-        (builtIdentity.providerEpoch === undefined ||
-          builtIdentity.providerEpoch === getProviderCatalogEpoch(providerId))
-      );
-    };
     const outcome = await decideFallbackModelCuration({
       providerId,
       fallbackModel,
@@ -1708,7 +1679,7 @@ export class SDKMessageHandler {
         builtIdentity.scopedApiKey || builtIdentity.scopedBaseUrl || builtIdentity.scopedRegion
       ),
       signalAborted: false,
-      guardsIntact,
+      guardsIntact: configMatchesBuild,
     });
     if (outcome !== 'allowed') {
       if (outcome === 'cancelled') {
@@ -1801,7 +1772,7 @@ export class SDKMessageHandler {
   }
 
   private async handleAssistantMessage(message: SDKMessage): Promise<void> {
-    const { session, db, internalEventBus } = this.ctx;
+    const { session, internalEventBus } = this.ctx;
 
     if (!isSDKAssistantMessage(message)) return;
 
@@ -1822,15 +1793,7 @@ export class SDKMessageHandler {
         toolCallCount: (session.metadata?.toolCallCount || 0) + toolCalls.length,
         ...(progress ? { progress } : {}),
       };
-      await db.updateSession(session.id, {
-        metadata: session.metadata,
-      });
-
-      await internalEventBus.publish('session.updated', {
-        sessionId: session.id,
-        source: 'metadata',
-        session: { metadata: session.metadata },
-      });
+      await this.saveAndPublish('metadata', { metadata: session.metadata });
     }
   }
 

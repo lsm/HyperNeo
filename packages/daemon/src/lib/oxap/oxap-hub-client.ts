@@ -1,5 +1,4 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import superpipe, { type PipelineAPI } from 'superpipe';
 import { Logger } from '../logger.ts';
 import { decodeOxapHubLine, encodeOxapHubRequest, type OxapHubFrame } from './oxap-hub-codec.ts';
 
@@ -70,21 +69,11 @@ function decideFrame(frame: OxapHubFrame, waiting: boolean, retried: boolean): D
     : { kind: 'reject', code: frame.code, message: frame.message, feature: frame.feature };
 }
 
-const planFrame = (superpipe({})('oap.hub.dispatch') as PipelineAPI)
-  .input(['frame', 'waiting', 'retried'])
-  .pipe(decideFrame, ['frame', 'waiting', 'retried'], 'dispatch')
-  .end('dispatch') as typeof decideFrame;
-
 function decideCleanupFailure(error: Error): { kind: 'fail' } | { kind: 'warn'; code: string } {
   return error instanceof OxapHubRequestError && error.code !== 'timeout'
     ? { kind: 'warn', code: error.code }
     : { kind: 'fail' };
 }
-
-const planCleanupFailure = (superpipe({})('oap.hub.cleanupFailure') as PipelineAPI)
-  .input('error')
-  .pipe(decideCleanupFailure, 'error', 'decision')
-  .end('decision') as typeof decideCleanupFailure;
 
 function appendStderr(tail: Buffer, chunk: Buffer): Buffer {
   return Buffer.from(Buffer.concat([tail, chunk]).subarray(-16_384));
@@ -98,11 +87,6 @@ function failureDiagnostic(message: string, stderr: Buffer) {
   };
 }
 
-const planFailure = (superpipe({})('oap.hub.failure') as PipelineAPI)
-  .input(['message', 'stderr'])
-  .pipe(failureDiagnostic, ['message', 'stderr'], 'diagnostic')
-  .end('diagnostic') as typeof failureDiagnostic;
-
 function readLine(
   buffer: string
 ): { kind: 'partial' } | { kind: 'overflow' } | { kind: 'line'; line: string; remaining: string } {
@@ -113,11 +97,6 @@ function readLine(
     ? { kind: 'partial' }
     : { kind: 'line', line, remaining: buffer.slice(newline + 1) };
 }
-
-const planLine = (superpipe({})('oap.hub.stdoutLine') as PipelineAPI)
-  .input('buffer')
-  .pipe(readLine, 'buffer', 'line')
-  .end('line') as typeof readLine;
 
 const log = new Logger('OapHubClient');
 
@@ -243,7 +222,7 @@ export class OxapHubClient {
         reject(new OxapHubRequestError('timeout', `OAP hub ${op} timed out`));
         if (listener && !this.failure)
           void this.request('unsubscribe', { subscription: id }).catch((error: Error) => {
-            const decision = planCleanupFailure(error);
+            const decision = decideCleanupFailure(error);
             if (decision.kind === 'fail') this.fail(error);
             else
               log.warn('Hub subscription cleanup refused', {
@@ -273,7 +252,7 @@ export class OxapHubClient {
     if (this.failure) return;
     this.buffer += chunk;
     while (!this.failure) {
-      const decision = planLine(this.buffer);
+      const decision = readLine(this.buffer);
       if (decision.kind === 'partial') return;
       if (decision.kind === 'overflow') {
         this.fail(new Error('OAP hub stdout line exceeds 1048576 bytes'));
@@ -290,7 +269,7 @@ export class OxapHubClient {
 
   private dispatch(frame: OxapHubFrame): void {
     const waiting = this.pending.get(frame.id);
-    const decision = planFrame(frame, !!waiting, waiting?.retried ?? false);
+    const decision = decideFrame(frame, !!waiting, waiting?.retried ?? false);
     if (decision.kind === 'event') {
       notify(this.listeners.get(frame.id), decision.frame);
       return;
@@ -347,7 +326,7 @@ export class OxapHubClient {
 
   private settle(error: Error, diagnostic: boolean): void {
     if (diagnostic) {
-      const detail = planFailure(error.message, this.stderrTail);
+      const detail = failureDiagnostic(error.message, this.stderrTail);
       Object.assign(error, detail);
       log.error('OAP hub failed', detail.stderrTail.slice(-768), error);
     }
