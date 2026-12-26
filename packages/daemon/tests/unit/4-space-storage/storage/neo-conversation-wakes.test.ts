@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
 import { NeoConversationReader } from '../../../../src/storage/repositories/neo-conversation-reader';
 import {
   NEO_WAKE_ADDITIONS,
@@ -209,5 +209,46 @@ test('wake additions skip publications made before the wake fired', () => {
     expect(result.vmSteps).toBeLessThan(1000);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('listing wakes and paging the timeline read later publications once', async () => {
+  const raw = db.getDatabase();
+  const publish = raw.prepare(
+    'INSERT INTO neo_publications(conversation_id, publication_id, payload_json, created_at) VALUES (?, ?, ?, ?)'
+  );
+  const origin = (messageId: string, sessionId = `neo:${conversationId}`) => ({
+    sessionId,
+    messageId,
+  });
+  const later = (id: string, offset: number, payload: object) =>
+    publish.run(
+      conversationId,
+      id,
+      JSON.stringify({ shortText: `Text ${id}`, ...payload }),
+      new Date(at + offset).toISOString()
+    );
+  for (let i = 0; i < 5; i++) put(`wake-${i}`, i * 10);
+  later('early', 5, { producerInput: origin('wake-2') });
+  later('second', 60, { askOrigin: origin('wake-0') });
+  later('both', 50, { producerInput: origin('wake-1'), askOrigin: origin('wake-0') });
+  later('elsewhere', 70, { producerInput: origin('wake-3', `neo:${foreignId}`) });
+  later('unrelated', 80, {});
+  const prepared = spyOn(raw, 'prepare');
+  const reads = () =>
+    prepared.mock.calls.filter(([sql]) => sql.includes('$.producerInput.messageId')).length;
+  try {
+    const expected = [['both', 'second'], ['both'], [], [], []];
+    const added = (wake: { additions: { id: string }[] }) => wake.additions.map(({ id }) => id);
+    expect(wakes.latest(conversationId, 10).map(added)).toEqual(expected);
+    expect(reads()).toBe(1);
+    prepared.mockClear();
+    const page = await new NeoConversationReader(raw).read({ conversationId, limit: 20 });
+    expect(page.items.flatMap((item) => (item.role === 'wake' ? [added(item.wake)] : []))).toEqual(
+      expected
+    );
+    expect(reads()).toBe(1);
+  } finally {
+    prepared.mockRestore();
   }
 });
