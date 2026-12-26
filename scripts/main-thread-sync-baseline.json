@@ -326,7 +326,7 @@
     "io": 1
   },
   "packages/daemon/src/lib/work-cleanup/runtime.ts": {
-    "io": 4
+    "io": 2
   },
   "packages/daemon/src/lib/worktree-manager.ts": {
     "io": 10
