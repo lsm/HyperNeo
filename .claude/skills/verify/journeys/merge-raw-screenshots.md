@@ -5,9 +5,12 @@ Build web and launch an isolated daemon as in the verify skill. Run
 with Playwright on NODE_PATH. Use only the synthetic GitHub stub.
 
 Swift views, Android UI source and Android layouts must leave zero cards with no image, one image or an
-unavailable second blob. Restore the second blob at the separate asset commit.
+unavailable second blob. The last case must report a capture failure, distinct
+from missing links. Repeat the seed with a final `enterprise` argument to check
+the configured host and its API response URLs. Restore the second blob at the separate asset commit.
 With both blobs readable, check that two After labels, two Before labels and
 unrelated headings each leave zero cards. Restore the Before and After headings.
+Review.swift and Overview.kt alone must allow a text card.
 Leave an unrelated logo unreadable. Put six Before links ahead of the first
 After link. Expect one card with five Before previews and one After preview.
 Simulate an older card with only Before. Replace the embedded images with plain

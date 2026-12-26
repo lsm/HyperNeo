@@ -40,7 +40,7 @@ export async function askMergeSignoff(
   const current = async () =>
     (await gateway.call(codingTodoPrReads, 'mergePreviewOwner', url, facts.head)) === askId;
   const files = await captureImages(db, askId, url, images, current);
-  if (files.length !== images.length) return 'screenshots';
+  if (files.length !== images.length) return 'capture_failed';
   return (
     (await gateway.call(codingMergeSignoffWrites, 'ask', url, facts, policy, { askId, files })) ===
     true

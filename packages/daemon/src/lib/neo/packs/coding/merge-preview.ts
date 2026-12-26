@@ -39,7 +39,7 @@ export function signoffImages(url: string, body: string, selection: 'all' | 'com
       /<img\b[^>]*?\ssrc\s*=\s*["']([^"']+)["'][^>]*>|!?\[([^\]]*)\]\(\s*<?([^\s)>]+)>?[^)]*\)/gi
     )) {
       const blob =
-        /^(https:\/\/github\.com\/[\w.-]+\/[\w.-]+)\/(?:blob|raw)\/([a-f0-9]{40})\/([^?#]+)/i.exec(
+        /^(https:\/\/[\w.-]+(?::\d+)?\/[\w.-]+\/[\w.-]+)\/(?:blob|raw)\/([a-f0-9]{40})\/([^?#]+)/i.exec(
           match[1] ?? match[3]
         );
       if (!blob || blob[1].toLowerCase() !== repo) continue;

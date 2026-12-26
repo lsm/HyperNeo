@@ -86,9 +86,15 @@ try {
     assert.equal(await request(body.replace('Before | After', headers)), 'screenshots');
     assert.equal(store.listQuestions(ask.id).length, 0);
   }
+  for (const model of ['Models/Review.swift', 'Models/Overview.kt']) {
+    assert.equal(await request('', model), true);
+  }
+  const [textCard] = store.listQuestions(ask.id);
+  assert.equal(textCard.state, 'open');
+  console.log('Model-only changes: sign-off allowed without screenshots.');
   const grouped = extra.map(path => `[Before](${root}/${path})`).concat(body).join('\n');
   assert.equal(await request(grouped), true);
-  const [legacy] = store.listQuestions(ask.id);
+  const [legacy] = store.listQuestions(ask.id).filter(q => q.state === 'open');
   assert.equal(legacy.artifacts?.length, 6);
   assert.equal(legacy.artifacts?.at(-1)?.title, 'After — new.png');
   console.log('Six Before links followed by After: 6 previews including After.');

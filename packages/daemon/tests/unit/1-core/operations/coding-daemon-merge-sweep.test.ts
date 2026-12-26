@@ -35,6 +35,7 @@ let db: Database,
   calls: string[][],
   notices: string[],
   fail: string;
+let body: string;
 let mergeStateStatus: string;
 let mergeable: string;
 let state: string,
@@ -108,7 +109,7 @@ const spawn: SpawnFn = (args) => {
   else
     data = {
       url,
-      body: '',
+      body,
       state,
       headRefOid: actualHead,
       baseRefOid: 'd'.repeat(40),
@@ -147,7 +148,9 @@ const spawn: SpawnFn = (args) => {
 type Attend = (event: NeoAttentionEvent) => Promise<boolean>;
 const sweep = (
   customSpawn: SpawnFn = spawn,
-  overrides: Partial<CodingSweepDeps & { attend: Attend }> = {}
+  overrides: Partial<
+    CodingSweepDeps & { attend: Attend; signoff: () => Promise<'capture_failed'> }
+  > = {}
 ) => {
   const wake: CodingSweepDeps['wake'] =
     overrides.wake ??
@@ -206,6 +209,7 @@ beforeEach(async () => {
   mergeStateStatus = 'CLEAN';
   mergeable = 'MERGEABLE';
   actualHead = head;
+  body = '';
   labels = [];
   files = ['src/app.ts'];
   ci = 'pass';
@@ -1544,6 +1548,17 @@ test('an external merge after a failed attempt still notifies its owner through 
 });
 
 const FOUR_HOURS = 4 * 3_600_000;
+
+test('an unreadable comparison reports capture failure to Neo', async () => {
+  labels = ['human-merge', 'ui'];
+  const root = 'https://github.com/synthetic/merge/blob/' + head;
+  body = `[Before](${root}/old.png) [After](${root}/new.png)`;
+  await sweep(spawn, { signoff: async () => 'capture_failed' as const })(10);
+  expect(notices).toEqual([
+    expect.stringContaining('Could not load linked comparison screenshots'),
+  ]);
+  expect(merges()).toHaveLength(0);
+});
 
 test('a missing screenshot request reaches Neo when the worker is gone', async () => {
   labels = ['human-merge'];

@@ -121,7 +121,7 @@ export const ArtifactFileMetadataSchema: z.ZodType<ArtifactFileMetadata> = z.str
       }),
       z.strictObject({
         kind: z.literal('commit'),
-        repository: z.string().regex(/^github\.com\/[a-z0-9_.-]+\/[a-z0-9_.-]+$/),
+        repository: z.string().regex(/^[a-z0-9.-]+(?::\d+)?\/[a-z0-9_.-]+\/[a-z0-9_.-]+$/),
         commitSha: z.string().regex(/^[a-f0-9]{40}$/),
         blobSha: z.string().regex(/^[a-f0-9]{40}$/),
       }),

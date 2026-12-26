@@ -25,9 +25,8 @@ function androidUi(path: string) {
     /(?:^|\/)res\/(?:layout|drawable|mipmap|menu|values|color|font|anim|animator|navigation|transition)(?:-[^/]+)?\//i.test(
       path
     ) ||
-    /(?:(?:^|\/)(?:ui|views?|screens?|compose|components?|widgets?)\/.*|(?:Activity|Fragment|View|Screen|Dialog|Composable|BottomSheet))\.(?:kt|java)$/i.test(
-      path
-    )
+    /(?:^|\/)(?:ui|views?|screens?|compose|components?|widgets?)\/.*\.(?:kt|java)$/i.test(path) ||
+    /(?:Activity|Fragment|View|Screen|Dialog|Composable|BottomSheet)\.(?:kt|java)$/.test(path)
   );
 }
 
@@ -53,7 +52,8 @@ export function missingScreenshots({
         (androidUi(path) ||
           /\.(tsx|jsx|vue|svelte|css|scss|storyboard)$/i.test(path) ||
           (!/(?:^|\/)[^/]*Tests\//i.test(path) &&
-            /(?:(?:^|\/)Views?\/.*|(?:View|Screen|ViewController))\.swift$/i.test(path)))
+            (/(?:^|\/)Views?\/.*\.swift$/i.test(path) ||
+              /(?:View|Screen|ViewController)\.swift$/.test(path))))
     ) ||
     /\b(?:screenshots?|phone[ -](?:test(?:ing)?|qa)|test on (?:your |the )?(?:phone|iphone))\b|截图|截圖|手机测试|手機測試/iu.test(
       wording

@@ -91,7 +91,7 @@ export function createCodingDaemonMergeSweep(
       url: string,
       facts: Extract<Observed['facts'], { ok: true }>,
       policy: CodingMergePolicy
-    ) => Promise<boolean | 'screenshots'>;
+    ) => Promise<boolean | 'screenshots' | 'capture_failed'>;
   },
   spawn: SpawnFn = spawnInWorker,
   planConsent?: (
@@ -498,11 +498,18 @@ export function createCodingDaemonMergeSweep(
           (await delivery.signoff?.(candidate.url, consented, candidate.policy));
         if (signoff === true) continue;
         const screenshots =
+          signoff === 'capture_failed' ||
           signoff === 'screenshots' ||
           (consented.ok && missingMergeScreenshots(candidate.url, consented));
         const instructions =
           'Link or embed images from this repository using /raw/ or /blob/ with a full commit SHA. Label the columns, links or images Before and After.';
-        const request = `${candidate.url} Add comparison screenshots to the PR body. ${instructions}`;
+        const failure =
+          signoff === 'capture_failed'
+            ? candidate.url +
+              ' Could not load linked comparison screenshots. Check the paths at the pinned commits, image format, file size and GitHub API access.'
+            : null;
+        const request =
+          failure ?? `${candidate.url} Add comparison screenshots to the PR body. ${instructions}`;
         if (screenshots) {
           const { owner: org, repo, number } = parsePrUrl(candidate.url)!;
           const { owner } = await events.routeLater({ repo: `${org}/${repo}`, number: +number });
@@ -511,7 +518,7 @@ export function createCodingDaemonMergeSweep(
             (await delivery
               .tell(
                 owner,
-                `coding-screenshots:${candidate.url}:${candidate.head}`,
+                `coding-${failure ? 'capture' : 'screenshots'}:${candidate.url}:${candidate.head}`,
                 request,
                 candidate.url
               )
@@ -523,9 +530,10 @@ export function createCodingDaemonMergeSweep(
           'coding.merge_held',
           candidate,
           0,
-          screenshots
-            ? `${candidate.url} ${signoffScreenshotReason} ${instructions}`
-            : `${candidate.url} requires human sign-off or a resolved merge policy; daemon merge is held.`
+          failure ??
+            (screenshots
+              ? `${candidate.url} ${signoffScreenshotReason} ${instructions}`
+              : `${candidate.url} requires human sign-off or a resolved merge policy; daemon merge is held.`)
         );
         if (!notified) signoffHolds.delete(candidate.url);
       }

@@ -165,7 +165,7 @@ export function createCodingPack(deps: {
       signoff: async (url, facts, policy) => {
         const db = deps.database();
         const waiting = await askMergeSignoff(db, url, facts, policy);
-        if (waiting === 'screenshots') return waiting;
+        if (typeof waiting === 'string') return waiting;
         const key = url + ':' + facts.head;
         if (waiting && facts.body && !previews.has(key)) {
           previews.add(key);
