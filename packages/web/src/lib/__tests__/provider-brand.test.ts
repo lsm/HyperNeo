@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import {
   PROVIDER_BRAND_COLORS,
   getProviderBrandColor,
+  providerMonogramColor,
   providerPillStyle,
   providerLogoColor,
   shortenModelName,
@@ -17,6 +18,7 @@ describe('provider-brand', () => {
     palette.value = 'mono';
     expect(providerLogoColor('anthropic')).toBe('var(--fg-muted)');
     expect(providerPillStyle('kimi').borderColor).toContain('var(--fg-muted)');
+    expect(providerMonogramColor('kimi')).toBe('#b3b3b3');
   });
 
   describe('getProviderBrandColor', () => {

@@ -1,5 +1,5 @@
 import { getProviderLabel } from '../hooks';
-import { getProviderBrandColor } from '../lib/provider-brand';
+import { providerMonogramColor } from '../lib/provider-brand';
 
 interface ProviderLogoProps {
   provider: string;
@@ -81,7 +81,7 @@ function ProviderMonogram({ provider, class: className }: ProviderLogoProps) {
   const initials = monogramFor(label);
   return (
     <svg class={className} viewBox="0 0 24 24" aria-hidden="true">
-      <rect width="24" height="24" rx="6" fill={getProviderBrandColor(provider)} />
+      <rect width="24" height="24" rx="6" fill={providerMonogramColor(provider)} />
       <text
         x="12"
         y="16"

@@ -36,6 +36,10 @@ export function getProviderBrandColor(provider: string | undefined | null): stri
   return PROVIDER_BRAND_COLORS[provider] ?? DEFAULT_BRAND_COLOR;
 }
 
+export function providerMonogramColor(provider: string | undefined | null): string {
+  return palette.value === 'mono' ? '#b3b3b3' : getProviderBrandColor(provider);
+}
+
 export function providerPillStyle(provider: string | undefined | null): {
   backgroundColor: string;
   borderColor: string;

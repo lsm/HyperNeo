@@ -7,6 +7,7 @@ html[data-palette="mono"] {
   --mono-mid: light-dark(#595959, #b3b3b3);
   --mono-soft: light-dark(#666666, #989898);
   --mono-rule: light-dark(#bdbdbd, #545454);
+  --compact-line: var(--mono-rule);
 }
 
 html[data-palette="mono"],
@@ -191,4 +192,74 @@ html[data-palette="mono"]
 /* The thinking bulb draws its own yellows. */
 html[data-palette="mono"] [data-thinking-level] {
   filter: grayscale(1);
+}
+
+/* Raw palette classes that no token covers: same lightness, no hue. */
+html[data-palette="mono"] {
+  --color-amber-300: oklch(87.9% 0 0);
+  --color-amber-400: oklch(82.8% 0 0);
+  --color-amber-800: oklch(47.3% 0 0);
+  --color-amber-900: oklch(41.4% 0 0);
+  --color-blue-300: oklch(80.9% 0 0);
+  --color-blue-400: oklch(70.7% 0 0);
+  --color-blue-500: oklch(62.3% 0 0);
+  --color-cyan-100: oklch(95.6% 0 0);
+  --color-cyan-300: oklch(86.5% 0 0);
+  --color-cyan-800: oklch(45% 0 0);
+  --color-emerald-50: oklch(97.9% 0 0);
+  --color-emerald-100: oklch(95% 0 0);
+  --color-emerald-200: oklch(90.5% 0 0);
+  --color-emerald-400: oklch(76.5% 0 0);
+  --color-emerald-600: oklch(59.6% 0 0);
+  --color-emerald-700: oklch(50.8% 0 0);
+  --color-emerald-800: oklch(43.2% 0 0);
+  --color-emerald-900: oklch(37.8% 0 0);
+  --color-gray-200: oklch(92.8% 0 0);
+  --color-gray-300: oklch(87.2% 0 0);
+  --color-gray-600: oklch(44.6% 0 0);
+  --color-gray-700: oklch(37.3% 0 0);
+  --color-green-100: oklch(96.2% 0 0);
+  --color-green-200: oklch(92.5% 0 0);
+  --color-green-300: oklch(87.1% 0 0);
+  --color-green-400: oklch(79.2% 0 0);
+  --color-green-800: oklch(44.8% 0 0);
+  --color-green-900: oklch(39.3% 0 0);
+  --color-green-950: oklch(26.6% 0 0);
+  --color-indigo-100: oklch(93% 0 0);
+  --color-indigo-800: oklch(39.8% 0 0);
+  --color-orange-500: oklch(70.5% 0 0);
+  --color-pink-100: oklch(94.8% 0 0);
+  --color-pink-500: oklch(65.6% 0 0);
+  --color-pink-900: oklch(40.8% 0 0);
+  --color-purple-200: oklch(90.2% 0 0);
+  --color-purple-500: oklch(62.7% 0 0);
+  --color-purple-600: oklch(55.8% 0 0);
+  --color-purple-800: oklch(43.8% 0 0);
+  --color-purple-900: oklch(38.1% 0 0);
+  --color-red-100: oklch(93.6% 0 0);
+  --color-red-300: oklch(80.8% 0 0);
+  --color-red-400: oklch(70.4% 0 0);
+  --color-red-700: oklch(50.5% 0 0);
+  --color-red-900: oklch(39.6% 0 0);
+  --color-rose-50: oklch(96.9% 0 0);
+  --color-rose-500: oklch(64.5% 0 0);
+  --color-rose-600: oklch(58.6% 0 0);
+  --color-rose-700: oklch(51.4% 0 0);
+  --color-rose-950: oklch(27.1% 0 0);
+  --color-sky-50: oklch(97.7% 0 0);
+  --color-sky-500: oklch(68.5% 0 0);
+  --color-sky-900: oklch(39.1% 0 0);
+  --color-slate-100: oklch(96.8% 0 0);
+  --color-slate-800: oklch(27.9% 0 0);
+  --color-teal-600: oklch(60% 0 0);
+  --color-violet-100: oklch(94.3% 0 0);
+  --color-violet-800: oklch(43.2% 0 0);
+  --color-yellow-100: oklch(97.3% 0 0);
+  --color-yellow-300: oklch(90.5% 0 0);
+  --color-yellow-400: oklch(85.2% 0 0);
+  --color-yellow-600: oklch(68.1% 0 0);
+  --color-yellow-700: oklch(55.4% 0 0);
+  --color-yellow-800: oklch(47.6% 0 0);
+  --color-yellow-900: oklch(42.1% 0 0);
+  --color-yellow-950: oklch(28.6% 0 0);
 }

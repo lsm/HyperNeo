@@ -699,7 +699,7 @@ function CompactBoundaryMessage({
   const colors = {
     bg: 'bg-warning/10',
     text: 'text-warning-soft',
-    borderColor: '#FFEF00',
+    borderColor: 'var(--compact-line, #FFEF00)',
     iconColor: 'text-warning',
     lightText: 'text-warning',
   };
