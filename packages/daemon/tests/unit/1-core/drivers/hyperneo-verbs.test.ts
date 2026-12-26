@@ -1216,15 +1216,18 @@ describe('hyperneo adapter start and stop', () => {
     expect(events).toEqual(['drop resume idle', 'archive idle']);
   });
 
-  test('stop reports nothing stopped while a claimed restart resume is on its way', async () => {
+  test('stop settles a cut-off turn with no scheduled retry', async () => {
     db.exec(
       `UPDATE sessions SET processing_state = '{"status":"interrupted","reason":"restart","messageId":"m1"}' WHERE id = 'idle'`
     );
     expect(await adapter().stop?.({ adapter: 'hyperneo', id: 'idle' }, from)).toEqual({
       ok: true,
-      value: { stopped: false },
+      value: { stopped: true },
     });
     expect(events).toEqual(['drop resume idle']);
+    expect(db.prepare("SELECT processing_state FROM sessions WHERE id = 'idle'").get()).toEqual({
+      processing_state: '{"status":"interrupted"}',
+    });
   });
 
   test('stop fails when the cleared resume cannot be written', async () => {

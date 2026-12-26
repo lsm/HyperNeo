@@ -405,14 +405,13 @@ describe('restart recovery reads', () => {
     });
   });
 
-  test('a resume the timer already claimed cannot be cleared by stop', () => {
+  test('stop retires a restart marker left after a timer claim', () => {
     expect(sessions.markRestartInterruptedTurns()).toBe(4);
     expect(sessions.takeRestartCooldownResume('cooling')).toBe(true);
-    expect(sessions.clearRestartResume('cooling')).toBe(false);
+    expect(sessions.clearRestartResume('cooling')).toBe(true);
+    expect(sessions.takeRestartCooldownResume('cooling')).toBe(false);
     expect(JSON.parse(sessions.getSession('cooling')?.processingState ?? '{}')).toEqual({
       status: 'interrupted',
-      reason: 'restart',
-      messageId: 'x',
     });
   });
 

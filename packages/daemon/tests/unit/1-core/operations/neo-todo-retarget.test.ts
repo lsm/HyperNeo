@@ -169,6 +169,35 @@ function setup(handoff = false) {
 }
 
 describe('neo.todo.retarget', () => {
+  const target = {
+    adapter: 'codex-desktop',
+    provider: 'openai',
+    model: 'replacement',
+    effort: 'medium',
+  };
+
+  test.each([false, true])('starts at the requested target after recovery=%s', async (recover) => {
+    const h = setup();
+    if (recover) {
+      await gatewayFor(h.db).call(neoTodoMoveWrites, 'claim', 'todo', old, 1, target);
+      expect(h.sessions.get('todo')).toEqual(h.target);
+      await h.boot().recoverMoves();
+    } else {
+      expect((await h.boot().retarget('todo', old, target)).ok).toBe(true);
+    }
+    expect(h.sessions.get('todo')).toEqual({ ...h.target, ...target });
+    expect(
+      h.calls.filter((call) => call.name === 'work.start').map((call) => call.input)
+    ).toMatchObject([{ ...target, place: h.target.place }]);
+  });
+
+  test('a refused move leaves the original target intact', async () => {
+    const h = setup();
+    h.keepLive();
+    expect((await h.boot().retarget('todo', old, target)).ok).toBe(false);
+    expect(h.sessions.get('todo')).toEqual(h.target);
+  });
+
   test('passes the replaced worker to the new worker brief', async () => {
     const h = setup(true);
     await h.boot().retarget('todo', old);
