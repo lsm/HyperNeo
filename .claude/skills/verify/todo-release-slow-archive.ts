@@ -52,6 +52,11 @@ try {
 
   evidence.first = await within('the refresh that starts the slow archive', service.refreshDriverWork());
   evidence.second = await within('the next refresh during the slow archive', service.refreshDriverWork());
+  const reached = performance.now() + 10_000;
+  while (!archives) {
+    assert(performance.now() < reached, 'timed out: the archive call');
+    await new Promise((done) => setTimeout(done, 50));
+  }
   evidence.during = { archives, status: (await app.db.getSession(worker))?.status, released: !!released() };
   assert.deepEqual(evidence.during, { archives: 1, status: 'active', released: false });
   slow.resolve();

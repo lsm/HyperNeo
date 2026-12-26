@@ -225,8 +225,10 @@ function setup() {
       Date.now()
     );
   };
-  const refresh = (warn: (message: string, error: unknown) => void = () => {}) =>
-    runner.refresh(warn);
+  const refresh = async (warn: (message: string, error: unknown) => void = () => {}) => {
+    await runner.refresh(warn);
+    await runner.workerReleases();
+  };
   return {
     db,
     add,

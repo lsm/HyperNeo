@@ -5857,6 +5857,7 @@ describe('worker progress under a card wait', () => {
               : { done: false, evidence: null, failed: 'Check refused the result' }
           );
         await h.runner.refresh(warn);
+        await h.runner.workerReleases();
         expect(h.store.getQuestion(card.id)?.state).toBe('open');
         if (result === 'check pass')
           expect(h.store.getTodo(todo.id)).toMatchObject({
