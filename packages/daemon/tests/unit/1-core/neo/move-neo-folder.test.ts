@@ -51,7 +51,6 @@ describe('moveNeoFolder', () => {
     await moveNeoFolder({
       db: db.calls,
       bindingSessionId: 'neo:root',
-      homeConflictCardOpen: false,
       warn: () => {},
       dataDir,
       workerRootDir,
@@ -68,7 +67,6 @@ describe('moveNeoFolder', () => {
     await moveNeoFolder({
       db: db.calls,
       bindingSessionId: 'neo:root',
-      homeConflictCardOpen: false,
       warn: () => {},
       dataDir,
       workerRootDir,
@@ -86,7 +84,6 @@ describe('moveNeoFolder', () => {
     await moveNeoFolder({
       db: db.calls,
       bindingSessionId: 'neo:root',
-      homeConflictCardOpen: false,
       warn: (message) => warnings.push(message),
       dataDir,
       workerRootDir,
@@ -108,7 +105,6 @@ describe('moveNeoFolder', () => {
     await moveNeoFolder({
       db: db.calls,
       bindingSessionId: 'neo:root',
-      homeConflictCardOpen: false,
       warn: (message) => warnings.push(message),
       dataDir,
       workerRootDir: blocker,
@@ -128,7 +124,6 @@ describe('moveNeoFolder', () => {
     await moveNeoFolder({
       db: db.calls,
       bindingSessionId: 'neo:root',
-      homeConflictCardOpen: false,
       warn: (message) => warnings.push(message),
       dataDir,
       workerRootDir,
@@ -139,22 +134,6 @@ describe('moveNeoFolder', () => {
     expect(warnings[0]).toContain('record could not move');
   });
 
-  test('defers while a Neo home-conflict card is open', async () => {
-    const { dataDir, workerRootDir, oldFolder } = freshRun();
-    mkdirSync(oldFolder);
-    const db = fakeDb(oldFolder);
-    await moveNeoFolder({
-      db: db.calls,
-      bindingSessionId: 'neo:root',
-      homeConflictCardOpen: true,
-      warn: () => {},
-      dataDir,
-      workerRootDir,
-    });
-    expect(existsSync(oldFolder)).toBe(true);
-    expect(db.updated).toEqual([]);
-  });
-
   test('acts only when the record still points at the legacy data-root folder', async () => {
     const { dataDir, workerRootDir, newFolder } = freshRun();
     mkdirSync(newFolder, { recursive: true });
@@ -163,7 +142,6 @@ describe('moveNeoFolder', () => {
     await moveNeoFolder({
       db: db.calls,
       bindingSessionId: 'neo:root',
-      homeConflictCardOpen: false,
       warn: () => {},
       dataDir,
       workerRootDir,
@@ -172,7 +150,6 @@ describe('moveNeoFolder', () => {
     await moveNeoFolder({
       db: fakeDb(newFolder).calls,
       bindingSessionId: 'neo:root',
-      homeConflictCardOpen: false,
       warn: () => {},
       dataDir,
       workerRootDir,
@@ -186,7 +163,6 @@ describe('moveNeoFolder', () => {
     await moveNeoFolder({
       db: db.calls,
       bindingSessionId: undefined,
-      homeConflictCardOpen: false,
       warn: () => {},
       dataDir,
       workerRootDir,

@@ -67,9 +67,8 @@ ROW=$(sqlite3 -readonly "$DB" "SELECT workspace_path || '|' || sdk_origin_path F
 echo "$ROW" > "$RUN/evidence/session-row.txt"
 grep -q "^$NEW|" <<<"$ROW" || { echo 'FAIL: record not moved to worker root'; exit 1; }
 
-HOME_READ=$(rpc neo.home.read '{"path":"verify-marker.md"}')
-echo "$HOME_READ" > "$RUN/evidence/home-read.json"
-grep -q 'neo folder move marker' <<<"$HOME_READ" || { echo 'FAIL: Neo home did not read from the moved folder'; exit 1; }
+git -C "$NEW" log --oneline > "$RUN/evidence/marker-git-log.txt"
+grep -q ' marker$' "$RUN/evidence/marker-git-log.txt" || { echo 'FAIL: existing .git did not survive the move'; exit 1; }
 
 rpc neo.message.send "{\"sessionId\":\"$ROOT\",\"requestId\":\"$(uuidgen | tr A-Z a-z)\",\"content\":\"Reply with the single word again.\"}" > "$RUN/evidence/send2.json"
 for _ in $(seq 1 120); do
@@ -82,4 +81,4 @@ echo "$RESUMED" > "$RUN/evidence/resumed-origin.txt"
 grep -qx "$NEW" <<<"$RESUMED" || { echo 'FAIL: resumed turn did not adopt the new workspace as SDK origin'; exit 1; }
 
 bash "$DIR/stop.sh" "$RUN"
-echo 'PASS: startup moved the legacy Neo folder, Neo home reads the new root, and the next turn resumed its SDK session'
+echo 'PASS: startup moved the legacy Neo folder, its existing .git stayed intact, and the next turn resumed its SDK session'

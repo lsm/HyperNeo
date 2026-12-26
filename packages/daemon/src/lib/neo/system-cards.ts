@@ -6,7 +6,6 @@ import {
   NEO_MESSAGE_TURN_OVERDUE,
   NEO_TURN_OVERDUE,
 } from './daemon-cards.ts';
-import { NEO_HOME_CONFLICT, homeConflictCodes } from './home/conflict-binding.ts';
 import type {
   NeoPack,
   NeoSystemCard,
@@ -29,7 +28,6 @@ const NEO_SYSTEM_CARDS: Readonly<Record<string, CoreCard>> = {
   [NEO_ASK_TURN_OVERDUE]: overdue,
   [NEO_MESSAGE_TURN_OVERDUE]: overdue,
   [NEO_CODEX_SETUP]: { codes: codexSetupCodes },
-  [NEO_HOME_CONFLICT]: { codes: homeConflictCodes },
   [NEO_MATTER_PROPOSAL]: { codes: neoProposalCodes },
   [NEO_PLAN_DESIGN_SCOPE]: { codes: neoDesignScopeCodes },
   [NEO_PLAN_SIGNOFF]: { codes: neoPlanSignoffCodes },
