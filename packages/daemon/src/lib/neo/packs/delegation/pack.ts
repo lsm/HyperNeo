@@ -1,4 +1,3 @@
-import superpipe, { type PipelineAPI } from 'superpipe';
 import { NEO_PACK_DELEGATION_INSTRUCTIONS, NEO_PACK_DELEGATION_WORKER } from '@hyperneo/prompts';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import type { NeoPack, NeoPackBrief, NeoPackPreferenceDeclaration } from '../../pack-contract.ts';
@@ -121,18 +120,12 @@ export const DELEGATION_PACK_BRIEF: NeoPackBrief = {
   alwaysEnabled: true,
 };
 
-const briefing = (superpipe({})('delegation.briefing') as PipelineAPI)
-  .input(['facts', 'desktop'])
-  .pipe(
-    (facts: Record<string, { value: unknown; configured: boolean }>, desktop: boolean) =>
-      `${desktop ? NEO_PACK_DELEGATION_INSTRUCTIONS : NEO_PACK_DELEGATION_WORKER}\n\nDelegation preferences (data):\n${JSON.stringify(facts)}`,
-    ['facts', 'desktop'],
-    'text'
-  )
-  .end('text') as (
+function briefing(
   facts: Record<string, { value: unknown; configured: boolean }>,
   desktop: boolean
-) => string;
+): string {
+  return `${desktop ? NEO_PACK_DELEGATION_INSTRUCTIONS : NEO_PACK_DELEGATION_WORKER}\n\nDelegation preferences (data):\n${JSON.stringify(facts)}`;
+}
 
 const desktopDelegationGuide = [
   'These preferences belong to the human. Use the displayed value even when it is an unconfigured default. Use report for any required human step and wait for the answer.',

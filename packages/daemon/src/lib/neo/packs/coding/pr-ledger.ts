@@ -25,7 +25,6 @@ import {
   CodingRepoHealthRepository,
   type RepoHealthCycle,
 } from './health-state.ts';
-import superpipe, { type PipelineAPI } from 'superpipe';
 import { CodingAncestryFactsRepository } from './ancestry-facts.ts';
 import { CodingRefFactsRepository } from './ref-facts.ts';
 import { CodingQueryFactsRepository } from './query-facts.ts';
@@ -1174,45 +1173,38 @@ export class CodingPrLedgerRepository {
   }
 }
 
-const planLedgerHealth = (superpipe({})('coding-ledger-cycle-outcome') as PipelineAPI)
-  .input(['raw', 'complete', 'now'])
-  .pipe(
-    (raw: unknown, complete: boolean, now: number) => {
-      const value = raw as {
-        error?: unknown;
-        retryAt?: number;
-        data?: unknown;
-        quota?: LedgerQuota;
-      } | null;
-      const retryAt = value?.retryAt ?? value?.quota?.retryAt ?? NaN;
-      return {
-        at: now,
-        outcome: complete
-          ? 'complete'
-          : value?.quota?.deferred
-            ? 'cooldown'
-            : value?.data
-              ? 'partial'
-              : 'failed',
-        ...(!complete
-          ? {
-              error:
-                value?.quota?.deferred ||
-                (typeof value?.error === 'string' && isRateLimitError(value.error))
-                  ? 'rate_limited'
-                  : value?.data
-                    ? 'partial'
-                    : 'lookup_failed',
-            }
-          : {}),
-        ...(Number.isSafeInteger(retryAt) && retryAt > now ? { retryAt } : {}),
-        ...(value?.quota ? { quota: value.quota } : {}),
-      };
-    },
-    ['raw', 'complete', 'now'],
-    'observation'
-  )
-  .end('observation') as (raw: unknown, complete: boolean, now: number) => RepoHealthCycle;
+function planLedgerHealth(raw: unknown, complete: boolean, now: number): RepoHealthCycle {
+  const value = raw as {
+    error?: unknown;
+    retryAt?: number;
+    data?: unknown;
+    quota?: LedgerQuota;
+  } | null;
+  const retryAt = value?.retryAt ?? value?.quota?.retryAt ?? NaN;
+  return {
+    at: now,
+    outcome: complete
+      ? 'complete'
+      : value?.quota?.deferred
+        ? 'cooldown'
+        : value?.data
+          ? 'partial'
+          : 'failed',
+    ...(!complete
+      ? {
+          error:
+            value?.quota?.deferred ||
+            (typeof value?.error === 'string' && isRateLimitError(value.error))
+              ? 'rate_limited'
+              : value?.data
+                ? 'partial'
+                : 'lookup_failed',
+        }
+      : {}),
+    ...(Number.isSafeInteger(retryAt) && retryAt > now ? { retryAt } : {}),
+    ...(value?.quota ? { quota: value.quota } : {}),
+  };
+}
 
 export async function reconcileCodingPrLedger(
   ledger: CodingPrLedgerRepository,

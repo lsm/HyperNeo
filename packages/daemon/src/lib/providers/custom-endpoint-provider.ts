@@ -44,8 +44,8 @@ import {
   type ServerOptions,
   type ServerHandle,
 } from '../runtime-server/index.js';
-import { PROVIDER_REQUEST_TIMEOUT_MS } from './shared/request-timeout.ts';
 import { sendJsonError } from './shared/json-error-response.js';
+import { anthropicSdkConfig, singleModelEnv } from './shared/sdk-config.js';
 
 let readDesktopObservationCollapse = () => false;
 
@@ -318,24 +318,13 @@ export class CustomEndpointProvider implements Provider {
     }
     const upstreamModel = providerModelStringFor(model);
     const autoCompactWindow = autoCompactWindowForModel(this.id, caps);
-    return {
-      envVars: {
-        ANTHROPIC_BASE_URL: `http://127.0.0.1:${bridge.port}`,
-        ANTHROPIC_AUTH_TOKEN: `custom-endpoint:${sessionConfig?.sessionId ?? 'default'}`,
-        ANTHROPIC_API_KEY: '',
-        API_TIMEOUT_MS: PROVIDER_REQUEST_TIMEOUT_MS,
-        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-        CLAUDE_CODE_MAX_RETRIES: '6',
-        ANTHROPIC_DEFAULT_HAIKU_MODEL: upstreamModel,
-        ANTHROPIC_DEFAULT_SONNET_MODEL: upstreamModel,
-        ANTHROPIC_DEFAULT_OPUS_MODEL: upstreamModel,
-        ...(autoCompactWindow !== undefined
-          ? { CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(autoCompactWindow) }
-          : {}),
-      },
-      isAnthropicCompatible: true,
-      apiVersion: 'v1',
-    };
+    return anthropicSdkConfig({
+      ANTHROPIC_BASE_URL: `http://127.0.0.1:${bridge.port}`,
+      ANTHROPIC_AUTH_TOKEN: `custom-endpoint:${sessionConfig?.sessionId ?? 'default'}`,
+      ANTHROPIC_API_KEY: '',
+      CLAUDE_CODE_MAX_RETRIES: '6',
+      ...singleModelEnv(upstreamModel, autoCompactWindow),
+    });
   }
 
   translateModelIdForSdk(_modelId: string): string {
