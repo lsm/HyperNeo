@@ -812,6 +812,8 @@ To find what still blocks the main thread under load, check [Main-thread load pr
 For the Neo pack default session lookup at idle, check [Neo pack session](journeys/neo-pack-session-idle-reads.md).
 For the Neo memory review schedule session lookup, check [Neo memory review session](journeys/neo-memory-review-session-reads.md).
 
+For private phone location on human turns, check [live location](journeys/live-location.md).
+
 For the paired device list, check [device history](journeys/paired-device-list.md).
 For pairing cleanup in settings and the CLI, run [device and request cleanup](journeys/device-pairing-cleanup.md).
 For first authentication and expiry, run [pairing grant confirmation](journeys/pairing-grant-confirmation.md).

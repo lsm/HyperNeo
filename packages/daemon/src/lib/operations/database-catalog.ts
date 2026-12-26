@@ -15,6 +15,7 @@ import { daemonPairingLimiter } from '../pairing/pairing-limiter.ts';
 import { daemonPairWaits } from '../pairing/pair-waits.ts';
 import { createBrowserJoinOperations } from '../pairing/browser-join-operations.ts';
 import { createDevicePairingOperations } from '../pairing/pairing-operations.ts';
+import { createDeviceLocationOperation } from '../pairing/device-location.ts';
 import { createDeviceRenameOperation } from '../pairing/device-rename.ts';
 import { createHumanDeviceResetOperation } from '../pairing/human-device-reset.ts';
 import { announceDeviceRevoked } from '../pairing/upgrade-auth.ts';
@@ -116,6 +117,7 @@ export function createDatabaseOperationCatalog(
         waits: daemonPairWaits,
         relayInvitation: relayEnrollmentFor(db)?.issue,
       }),
+      createDeviceLocationOperation(db),
       createDeviceRenameOperation(pairingDb),
       createHumanDeviceResetOperation(() => db.getDatabase()),
       createConnectionList(() => db.getDatabase()),
