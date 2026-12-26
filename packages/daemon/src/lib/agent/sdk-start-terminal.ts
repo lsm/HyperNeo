@@ -2,6 +2,10 @@ import type { SDKMessage } from '@hyperneo/shared/sdk';
 
 import { isMeaningfulSdkStartupProgress } from './sdk-startup-progress.ts';
 
+export function isSdkStartupTimeout(error: string): boolean {
+  return error.includes('SDK startup timeout');
+}
+
 export type SdkStartExitInfo = {
   code: number | null;
   signal: string | null;

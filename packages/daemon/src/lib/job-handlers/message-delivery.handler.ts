@@ -147,7 +147,8 @@ export function createMessageDeliveryHandler(deps: MessageDeliveryHandlerDeps): 
         claimCurrent,
         signal,
         reportStage ? { reportStage } : undefined,
-        payload.origin === 'chat' && payload.injectedMidTurn
+        payload.origin === 'chat' && payload.injectedMidTurn,
+        payload.admittedAt ?? job.createdAt
       );
     } catch (error) {
       if (!(error instanceof Error) || error.message !== 'Interrupted by user') throw error;

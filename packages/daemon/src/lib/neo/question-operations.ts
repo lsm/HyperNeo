@@ -1857,15 +1857,16 @@ export function createNeoQuestionOperations(
     .input(['input', 'caller'])
     .pipe((caller: OperationCaller) => requireLocalUser(caller), 'caller', 'result:outcome')
     .pipe(
-      (input: z.infer<typeof Answer>) => {
+      (input: z.infer<typeof Answer>, caller: OperationCaller) => {
         const question = store.getQuestion(input.questionId);
+        if (question) caller.onQuestionKind?.(question.kind);
         const approving =
           question?.action?.confirm && [input.answer].flat()[0] === question.options?.[0];
         if (approving && question.state === 'open' && !input.confirmedCombined)
           return fail('needs_second_confirmation');
         return planNeoQuestionAnswer(question, input.answer);
       },
-      'input',
+      ['input', 'caller'],
       'result:outcome'
     )
     .pipe(

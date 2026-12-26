@@ -513,6 +513,31 @@ describe('Provider RPC handlers', () => {
       }
     });
 
+    it('rejects a checked save based on settings changed before the request', async () => {
+      const handlers = setup();
+      const { id } = repo.createProvider({ ...params, providerId: 'kimi' });
+      const check = mock(async () => 'accepted' as const);
+      getProviderRegistry().checkKey = check;
+      const configJson = '{"region":"china","models":[{"id":"kimi-k3"}]}';
+      repo.updateProvider(id, { configJson });
+      for (const expectedConfigJson of [null, '{"region":"china"}']) {
+        const reply = await handlers.get('providers.update')!(
+          {
+            id,
+            params: { configJson: '{"region":"global"}' },
+            expectedConfigJson,
+            credentials,
+            checkKey: true,
+          },
+          {}
+        );
+        expect(reply).toEqual({ success: false, keyCheck: 'unknown', configChanged: true });
+      }
+      expect(check).not.toHaveBeenCalled();
+      expect(creds.storeApiKey).not.toHaveBeenCalled();
+      expect(repo.getProvider(id)?.configJson).toBe(configJson);
+    });
+
     it('lets ordinary saves finish during probes and rejects a stale Kimi check', async () => {
       const handlers = setup();
       const { id } = repo.createProvider({

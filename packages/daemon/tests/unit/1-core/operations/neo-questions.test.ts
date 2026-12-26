@@ -1,3 +1,5 @@
+import { InProcessTransport, MessageHub, subscribeToStructuredLogs } from '@hyperneo/shared';
+import { setupOperationHandlers } from '../../../../src/lib/rpc-handlers/operation-handlers.ts';
 import { NEO_ANSWER_JOB } from '../../../../src/storage/repositories/neo-question-answer-repository.ts';
 import type { NeoAnswerJob } from '../../../../src/lib/neo/question-operations.ts';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository.ts';
@@ -112,6 +114,43 @@ function setup(
     );
   return { deliver, db, store, ops, call, asked, seeded, told, fix, rows };
 }
+
+test('logs one content-free timing per answer reply including refusals and RPC errors', async () => {
+  const h = setup();
+  const client = new MessageHub();
+  const server = new MessageHub();
+  const pair = InProcessTransport.createPair();
+  client.registerTransport(pair[0]);
+  server.registerTransport(pair[1]);
+  setupOperationHandlers(server, createOperationRegistry(Object.values(h.ops)), () => null);
+  const timings: unknown[] = [];
+  const off = subscribeToStructuredLogs((event) => {
+    if (event.message === 'neo.question.answer.reply') timings.push(event.metadata);
+  });
+  try {
+    await Promise.all(pair.map((transport) => transport.initialize()));
+    const questionId = h.seeded('Private question').id;
+    const answer = (input: unknown) =>
+      client.request('operation.invoke', { name: 'neo.question.answer', input });
+    const input = { questionId, answer: 'Private answer' };
+    expect(await answer(input)).toMatchObject({ ok: true });
+    expect(await answer(input)).toMatchObject({ ok: false });
+    await expect(answer({})).rejects.toThrow();
+    await client.request('operation.invoke', { name: 'neo.question.get', input: { questionId } });
+    const common = { argTypes: ['string'], elapsedMs: expect.any(Number) };
+    expect(timings).toEqual([
+      { ...common, cardKind: 'reply', outcome: 'accepted' },
+      { ...common, cardKind: 'reply', outcome: 'rejected' },
+      { ...common, cardKind: 'unknown', outcome: 'error' },
+    ]);
+  } finally {
+    off();
+    client.cleanup();
+    server.cleanup();
+    await Promise.all(pair.map((transport) => transport.close()));
+    h.db.close();
+  }
+});
 
 describe('neo.question operations', () => {
   test('an approval expires at ten minutes even before the next window check', () => {

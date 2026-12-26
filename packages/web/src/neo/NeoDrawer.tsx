@@ -1,3 +1,4 @@
+import { useDrawerProviders } from './DrawerProviders.tsx';
 import { NeoIcon } from './NeoIcon.tsx';
 import qrcode from 'qrcode-generator';
 import { DesktopControl } from '../components/DesktopControl.tsx';
@@ -45,6 +46,7 @@ export function NeoDrawer({
   onRefresh: () => void;
   onOpenSession?: (sessionId: string, label?: string) => void;
 }) {
+  const providers = useDrawerProviders(open, connection);
   const dragFrom = useRef<number | null>(null);
   const [languageFailed, setLanguageFailed] = useState(false);
   const [phoneOpen, setPhoneOpen] = useState(false);
@@ -113,7 +115,17 @@ export function NeoDrawer({
       >
         <div class="neo-drawer-drag-region" data-tauri-drag-region />
         <header class="neo-drawer-heading">
-          <h2>{t('drawer.title')}</h2>
+          {providers.back && (
+            <button
+              type="button"
+              class="neo-drawer-close"
+              aria-label={t('artifact.back')}
+              onClick={providers.back}
+            >
+              <NeoIcon name="back" />
+            </button>
+          )}
+          <h2>{providers.title ?? t('drawer.title')}</h2>
           {!desktopDialog && (
             <button
               type="button"
@@ -125,6 +137,14 @@ export function NeoDrawer({
             </button>
           )}
         </header>
+        {providers.page ?? settings()}
+      </div>
+    </div>
+  );
+  function settings() {
+    return (
+      <>
+        {providers.row}
         <section aria-label={t('drawer.connection')} class="neo-drawer-section">
           <div class="neo-drawer-row">
             <h3>{t('drawer.connection')}</h3>
@@ -252,9 +272,9 @@ export function NeoDrawer({
           }
         />
         <PendingDevices connection={connection} />
-      </div>
-    </div>
-  );
+      </>
+    );
+  }
 }
 
 function PhoneJoin() {

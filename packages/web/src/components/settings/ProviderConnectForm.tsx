@@ -10,7 +10,9 @@ export interface ProviderConnectFormProps {
   busy: 'key' | 'sign-in' | null;
   error: string | null;
   onConnect: (input: { apiKey?: string; region?: KimiRegion }) => void;
-  onSignIn: () => void;
+  onSignIn?: () => void;
+  initialRegion?: KimiRegion;
+  submitLabel?: string;
 }
 
 export function ProviderConnectForm({
@@ -19,9 +21,11 @@ export function ProviderConnectForm({
   error,
   onConnect,
   onSignIn,
+  initialRegion = 'china',
+  submitLabel = 'Connect',
 }: ProviderConnectFormProps) {
   const [apiKey, setApiKey] = useState('');
-  const [region, setRegion] = useState<KimiRegion>('china');
+  const [region, setRegion] = useState<KimiRegion>(initialRegion);
   const isKimi = preset.providerId === 'kimi';
   const needsKey = preset.authType === 'api_key';
   const keyUrl = isKimi ? KIMI_REGIONS[region].keyUrl : preset.keyUrl;
@@ -29,7 +33,7 @@ export function ProviderConnectForm({
 
   return (
     <div class="space-y-5">
-      {preset.signIn && (
+      {onSignIn && preset.signIn && (
         <div class="space-y-3">
           <p class="text-sm text-fg-soft">{preset.signIn.hint}</p>
           <Button
@@ -43,7 +47,7 @@ export function ProviderConnectForm({
         </div>
       )}
 
-      {preset.signIn && needsKey && (
+      {onSignIn && preset.signIn && needsKey && (
         <div class="flex items-center gap-3 text-xs text-fg-faint">
           <span class="h-px flex-1 bg-line" />
           or use an API key
@@ -109,11 +113,11 @@ export function ProviderConnectForm({
           <Button
             type="submit"
             fullWidth
-            variant={preset.signIn ? 'secondary' : 'primary'}
+            variant={onSignIn && preset.signIn ? 'secondary' : 'primary'}
             loading={busy === 'key'}
             disabled={busy !== null || (needsKey && !key)}
           >
-            {needsKey ? 'Connect' : `Add ${preset.displayName}`}
+            {needsKey ? submitLabel : `Add ${preset.displayName}`}
           </Button>
         </form>
       )}

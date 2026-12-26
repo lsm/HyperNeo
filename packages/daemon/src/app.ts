@@ -1604,8 +1604,19 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       logError: (message) => mailboxLog.error(message),
     });
 
+    const getDeliverySession = async (sessionId: string) => {
+      const indexed = extensions.sessions.indexedSession?.(sessionId);
+      if (indexed && sessionManager?.getCachedSession(sessionId) === indexed) return indexed;
+      const session =
+        (await sessionManager?.getSessionAsync(sessionId, {
+          startQuery: false,
+          replayPendingMessages: false,
+        })) ?? null;
+      if (session && extensions.sessions.usable?.(session.getSessionData()) === false) return null;
+      return session;
+    };
     const humanSend = createHumanSendRecovery({
-      getSession: async (sessionId) => (await sessionManager?.getSessionAsync(sessionId)) ?? null,
+      getSession: getDeliverySession,
       refreshCredentials: (providerId) => oauthRefreshScheduler.refreshNow(providerId),
       wakeParked: async (sessionId) => {
         await gatewayFor(db.getDatabase()).call(
@@ -1633,17 +1644,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         watchHumanSend: (sessionId, uuid) => {
           if (!usesOxap(sessionId)) humanSend.watch(sessionId, uuid);
         },
-        getSession: async (sessionId: string) => {
-          const indexed = extensions.sessions.indexedSession?.(sessionId);
-          if (indexed && sessionManager?.getCachedSession(sessionId) === indexed) {
-            return indexed;
-          }
-          const session = (await sessionManager?.getSessionAsync(sessionId)) ?? null;
-          if (session && extensions.sessions.usable?.(session.getSessionData()) === false) {
-            return null;
-          }
-          return session;
-        },
+        getSession: getDeliverySession,
         getSessionCooldownRetryAt: (sessionId: string) =>
           extensions.sessions.cooldownRetryAt?.(sessionId) ?? null,
         getMessageContent: (sessionId: string, messageUuid: string) =>
