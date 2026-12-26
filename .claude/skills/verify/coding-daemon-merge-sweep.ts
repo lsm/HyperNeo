@@ -431,8 +431,20 @@ try{
      const open = () => neo!.todos.openSessionQuestions(root).map(q => q.id);
      const before = open();
      const press = { questionId, answer: 'Apply these settings' };
-     assert((await rpc('neo.question.answer', press)).ok);
-     assert.equal((await rpc('neo.question.answer', press)).ok, false);
+     const gateway = app.db.gateway;
+     const call = gateway.call;
+     const interrupted = process.argv.includes('retry-unavailable');
+     if (interrupted) gateway.call = (async (...args: Parameters<typeof call>) =>
+       args[1] === 'planCheckFacts' ? null : call.apply(gateway, args)) as typeof call;
+     try {
+       assert((await rpc('neo.question.answer', press)).ok);
+       assert.equal((await rpc('neo.question.answer', press)).ok, false);
+       if (interrupted) assert.equal(starts.length, 1);
+     } finally {
+       gateway.call = call;
+     }
+     await refresh();
+     await refresh();
      const after = open();
      console.log(JSON.stringify({ before: before.length, after: after.length, retries: starts.length - 1 }));
      assert.deepEqual(before, [questionId]);
