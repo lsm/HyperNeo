@@ -913,7 +913,8 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
     element.scrollTo({ top: element.scrollHeight, behavior: 'smooth' });
   }
 
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawer, setDrawer] = useState<'settings' | 'providers' | null>(null);
+  const drawerOpen = drawer !== null;
   const settingsDialog = useRef<HTMLDivElement>(null);
   const desktopSettings = hasNativeFolderPicker();
   const desktopSettingsOpen = desktopSettings && drawerOpen;
@@ -931,7 +932,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
     count: workStatusCounts[state],
     label: `${t(`queue.state.${state}`)} ${workStatusCounts[state]}`,
   }));
-  const closeDrawer = useCallback(() => setDrawerOpen(false), []);
+  const closeDrawer = useCallback(() => setDrawer(null), []);
 
   function open() {
     nearBottom.current = true;
@@ -1040,7 +1041,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
         <header class="neo-float-dock" inert={expanded} aria-hidden={expanded || undefined}>
           <button
             type="button"
-            onClick={() => setDrawerOpen((open) => !open)}
+            onClick={() => setDrawer((open) => (open ? null : 'settings'))}
             aria-label={t('drawer.title')}
             aria-expanded={drawerOpen}
             aria-controls={desktopSettingsOpen ? 'neo-settings-panel' : undefined}
@@ -1107,6 +1108,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
         <NeoDrawer
           desktopDialog={desktopSettings ? settingsDialog : undefined}
           open={drawerOpen}
+          openProviders={drawer === 'providers'}
           modelRow={
             neo.sessionId && (
               <NeoPreferences
@@ -1652,6 +1654,21 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
               onClick={scrollToBottom}
               bottomClass="bottom-full mb-2 pointer-events-auto"
             />
+          )}
+          {ready && view?.providerNotice && (
+            <div
+              role="status"
+              class="pointer-events-auto mb-2 flex items-center justify-center gap-3 text-sm"
+            >
+              <span>{t('providers.needed')}</span>
+              <button
+                type="button"
+                class="neo-drawer-action"
+                onClick={() => setDrawer('providers')}
+              >
+                {t('providers.addAction')}
+              </button>
+            </div>
           )}
           {ready && modelHold && (
             <NeoModelHoldLine hold={modelHold} class="pointer-events-auto mb-2 text-center" />

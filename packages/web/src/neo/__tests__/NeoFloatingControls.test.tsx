@@ -117,6 +117,26 @@ describe('Neo floating controls', () => {
     expect(screen.queryByRole('button', { name: /Your projects/ })).toBeNull();
   });
 
+  it('opens AI providers from a waiting message and keeps normal Settings navigation', async () => {
+    (await import('../../lib/i18n/index.ts')).locale.value = 'en';
+    const { state, model, rerender } = renderLive();
+    const notice = 'Neo needs an AI provider';
+    expect(screen.queryByText(notice)).toBeNull();
+    state.value = { ...model, snapshot: { ...snapshot, providerNotice: 'daemon text' } };
+    rerender(<NeoLive />);
+    expect(await screen.findByText(notice)).toBeTruthy();
+    expect(screen.queryByText('daemon text')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(await screen.findByRole('heading', { name: 'AI providers' })).toBeTruthy();
+    state.value = model;
+    rerender(<NeoLive />);
+    await waitFor(() => expect(screen.queryByText(notice)).toBeNull());
+    expect(screen.getByRole('heading', { name: 'AI providers' })).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.click(within(banner()).getByRole('button', { name: 'Settings' }));
+    expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy();
+  });
+
   it('opens the settings drawer with connection controls and no project management', () => {
     const { open } = renderLive();
     expect(within(banner()).queryByRole('button', { name: 'Projects' })).toBeNull();
