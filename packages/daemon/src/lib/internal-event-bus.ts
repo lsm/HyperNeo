@@ -186,22 +186,6 @@ export class InternalEventBus<TEventMap extends object = Record<string, Internal
     }
     return total;
   }
-
-  getHandlerCountForSession<K extends keyof TEventMap & string>(
-    event: K,
-    sessionId: string
-  ): number {
-    const sessionMap = this.handlers.get(event);
-    if (!sessionMap) return 0;
-    return sessionMap.get(sessionId)?.size ?? 0;
-  }
-
-  getHandlerCountForNamespace<K extends keyof TEventMap & string>(
-    event: K,
-    namespaceId: string
-  ): number {
-    return this.getHandlerCountForSession(event, namespaceId);
-  }
 }
 
 export interface SettingsUpdatedEvent {

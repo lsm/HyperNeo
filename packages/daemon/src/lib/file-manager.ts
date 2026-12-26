@@ -150,8 +150,4 @@ export class FileManager {
       }
     }
   }
-
-  getWorkspacePath(): string {
-    return this.workspacePath;
-  }
 }

@@ -6,7 +6,6 @@ import {
 } from '@hyperneo/shared';
 import {
   type ConfigNotices,
-  diffConfig,
   envOverlay,
   loadDaemonConfig,
   parseConfigText,
@@ -218,22 +217,6 @@ describe('planMigration', () => {
       patch: { providers: { ollamaCloudBaseUrl: 'https://cloud.example.com' } },
       withheld: ['providers.kimiBaseUrl', 'providers.ollamaBaseUrl', 'providers.opencodeModelsUrl'],
       rejected: [],
-    });
-  });
-});
-
-describe('diffConfig', () => {
-  test('splits changed keys into live and restart', () => {
-    const after = structuredClone(DEFAULT_DAEMON_CONFIG) as Required<DaemonBehaviorConfig>;
-    after.deliveryTiming.humanSendSilenceMs = 1;
-    after.server.port = 1234;
-    expect(diffConfig(DEFAULT_DAEMON_CONFIG, after)).toEqual({
-      live: ['deliveryTiming.humanSendSilenceMs'],
-      restart: ['server.port'],
-    });
-    expect(diffConfig(DEFAULT_DAEMON_CONFIG, DEFAULT_DAEMON_CONFIG)).toEqual({
-      live: [],
-      restart: [],
     });
   });
 });
