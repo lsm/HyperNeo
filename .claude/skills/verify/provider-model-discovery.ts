@@ -27,9 +27,10 @@ globalThis.fetch = Object.assign(
   async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : String(input);
     if (['127.0.0.1', 'localhost'].includes(new URL(url).hostname)) return loopbackFetch(input, init);
-    if (!url.endsWith('/models')) return new Response('not found', { status: 404 });
+    if (!url.endsWith('/models') && !url.endsWith('/api/tags')) return new Response('not found', { status: 404 });
     const headers = new Headers(init?.headers);
     requests.push({ url, keySent: headers.get('authorization') === `Bearer ${key}` });
+    if (url.endsWith('/api/tags')) return Response.json({ models: [{ name: listedModel }] });
     return Response.json({ data: [{ id: listedModel }] });
   },
   { preconnect: () => {} }
@@ -107,6 +108,32 @@ try {
     assert.deepEqual(custom, expected);
     assert.deepEqual(customAgain, expected);
     results[providerId] = { withoutKey, first, again, forced, custom, customAgain };
+  }
+  {
+    listedModel = 'gpt-oss:120b-cloud';
+    requests = [];
+    const created = await call<{ provider?: { id: string }; id?: string }>('providers.create', {
+      params: { providerId: 'ollama-cloud', displayName: 'ollama-cloud', kind: 'built_in', authType: 'api_key', isEnabled: true, isDefault: false, sortOrder: providers.length },
+    });
+    const id = created.provider?.id ?? created.id!;
+    const seen = async (options?: unknown) => {
+      requests = [];
+      const reply = await call<{ models: { id: string }[] }>('providers.listRemoteModels', { id, options });
+      return { models: reply.models.map((entry) => entry.id), sent: requests };
+    };
+    const withoutKey = await seen();
+    assert.deepEqual(withoutKey, { models: [], sent: [] });
+    await call('providers.update', { id, params: {}, credentials: { apiKey: key } });
+    const first = await seen();
+    const again = await seen();
+    const forced = await seen({ force: true });
+    const custom = await seen({ baseUrl: 'https://proxy.test' });
+    const sent = [{ url: 'https://ollama.com/api/tags', keySent: true }];
+    assert.deepEqual(first.models, [listedModel]);
+    assert.deepEqual(again, { models: [listedModel], sent: [] });
+    assert.deepEqual(forced, { models: [listedModel], sent });
+    assert.deepEqual(custom.sent, [{ url: 'https://proxy.test/api/tags', keySent: true }]);
+    results['ollama-cloud'] = { withoutKey, first, again, forced, custom };
   }
   writeFileSync(join(run, 'evidence/provider-model-discovery.json'), JSON.stringify(results, null, 2));
   console.log(JSON.stringify({ passed: true, providers: Object.keys(results) }));

@@ -9,4 +9,6 @@ bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-directory \
   .claude/skills/verify/provider-model-discovery.ts
 ```
 
+It also adds Ollama Cloud and checks the empty reply without a key, the cached second read, a forced read and a custom base URL.
+
 Inspect `provider-model-discovery.json`, `cleanup.json`, `proof.log` and `run-status.json`. Real provider accounts are outside this journey.

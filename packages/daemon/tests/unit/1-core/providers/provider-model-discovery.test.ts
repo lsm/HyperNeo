@@ -3,6 +3,7 @@ import { DeepSeekProvider } from '../../../../src/lib/providers/deepseek-provide
 import { GlmProvider } from '../../../../src/lib/providers/glm-provider';
 import { KimiProvider } from '../../../../src/lib/providers/kimi-provider';
 import { MinimaxProvider } from '../../../../src/lib/providers/minimax-provider';
+import { OllamaProvider } from '../../../../src/lib/providers/ollama-provider';
 import { OpencodeProvider } from '../../../../src/lib/providers/opencode-provider';
 
 const cases = [
@@ -177,5 +178,60 @@ describe('provider differences in model discovery', () => {
     const provider = new GlmProvider({ GLM_API_KEY: 'test-key' });
 
     expect(provider.buildSdkConfig('glm-5').envVars).not.toHaveProperty('ANTHROPIC_API_KEY');
+  });
+});
+
+function ollamaCloud(env: NodeJS.ProcessEnv, names: string[]) {
+  const keys: Array<string | undefined> = [];
+  const fetchImpl = (async (_input: string | URL | Request, init?: RequestInit) => {
+    keys.push((init?.headers as Record<string, string> | undefined)?.Authorization);
+    return Response.json({ models: names.map((name) => ({ name })) });
+  }) as typeof fetch;
+  return { provider: new OllamaProvider({ kind: 'cloud', env, fetchImpl }), keys };
+}
+
+describe('Ollama model discovery', () => {
+  it('returns nothing and sends nothing for Cloud without a key', async () => {
+    const { provider, keys } = ollamaCloud({}, ['gpt-oss:120b-cloud']);
+
+    expect(await provider.listRemoteModels()).toEqual([]);
+    expect(keys).toEqual([]);
+  });
+
+  it('caches until forced, cleared or given new credentials', async () => {
+    const { provider, keys } = ollamaCloud({}, ['gpt-oss:120b-cloud']);
+    provider.setCredentials({ type: 'api_key', apiKey: 'stored-key' });
+
+    await provider.listRemoteModels();
+    await provider.listRemoteModels();
+    await provider.listRemoteModels({ force: true });
+    provider.clearModelCache();
+    await provider.listRemoteModels();
+    provider.setCredentials({ type: 'api_key', apiKey: 'stored-key' });
+    await provider.listRemoteModels();
+
+    expect(keys).toEqual(Array(4).fill('Bearer stored-key'));
+  });
+
+  it('prefers the trimmed environment key over the stored one', async () => {
+    const { provider, keys } = ollamaCloud({ OLLAMA_CLOUD_API_KEY: ' env-key ' }, []);
+    provider.setCredentials({ type: 'api_key', apiKey: 'stored-key' });
+
+    await provider.listRemoteModels();
+
+    expect(keys).toEqual(['Bearer env-key']);
+    expect(provider.getCredentials()).toEqual({ type: 'api_key', apiKey: 'stored-key' });
+  });
+
+  it('caches the fallback models for an empty list and shares them with getModels', async () => {
+    const { provider, keys } = ollamaCloud({ OLLAMA_CLOUD_API_KEY: 'env-key' }, []);
+
+    const listed = await provider.listRemoteModels();
+    const read = await provider.getModels();
+    await provider.shutdown();
+
+    expect(listed.length).toBeGreaterThan(0);
+    expect(read).toBe(listed);
+    expect(keys).toEqual(['Bearer env-key']);
   });
 });
