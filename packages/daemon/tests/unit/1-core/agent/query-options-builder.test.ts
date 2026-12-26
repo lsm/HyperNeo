@@ -2803,7 +2803,7 @@ describe('QueryOptionsBuilder', () => {
       const newBuilder = new QueryOptionsBuilder({
         session: mockSession,
         settingsManager: mockSettingsManager,
-        getSpaceBriefing: () => 'You are working inside the Space "Acme" (id: space-1).',
+        getExtensionPromptText: () => 'You are working inside the Space "Acme" (id: space-1).',
       });
       const options = await newBuilder.build();
 
@@ -2820,7 +2820,7 @@ describe('QueryOptionsBuilder', () => {
       const newBuilder = new QueryOptionsBuilder({
         session: mockSession,
         settingsManager: mockSettingsManager,
-        getSpaceBriefing: () => 'Space briefing: call mcp__hyperneo-operations__invoke.',
+        getExtensionPromptText: () => 'Space briefing: call mcp__hyperneo-operations__invoke.',
       });
       const options = await newBuilder.build();
 
@@ -2834,7 +2834,7 @@ describe('QueryOptionsBuilder', () => {
       const newBuilder = new QueryOptionsBuilder({
         session: mockSession,
         settingsManager: mockSettingsManager,
-        getSpaceBriefing: () => 'Space briefing text',
+        getExtensionPromptText: () => 'Space briefing text',
       });
       const options = await newBuilder.build();
 
@@ -2848,7 +2848,7 @@ describe('QueryOptionsBuilder', () => {
       const newBuilder = new QueryOptionsBuilder({
         session: mockSession,
         settingsManager: mockSettingsManager,
-        getSpaceBriefing: () => 'Space briefing text',
+        getExtensionPromptText: () => 'Space briefing text',
       });
       const options = await newBuilder.build();
 
@@ -2902,7 +2902,7 @@ describe('QueryOptionsBuilder', () => {
       const newBuilder = new QueryOptionsBuilder({
         session: mockSession,
         settingsManager: mockSettingsManager,
-        getSpaceBriefing: () => 'You are working inside the Space "Acme" (id: space-1).',
+        getExtensionPromptText: () => 'You are working inside the Space "Acme" (id: space-1).',
       });
 
       const options = await newBuilder.build();

@@ -3,13 +3,13 @@ import {
   SPACE_OPERATIONS_DOOR,
   SPACE_OPERATIONS_DOOR_LISTING,
 } from '@hyperneo/prompts';
+import type { AttachedMcpServerConfig, AuthoredCapabilityContribution } from './contribution.ts';
+import { OPERATIONS_MCP_SERVER_NAME } from '../../../daemon/src/lib/mcp/built-in-servers.ts';
+import { isOperationListed } from '../../../daemon/src/lib/operations/discovery.ts';
 import type {
-  AttachedMcpServerConfig,
-  AuthoredCapabilityContribution,
-} from '../briefings/contribution.ts';
-import { OPERATIONS_MCP_SERVER_NAME } from '../mcp/built-in-servers.ts';
-import { isOperationListed } from './discovery.ts';
-import type { OperationCaller, OperationRegistry } from './registry.ts';
+  OperationCaller,
+  OperationRegistry,
+} from '../../../daemon/src/lib/operations/registry.ts';
 
 const DISCOVERY_OPERATION_NAMES = new Set(['operations.list', 'operations.describe']);
 

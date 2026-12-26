@@ -139,6 +139,7 @@ For keeping that starter alive past Desktop's idle stop, check [the keep-alive r
 For worktrees left behind by online tests, check [a second pass in one checkout](journeys/online-space-test-retry.md).
 
 For what sessions ask an extension, check [session hooks](journeys/session-space-hooks.md).
+For the system prompt text an extension adds, check [prompts on and off](journeys/system-prompt-extension.md).
 
 ## Rules
 

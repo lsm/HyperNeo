@@ -85,7 +85,7 @@ because there is no value it can return that omits the explanation.
 
 **Amended.** `McpServerAttachment` did not exist when this was written; #4804
 defines it, and the contribution type, in
-`packages/daemon/src/lib/briefings/contribution.ts`. Later rungs use those
+`packages/space/src/briefings/contribution.ts`. Later rungs use those
 rather than introducing a second pairing shape. Decision 6 supersedes the shape
 shown above with a discriminated union; the property it buys is unchanged.
 

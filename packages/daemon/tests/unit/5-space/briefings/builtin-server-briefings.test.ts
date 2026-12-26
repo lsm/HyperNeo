@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { assembleSessionBriefing } from '../../../../src/lib/briefings/assemble-session-briefing.ts';
-import type { AttachedMcpServerConfig } from '../../../../src/lib/briefings/contribution.ts';
+import { assembleSessionBriefing } from '../../../../../space/src/briefings/assemble-session-briefing.ts';
+import type { AttachedMcpServerConfig } from '../../../../../space/src/briefings/contribution.ts';
 import { dbQueryCapabilityContribution } from '../../../../../space/src/db-query/briefing.ts';
 import {
   AGENT_MEMORY_MCP_SERVER_NAME,

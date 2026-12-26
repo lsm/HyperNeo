@@ -11,7 +11,7 @@ import {
 } from '../../../../src/lib/agent/query-options-builder.ts';
 import { createCustomAgentInit } from '../../../../../space/src/agents/custom-agent.ts';
 import { buildCustomAgentTaskMessage } from '../../../../../space/src/agents/task-message.ts';
-import { operationsCapabilityContribution } from '../../../../src/lib/operations/door-briefing.ts';
+import { operationsCapabilityContribution } from '../../../../../space/src/briefings/door-briefing.ts';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
 import { buildAgentSessionConfig } from '../../../../../space/src/session-resolution/agent-session-config.ts';
 import type { SessionManager } from '../../../../src/lib/session/session-manager.ts';
@@ -22,11 +22,12 @@ import {
   SpaceRuntimeService,
   type SpaceRuntimeServiceConfig,
 } from '../../../../../space/src/runtime/space-runtime-service.ts';
-import { assembleSessionBriefing } from '../../../../src/lib/briefings/assemble-session-briefing.ts';
+import { assembleSessionBriefing } from '../../../../../space/src/briefings/assemble-session-briefing.ts';
 import type {
   AuthoredCapabilityContribution,
   ScopeContribution,
-} from '../../../../src/lib/briefings/contribution.ts';
+} from '../../../../../space/src/briefings/contribution.ts';
+import { createSpaceSystemPromptText } from '../../../../../space/src/briefings/system-prompt-text.ts';
 import { spaceScopeContribution } from '../../../../../space/src/runtime/space-scope-contribution.ts';
 import { createSpaceScopeResolver } from '../../../../../space/src/runtime/space-scope-resolver.ts';
 import {
@@ -176,31 +177,12 @@ function makeRecordingAgentSession(session: Session): AgentSession {
     setOperationRegistryProvider: () => {},
     ensureOperationRegistryProvider: () => {},
     setCallerScopeResolver: () => {},
-    setSpaceScopeResolver: () => {},
-    setAttachedCapabilities: () => {},
     setRuntimeSystemPrompt: () => {},
     updateConfig: async (updates: Partial<Session['config']>) => {
       session.config = { ...session.config, ...updates };
     },
     getSessionData: () => session,
   } as unknown as AgentSession;
-}
-
-function makeCapabilityRecordingAgentSession(session: Session): {
-  agentSession: AgentSession;
-  capabilities: AuthoredCapabilityContribution[];
-} {
-  const capabilities: AuthoredCapabilityContribution[] = [];
-  const agentSession = makeRecordingAgentSession(session);
-  (
-    agentSession as unknown as {
-      setAttachedCapabilities: (given: readonly AuthoredCapabilityContribution[]) => void;
-    }
-  ).setAttachedCapabilities = (given) => {
-    capabilities.length = 0;
-    capabilities.push(...given);
-  };
-  return { agentSession, capabilities };
 }
 
 function scopeFor(kind: SessionKind, session: Session): ScopeContribution | undefined {
@@ -326,10 +308,13 @@ describe('session kind injected text', () => {
   ): Promise<{ session: Session; briefing: string | undefined }> {
     const session = makeSessionOfKind(kind);
     seedCreationConfig(kind, session);
-    const recorded = makeCapabilityRecordingAgentSession(session);
-    const service = buildService(kind, recorded.agentSession);
+    const agentSession = makeRecordingAgentSession(session);
+    const service = buildService(kind, agentSession);
     await service.reattachMemberSpaceTools(session.id);
-    return { session, briefing: briefingFor(kind, session, recorded.capabilities) };
+    return {
+      session,
+      briefing: briefingFor(kind, session, service.attachedCapabilitiesFor(agentSession)),
+    };
   }
 
   function makeBuilderContext(
@@ -343,7 +328,7 @@ describe('session kind injected text', () => {
         getGlobalSettings: () => ({ settingSources: ['user'] }),
         prepareSDKOptions: async () => ({}),
       } as unknown as SettingsManager,
-      getSpaceBriefing: () => briefing,
+      getExtensionPromptText: () => briefing,
       ...(operationMcpServer ? { getOperationMcpServer: () => operationMcpServer } : {}),
     } as QueryOptionsBuilderContext;
   }
@@ -507,8 +492,8 @@ describe('session kind injected text', () => {
 
     test('briefs only the built-in servers the session was actually given', async () => {
       const session = makeSessionOfKind('agent_card');
-      const recorded = makeCapabilityRecordingAgentSession(session);
-      const service = buildService('agent_card', recorded.agentSession);
+      const agentSession = makeRecordingAgentSession(session);
+      const service = buildService('agent_card', agentSession);
       (service as unknown as { config: SpaceRuntimeServiceConfig }).config.dbPath = undefined;
 
       await service.reattachMemberSpaceTools(session.id);
@@ -516,7 +501,7 @@ describe('session kind injected text', () => {
       const scope = scopeFor('agent_card', session);
       const assembled = assembleSessionBriefing({
         scope: scope ? [scope] : [],
-        capabilities: [OPERATIONS_CONTRIBUTION, ...recorded.capabilities],
+        capabilities: [OPERATIONS_CONTRIBUTION, ...service.attachedCapabilitiesFor(agentSession)],
       }).text;
 
       expect(markersIn(assembled)).toEqual([
@@ -550,7 +535,7 @@ describe('session kind injected text', () => {
     });
   });
 
-  describe('AgentSession.getSpaceBriefing', () => {
+  describe('AgentSession.getExtensionPromptText', () => {
     test('assembles the resolved scope with the operations door, and stays silent without one', async () => {
       const wrapped = await createTestDb();
       const session = makeSessionOfKind('direct_task_worker');
@@ -562,15 +547,19 @@ describe('session kind injected text', () => {
         async () => null
       );
 
-      const beforeResolver = await agentSession.getSpaceBriefing();
-      agentSession.setSpaceScopeResolver((sessionId) =>
-        sessionId === session.id ? scopeFor('direct_task_worker', session) : undefined
-      );
-      const afterResolver = await agentSession.getSpaceBriefing();
+      const withoutExtension = await agentSession.getExtensionPromptText();
+      wrapped.sessionHooks = {
+        systemPromptText: createSpaceSystemPromptText(
+          (sessionId) =>
+            sessionId === session.id ? scopeFor('direct_task_worker', session) : undefined,
+          () => []
+        ),
+      };
+      const withSpace = await agentSession.getExtensionPromptText();
       await agentSession.cleanup();
 
-      expect(beforeResolver).toBeUndefined();
-      expect(markersIn(afterResolver ?? '')).toEqual([
+      expect(withoutExtension).toBeUndefined();
+      expect(markersIn(withSpace ?? '')).toEqual([
         'space-identity',
         'direct-task-worker-role',
         'operations-door-tool',
@@ -704,18 +693,18 @@ describe('session kind injected text', () => {
       for (const kind of SESSION_KINDS) {
         const session = makeSessionOfKind(kind);
         seedCreationConfig(kind, session);
-        const recorded = makeCapabilityRecordingAgentSession(session);
-        const service = buildService(kind, recorded.agentSession);
+        const agentSession = makeRecordingAgentSession(session);
+        const service = buildService(kind, agentSession);
         await service.reattachMemberSpaceTools(session.id);
 
         const contributed = new Set([
           OPERATIONS_CONTRIBUTION.server.name,
-          ...recorded.capabilities.map((entry) => entry.server.name),
+          ...service.attachedCapabilitiesFor(agentSession).map((entry) => entry.server.name),
         ]);
         const options = await new QueryOptionsBuilder(
           makeBuilderContext(
             session,
-            briefingFor(kind, session, recorded.capabilities),
+            briefingFor(kind, session, service.attachedCapabilitiesFor(agentSession)),
             OPERATIONS_CONTRIBUTION.server.config
           )
         ).build();
@@ -745,11 +734,11 @@ describe('session kind injected text', () => {
       for (const kind of SESSION_KINDS) {
         const session = makeSessionOfKind(kind);
         seedCreationConfig(kind, session);
-        const recorded = makeCapabilityRecordingAgentSession(session);
-        const service = buildService(kind, recorded.agentSession);
+        const agentSession = makeRecordingAgentSession(session);
+        const service = buildService(kind, agentSession);
         await service.reattachMemberSpaceTools(session.id);
 
-        for (const entry of recorded.capabilities) {
+        for (const entry of service.attachedCapabilitiesFor(agentSession)) {
           const config = entry.server.config as { type?: string; instance?: unknown };
           if (!isBuiltInMcpServer(entry.server.name, config)) {
             violations.push(`${kind}: "${entry.server.name}" is not first-party but contributed`);

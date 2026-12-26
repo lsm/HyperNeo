@@ -8,7 +8,7 @@ import {
   QueryOptionsBuilder,
   type QueryOptionsBuilderContext,
 } from '../../../../src/lib/agent/query-options-builder.ts';
-import { operationsCapabilityContribution } from '../../../../src/lib/operations/door-briefing.ts';
+import { operationsCapabilityContribution } from '../../../../../space/src/briefings/door-briefing.ts';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
 import { resolveSpaceMcpSessionPolicy } from '../../../../../space/src/session-resolution/space-mcp-session-policy.ts';
 import {
@@ -78,8 +78,6 @@ function makeRecordingAgentSession(session: Session): AgentSession {
         name: 'hyperneo-operations',
         instance: {} as McpServer,
       }),
-    setAttachedCapabilities: () => {},
-    setSpaceScopeResolver: () => {},
     updateConfig: async (updates: Partial<Session['config']>) => {
       session.config = { ...session.config, ...updates };
     },

@@ -12,7 +12,7 @@ import { generateUUID, isRateOrUsageLimited } from '@hyperneo/shared';
 import type { SDKUserMessage } from '@hyperneo/shared/sdk';
 import type { ActorRef, MessageRecord } from '../../../messaging/src/types.ts';
 import type { ReactiveDatabase } from '../../../daemon/src/storage/reactive-database.ts';
-import type { AuthoredCapabilityContribution } from '../../../daemon/src/lib/briefings/contribution.ts';
+import type { AuthoredCapabilityContribution } from '../briefings/contribution.ts';
 import type { AgentMemoryRepository } from '../storage/agent-memory-repository.ts';
 import type { ChannelCycleRepository } from '../storage/channel-cycle-repository.ts';
 import { DirectTaskExecutionRepository } from '../storage/direct-task-execution-repository.ts';
@@ -200,6 +200,10 @@ export class SpaceRuntimeService {
   private readonly auditLogRepo: McpAuditLogRepository;
   private readonly templateManager: SpaceAgentTemplateManager;
   private readonly longTermAgentDbQueryServers = new Map<string, DbQueryMcpServer>();
+  private readonly attachedCapabilities = new WeakMap<
+    AgentSession,
+    readonly AuthoredCapabilityContribution[]
+  >();
   private resumeStalledRecoveryPromise: Promise<void> = Promise.resolve();
   private provisioningPromise: Promise<void> | null = null;
 
@@ -770,7 +774,10 @@ export class SpaceRuntimeService {
         },
       },
     });
-    session.setAttachedCapabilities(this.attachLongTermAgentMcpServers(session, space, sessionId));
+    this.attachedCapabilities.set(
+      session,
+      this.attachLongTermAgentMcpServers(session, space, sessionId)
+    );
     if (membershipChanged) {
       await this.config.internalEventBus
         ?.publish('space.updated', {
@@ -876,7 +883,7 @@ export class SpaceRuntimeService {
     }
     const capabilities = this.attachLongTermAgentMcpServers(agentSession, space, session.id);
     const agent = this.config.longHorizonAgentRepo?.getById(agentId) ?? null;
-    agentSession.setAttachedCapabilities(capabilities);
+    this.attachedCapabilities.set(agentSession, capabilities);
     if (agent && agentSession.getSessionData().config.systemPrompt === undefined) {
       await applyBuiltAgentSessionConfig(
         agentSession,
@@ -894,6 +901,10 @@ export class SpaceRuntimeService {
     if (options.replayPendingMessages !== false) {
       await this.replayPendingMessagesAfterRuntimeProvisioning(agentSession);
     }
+  }
+
+  attachedCapabilitiesFor(session: AgentSession): readonly AuthoredCapabilityContribution[] {
+    return this.attachedCapabilities.get(session) ?? [];
   }
 
   private attachLongTermAgentMcpServers(

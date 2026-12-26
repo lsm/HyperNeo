@@ -4,6 +4,7 @@ import { recoverTaskExecution } from '../tasks/recover-task-execution.ts';
 import { createCompletionGateBindings } from '../tasks/complete-task-gates.ts';
 import { isCoderOwnedMergeWorkflow } from '../workflows/post-approval-router.ts';
 import { createSpaceCallerScopeResolver } from '../session-resolution/space-caller-scope.ts';
+import { createSpaceSystemPromptText } from '../briefings/system-prompt-text.ts';
 import { createSpaceScopeResolver } from '../runtime/space-scope-resolver.ts';
 import { createDatabaseDirectTaskWorkerResolver } from '../tasks/direct-task-worker-identity.ts';
 import { generateUUID } from '@hyperneo/shared';
@@ -1233,7 +1234,6 @@ function completeSpaceSetup(
     spaceWorkflowRunRepo,
     artifactRepo,
     channelCycleRepo,
-    spaceRepo,
     longHorizonAgentRepo,
     spaceGoalService,
     spaceWorkflowRepo,
@@ -1389,19 +1389,6 @@ function completeSpaceSetup(
     })
   );
 
-  deps.sessionManager.setSpaceScopeResolver(
-    createSpaceScopeResolver({
-      getSession: (sessionId) => deps.db.getSession(sessionId),
-      getSpace: (spaceId) => spaceRepo.getSpace(spaceId),
-      hasDirectWorkerProvenance: (sessionId) =>
-        directTaskExecutionRepo.hasSessionProvenance(sessionId),
-      resolveDirectWorker: directTaskWorkerResolver,
-      taskRepo: spaceTaskRepo,
-      nodeExecutionRepo,
-      longHorizonAgentRepo,
-    })
-  );
-
   spaceRuntimeService.setTaskAgentManager(taskAgentManager);
   deps.sessionManager.setSpaceRuntimeMcpProvider(spaceRuntimeService);
   spaceRuntimeService.start();
@@ -1519,6 +1506,18 @@ export async function createSpaceRpc(deps: SpaceRpcDependencies, core: Extension
       deps.internalEventBus
     ),
     ...createSpaceScopeHooks(family),
+    systemPromptText: createSpaceSystemPromptText(
+      createSpaceScopeResolver({
+        getSession: (sessionId) => deps.db.getSession(sessionId),
+        getSpace: (spaceId) => services.spaceRepo.getSpace(spaceId),
+        hasDirectWorkerProvenance: family.hasDirectWorkerProvenance,
+        resolveDirectWorker: directTaskWorkerResolver,
+        taskRepo: services.spaceTaskRepo,
+        nodeExecutionRepo: services.nodeExecutionRepo,
+        longHorizonAgentRepo: services.longHorizonAgentRepo,
+      }),
+      (session) => services.spaceRuntimeService.attachedCapabilitiesFor(session)
+    ),
     ensureSession: (target) => ensureSession(target, agents.sessionResolutionDeps()),
     resolveClones: services.resolveClones,
     primaryAgentFor: (sessionId) => {

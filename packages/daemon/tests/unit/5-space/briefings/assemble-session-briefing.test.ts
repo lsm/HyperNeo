@@ -2,12 +2,12 @@ import { describe, expect, test } from 'bun:test';
 import {
   assembleSessionBriefing,
   type SessionBriefingContributions,
-} from '../../../../src/lib/briefings/assemble-session-briefing';
+} from '../../../../../space/src/briefings/assemble-session-briefing';
 import type {
   CapabilityContribution,
   ScopeContribution,
   ScopeFacet,
-} from '../../../../src/lib/briefings/contribution';
+} from '../../../../../space/src/briefings/contribution';
 
 function capability(name: string, briefing: string): CapabilityContribution {
   return {
