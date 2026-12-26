@@ -227,7 +227,7 @@
     "packages/daemon/tests/unit/1-core/providers/openai-responses-bridge/error-normalization.test.ts": 13,
     "packages/daemon/tests/unit/1-core/providers/openai-responses-bridge/server.test.ts": 87,
     "packages/daemon/tests/unit/1-core/providers/provider-bridge-conformance-replay.test.ts": 8,
-    "packages/daemon/tests/unit/1-core/providers/provider-context-capability-contract.test.ts": 3,
+    "packages/daemon/tests/unit/1-core/providers/provider-context-capability-contract.test.ts": 2,
     "packages/daemon/tests/unit/1-core/providers/provider-key-bridge.test.ts": 1,
     "packages/daemon/tests/unit/1-core/providers/provider-registry.test.ts": 63,
     "packages/daemon/tests/unit/1-core/schedule/schedule-service.test.ts": 1,
