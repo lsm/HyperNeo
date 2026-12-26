@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/preact';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/preact';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { connectionState } from '../../../lib/state.ts';
 import { ArtifactCards } from '../ArtifactCards.tsx';
@@ -32,10 +32,11 @@ beforeEach(() => {
       decode = decode;
     }
   );
+  let next = 0;
   vi.stubGlobal(
     'URL',
     class extends URL {
-      static createObjectURL = vi.fn(() => 'blob:photo');
+      static createObjectURL = vi.fn(() => `blob:photo-${++next}`);
       static revokeObjectURL = vi.fn();
     }
   );
@@ -73,4 +74,34 @@ it('keeps the preview link for an undecodable image alongside a working thumbnai
   fireEvent.keyDown(document, { key: 'Escape' });
   expect(screen.queryByAltText('Before')).toBeNull();
   expect(screen.getByRole('button', { name: 'Open preview: Before' })).toBeTruthy();
+});
+
+it('keeps the gallery open through reconnect without recreating loaded URLs', async () => {
+  render(<ArtifactCards artifacts={[before, after]} />);
+  fireEvent.click(await screen.findByAltText('After'));
+  act(() => {
+    connectionState.value = 'reconnecting';
+  });
+  fireEvent.keyDown(document, { key: 'ArrowLeft' });
+  expect(screen.getByRole('dialog', { name: 'Before' })).toBeTruthy();
+  act(() => {
+    connectionState.value = 'connected';
+  });
+  expect(screen.getByRole('dialog', { name: 'Before' })).toBeTruthy();
+  expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+  expect(URL.createObjectURL).toHaveBeenCalledTimes(2);
+});
+
+it('loads only added images and releases only removed images', async () => {
+  const { rerender, unmount } = render(<ArtifactCards artifacts={[before]} />);
+  const first = await screen.findByAltText('Before');
+  rerender(<ArtifactCards artifacts={[after, before]} />);
+  await screen.findByAltText('After');
+  expect(screen.getByAltText('Before')).toBe(first);
+  expect(URL.createObjectURL).toHaveBeenCalledTimes(2);
+  expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+  rerender(<ArtifactCards artifacts={[after]} />);
+  expect(URL.revokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:photo-1');
+  unmount();
+  expect(URL.revokeObjectURL).toHaveBeenCalledTimes(2);
 });
