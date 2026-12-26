@@ -78,6 +78,7 @@ import {
   DEFAULT_SDK_STARTUP_NUDGE_THRESHOLD_MS,
   getSdkStartInactivityBackstopMs,
   runStartupWatch,
+  type StartupWatchEvent,
   type SdkStartExitInfo,
 } from './startup-watch-pipeline.ts';
 import {
@@ -1380,6 +1381,37 @@ export class QueryRunner {
         );
       };
 
+      const watchStartup = (
+        {
+          processExit = null,
+          streamClosed = false,
+          inactivity = null,
+        }: Partial<Omit<StartupWatchEvent, 'messages'>>,
+        nudgeAfterMs = nudgeSent ? Number.POSITIVE_INFINITY : nudgeThresholdMs
+      ) =>
+        runStartupWatch(
+          { nudgeThresholdMs: nudgeAfterMs, inactivityBackstopMs },
+          { messages: startupWatchMessages, processExit, streamClosed, inactivity }
+        );
+      const exitDetail = () => `(code=${processExitInfo.code}, signal=${processExitInfo.signal})`;
+      const failStartup = (
+        reason: 'process_exit' | 'stream_closed' | 'backstop',
+        timedOutAfterMs?: number,
+        what = reason === 'process_exit'
+          ? `SDK process exited before the first message ${exitDetail()}.`
+          : 'SDK stream closed before the first message.'
+      ): never => {
+        deadReason = reason;
+        if (timedOutAfterMs !== undefined) logStartupTimeout(timedOutAfterMs);
+        else {
+          logger.error(
+            `SDK startup liveness: ${what} ` +
+              'Treating as a startup timeout and retrying once if a prompt is available.'
+          );
+        }
+        throw new Error('SDK startup timeout - query aborted');
+      };
+
       try {
         while (true) {
           if (runAbortController.signal.aborted) {
@@ -1452,13 +1484,11 @@ export class QueryRunner {
 
           if (winner.kind === 'iterator_error') {
             if (!firstMessageArrived && processExited) {
-              deadReason = 'process_exit';
-              logger.error(
-                `SDK startup liveness: SDK iterator rejected after the process exited ` +
-                  `(code=${processExitInfo.code}, signal=${processExitInfo.signal}). ` +
-                  'Treating as a startup timeout and retrying once if a prompt is available.'
+              failStartup(
+                'process_exit',
+                undefined,
+                `SDK iterator rejected after the process exited ${exitDetail()}.`
               );
-              throw new Error('SDK startup timeout - query aborted');
             }
             throw winner.error;
           }
@@ -1466,53 +1496,20 @@ export class QueryRunner {
           if (winner.kind === 'nudge') {
             nudgeSent = true;
             clearTimeout(nudgeTimeout);
-            await runStartupWatch(
-              { nudgeThresholdMs, inactivityBackstopMs },
-              {
-                messages: startupWatchMessages,
-                processExit: null,
-                streamClosed: false,
-                inactivity: { elapsedMs: nudgeThresholdMs, lastActivityAt: null },
-              }
+            await watchStartup(
+              { inactivity: { elapsedMs: nudgeThresholdMs, lastActivityAt: null } },
+              nudgeThresholdMs
             );
             continue;
           }
 
           if (winner.kind === 'backstop') {
-            const outcome = await runStartupWatch(
-              {
-                nudgeThresholdMs: nudgeSent ? Number.POSITIVE_INFINITY : nudgeThresholdMs,
-                inactivityBackstopMs,
-              },
-              {
-                messages: startupWatchMessages,
-                processExit: processExited ? processExitInfo : null,
-                streamClosed: false,
-                inactivity: { elapsedMs: inactivityBackstopMs, lastActivityAt: null },
-              }
-            );
-            if (outcome.action === 'abort-backstop') {
-              deadReason = 'backstop';
-              logStartupTimeout(inactivityBackstopMs);
-              throw new Error('SDK startup timeout - query aborted');
-            }
-            if (outcome.action === 'retry-dead') {
-              if (outcome.reason === 'process_exit') {
-                deadReason = 'process_exit';
-                logger.error(
-                  `SDK startup liveness: SDK process exited before the first message ` +
-                    `(code=${processExitInfo.code}, signal=${processExitInfo.signal}). ` +
-                    'Treating as a startup timeout and retrying once if a prompt is available.'
-                );
-              } else {
-                deadReason = 'stream_closed';
-                logger.error(
-                  'SDK startup liveness: SDK stream closed before the first message. ' +
-                    'Treating as a startup timeout and retrying once if a prompt is available.'
-                );
-              }
-              throw new Error('SDK startup timeout - query aborted');
-            }
+            const outcome = await watchStartup({
+              processExit: processExited ? processExitInfo : null,
+              inactivity: { elapsedMs: inactivityBackstopMs, lastActivityAt: null },
+            });
+            if (outcome.action === 'abort-backstop') failStartup('backstop', inactivityBackstopMs);
+            if (outcome.action === 'retry-dead') failStartup(outcome.reason);
             continue;
           }
 
@@ -1532,27 +1529,8 @@ export class QueryRunner {
                   : `Claude Code process exited with code ${processExitInfo.code} before the turn result`
               );
             }
-            const outcome = await runStartupWatch(
-              {
-                nudgeThresholdMs: nudgeSent ? Number.POSITIVE_INFINITY : nudgeThresholdMs,
-                inactivityBackstopMs,
-              },
-              {
-                messages: startupWatchMessages,
-                processExit: processExitInfo,
-                streamClosed: false,
-                inactivity: null,
-              }
-            );
-            if (outcome.action === 'retry-dead') {
-              deadReason = 'process_exit';
-              logger.error(
-                `SDK startup liveness: SDK process exited before the first message ` +
-                  `(code=${processExitInfo.code}, signal=${processExitInfo.signal}). ` +
-                  'Treating as a startup timeout and retrying once if a prompt is available.'
-              );
-              throw new Error('SDK startup timeout - query aborted');
-            }
+            const outcome = await watchStartup({ processExit: processExitInfo });
+            if (outcome.action === 'retry-dead') failStartup('process_exit');
             continue;
           }
 
@@ -1568,34 +1546,12 @@ export class QueryRunner {
             if (hasUnsentYieldedPrompt || consumedPrompts.length > 0 || messageQueue.size() > 0) {
               break;
             }
-            const outcome = await runStartupWatch(
-              {
-                nudgeThresholdMs: nudgeSent ? Number.POSITIVE_INFINITY : nudgeThresholdMs,
-                inactivityBackstopMs,
-              },
-              {
-                messages: startupWatchMessages,
-                processExit: processExited ? processExitInfo : null,
-                streamClosed: !processExited,
-                inactivity: null,
-              }
-            );
+            const outcome = await watchStartup({
+              processExit: processExited ? processExitInfo : null,
+              streamClosed: !processExited,
+            });
             if (outcome.action === 'retry-dead') {
-              if (processExited) {
-                deadReason = 'process_exit';
-                logger.error(
-                  `SDK startup liveness: SDK process exited before the first message ` +
-                    `(code=${processExitInfo.code}, signal=${processExitInfo.signal}). ` +
-                    'Treating as a startup timeout and retrying once if a prompt is available.'
-                );
-              } else {
-                deadReason = 'stream_closed';
-                logger.error(
-                  'SDK startup liveness: SDK stream closed before the first message. ' +
-                    'Treating as a startup timeout and retrying once if a prompt is available.'
-                );
-              }
-              throw new Error('SDK startup timeout - query aborted');
+              failStartup(processExited ? 'process_exit' : 'stream_closed');
             }
             break;
           }
@@ -1627,18 +1583,9 @@ export class QueryRunner {
           if (!firstMessageArrived) {
             startupWatchMessages.push(message);
             const elapsed = Date.now() - queryStartTime;
-            const messageOutcome = await runStartupWatch(
-              {
-                nudgeThresholdMs: nudgeSent ? Number.POSITIVE_INFINITY : nudgeThresholdMs,
-                inactivityBackstopMs,
-              },
-              {
-                messages: startupWatchMessages,
-                processExit: null,
-                streamClosed: false,
-                inactivity: { elapsedMs: elapsed, lastActivityAt: null },
-              }
-            );
+            const messageOutcome = await watchStartup({
+              inactivity: { elapsedMs: elapsed, lastActivityAt: null },
+            });
             if (messageOutcome.action === 'continue' && messageOutcome.disarmed) {
               firstMessageArrived = true;
               this.ctx.firstMessageReceived = true;
@@ -1656,18 +1603,10 @@ export class QueryRunner {
             } else if (messageOutcome.action === 'nudge-slow') {
               nudgeSent = true;
               clearTimeout(nudgeTimeout);
-            } else if (
-              messageOutcome.action === 'abort-backstop' ||
-              messageOutcome.action === 'retry-dead'
-            ) {
-              if (messageOutcome.action === 'abort-backstop') {
-                deadReason = 'backstop';
-              } else {
-                deadReason =
-                  messageOutcome.reason === 'process_exit' ? 'process_exit' : 'stream_closed';
-              }
-              logStartupTimeout(elapsed);
-              throw new Error('SDK startup timeout - query aborted');
+            } else if (messageOutcome.action === 'abort-backstop') {
+              failStartup('backstop', elapsed);
+            } else if (messageOutcome.action === 'retry-dead') {
+              failStartup(messageOutcome.reason, elapsed);
             }
           }
 

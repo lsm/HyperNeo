@@ -8212,6 +8212,141 @@ describe('QueryRunner', () => {
       expect(stopSpy).toHaveBeenCalled();
     });
 
+    type StartupFailureScript = {
+      exit?: boolean;
+      iterator: 'hang' | 'end' | 'reject' | 'late-blip';
+      advanceMs?: number;
+    };
+
+    async function runFailedStartup({ exit, iterator, advanceMs }: StartupFailureScript) {
+      let exitListener: ((code: number | null, signal: string | null) => void) | undefined;
+      let settle: { end: () => void; reject: () => void } | undefined;
+      let yieldedBlip = false;
+      const startedAt = Date.now();
+      let dateSpy: ReturnType<typeof jest.spyOn> | undefined;
+      const next = () => {
+        if (iterator === 'late-blip' && !yieldedBlip) {
+          yieldedBlip = true;
+          dateSpy = jest.spyOn(Date, 'now').mockReturnValue(startedAt + 600_000);
+          return Promise.resolve({
+            value: { type: 'system', subtype: 'status', status: null },
+            done: false,
+          });
+        }
+        return new Promise((resolve, reject) => {
+          settle = {
+            end: () => resolve({ value: undefined, done: true }),
+            reject: () => reject(new Error('pipe broke')),
+          };
+          if (iterator === 'end' && !exit) settle.end();
+        });
+      };
+      buildSpy.mockImplementation(async () => ({
+        model: 'claude-sonnet-4-20250514',
+        mcpServers: {},
+        spawnClaudeCodeProcess:
+          exit &&
+          (() => ({
+            pid: 4242,
+            exitCode: null,
+            once: (event: string, listener: typeof exitListener) => {
+              if (event === 'exit') exitListener ??= listener;
+            },
+          })),
+      }));
+      (query as unknown as ReturnType<typeof mock>).mockImplementation(
+        (arg: { options: { spawnClaudeCodeProcess?: (opts: unknown) => unknown } }) => {
+          if (exit) arg.options.spawnClaudeCodeProcess?.({});
+          return {
+            close: () => {},
+            interrupt: async () => {},
+            setMcpServers: async () => {},
+            [Symbol.asyncIterator]: () => ({
+              next,
+              return: async () => ({ value: undefined, done: true }),
+            }),
+          };
+        }
+      );
+
+      mockSession.workspacePath = null;
+
+      const ctx = createContext();
+      runner = new QueryRunner(ctx);
+      const savedTimeout = process.env.HYPERNEO_SDK_START_INACTIVITY_TIMEOUT_MS;
+      process.env.HYPERNEO_SDK_START_INACTIVITY_TIMEOUT_MS = '1000';
+      jest.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] } as never);
+      try {
+        runner.start();
+        for (let i = 0; i < 500 && !settle; i++)
+          await new Promise((resolve) => setImmediate(resolve));
+        if (exit) exitListener?.(1, null);
+        await flushMicrotasks();
+        if (iterator === 'reject') settle?.reject();
+        if (iterator === 'end' && exit) settle?.end();
+        await flushMicrotasks(200);
+        if (advanceMs) jest.advanceTimersByTime(advanceMs);
+        let finished = false;
+        const run = ctx.queryPromise?.catch(() => {}).finally(() => (finished = true));
+        for (let i = 0; i < 50 && !finished; i++) {
+          await flushMicrotasks(200);
+          jest.advanceTimersByTime(5000);
+        }
+        await run;
+      } finally {
+        jest.useRealTimers();
+        dateSpy?.mockRestore();
+        if (savedTimeout === undefined) {
+          delete process.env.HYPERNEO_SDK_START_INACTIVITY_TIMEOUT_MS;
+        } else {
+          process.env.HYPERNEO_SDK_START_INACTIVITY_TIMEOUT_MS = savedTimeout;
+        }
+      }
+
+      const logged = (mockLogger.error as ReturnType<typeof mock>).mock.calls
+        .map((call) => String(call[0]))
+        .filter((line) => line.startsWith('SDK startup'));
+      return { logged, handled: JSON.stringify(handleErrorSpy.mock.calls) };
+    }
+
+    const retrying = ' Treating as a startup timeout and retrying once if a prompt is available.';
+    const exited = 'SDK startup liveness: SDK process exited before the first message ';
+    const exitedLine = `${exited}(code=1, signal=null). ${retrying.trim()}`;
+    const rejectedLine = `SDK startup liveness: SDK iterator rejected after the process exited (code=1, signal=null). ${retrying.trim()}`;
+    const closedLine = `SDK startup liveness: SDK stream closed before the first message.${retrying}`;
+
+    it.each([
+      ['iterator rejects after the exit', { exit: true, iterator: 'reject' }, rejectedLine],
+      ['exit drain runs out', { exit: true, iterator: 'hang', advanceMs: 5000 }, exitedLine],
+      ['backstop sees the exit', { exit: true, iterator: 'hang', advanceMs: 1000 }, exitedLine],
+      ['stream ends after the exit', { exit: true, iterator: 'end' }, exitedLine],
+      ['stream closes', { iterator: 'end' }, closedLine],
+    ] as const)('logs why startup died when the %s', async (_name, script, line) => {
+      const { logged, handled } = await runFailedStartup(script);
+
+      expect(logged).toEqual([line]);
+      expect(handled).toContain(
+        line === closedLine
+          ? 'The SDK stream closed unexpectedly'
+          : 'The SDK process exited unexpectedly'
+      );
+    });
+
+    it.each([
+      ['the backstop timer fires', { iterator: 'hang', advanceMs: 1000 }, '1000'],
+      ['a late non-progress message arrives', { iterator: 'late-blip' }, '\\d{6}'],
+    ] as const)('logs the timeout and diagnostics when %s', async (_name, script, elapsed) => {
+      const { logged, handled } = await runFailedStartup(script);
+
+      expect(logged).toHaveLength(2);
+      expect(logged[0]).toMatch(
+        new RegExp(`^SDK startup timeout: SDK did not respond within ${elapsed}ms\\. `)
+      );
+      expect(logged[0]).toContain('currently 1000ms)');
+      expect(logged[1]).toStartWith('SDK startup timeout diagnostics: queueRunning=');
+      expect(handled).toContain('did not emit its first message within the startup window');
+    });
+
     it('abandons the startup-timeout retry when interrupted during teardown', async () => {
       const kickoff = {
         uuid: 'kickoff-uuid',
