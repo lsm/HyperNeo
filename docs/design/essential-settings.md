@@ -41,8 +41,9 @@ gets the same page.
 
 Android gets the same two rows and screens as the iPhone.
 
-**In the chat.** When a message is waiting because no provider works, the chat says "Neo needs
-an AI provider" with an Add button. When Neo is held because a sign-in or key stopped working,
+**In the chat.** When a message is waiting because no provider is set up, the chat says "Neo needs
+an AI provider" with an Add button. When one is set up but fails, the chat names it and opens its
+screen. When Neo is held because a sign-in or key stopped working,
 the existing notice opens that provider's screen.
 
 ## Setting up a provider
@@ -74,8 +75,11 @@ added on the phone appears on an open web page. No settings are stored on a clie
 
 **One state per provider.** Today the web works out a provider's state itself
 (`provider-status.ts`). `providers.list` returns it instead, as `state`: `ready`,
-`needs_sign_in`, `refused`, `unreachable` or `off`. The web's rule then reads that field, and the
-phones do not need a copy.
+`needs_sign_in`, `refused`, `unreachable` or `off`. `state` decides only whether the provider is
+usable, so the phones do not need a copy of that rule. A failed connection check counts as
+`unreachable`, and a sign-in due for a refresh still counts as `ready`. The web keeps today's
+words for both, and the raw error text, from `authStatus` and `healthStatus`, so full settings
+reads the same.
 
 **Inherited credentials.** A Claude Code sign-in or an environment key found at the daemon's
 first start becomes a provider record. `providers.list` reports it as available, so its state is
@@ -105,9 +109,21 @@ Tried on an isolated daemon: a message sent with no provider waited; after a pro
 it was delivered on the next try, with one model request and one reply.
 
 What is missing is the reason. While the job waits, `neo.snapshot` shows nothing. The daemon
-will report its own "no provider" decision as a new `modelHold` reason, `no_provider`, in
-`working`. It is set where the daemon decides to wait and cleared when the message is delivered.
-The chat notice shows only for that reason, so it cannot appear while a provider works.
+already tells two cases apart (`decideSessionProvider`), and will report each as a new
+`modelHold` reason in `working`:
+
+| Reason | When | The chat says | The button opens |
+|---|---|---|---|
+| `no_provider` | no provider is set up | "Neo needs an AI provider" | AI providers |
+| `provider_failed` | one is set up, but its key is refused or it does not answer | "Neo can't use OpenRouter" | that provider's screen, which shows why |
+
+When several fail, `provider_failed` names the first in the user's order. Either reason is set
+where the daemon decides to wait and cleared when the message is delivered, so no notice appears
+while a provider works.
+
+Today the daemon also saves a text notice in the waiting session ("No model service is logged in
+yet…"). Neo's chat does not show it. For Neo's own sessions the hold replaces that text. Other
+sessions do not show these holds, so they keep the text as their only notice.
 
 ## Implementation steps
 
@@ -118,7 +134,7 @@ have merged.
 |---|---|---|---|---|
 | 1 | daemon | The key check reports a refused key |  | Estimate: 5 files, 70 lines, 140 test lines |
 | 2 | daemon, web | `providers.list` returns `state`; the web's rule reads it | 1 | Estimate: 4 files, 90 lines, 120 test lines |
-| 3 | daemon | `modelHold` reason `no_provider` |  | Estimate: 5 files, 60 lines, 120 test lines |
+| 3 | daemon | Neo's hold says why no provider works | 1 | Estimate: 6 files, 90 lines, 160 test lines |
 | 4 | web | AI providers in the drawer, linked from the chat | 2, 3 | Estimate: 6 files, 280 lines, 250 test lines |
 | 5 | web | Neo's model in the drawer | 4 | Estimate: 2 files, 50 lines, 60 test lines |
 | 6 | iPhone | AI providers in Settings, linked from the chat | 2, 3 | Estimate: 6 files, 300 lines, 200 test lines |
@@ -141,6 +157,7 @@ four: web, desktop, iPhone and Android.
 | Claude sign-in, GitHub sign-in, and a key | each ends with the provider ready and a first reply from Neo |
 | Add a provider on the phone while the web page is open | the web shows it without a reload |
 | A refused key, for each provider that takes one | the screen says it was refused; the provider is not ready and Neo does not use it |
+| The only provider has a refused key, send a message | the chat names that provider and opens its screen; after a good key the message gets one reply |
 | A daemon started with an inherited Claude sign-in | the provider is ready, no notice shows, and the first message is answered |
 | ChatGPT in a browser on the daemon's computer | the sign-in finishes and Neo answers |
 | ChatGPT from any other device | no sign-in button; the page says where to sign in |
