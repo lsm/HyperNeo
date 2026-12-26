@@ -23,10 +23,6 @@ const evidence = (name: string) => ({
   kind: 'evidence',
   params: { path: `/synthetic/${name}` },
 });
-const urls = ['https://example.invalid/a', 'https://example.invalid/b'];
-const unsupported = `check_urls_unsupported: URLs recorded without changing the check: ${urls.join(', ')}`;
-const regenerated =
-  "done_when_regenerated: doneWhen supplied with a check edit was replaced by the check's wording.";
 
 const open: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -91,17 +87,6 @@ function setup(patch: NeoTodoPatch = {}) {
 }
 
 describe('the two check edit copies', () => {
-  test('only the operation copy records a replaced doneWhen', async () => {
-    const edit = { kind: 'edit', check: evidence('new'), doneWhen: 'Mine' };
-    const planned = await setup().planner(edit);
-    expect(planned.patch?.doneWhen).toBe('File /synthetic/new exists.');
-    expect(planned.records).toBeUndefined();
-    const { kind: _kind, ...input } = edit;
-    const written = await setup().operation(input);
-    expect(written.todo.doneWhen).toBe('File /synthetic/new exists.');
-    expect(written.records).toEqual([regenerated]);
-  });
-
   test.each([
     { startedAt: null, state: 'todo' },
     { startedAt: 3, state: 'doing' },
@@ -119,15 +104,5 @@ describe('the two check edit copies', () => {
       check: evidence('old'),
     });
     expect(planned.patch?.state).toBeUndefined();
-  });
-
-  test.each([
-    ['without a new check', {}],
-    ['with a new check', { check: evidence('new') }],
-  ])('both copies name the URLs they cannot add %s', async (_label, extra) => {
-    const planned = await setup().planner({ kind: 'edit', addUrls: urls, ...extra });
-    expect(planned.records).toEqual([unsupported]);
-    const written = await setup().operation({ addUrls: urls, ...extra });
-    expect(written.records).toEqual([unsupported]);
   });
 });

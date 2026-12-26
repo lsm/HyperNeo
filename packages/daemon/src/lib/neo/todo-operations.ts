@@ -919,38 +919,6 @@ export function createNeoTodoOperations(
   const cards = (plan: { todo: NeoTodo }) => todos.listQuestions(plan.todo.askId);
   const latestTodo = ({ todo }: TodoPlan) =>
     requireNeoOpenTodo(todos.getTodo(todo.id), todos.getMatter(todo.askId));
-  const recheck = (draft: NeoTodo, { todo }: TodoPlan) =>
-    planNeoTodoDraft(draft, packs(), todos.listTodos(todo.askId), !!sessions.readRef(todo.id));
-  const withCheck = (plan: TodoPlan, input: EditPlan): Gate<TodoPlan> => {
-    if (!input.addUrls && !input.check) return { value: plan };
-    const requested = { ...plan.todo, check: input.check ?? plan.todo.check };
-    const pack = packs().find((pack) => pack.id === requested.check?.pack)?.todos;
-    const appended = input.addUrls ? pack?.addUrls?.(requested, input.addUrls) : null;
-    const check = appended ?? input.check;
-    const unsupported = `check_urls_unsupported: URLs recorded without changing the check: ${input.addUrls?.join(', ')}`;
-    if (!check) return { value: { ...plan, records: [unsupported] } };
-    const accepted = recheck(
-      { ...plan.todo, check, instruction: input.instruction ?? plan.todo.instruction },
-      plan
-    );
-    if ('reason' in accepted) return accepted;
-    const records = [
-      ...(accepted.value.records ?? []),
-      ...(input.addUrls && !appended ? [unsupported] : []),
-      ...(input.doneWhen
-        ? [
-            `done_when_regenerated: doneWhen supplied with a check edit was replaced by the check's wording.`,
-          ]
-        : []),
-    ];
-    return {
-      value: {
-        todo: accepted.value,
-        patch: { ...plan.patch, check, doneWhen: accepted.value.doneWhen },
-        ...(records.length ? { records } : {}),
-      },
-    };
-  };
   const write = async (plan: TodoPlan, input?: EditPlan): Promise<TodoReceipt | Rejection> => {
     const checked = plan.todo;
     const pausing = (input?.hold ?? input?.wait) != null;
@@ -967,9 +935,7 @@ export function createNeoTodoOperations(
         return { ok: false, reason: 'todo_changed: the worker changed; retry the hold.' };
       const edited = planNeoTodoEdit(latest.value, input);
       if ('reason' in edited) return edited.reason;
-      const rebased = withCheck(edited.value, input);
-      if ('reason' in rebased) return rebased.reason;
-      plan = rebased.value;
+      plan = edited.value;
     }
     if (plan.patch.state === 'done' || plan.patch.blockedBy === 'check') {
       const latest = latestTodo(plan);
@@ -981,10 +947,6 @@ export function createNeoTodoOperations(
         };
       const answered = requireNeoTodoCardsAnswered(plan, cards(plan));
       if ('reason' in answered) return answered.reason;
-    }
-    if (plan.patch.check) {
-      const accepted = recheck(plan.todo, plan);
-      if ('reason' in accepted) return accepted.reason;
     }
     const todo = await controls.recompute(plan.todo, plan.patch);
     return {
@@ -1073,7 +1035,6 @@ export function createNeoTodoOperations(
       'registered'
     )
     .pipe(requireNeoTodoArtifacts, ['outcome', 'registered'], 'result:outcome')
-    .pipe(withCheck, ['outcome', 'input'], 'result:outcome')
     .pipe(completion, 'outcome', 'completion')
     .pipe(requireNeoTodoMayFinish, ['outcome', 'completion'], 'result:outcome')
     .pipe(

@@ -3,6 +3,10 @@ import { withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { existingTodoTarget } from '../../helpers/todo-check-packs.ts';
 import { afterEach, expect, test } from 'bun:test';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
+import { wireNeoTodoMutations } from '../../../../src/lib/neo/todo-mutation-operation.ts';
+import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
+import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
 import { createCoreTodoPack } from '../../../../src/lib/neo/core-todo-checks.ts';
 import {
   createNeoTodoOperations,
@@ -59,7 +63,7 @@ function fixture() {
       sessionId: 'neo',
     })) as { ok: boolean; todo?: NeoTodo; reason?: string };
   };
-  return { store, ops, call };
+  return { store, ops, call, db };
 }
 const check = { pack: 'core', kind: 'evidence', params: { path: '/synthetic/result.txt' } };
 
@@ -128,7 +132,7 @@ test('add rejects a todo that claims to be a worker request', async () => {
 });
 
 test('legacy rows remain readable and a check edit replaces their old completion wording', async () => {
-  const { call, store, ops } = fixture();
+  const { store, ops, db } = fixture();
   const legacy = store.addTodo(
     'legacy',
     'ask',
@@ -141,11 +145,30 @@ test('legacy rows remain readable and a check edit replaces their old completion
     todoId: legacy.id,
     doneWhen: 'Override',
   });
-  const edited = await call('neo.todo.edit', {
-    todoId: legacy.id,
-    check,
-    addUrls: ['https://github.com/example/project/pull/42'],
+  const gateway = gatewayFor(db);
+  const live = wireNeoTodoMutations(() => ops, {
+    gateway,
+    write: gateway.run.bind(gateway),
+    userFolder: '/synthetic',
+    packs: () => [createCoreTodoPack(db, async () => false)],
+    artifact: () => null,
+    stop: async () => null,
+    resolveTarget: existingTodoTarget,
+    advance: async () => {},
+    changed: () => {},
+    project: async (todos) => [...todos],
   });
+  const outcome = await invokeOperation(
+    createOperationRegistry(live),
+    'neo.todo.edit',
+    withTodoOperationWork('neo.todo.edit', {
+      todoId: legacy.id,
+      check,
+      addUrls: ['https://github.com/example/project/pull/42'],
+    }) as Record<string, unknown>,
+    { source: 'mcp', role: 'neo', sessionId: 'neo' }
+  );
+  const edited = outcome.kind === 'completed' ? outcome.value : outcome;
   expect(edited).toMatchObject({
     ok: true,
     todo: { check, doneWhen: 'File /synthetic/result.txt exists.' },

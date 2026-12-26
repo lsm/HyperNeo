@@ -150,7 +150,9 @@ function setup(
       ops[name].inputSchema.parse(withTodoOperationWork(name, input)),
       owner
     )) as { ok: true; todo: NeoTodo } | { ok: false; reason: string };
-  return { db, store, states, runner, call, wired, told, coding, repo };
+  const live = async (name: string, input: unknown) =>
+    (await wired(name, withTodoOperationWork(name, input))) as Awaited<ReturnType<typeof call>>;
+  return { db, store, states, runner, call, live, wired, told, coding, repo };
 }
 
 describe('one completion rule for Neo todos', () => {
@@ -267,7 +269,7 @@ describe('one completion rule for Neo todos', () => {
 
 describe('coding todo PR ownership through add and edit', () => {
   test('refuses add and edit of a merge check with no PR or worker', async () => {
-    const { db, store, call } = setup();
+    const { db, store, call, live } = setup();
     try {
       const check = { pack: 'coding', kind: 'pr_merged', params: {} };
       const original = store.addTodo(
@@ -279,7 +281,7 @@ describe('coding todo PR ownership through add and edit', () => {
       await expect(
         call('neo.todo.add', { plan: false, after: [], askId: 'ask', title: 'Unknown PR', check })
       ).rejects.toThrow('work_missing');
-      expect(await call('neo.todo.edit', { todoId: original.id, check })).toMatchObject({
+      expect(await live('neo.todo.edit', { todoId: original.id, check })).toMatchObject({
         ok: false,
         reason: expect.stringContaining('pr_merged_needs_urls:'),
       });
@@ -290,7 +292,7 @@ describe('coding todo PR ownership through add and edit', () => {
   });
 
   test('URL-free merge checks can use newly assigned or bound work', async () => {
-    const { db, store, call } = setup();
+    const { db, store, call, live } = setup();
     try {
       const check = { pack: 'coding', kind: 'pr_merged', params: {} };
       const base = { plan: false, after: [], askId: 'ask', check };
@@ -309,7 +311,7 @@ describe('coding todo PR ownership through add and edit', () => {
         todo: { instruction: 'Do the step.', state: 'doing' },
       });
       if (!bound.ok) throw new Error(bound.reason);
-      expect(await call('neo.todo.edit', { todoId: bound.todo.id, check })).toMatchObject({
+      expect(await live('neo.todo.edit', { todoId: bound.todo.id, check })).toMatchObject({
         ok: true,
       });
       expect(await call('neo.todo.add', { ...base, ...work, title: 'Open a PR' })).toMatchObject({
@@ -322,7 +324,7 @@ describe('coding todo PR ownership through add and edit', () => {
         { title: 'Assignable', doneWhen: 'Observed', check: null, instruction: null, named: null },
         1
       );
-      expect(await call('neo.todo.edit', { todoId: original.id, check, ...work })).toMatchObject({
+      expect(await live('neo.todo.edit', { todoId: original.id, check, ...work })).toMatchObject({
         ok: true,
         todo: { check, instruction: work.instruction },
       });
@@ -450,11 +452,11 @@ describe('coding todo PR ownership through add and edit', () => {
     }
   });
   test('editing pins URLs on the original check and the pack closes it only when all merge', async () => {
-    const { db, store, call, runner, states } = setup();
+    const { db, store, live, runner, states } = setup();
     try {
       const original = store.addTodo('original', 'ask', draft(), 1);
       expect(
-        await call('neo.todo.edit', { todoId: original.id, addUrls: [url(1), url(2), url(2)] })
+        await live('neo.todo.edit', { todoId: original.id, addUrls: [url(1), url(2), url(2)] })
       ).toMatchObject({
         ok: true,
         todo: {
@@ -472,11 +474,11 @@ describe('coding todo PR ownership through add and edit', () => {
     }
   });
   test('refuses adding URLs owned by another live merge todo', async () => {
-    const { db, store, call } = setup();
+    const { db, store, live } = setup();
     try {
       store.addTodo('owner', 'ask', { ...draft([url(2)]), title: 'Existing owner' }, 1);
       const target = store.addTodo('target', 'ask', draft([url(1)]), 2);
-      expect(await call('neo.todo.edit', { todoId: target.id, addUrls: [url(2)] })).toMatchObject({
+      expect(await live('neo.todo.edit', { todoId: target.id, addUrls: [url(2)] })).toMatchObject({
         ok: false,
         reason: expect.stringMatching(/pr_already_tracked:.*owner.*core\.evidence/),
       });
@@ -507,22 +509,22 @@ describe('coding todo PR ownership through add and edit', () => {
     }
   });
   test('concurrent URL additions to the same todo preserve every required PR', async () => {
-    const { db, store, call, runner, states } = setup();
+    const { db, store, live, runner, states } = setup();
     try {
       store.addTodo('same', 'ask', draft([url(1)]), 1);
       const results = await Promise.all([
-        call('neo.todo.edit', {
+        live('neo.todo.edit', {
           todoId: 'same',
           addUrls: [url(1)],
           done: 'met',
           evidence: 'First merged',
         }),
-        call('neo.todo.edit', { todoId: 'same', addUrls: [url(2)] }),
+        live('neo.todo.edit', { todoId: 'same', addUrls: [url(2)] }),
       ]);
       expect(results[1].ok).toBe(true);
       expect(results[0]).toMatchObject({
         ok: false,
-        reason: expect.stringContaining('todo_changed'),
+        reason: expect.stringContaining('check_already_met'),
       });
       expect(store.getTodo('same')?.check?.params.urls).toEqual([
         url(1).toLowerCase(),
@@ -537,17 +539,45 @@ describe('coding todo PR ownership through add and edit', () => {
       db.close();
     }
   });
+  test('a completion whose check changes while it is read is refused as changed', async () => {
+    const { db, store, live, coding } = setup();
+    try {
+      store.addTodo('same', 'ask', draft([url(2)]), 1);
+      const check = coding.todos.check;
+      const gate = Promise.withResolvers<void>();
+      coding.todos.check = async (todo) => {
+        if (todo.check?.params.urls?.toString() === url(2)) await gate.promise;
+        return check(todo);
+      };
+      const completion = live('neo.todo.edit', {
+        todoId: 'same',
+        done: 'met',
+        evidence: 'Claimed merged',
+      });
+      expect(await live('neo.todo.edit', { todoId: 'same', addUrls: [url(3)] })).toMatchObject({
+        ok: true,
+      });
+      gate.resolve();
+      expect(await completion).toMatchObject({
+        ok: false,
+        reason: expect.stringContaining('todo_changed'),
+      });
+      expect(store.getTodo('same')?.state).toBe('todo');
+    } finally {
+      db.close();
+    }
+  });
   test.each(['edit', 'sweep'] as const)(
     'an overlapping %s completion cannot ignore a newly pinned PR',
     async (path) => {
-      const { db, store, call, runner, states } = setup();
+      const { db, store, live, runner, states } = setup();
       try {
         store.addTodo('same', 'ask', draft([url(1)]), 1);
         const pending =
           path === 'sweep'
             ? runner.checkNow(['same'], () => {})
-            : call('neo.todo.edit', { todoId: 'same', done: 'met', evidence: 'First merged' });
-        expect(await call('neo.todo.edit', { todoId: 'same', addUrls: [url(2)] })).toMatchObject({
+            : live('neo.todo.edit', { todoId: 'same', done: 'met', evidence: 'First merged' });
+        expect(await live('neo.todo.edit', { todoId: 'same', addUrls: [url(2)] })).toMatchObject({
           ok: true,
         });
         await pending;
@@ -652,7 +682,7 @@ describe('coding todo PR ownership through add and edit', () => {
     }
   });
   test('add and edit refuse invalid PR URLs without changing the check', async () => {
-    const { db, store, call } = setup();
+    const { db, store, call, live } = setup();
     try {
       const original = store.addTodo('original', 'ask', draft([url(1)]), 1);
       expect(
@@ -665,7 +695,7 @@ describe('coding todo PR ownership through add and edit', () => {
         })
       ).toMatchObject({ ok: false });
       expect(
-        await call('neo.todo.edit', {
+        await live('neo.todo.edit', {
           todoId: original.id,
           addUrls: ['https://example.com/not-a-pr'],
         })
