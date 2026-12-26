@@ -123,6 +123,7 @@ A shared helper needs lines too, so these count on saving about 60% of the repea
 11. **GitHub event extension**: three copies of one block and two of another. Estimate: 1 file, 50 lines, 0 test lines.
 12. **Provider classes**: MiniMax and OpenRouter, then Copilot, Anthropic and Codex. Estimate: 6 files, 45 lines, 0 test lines.
 13. **Scheduler operation definitions.** Estimate: 1 file, 35 lines, 0 test lines.
+    Stopped, no code change. Measured at `659b8bab4b`, `lib/scheduler/operations.ts`, 394 non-blank lines. A helper for the result schema, policy and `execute` of its seven definitions gives 379, but `check:pipeline-ratchet` can no longer read them (unreadable 4 to 11). Sharing only the caller check and the failure schema gives 391 and passes.
 14. **Coordinator agents**: coder, debugger and tester. Prompt text stays identical. Estimate: 4 files, 35 lines, 0 test lines.
 15. **SDK message status reads**: reader and worker, and two blocks in the message repository. Estimate: 3 files, 30 lines, 0 test lines.
 16. **Publication and conversation-ask repositories.** Estimate: 3 files, 25 lines, 0 test lines.
