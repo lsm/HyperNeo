@@ -43,6 +43,31 @@ const policy = {
 } as const;
 
 describe('the coding merge sign-off card', () => {
+  test('requires screenshots for Swift views but not stores or tests', () => {
+    const held = (path: string) =>
+      !codingMergeNeedsOnlySignoff({ ...facts, files: [path] }, policy);
+    expect(held('App/Views/Home.swift')).toBe(true);
+    expect(held('App/SettingsView.swift')).toBe(true);
+    expect(held('App/Store/Settings.swift')).toBe(false);
+    expect(held('AppTests/Views/Home.swift')).toBe(false);
+  });
+
+  test('reads raw screenshots at a separate asset commit in table order', () => {
+    const sha = 'b'.repeat(40);
+    const root = `https://github.com/o/r/raw/${sha}`;
+    const body = [
+      '| Before | After |',
+      '|---|---|',
+      `| <img width="240" src="${root}/old.png"> | ![View](${root}/new.png) |`,
+      `![Other](https://github.com/o/other/raw/${sha}/other.png)`,
+      `<!-- ![Hidden](https://github.com/o/r/blob/${sha}/hidden.png) -->`,
+    ].join('\n');
+    expect(signoffImages(url, body)).toEqual([
+      { sha, path: 'old.png', label: 'Before' },
+      { sha, path: 'new.png', label: 'After' },
+    ]);
+  });
+
   test('holds UI sign-off until the PR links screenshots', () => {
     const ui = { ...facts, files: ['src/Panel.tsx'] };
     expect(codingMergeNeedsOnlySignoff(ui, policy)).toBe(false);

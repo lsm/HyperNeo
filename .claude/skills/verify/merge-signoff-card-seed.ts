@@ -57,7 +57,7 @@ try {
     'if [[ "$4" == */blobs/' + entries[1].sha + ' && ! -f recovered ]]; then exit 1; fi',
     'cat "${4##*/}"', '',
   ].join('\n'));
-  const root = 'https://github.com/synthetic/merge/blob/' + sha;
+  const root = 'https://github.com/synthetic/merge/raw/' + sha;
   const body = [
     'Improve contrast on the [Save button](https://example.org/change).', 'Verified: Checked [both layouts](https://example.org/run).',
     '| Before | After |', '|---|---|',
