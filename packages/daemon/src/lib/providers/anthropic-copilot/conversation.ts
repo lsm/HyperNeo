@@ -59,32 +59,28 @@ export class ConversationManager {
     const ids = extractToolResultIds(messages);
     if (ids.length === 0) return undefined;
 
-    let found: ActiveConversation | undefined;
+    let conv: ActiveConversation | undefined;
     for (const id of ids) {
-      const conv = this.byToolCallId.get(id);
-      if (!conv) {
+      const match = this.byToolCallId.get(id);
+      if (match) conv ??= match;
+      else
         logger.debug(
           `tool_result for ${id} has no active conversation (historical or TTL-expired)`
         );
-        continue;
-      }
-      if (!found) found = conv;
     }
-    if (!found) return undefined;
+    if (!conv) return undefined;
 
-    const conv = found;
     const toolResults: ToolResult[] = [];
     for (const id of ids) {
       if (this.byToolCallId.get(id) !== conv) continue;
       const parts = extractToolResultParts(messages, id);
-      if (parts !== undefined) {
-        toolResults.push({
-          toolUseId: id,
-          result: parts.text,
-          isError: extractToolResultIsError(messages, id),
-          ...(parts.images.length ? { images: parts.images } : {}),
-        });
-      }
+      if (parts === undefined) continue;
+      toolResults.push({
+        toolUseId: id,
+        result: parts.text,
+        isError: extractToolResultIsError(messages, id),
+        ...(parts.images.length ? { images: parts.images } : {}),
+      });
     }
     if (toolResults.length === 0) return undefined;
     return { conv, toolResults };
@@ -137,12 +133,7 @@ export class ConversationManager {
   }
 
   async releaseConversation(conv: ActiveConversation): Promise<void> {
-    this.cancelCleanup(conv);
-
-    for (const [id, c] of this.byToolCallId) {
-      if (c === conv) this.byToolCallId.delete(id);
-    }
-
+    this.forget(conv);
     conv.registry.rejectAll(new Error('Conversation released'));
 
     await conv.session.disconnect().catch((err: unknown) => {
@@ -151,11 +142,15 @@ export class ConversationManager {
   }
 
   cleanupConversation(conv: ActiveConversation): void {
+    this.forget(conv);
+    conv.registry.rejectAll(new Error('Conversation complete'));
+  }
+
+  private forget(conv: ActiveConversation): void {
     this.cancelCleanup(conv);
     for (const [id, c] of this.byToolCallId) {
       if (c === conv) this.byToolCallId.delete(id);
     }
-    conv.registry.rejectAll(new Error('Conversation complete'));
   }
 
   async shutdown(): Promise<void> {

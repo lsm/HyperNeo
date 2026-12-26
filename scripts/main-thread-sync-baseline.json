@@ -290,7 +290,7 @@
     "io": 5
   },
   "packages/daemon/src/lib/providers/anthropic-copilot/copilot-cli-resolver.ts": {
-    "io": 7
+    "io": 5
   },
   "packages/daemon/src/lib/rpc-handlers/attachment-upload-route.ts": {
     "io": 3

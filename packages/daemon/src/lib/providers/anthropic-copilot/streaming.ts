@@ -26,15 +26,20 @@ export interface ResumeUserInput {
   images: BridgeImage[];
 }
 
+const STATUS_ERROR_TYPES: Record<number, AnthropicErrorType> = {
+  400: 'invalid_request_error',
+  401: 'authentication_error',
+  402: 'rate_limit_error',
+  403: 'authentication_error',
+  404: 'not_found_error',
+  413: 'request_too_large',
+  429: 'rate_limit_error',
+  529: 'overloaded_error',
+};
+
 function classifyError(message: string): { status: number; type: AnthropicErrorType } {
   const status = Number(message.match(/\b([45]\d{2})\b/)?.[1] ?? 500);
-  if (status === 401 || status === 403) return { status, type: 'authentication_error' };
-  if (status === 402 || status === 429) return { status, type: 'rate_limit_error' };
-  if (status === 400) return { status, type: 'invalid_request_error' };
-  if (status === 404) return { status, type: 'not_found_error' };
-  if (status === 413) return { status, type: 'request_too_large' };
-  if (status === 529) return { status, type: 'overloaded_error' };
-  return { status, type: 'api_error' };
+  return { status, type: STATUS_ERROR_TYPES[status] ?? 'api_error' };
 }
 
 function streamSession(
@@ -63,23 +68,37 @@ function streamSession(
 
   const { promise, resolve } = Promise.withResolvers<StreamingOutcome>();
 
-  function finishCompleted(): void {
-    if (sessionDone) return;
+  function settle(): boolean {
+    if (sessionDone) return false;
     sessionDone = true;
     clearTimeout(timeoutHandle);
     unsubscribe();
+    return true;
+  }
+
+  function release(): void {
     registry?.clearActiveResponse();
     onDone();
     session.disconnect().catch(() => {});
+  }
+
+  function replyFailure(message: string, status = 500, type: AnthropicErrorType = 'api_error') {
+    if (writer.hasStarted()) {
+      writer.sendFailed(res, 'api_error', message);
+      res.end();
+    } else {
+      sendJsonError(res, status, type, message);
+    }
+  }
+
+  function finishCompleted(): void {
+    if (!settle()) return;
+    release();
     resolve({ kind: 'completed' });
   }
 
   function finishToolUse(toolCallIds: string[]): void {
-    if (sessionDone) return;
-    sessionDone = true;
-    clearTimeout(timeoutHandle);
-    unsubscribe();
-    resolve({ kind: 'tool_use', toolCallIds });
+    if (settle()) resolve({ kind: 'tool_use', toolCallIds });
   }
 
   if (registry) {
@@ -124,19 +143,15 @@ function streamSession(
         finishCompleted();
         break;
 
-      case 'session.error':
+      case 'session.error': {
         const message = String(event.data.message) || 'Session error';
         logger.warn(`Copilot session error: ${message}`);
         flushDeltas();
-        if (writer.hasStarted()) {
-          writer.sendFailed(res, 'api_error', message);
-          res.end();
-        } else {
-          const { status, type } = classifyError(message);
-          sendJsonError(res, status, type, message);
-        }
+        const { status, type } = classifyError(message);
+        replyFailure(message, status, type);
         finishCompleted();
         break;
+      }
 
       default:
         break;
@@ -144,50 +159,32 @@ function streamSession(
   });
 
   timeoutHandle = setTimeout(() => {
-    if (!sessionDone) {
-      logger.warn(`Copilot streaming timed out after ${STREAMING_TIMEOUT_MS}ms — aborting session`);
-      sessionDone = true;
-      unsubscribe();
-      registry?.clearActiveResponse();
-      registry?.rejectAll(new Error('Streaming timeout'));
-      onDone();
-      session.abort().catch(() => {});
-      session.disconnect().catch(() => {});
-      if (writer.hasStarted()) {
-        writer.sendFailed(res, 'api_error', 'Streaming timeout');
-        res.end();
-      } else {
-        sendJsonError(res, 500, 'api_error', 'Streaming timeout');
-      }
-      resolve({ kind: 'completed' });
-    }
+    if (!settle()) return;
+    logger.warn(`Copilot streaming timed out after ${STREAMING_TIMEOUT_MS}ms — aborting session`);
+    registry?.clearActiveResponse();
+    registry?.rejectAll(new Error('Streaming timeout'));
+    onDone();
+    session.abort().catch(() => {});
+    session.disconnect().catch(() => {});
+    replyFailure('Streaming timeout');
+    resolve({ kind: 'completed' });
   }, STREAMING_TIMEOUT_MS);
   timeoutHandle.unref();
 
   req.on('close', () => {
-    if (!sessionDone) {
-      sessionDone = true;
-      clearTimeout(timeoutHandle);
-      session.abort().catch(() => {});
-      registry?.rejectAll(new Error('Client disconnected'));
-      unsubscribe();
-      registry?.clearActiveResponse();
-      onDone();
-      session.disconnect().catch(() => {});
-      res.end();
-      resolve({ kind: 'completed' });
-    }
+    if (sessionDone) return;
+    sessionDone = true;
+    clearTimeout(timeoutHandle);
+    session.abort().catch(() => {});
+    registry?.rejectAll(new Error('Client disconnected'));
+    unsubscribe();
+    release();
+    res.end();
+    resolve({ kind: 'completed' });
   });
 
   startFn(finishCompleted, () => {
-    if (!sessionDone) {
-      if (writer.hasStarted()) {
-        writer.sendFailed(res, 'api_error', 'Internal streaming error');
-        res.end();
-      } else {
-        sendJsonError(res, 500, 'api_error', 'Internal streaming error');
-      }
-    }
+    if (!sessionDone) replyFailure('Internal streaming error');
   });
 
   return promise;
@@ -250,7 +247,7 @@ export function resumeSessionStreaming(
     req,
     res,
     registry,
-    (_finish, _writeFailed) => {
+    () => {
       if (!userInput) {
         resolveAll(toolResults);
         return;

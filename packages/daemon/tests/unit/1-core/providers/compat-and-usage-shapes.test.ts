@@ -79,6 +79,7 @@ describe('copilot context usage snapshots', () => {
       model: 'm',
       messages: [{ role: 'user', content: 'hi' }],
       system: 'abcdefgh',
+      max_tokens: 0,
     });
     expect(Object.keys(reported)).toEqual(Object.keys(estimated));
     expect(reported).toMatchObject({
