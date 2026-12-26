@@ -790,36 +790,53 @@ export const StandaloneQuestionSchema = NeoQuestionSchema.omit({ askId: true }).
   optionCodes: NeoStatusCodesSchema,
 });
 
+const CardFields = NeoQuestionSchema.pick({
+  id: true,
+  text: true,
+  kind: true,
+  state: true,
+  replacedBy: true,
+  options: true,
+  optionDetails: true,
+  multiple: true,
+  yesLabel: true,
+  noLabel: true,
+  answer: true,
+  answerProvenance: true,
+  answeredBy: true,
+  answeredAt: true,
+  retiredReason: true,
+  confirm: true,
+  document: true,
+  replyTo: true,
+  todoId: true,
+  artifacts: true,
+  sourceSession: true,
+  retireWhen: true,
+  heldAt: true,
+  discardAction: true,
+});
+const cardFields = Object.keys(CardFields.shape) as (keyof typeof CardFields.shape)[];
+const omittedWhenEmpty = new Set<keyof typeof CardFields.shape>([
+  'optionDetails',
+  'answerProvenance',
+  'artifacts',
+  'sourceSession',
+  'retireWhen',
+  'replyTo',
+  'todoId',
+  'heldAt',
+  'discardAction',
+]);
+
 const QuestionReadResult = z.union([
   z.object({ ok: z.literal(false), reason: z.string() }),
   z.object({
     ok: z.literal(true),
-    question: NeoQuestionSchema.pick({
-      id: true,
-      text: true,
-      kind: true,
-      state: true,
-      replacedBy: true,
-      options: true,
-      optionDetails: true,
-      multiple: true,
-      yesLabel: true,
-      noLabel: true,
-      answer: true,
-      answerProvenance: true,
-      answeredBy: true,
-      answeredAt: true,
-      retiredReason: true,
-      confirm: true,
-      document: true,
-      replyTo: true,
-      todoId: true,
-      artifacts: true,
-      sourceSession: true,
-      retireWhen: true,
-      heldAt: true,
-      discardAction: true,
-    }).extend({ textCodes: NeoStatusCodesSchema, optionCodes: NeoStatusCodesSchema }),
+    question: CardFields.extend({
+      textCodes: NeoStatusCodesSchema,
+      optionCodes: NeoStatusCodesSchema,
+    }),
     answeredByHuman: z.boolean(),
     resolvedByAgent: z.boolean(),
     answerDelivery: z.array(AnswerDelivery).optional(),
@@ -831,62 +848,15 @@ export function readNeoQuestion(
   packs: Parameters<typeof neoSystemCardCodes>[2]
 ): z.infer<typeof QuestionReadResult> {
   if (!question) return { ok: false, reason: 'not_found: no such question.' };
-  const {
-    id,
-    text,
-    kind,
-    state,
-    replacedBy,
-    options,
-    optionDetails,
-    multiple,
-    yesLabel,
-    noLabel,
-    answer,
-    answerProvenance,
-    answeredBy,
-    answeredAt,
-    retiredReason,
-    confirm,
-    document,
-    replyTo,
-    todoId,
-    artifacts,
-    sourceSession,
-    retireWhen,
-    heldAt,
-    discardAction,
-  } = question;
+  const fields = Object.fromEntries(
+    cardFields.flatMap((key) =>
+      omittedWhenEmpty.has(key) && !question[key] ? [] : [[key, question[key]]]
+    )
+  ) as z.infer<typeof CardFields>;
   return {
     ok: true,
-    question: {
-      id,
-      text,
-      kind,
-      state,
-      replacedBy,
-      options,
-      ...(optionDetails ? { optionDetails } : {}),
-      ...neoSystemCardCodes(question, [], packs),
-      multiple,
-      yesLabel,
-      noLabel,
-      answer,
-      ...(answerProvenance ? { answerProvenance } : {}),
-      answeredBy,
-      answeredAt,
-      retiredReason,
-      confirm,
-      document,
-      ...(artifacts ? { artifacts } : {}),
-      ...(sourceSession ? { sourceSession } : {}),
-      ...(retireWhen ? { retireWhen } : {}),
-      ...(replyTo ? { replyTo } : {}),
-      ...(todoId ? { todoId } : {}),
-      ...(heldAt ? { heldAt } : {}),
-      ...(discardAction ? { discardAction } : {}),
-    },
-    answeredByHuman: state === 'answered',
+    question: { ...fields, ...neoSystemCardCodes(question, [], packs) },
+    answeredByHuman: question.state === 'answered',
     resolvedByAgent: isAgentResolvedQuestion(question),
   };
 }
@@ -1578,49 +1548,33 @@ export function createNeoQuestionOperations(
       ): QuestionReceipt | Rejection => {
         const goal =
           'value' in binding && 'matterId' in binding.value ? binding.value.doneWhen : undefined;
-        let reason = 'question_closed: the question to replace is no longer open.';
-        const question = store.writeCardReply(reply.context, reply.mutationId, () => {
+        const recheck = (): string | null => {
           const decision = cardScope(input, plan.ask?.id);
-          if (decision?.kind === 'reject') {
-            reason = decision.reason;
-            return null;
-          }
-          if ((decision?.kind === 'verify' ? decision.key : null) !== plan.verified) {
-            reason = 'card_scope_changed: retry with current tracking.';
-            return null;
-          }
+          if (decision?.kind === 'reject') return decision.reason;
           if (
-            decision?.kind === 'scope' &&
-            (decision.askId !== plan.ask?.id || decision.todoId !== plan.draft.todoId)
-          ) {
-            reason = 'card_scope_changed: retry with current tracking.';
-            return null;
-          }
+            (decision?.kind === 'verify' ? decision.key : null) !== plan.verified ||
+            (decision?.kind === 'scope' &&
+              (decision.askId !== plan.ask?.id || decision.todoId !== plan.draft.todoId))
+          )
+            return 'card_scope_changed: retry with current tracking.';
           if (plan.draft.subject) {
             const todo = store.getCheckable(plan.draft.todoId ?? '');
             const facts = todo && store.planFacts(todo);
-            if (!facts || !matchesPlanSubject(plan.draft.subject, facts.subject)) {
-              reason = 'plan_steps_changed: ask for sign-off on the current design and steps.';
-              return null;
-            }
+            if (!facts || !matchesPlanSubject(plan.draft.subject, facts.subject))
+              return 'plan_steps_changed: ask for sign-off on the current design and steps.';
             const refusal = neoPlanRefusal(facts, 'check');
-            if (refusal) {
-              reason = refusal;
-              return null;
-            }
+            if (refusal) return refusal;
           }
           const card = requireNeoQuestionCard(plan.draft, language());
-          if ('reason' in card) {
-            reason = card.reason.reason;
-            return null;
-          }
-          if (plan.replaced && store.getQuestion(plan.replaced.id)?.heldAt) {
-            reason = QUESTION_HELD;
-            return null;
-          }
-          const taken = goal && store.matterGoalRefusal(plan.ask!.id, goal);
-          if (taken) {
-            reason = taken;
+          if ('reason' in card) return card.reason.reason;
+          if (plan.replaced && store.getQuestion(plan.replaced.id)?.heldAt) return QUESTION_HELD;
+          return goal ? store.matterGoalRefusal(plan.ask!.id, goal) : null;
+        };
+        let reason = 'question_closed: the question to replace is no longer open.';
+        const question = store.writeCardReply(reply.context, reply.mutationId, () => {
+          const refused = recheck();
+          if (refused) {
+            reason = refused;
             return null;
           }
           const id = reply.mutationId;
