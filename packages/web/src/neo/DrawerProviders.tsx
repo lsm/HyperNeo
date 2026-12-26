@@ -1,6 +1,4 @@
-import { t } from '../lib/i18n/index.ts';
-import { readProviderConfig, mergeProviderConfig } from '../components/settings/provider-config.ts';
-import { useEffect, useState } from 'preact/hooks';
+import { useCallback, useEffect, useState } from 'preact/hooks';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import {
   ProviderConnectForm,
@@ -10,17 +8,30 @@ import {
   BUILT_IN_PROVIDERS,
   type BuiltInProviderPreset,
 } from '../components/settings/provider-catalog.ts';
+import { mergeProviderConfig, readProviderConfig } from '../components/settings/provider-config.ts';
 import { type EnrichedProvider, providerStatus } from '../components/settings/provider-status.ts';
-import { deleteProvider, listProviderAuthStatus, listProviders } from '../lib/api-helpers.ts';
+import { useProviderSignIn } from '../components/settings/useProviderSignIn.tsx';
+import {
+  createProvider,
+  deleteProvider,
+  listProviderAuthStatus,
+  listProviders,
+} from '../lib/api-helpers.ts';
 import { connectionManager } from '../lib/connection-manager.ts';
+import { t } from '../lib/i18n/index.ts';
 import type { ConnectionState } from '../lib/state.ts';
 
-const presets = BUILT_IN_PROVIDERS.filter((p) => p.authType === 'api_key');
+const presets = BUILT_IN_PROVIDERS.filter((p) => p.authType === 'api_key' || p.signIn);
 type Entry = BuiltInProviderPreset | EnrichedProvider;
 type Candidate = Parameters<ProviderConnectFormProps['onConnect']>[0];
 type Reply = { success: boolean; keyCheck?: string; configChanged?: boolean };
 type Link = NonNullable<ReturnType<typeof connectionManager.getKeyConnection>>;
-const name = (p: Entry) => (p.providerId === 'anthropic' ? 'Claude' : p.displayName);
+const name = (p: Entry) =>
+  p.providerId === 'anthropic'
+    ? 'Claude'
+    : p.providerId === 'anthropic-codex'
+      ? 'ChatGPT'
+      : p.displayName;
 
 function sendKey(link: Link, entry: Entry, { apiKey, region }: Candidate) {
   if (link.signal.aborted || connectionManager.getKeyConnection()?.signal !== link.signal)
@@ -86,6 +97,23 @@ function ProviderDetail({ entry, back }: { entry: Entry; back: () => void }) {
       ? undefined
       : presets.find((p) => p.providerId === entry.providerId);
   const link = connectionManager.getKeyConnection();
+  const { providerId, displayName } = entry;
+  const remoteChatGPT = preset?.providerId === 'anthropic-codex' && !link?.local;
+  const login = useProviderSignIn({
+    onComplete: back,
+    onStarted: async () => {
+      if (record || providerId === 'anthropic') return;
+      if (!link || link.signal.aborted) throw new Error(t('providers.reconnect'));
+      const result = await createProvider({
+        providerId,
+        displayName,
+        kind: 'built_in',
+        authType: 'oauth',
+        isEnabled: true,
+      });
+      if (!result.success) throw new Error(t('providers.failed'));
+    },
+  });
   const inherited =
     record?.authStatus?.credentialSource === 'inherited' && record.authStatus.method === 'oauth';
   async function submit(candidate?: Candidate) {
@@ -105,15 +133,19 @@ function ProviderDetail({ entry, back }: { entry: Entry; back: () => void }) {
       setBusy(false);
     }
   }
+  if (login.form) return <div class="px-2">{login.form}</div>;
   return (
     <div class="space-y-4 px-2 text-sm">
       {record && <p class="break-words text-fg-muted">{providerStatus(record).text}</p>}
       {preset &&
-        (link ? (
+        (remoteChatGPT ? (
+          <p>{t('providers.localChatGPT')}</p>
+        ) : link ? (
           <ProviderConnectForm
             preset={preset}
-            busy={busy ? 'key' : null}
-            error={null}
+            busy={login.pending ? 'sign-in' : busy ? 'key' : null}
+            error={login.error}
+            onSignIn={() => void login.signIn(providerId, name(entry))}
             initialRegion={
               record && readProviderConfig(record).region === 'global' ? 'global' : 'china'
             }
@@ -132,7 +164,7 @@ function ProviderDetail({ entry, back }: { entry: Entry; back: () => void }) {
         <button
           type="button"
           class="neo-drawer-action w-full"
-          disabled={busy}
+          disabled={busy || login.pending}
           onClick={() => {
             if (window.confirm(t('providers.confirm', { name: name(entry) }))) void submit();
           }}
@@ -187,7 +219,10 @@ export function useDrawerProviders(open: boolean, connection: ConnectionState) {
   const added = records ?? [];
   const available = presets.filter((p) => !added.some((r) => r.providerId === p.providerId));
   const selected = [...added, ...available].find((p) => p.providerId === view);
-  const back = () => setView((current) => (current === view ? (view ? '' : null) : current));
+  const back = useCallback(
+    () => setView((current) => (current === view ? (view ? '' : null) : current)),
+    [view]
+  );
   const row = (
     <button
       type="button"
@@ -214,7 +249,14 @@ export function useDrawerProviders(open: boolean, connection: ConnectionState) {
           >
             <span class="truncate">{name(p)}</span>
             <span class="shrink-0 text-xs text-fg-muted">
-              {'state' in p ? t(`providers.${p.state}`) : t('providers.key')} ›
+              {'state' in p
+                ? t(`providers.${p.state}`)
+                : p.authType === 'oauth'
+                  ? t('providers.signIn')
+                  : p.signIn
+                    ? t('providers.signInOrKey')
+                    : t('providers.key')}{' '}
+              ›
             </span>
           </button>
         ))}
@@ -229,7 +271,7 @@ export function useDrawerProviders(open: boolean, connection: ConnectionState) {
     <p>{t('providers.loading')}</p>
   ) : selected ? (
     <ProviderDetail
-      key={'id' in selected ? selected.id : selected.providerId}
+      key={'id' in selected && selected.authType !== 'oauth' ? selected.id : selected.providerId}
       entry={selected}
       back={back}
     />

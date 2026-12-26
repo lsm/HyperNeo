@@ -21,9 +21,17 @@ vi.mock('../../lib/connection-manager.ts', () => ({
 }));
 vi.mock('../../lib/operations.ts', () => ({ invokeOperation: invoke }));
 vi.mock('../../components/DesktopControl.tsx', () => ({ DesktopControl: () => null }));
+const { loginProvider, createProvider, submitProviderCallback } = vi.hoisted(() => ({
+  loginProvider: vi.fn(),
+  createProvider: vi.fn(),
+  submitProviderCallback: vi.fn(),
+}));
 const updateGlobalSettings = vi.hoisted(() => vi.fn());
 vi.mock('../../lib/api-helpers.ts', () => ({
   updateGlobalSettings,
+  loginProvider,
+  createProvider,
+  submitProviderCallback,
   listProviders,
   listProviderAuthStatus,
   deleteProvider,
@@ -421,10 +429,81 @@ describe('NeoDrawer provider settings', () => {
     fireEvent.click(screen.getByLabelText('Back'));
     expect(screen.getByText('Add one')).toBeTruthy();
   });
+  it('lets Claude finish with a pasted code and retry a refusal', async () => {
+    loginProvider.mockResolvedValue({ success: true, authUrl: 'https://example.com' });
+    submitProviderCallback
+      .mockResolvedValueOnce({ success: false, error: 'Expired code' })
+      .mockResolvedValueOnce({ success: true });
+    await open();
+    fireEvent.click(screen.getByText('Claude'));
+    fireEvent.click(screen.getByText('Sign in with Claude'));
+    const input = await screen.findByLabelText('Code from the page');
+    expect(loginProvider).toHaveBeenCalledExactlyOnceWith('anthropic');
+    fireEvent.input(input, { target: { value: ' first ' } });
+    fireEvent.click(screen.getByText('Finish'));
+    expect((await screen.findByRole('alert')).textContent).toBe('Expired code');
+    fireEvent.input(input, { target: { value: ' second ' } });
+    fireEvent.click(screen.getByText('Finish'));
+    await screen.findByText('Add a provider');
+    expect(submitProviderCallback.mock.calls).toEqual([
+      ['anthropic', 'first'],
+      ['anthropic', 'second'],
+    ]);
+    expect(createProvider).not.toHaveBeenCalled();
+  });
+  it('keeps the GitHub device code across provider creation and reuses the record', async () => {
+    const copilot = {
+      providerId: 'anthropic-copilot',
+      displayName: 'GitHub Copilot',
+      authType: 'oauth',
+      kind: 'built_in',
+      isEnabled: true,
+    };
+    loginProvider.mockResolvedValue({
+      success: true,
+      userCode: 'ABCD-EFGH',
+      verificationUri: 'https://example.com/device',
+    });
+    createProvider.mockResolvedValue({ success: true });
+    await open();
+    fireEvent.click(screen.getByText('GitHub Copilot'));
+    fireEvent.click(screen.getByText('Sign in with GitHub'));
+    await screen.findByText('ABCD-EFGH');
+    listProviders.mockResolvedValue({
+      providers: [{ ...copilot, id: 'record', state: 'needs_sign_in' }],
+    });
+    await act(async () => {
+      await hub.onEvent.mock.calls[0][1]();
+    });
+    expect(screen.getByText('Copy code and open page')).toBeTruthy();
+    fireEvent.click(screen.getByText('Cancel'));
+    fireEvent.click(screen.getByText('Sign in with GitHub'));
+    await screen.findByText('ABCD-EFGH');
+    expect(loginProvider).toHaveBeenCalledWith(copilot.providerId);
+    expect(createProvider).toHaveBeenCalledExactlyOnceWith(copilot);
+  });
+  it('directs remote ChatGPT users to the daemon computer', async () => {
+    await open();
+    fireEvent.click(screen.getByText('ChatGPT'));
+    expect(screen.getByText(/computer running HyperNeo/)).toBeTruthy();
+    expect(screen.queryByText('Sign in with ChatGPT')).toBeNull();
+    expect(loginProvider).not.toHaveBeenCalled();
+  });
+  it('opens ChatGPT sign-in locally without a callback field', async () => {
+    getKeyConnection.mockReturnValue({ hub, signal: new AbortController().signal, local: true });
+    loginProvider.mockResolvedValue({ success: true, authUrl: 'https://example.com' });
+    createProvider.mockResolvedValue({ success: true });
+    await open();
+    fireEvent.click(screen.getByText('ChatGPT'));
+    fireEvent.click(screen.getByText('Sign in with ChatGPT'));
+    await screen.findByText('Open sign-in page');
+    expect(loginProvider).toHaveBeenCalledExactlyOnceWith('anthropic-codex');
+    expect(screen.queryByLabelText('Code from the page')).toBeNull();
+  });
   it('checks a typed key once and leaves a refusal editable', async () => {
     await open();
     fireEvent.click(screen.getByText('Claude'));
-    expect(screen.queryByText('Sign in with Claude')).toBeNull();
+    expect(screen.getByText('Sign in with Claude')).toBeTruthy();
     hub.request.mockResolvedValue({ success: false, keyCheck: 'refused' });
     submit();
     expect((await screen.findByRole('alert')).textContent).toContain('refused');
