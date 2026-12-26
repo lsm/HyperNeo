@@ -53,7 +53,7 @@ try {
   };
   const add = (todoId: string, after: string[], planned: Planned) =>
     store.commitAdd({
-      todoId, now: Date.now(), placement: { request: { sessionId, title: todoId, after }, planned },
+      todoId, now: Date.now(), placement: { request: { sessionId, title: todoId, after, goal: false }, planned },
       draft: {
         title: todoId, instruction: 'Fix the notes.', check: { pack: 'core', kind: 'evidence', params: { path: '/synthetic/result' } },
         named: null, priority: 'normal', plan: false, after,

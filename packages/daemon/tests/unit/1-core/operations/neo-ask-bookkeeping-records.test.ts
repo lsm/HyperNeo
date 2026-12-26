@@ -140,6 +140,33 @@ function setup(overrides: Partial<Pick<NeoTodoControls, 'resolveTarget' | 'advan
 }
 
 describe('todo and ask bookkeeping records through MCP', () => {
+  test('a proposal retry lists parent work first and children in creation order', async () => {
+    const h = setup();
+    try {
+      for (const [id, createdAt] of [
+        ['a', 3],
+        ['z', 2],
+        ['b', 2],
+      ] as const) {
+        h.store.openMatter({ ...h.ask, id, parentId: h.ask.id, title: id, createdAt });
+        h.store.addTodo(id, id, { ...h.todo, title: id }, 4);
+      }
+      const retry = await h.call('neo.matter.propose', {
+        title: h.ask.title,
+        request: h.ask.request,
+        sourcePlan: null,
+      });
+      expect(retry).toMatchObject({
+        ok: true,
+        matter: { id: h.ask.id },
+        todos: [{ id: h.todo.id }, { id: 'z' }, { id: 'b' }, { id: 'a' }],
+      });
+      expect(h.calls).toEqual([]);
+    } finally {
+      h.db.close();
+    }
+  });
+
   test('a missing dependency is refused before dispatch without direct todo list reads', async () => {
     const h = setup();
     try {
