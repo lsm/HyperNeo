@@ -7,7 +7,7 @@ import { SpaceWorkflowRunRepository } from '../../../../../space/src/storage/spa
 import { AgentMessageRouter } from '../../../../../space/src/messaging/agent-message-router.ts';
 import type { AgentMessageRouterConfig } from '../../../../../space/src/messaging/agent-message-router.ts';
 import type { WorkflowChannel } from '@hyperneo/shared';
-import type { SessionTarget } from '../../../../src/lib/session-resolution/target.ts';
+import type { SessionTarget } from '../../../../../space/src/session-resolution/target.ts';
 
 const REPLY_PROTOCOL =
   'Messaging protocol: if this message requests work or information from you, reply to the sender with the outcome when done — or promptly if you cannot do it. Do not leave the sender waiting.';

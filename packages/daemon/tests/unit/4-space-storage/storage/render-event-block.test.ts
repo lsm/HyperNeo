@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
+import { buildExternalEventDigestMessage } from '../../../../../space/src/external-events/event-digest-message.ts';
 import {
-  buildExternalEventDigestMessage,
   type ExternalEventEssenceEntry,
   renderEventBlock,
   type RenderEventBlockOptions,

@@ -1,3 +1,4 @@
+import { hasConsumedTaskInputForSession } from '../../../../../space/src/storage/space-sdk-message-reads.ts';
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { BACKGROUND_TASK_METADATA_SQL } from '../../../../src/lib/live-query/queries/messages';
 import { readSpaceStartReceipt } from '../../../../../space/src/drivers/space-adapter';
@@ -146,7 +147,7 @@ describe('SDKMessageRepository.hasConsumedTaskInputForSession', () => {
       consumedSeq: 5,
       taskId: 'k',
     });
-    expect(repo.hasConsumedTaskInputForSession('s1', 'k')).toBe(false);
+    expect(hasConsumedTaskInputForSession(db, 's1', 'k')).toBe(false);
     insert({
       id: 'syn',
       type: 'user',
@@ -155,7 +156,7 @@ describe('SDKMessageRepository.hasConsumedTaskInputForSession', () => {
       consumedSeq: 6,
       taskId: 'k',
     });
-    expect(repo.hasConsumedTaskInputForSession('s1', 'k')).toBe(true);
+    expect(hasConsumedTaskInputForSession(db, 's1', 'k')).toBe(true);
     insert({
       id: 'task',
       type: 'user',
@@ -164,7 +165,7 @@ describe('SDKMessageRepository.hasConsumedTaskInputForSession', () => {
       consumedSeq: 7,
       taskId: 'm',
     });
-    expect(repo.hasConsumedTaskInputForSession('s1', 'm')).toBe(true);
+    expect(hasConsumedTaskInputForSession(db, 's1', 'm')).toBe(true);
   });
 });
 

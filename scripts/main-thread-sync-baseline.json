@@ -531,7 +531,7 @@
     "db": 6
   },
   "packages/daemon/src/storage/repositories/sdk-message-repository.ts": {
-    "db": 191
+    "db": 187
   },
   "packages/daemon/src/storage/repositories/sdk-message-status-plan.ts": {
     "db": 15
@@ -764,6 +764,9 @@
   },
   "packages/space/src/storage/space-repository.ts": {
     "db": 52
+  },
+  "packages/space/src/storage/space-sdk-message-reads.ts": {
+    "db": 4
   },
   "packages/space/src/storage/space-session-event-subscription-repository.ts": {
     "db": 10

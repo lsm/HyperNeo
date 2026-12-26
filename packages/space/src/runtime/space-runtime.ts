@@ -1,3 +1,4 @@
+import type { WorkflowDeliveryRecord } from '../external-events/delivery-types.ts';
 import { readSpaceEventSettings } from '../settings.ts';
 import { sdkMessageBodyAt } from '../../../daemon/src/storage/repositories/sdk-message-body-read.ts';
 import { isRecord } from '../../../daemon/src/lib/record.ts';
@@ -91,13 +92,8 @@ import { TopicTrie } from '../external-events/topic-trie.ts';
 import { validateGlobPattern } from '../../../daemon/src/lib/external-events/topic-validator.ts';
 import type {
   ExternalEvent,
-  ExternalEventDeliveryRecord,
   ExternalEventRecord,
 } from '../../../daemon/src/lib/external-events/types.ts';
-import type {
-  DaemonCommandMap,
-  InternalCommandBus,
-} from '../../../daemon/src/lib/internal-command-bus.ts';
 import type {
   DaemonInternalEventMap,
   InternalEventBus,
@@ -173,7 +169,8 @@ import {
 } from '../../../daemon/src/lib/messaging/pending-digest.ts';
 import { runRenderPendingDigest } from '../messaging/render-pending-digest-pipeline.ts';
 import type { RenderPendingDigestDeps } from '../messaging/render-pending-digest-types.ts';
-import { classifyLastMessageForIdleAgent } from '../../../daemon/src/lib/session/last-message-classifier.ts';
+import { classifyLastMessageForIdleAgent } from './last-message-classifier.ts';
+import { listUserMessagesByUuidPrefix } from '../storage/space-sdk-message-reads.ts';
 import type { SelectWorkflowWithLlm } from '../workflows/llm-workflow-selector.ts';
 import {
   clearedPendingCompletion,
@@ -258,7 +255,6 @@ export interface SpaceRuntimeConfig {
   silentStallAttentionThresholdMs?: number;
   agentStuckNagGraceMs?: number;
   internalEventBus?: InternalEventBus<DaemonInternalEventMap>;
-  commandBus?: InternalCommandBus<DaemonCommandMap>;
   externalEventStore?: ExternalEventStore;
   queueHealthMetrics?: ExternalEventQueueMetrics;
   completionDetector?: CompletionDetector;
@@ -1963,7 +1959,8 @@ export class SpaceRuntime {
   }
 
   private hasUnconsumedDigestForSession(sessionId: string): boolean {
-    for (const row of this.getSdkMessageRepo().listUserMessagesByUuidPrefix(
+    for (const row of listUserMessagesByUuidPrefix(
+      this.config.db,
       sessionId,
       PENDING_DIGEST_UUID_PREFIX
     )) {
@@ -2178,7 +2175,7 @@ export class SpaceRuntime {
         return !!run && this.pausedSpaceIds.has(run.spaceId);
       },
       listUserMessagesByUuidPrefix: (targetSessionId, prefix) =>
-        messages.listUserMessagesByUuidPrefix(targetSessionId, prefix),
+        listUserMessagesByUuidPrefix(this.config.db, targetSessionId, prefix),
       getDeliveryContent: (targetSessionId, uuid) =>
         messages.getDeliveryContent(targetSessionId, uuid),
       isDeliveryInFlight: (deliveryKey) =>
@@ -2351,9 +2348,11 @@ export class SpaceRuntime {
     const targetWorkflowRunId = execution?.workflowRunId;
     const targetNodeId = execution?.workflowNodeId;
     const targetAgentName = execution?.agentName;
-    const rows = messages
-      .listUserMessagesByUuidPrefix(sessionId, PENDING_DIGEST_UUID_PREFIX)
-      .filter((row) => row.sendStatus === 'deferred');
+    const rows = listUserMessagesByUuidPrefix(
+      this.config.db,
+      sessionId,
+      PENDING_DIGEST_UUID_PREFIX
+    ).filter((row) => row.sendStatus === 'deferred');
     for (const row of rows) {
       const uuid = String(row.uuid);
       if (this.hasDigestHandoffDebt(sessionId, uuid)) continue;
@@ -2401,13 +2400,15 @@ export class SpaceRuntime {
     const targetWorkflowRunId = execution?.workflowRunId;
     const targetNodeId = execution?.workflowNodeId;
     const targetAgentName = execution?.agentName;
-    const rows = messages
-      .listUserMessagesByUuidPrefix(sessionId, PENDING_DIGEST_UUID_PREFIX)
-      .filter(
-        (row) =>
-          row.sendStatus === 'deferred' &&
-          (deliveredUuid === null || String(row.uuid) !== deliveredUuid)
-      );
+    const rows = listUserMessagesByUuidPrefix(
+      this.config.db,
+      sessionId,
+      PENDING_DIGEST_UUID_PREFIX
+    ).filter(
+      (row) =>
+        row.sendStatus === 'deferred' &&
+        (deliveredUuid === null || String(row.uuid) !== deliveredUuid)
+    );
     for (const row of rows) {
       const uuid = String(row.uuid);
       const handoffKey = `${sessionId}:${uuid}`;
@@ -4937,7 +4938,7 @@ export class SpaceRuntime {
   }
 
   private requeueSessionPendingDelivery(
-    delivery: ExternalEventDeliveryRecord,
+    delivery: WorkflowDeliveryRecord,
     eventRecord: ExternalEventRecord,
     spaceId: string
   ): void {
@@ -4969,7 +4970,7 @@ export class SpaceRuntime {
   }
 
   private requeueWorkflowPendingDelivery(
-    delivery: ExternalEventDeliveryRecord,
+    delivery: WorkflowDeliveryRecord,
     eventRecord: ExternalEventRecord,
     pausedSpaceIds: Set<string>
   ): void {

@@ -1,5 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import { type FindTarget, type SessionTarget } from '../../../../src/lib/session-resolution/target';
+import {
+  type FindTarget,
+  type SessionTarget,
+} from '../../../../../space/src/session-resolution/target';
 import { resolveAgentSessionId } from '../../../../../space/src/session-resolution/long-term-agent-session';
 
 describe('session-resolution type assignment tests', () => {

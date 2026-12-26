@@ -105,7 +105,6 @@ describe('inactivity nag probes reconciled with mailbox admissions', () => {
         temperature: 0.7,
       },
       internalEventBus: noopProxy(),
-      commandBus: noopProxy(),
       externalEventStore: noopProxy(),
       externalEventService: noopProxy(),
       externalEventExtensionManager: noopProxy(),

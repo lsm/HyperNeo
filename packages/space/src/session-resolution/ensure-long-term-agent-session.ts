@@ -1,8 +1,6 @@
 import type { SessionResolutionDeps } from './deps.ts';
-import type {
-  EnsureSessionOutcome,
-  SessionTargetAgent,
-} from '../../../daemon/src/lib/session-resolution/target.ts';
+import type { EnsureSessionOutcome } from '../../../daemon/src/lib/session-resolution/target.ts';
+import type { SessionTargetAgent } from './target.ts';
 
 export async function ensureLongTermAgentSession(
   target: SessionTargetAgent,
