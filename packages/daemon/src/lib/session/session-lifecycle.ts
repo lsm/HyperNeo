@@ -29,7 +29,10 @@ import type {
 import { generateUUID } from '@hyperneo/shared';
 import type { Database } from '../../storage/database.ts';
 import { sessionSdkIds, sessionSdkPath } from '../session/sdk-path.ts';
-import type { SessionInputDraftSnapshot } from '../../storage/repositories/session-input-draft-write.ts';
+import type {
+  SessionInputDraftSnapshot,
+  SessionInputDraftVoiceClear,
+} from '../../storage/repositories/session-input-draft-write.ts';
 import { runOneShotModel } from '../agent/one-shot-model.ts';
 import type { DaemonInternalEventMap, InternalEventBus } from '../internal-event-bus.ts';
 import { Logger } from '../logger.ts';
@@ -684,7 +687,8 @@ export class SessionLifecycle {
 
   async updateInputDraftIf(
     snapshot: SessionInputDraftSnapshot,
-    text: string | null
+    text: string | null,
+    clearVoice?: SessionInputDraftVoiceClear
   ): Promise<SessionInputDraftCommitOutcome> {
     const outcome = await commitSessionInputDraft(
       snapshot,
@@ -699,7 +703,8 @@ export class SessionLifecycle {
           source: 'input-draft-commit',
           session: { metadata: current.metadata },
         });
-      }
+      },
+      clearVoice
     );
     if (outcome.kind === 'won' && !outcome.notified) {
       this.logger.warn(`session.updated publication failed after draft commit for ${snapshot.id}`);

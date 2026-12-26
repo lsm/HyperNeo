@@ -32,6 +32,7 @@ import {
 import {
   planSessionInputDraftWrite,
   type SessionInputDraftSnapshot,
+  type SessionInputDraftVoiceClear,
   sessionInputDraftSnapshotFromRow,
 } from './session-input-draft-write.ts';
 import {
@@ -551,12 +552,15 @@ export class SessionRepository {
 
   casSessionInputDraft(
     snapshot: SessionInputDraftSnapshot,
-    text: string | null
+    text: string | null,
+    clearVoice?: SessionInputDraftVoiceClear
   ): 'won' | 'superseded' | 'invalid' {
-    const write = planSessionInputDraftWrite(snapshot, text);
+    const write = planSessionInputDraftWrite(snapshot, text, clearVoice);
     if ('kind' in write) return 'invalid';
     const result = this.db.prepare(write.sql).run(...write.values);
-    return result.changes > 0 ? 'won' : 'superseded';
+    if (result.changes === 0) return 'superseded';
+    this.changes?.notifyChange('sessions', this.rowScope(snapshot.id));
+    return 'won';
   }
 
   captureSessionRuntimeSettings(id: string): SessionRuntimeSettingsSnapshot | null {

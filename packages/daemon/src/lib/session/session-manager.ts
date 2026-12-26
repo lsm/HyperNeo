@@ -16,7 +16,10 @@ import type {
 } from '@hyperneo/shared';
 import { matchesDraftOrComposition } from '@hyperneo/shared';
 import type { Database } from '../../storage/database.ts';
-import type { SessionInputDraftSnapshot } from '../../storage/repositories/session-input-draft-write.ts';
+import type {
+  SessionInputDraftSnapshot,
+  SessionInputDraftVoiceClear,
+} from '../../storage/repositories/session-input-draft-write.ts';
 import type { JobQueueProcessor } from '../../storage/job-queue-processor.ts';
 import type { AppMcpServerRepository } from '../../storage/repositories/app-mcp-server-repository.ts';
 import type { JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
@@ -334,26 +337,7 @@ export class SessionManager {
           }
 
           if (hasDraftToClear) {
-            const beforeClear = this.getSessionFromDB(sessionId);
-            const draft = beforeClear?.metadata?.inputDraft ?? '';
-            const pending = beforeClear?.metadata?.inputDraftVoicePending ?? '';
-            const match = matchesDraftOrComposition(draft, pending, userMessageText ?? '');
-            if (match) {
-              await this.sessionLifecycle.update(sessionId, {
-                metadata: {
-                  inputDraft: null,
-                  ...(match === 'composition' ? { inputDraftVoicePending: null } : {}),
-                },
-              } as Partial<Session>);
-            } else if (
-              voicePendingSent !== undefined &&
-              pending.trim() !== '' &&
-              pending.trim() === voicePendingSent.trim()
-            ) {
-              await this.sessionLifecycle.update(sessionId, {
-                metadata: { inputDraftVoicePending: null },
-              } as Partial<Session>);
-            }
+            await this.clearInputDraftIf(sessionId, userMessageText ?? '', voicePendingSent);
           }
         } catch (error) {
           this.logger.error(
@@ -650,6 +634,26 @@ export class SessionManager {
 
   captureInputDraft(sessionId: string): SessionInputDraftSnapshot | null {
     return this.db.captureSessionInputDraft(sessionId);
+  }
+
+  async clearInputDraftIf(
+    sessionId: string,
+    expected: string,
+    voicePendingSent?: string
+  ): Promise<boolean | null> {
+    const snapshot = this.captureInputDraft(sessionId);
+    if (!snapshot) return this.getSessionFromDB(sessionId) ? false : null;
+
+    const pending = snapshot.voicePending ?? '';
+    const match = matchesDraftOrComposition(snapshot.draft ?? '', pending, expected);
+    let clearVoice: SessionInputDraftVoiceClear | undefined;
+    if (match === 'composition') clearVoice = 'also';
+    if (!match) {
+      if (!pending.trim() || pending.trim() !== voicePendingSent?.trim()) return false;
+      clearVoice = 'only';
+    }
+    const outcome = await this.sessionLifecycle.updateInputDraftIf(snapshot, null, clearVoice);
+    return outcome.kind === 'won';
   }
 
   updateInputDraftIf(
