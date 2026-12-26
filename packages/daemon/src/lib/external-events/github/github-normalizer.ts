@@ -157,7 +157,6 @@ type PrEventInput = Pick<
     >
   > & { repo: GitHubPollingRepo; actor: { login: string; type: string } };
 
-/** Fills the fields every event derives the same way; key order is part of the contract. */
 function prEvent(input: PrEventInput): NormalizedGitHubEvent {
   const { repo, actor, prNumber, externalId } = input;
   const link = input.prUrl ?? prUrl(repo.owner, repo.repo, prNumber);

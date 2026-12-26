@@ -31,7 +31,6 @@ const suite = {
 const run = { ...suite, name: 'ci', completed_at: at, app: { slug: 'x', login: 'app' } };
 const delivery = { repo, source: 'webhook' as const, deliveryId: 'd1', sender: user };
 
-/** One event from every place the normalizer builds one, in a fixed order. */
 export function githubNormalizerCases() {
   const webhooks = [
     [

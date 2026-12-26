@@ -123,7 +123,6 @@ try {
     .query('SELECT * FROM space_external_events WHERE space_id = ? ORDER BY rowid')
     .all(space.id) as Record<string, unknown>[];
   reader.close();
-  // Row ids and arrival clocks differ between runs; everything else must not.
   const volatile = /^(id|space_id|created_at|updated_at|ingested_at|received_at)$/;
   const events = rows.map((row) =>
     Object.fromEntries(Object.entries(row).filter(([column]) => !volatile.test(column)))
