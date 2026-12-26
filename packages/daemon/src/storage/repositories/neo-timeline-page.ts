@@ -136,7 +136,8 @@ class NeoTimelinePageReads {
       ), page_asks AS MATERIALIZED (
         SELECT a.*, a.payload_json ->> '$.askOrigin.sessionId' AS originSession,
           a.payload_json ->> '$.askOrigin.messageId' AS originId
-        FROM page_keys k JOIN neo_conversation_asks a ON k.kind = 'human' AND a.sequence = k.stableId
+        FROM page_keys k CROSS JOIN neo_conversation_asks a
+        WHERE k.kind = 'human' AND a.sequence = k.stableId
       ), retry_chain(sequence, conversation_id, request_id, retry_of) AS (
         SELECT a.sequence, a.conversation_id, a.request_id, a.payload_json ->> '$.retryOf'
         FROM page_asks a
