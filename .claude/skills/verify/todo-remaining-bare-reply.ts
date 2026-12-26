@@ -1,0 +1,126 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
+import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { createNeoService } from '../../../packages/daemon/src/lib/neo/packs/runtime.ts';
+import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
+import { registerOperationMcpTools } from '../../../packages/daemon/src/lib/operations/mcp-server.ts';
+import { todoWorkerReportTarget } from '../../../packages/daemon/src/lib/desktop/opt-in.ts';
+import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
+import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
+import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
+
+const run = resolve(process.argv.at(-1)!);
+assert.equal(process.env.NODE_ENV, 'test');
+assert.equal(process.env.HOME, join(run, 'home'));
+assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
+for (const key of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN'])
+  assert(!process.env[key]);
+const folder = join(run, 'project');
+const result = join(run, 'result.txt');
+mkdirSync(join(run, 'evidence'), { recursive: true });
+mkdirSync(folder);
+const app = await createDaemonApp({
+  config: {
+    ...getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db'), workspaceRoot: folder }),
+    disableWorktrees: true,
+  },
+  verbose: false,
+});
+const observed: Record<string, unknown>[] = [];
+try {
+  await app.spaceRuntimeService.ready();
+  await app.jobProcessor.stop();
+  const db = app.db.getDatabase();
+  const store = new NeoAskTodoRepository(db);
+  const registry = app.sessionManager.getOperationRegistry();
+  const owner = 'neo:00000000-0000-4000-8000-000000000558';
+  const timestamp = new Date().toISOString();
+  const session = db.prepare('INSERT INTO sessions (id,title,type,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?,?,?,?,?,?,?,?,?)');
+  for (const id of [owner, 'doer'])
+    session.run(id, id, 'general', folder, timestamp, timestamp, 'active', '{}', '{}');
+  new NeoRepository(db).reserveBinding({ sessionId: owner, kind: 'neo', projectId: null });
+  store.openMatter({ id: 'ask', projectId: null, sessionId: owner, originMessageId: null, title: 'Lanes', request: 'Carry out the plan', createdAt: 1 });
+  const lane = store.addTodo('lane', 'ask', { approvedAt: 1, title: 'Lane', doneWhen: 'First PR merged', check: { pack: 'core', kind: 'evidence', params: { path: result } }, instruction: 'Ship the lane as several PRs', named: null }, 1);
+  store.updateTodo(lane, { state: 'doing', startedAt: 2 }, 2);
+  const ref = { adapter: 'hyperneo', id: 'doer' };
+  new NeoTodoSessionRepository(db).create('lane', { verb: 'send', ref });
+  db.prepare("UPDATE neo_todo_sessions SET ref = ? WHERE todo_id = 'lane'").run(JSON.stringify(ref));
+  db.prepare("INSERT INTO neo_todo_roles (todo_id, role, adapter, id, at) VALUES ('lane', 'do', 'hyperneo', 'doer', 2)").run();
+  writeFileSync(result, 'First PR merged\n');
+
+  const neo = createOperationMcpHandler(() => registry, () => ({ sessionId: owner, role: 'neo' }));
+  const edit = async (step: string) => {
+    const reply = await neo({ name: 'neo.todo.edit', input: { todoId: 'lane', done: 'met', evidence: 'PR merged' } });
+    const value = JSON.parse(reply.content[0].text);
+    const todo = store.getTodo('lane')!;
+    const remaining = JSON.parse((db.prepare("SELECT remaining_json AS json FROM neo_todos WHERE id = 'lane'").get() as { json: string | null }).json ?? 'null');
+    const inputs = db.prepare("SELECT id, message, outcome FROM work_delivery_inputs WHERE todo_id = 'lane' ORDER BY rowid").all() as { id: string; message: string; outcome: string | null }[];
+    observed.push({ step, value, state: todo.state, blockedReason: todo.blockedReason, remaining, inputs: inputs.map(({ id, message, outcome }) => ({ id, message: message.slice(0, 120), outcome })) });
+    return { value, todo, remaining, inputs };
+  };
+  const tools = new Map<string, (input: Record<string, unknown>) => Promise<{ content: { text: string }[] }>>();
+  registerOperationMcpTools(
+    (name, _description, _schema, call) => tools.set(name, call as never),
+    () => registry,
+    () => ({ sessionId: 'doer', role: 'direct_task_worker' }),
+    undefined,
+    'desktop',
+    () => todoWorkerReportTarget(db, 'doer')
+  );
+  const answer = async (text: string, items?: string[]) => {
+    await new Promise((done) => setTimeout(done, 5));
+    const sent = await tools.get('report')!({ kind: 'done', text, ...(items && { remaining: items }) });
+    assert.equal(sent.content[0].text, 'Report received.');
+    await new Promise((done) => setTimeout(done, 5));
+  };
+  const service = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
+  const sweep = async (step: string) => {
+    await service.todoRunner.refresh((message, error) => {
+      throw new Error(`${message}: ${String(error)}`);
+    });
+    const todo = store.getTodo('lane')!;
+    const inputs = db.prepare("SELECT message FROM work_delivery_inputs WHERE todo_id = 'lane' ORDER BY rowid").all() as { message: string }[];
+    const told = (db.prepare("SELECT COUNT(*) AS n FROM job_queue WHERE payload LIKE '%remaining_unanswered%'").get() as { n: number }).n;
+    observed.push({ step, state: todo.state, blockedReason: todo.blockedReason, questions: inputs.length, told });
+    return { todo, inputs, told };
+  };
+
+  const first = await edit('check passed, doer asked');
+  assert.match(first.value.reason, /^remaining_unreported:/);
+  assert.equal(first.inputs.length, 1);
+
+  const waiting = await sweep('no reply yet');
+  assert.equal(waiting.inputs.length, 1);
+
+  await answer('All of it is done.');
+  const again = await sweep('done reply without remaining');
+  assert.equal(again.inputs.length, 2, 'the doer is asked again');
+  assert.match(again.inputs[1].message, /had no remaining/);
+  assert.equal(again.todo.state, 'doing');
+  assert.equal((await sweep('the second question is open')).inputs.length, 2);
+
+  await answer('Done, as I said.');
+  const stuck = await sweep('second done reply without remaining');
+  assert.equal(stuck.todo.state, 'blocked');
+  assert.match(stuck.todo.blockedReason ?? '', /^remaining_unanswered:/);
+  assert.equal(stuck.inputs.length, 2);
+  assert(stuck.told > 0, 'Neo is told');
+  const later = await sweep('later sweep');
+  assert.equal(later.told, stuck.told, 'Neo is told once');
+  assert.equal(later.inputs.length, 2);
+
+  await answer('Merged 2 PRs.', []);
+  const done = await sweep('the doer answers with remaining');
+  assert.equal(done.todo.state, 'done');
+  assert.equal(done.todo.report, 'Merged 2 PRs.');
+  console.log('PASS: bare done reply asked again, second one blocked and told Neo once, remaining answer closed it; questions=2');
+} catch (error) {
+  observed.push({ error: String(error) });
+  throw error;
+} finally {
+  writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(observed, null, 2));
+  await Promise.race([app.cleanup(), new Promise((done) => setTimeout(done, 10_000))]);
+}
+process.exit(process.exitCode ?? 0);
