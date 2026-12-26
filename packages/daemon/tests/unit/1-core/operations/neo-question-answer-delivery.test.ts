@@ -1,3 +1,5 @@
+import { NEO_ANSWER_JOB } from '../../../../src/storage/repositories/neo-question-answer-repository.ts';
+import type { NeoAnswerJob } from '../../../../src/lib/neo/question-operations.ts';
 import { WorkDeliveryInputRepository } from '../../../../src/storage/repositories/work-delivery-input-repository.ts';
 import { vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -5,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Session } from '@hyperneo/shared';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository.ts';
+import { JobQueueProcessor } from '../../../../src/storage/job-queue-processor.ts';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository.ts';
 import { expect, test } from 'bun:test';
 import {
@@ -674,9 +677,12 @@ test('a button answer never waits for an unrelated unavailable HyperNeo session'
       throw error;
     }
   );
+  let run!: NeoAnswerJob;
   const answer = createNeoQuestionOperations(
     f.store,
-    async () => {},
+    (handler) => {
+      run = handler;
+    },
     undefined,
     undefined,
     undefined,
@@ -684,10 +690,12 @@ test('a button answer never waits for an unrelated unavailable HyperNeo session'
     undefined,
     (id) => flush(id)
   ).find((op) => op.name === 'neo.question.answer')!;
-  const running = answer.execute(
+  await answer.execute(
     { questionId: f.question.id, answer: ['Staging'] },
     { source: 'rpc', principal: 'local' }
   );
+  const [job] = new JobQueueRepository(f.db).dequeue(NEO_ANSWER_JOB);
+  const running = run(job, async () => {});
   try {
     expect(await Promise.race([target.then(() => 'target'), stale.then(() => 'stale')])).toBe(
       'target'
@@ -924,7 +932,7 @@ test.each([true, false])(
   }
 );
 
-test('a saved answer is confirmed after five seconds while its delivery continues', async () => {
+test('a saved answer is confirmed within 200 ms while delivery is blocked', async () => {
   const f = await fixture();
   vi.useFakeTimers();
   try {
@@ -933,10 +941,11 @@ test('a saved answer is confirmed after five seconds while its delivery continue
     const arrived = new Promise<void>((resolve) => {
       arrive = resolve;
     });
+    let run!: NeoAnswerJob;
     const operations = createNeoQuestionOperations(
       f.store,
-      async () => {
-        steps.push('told');
+      (handler) => {
+        run = handler;
       },
       undefined,
       undefined,
@@ -958,17 +967,144 @@ test('a saved answer is confirmed after five seconds while its delivery continue
       .then((result) => {
         receipt = result;
       });
-    await vi.advanceTimersByTimeAsync(4_900);
-    expect(receipt).toBeUndefined();
-    expect(f.store.getQuestion(f.question.id)?.answer).toEqual(['Staging']);
     await vi.advanceTimersByTimeAsync(200);
-    expect(receipt).toMatchObject({ ok: true, accepted: true, jobId: f.question.id });
+    expect(f.store.getQuestion(f.question.id)?.answer).toEqual(['Staging']);
+    const [job] = new JobQueueRepository(f.db).dequeue(NEO_ANSWER_JOB);
+    expect(receipt).toMatchObject({ ok: true, accepted: true, jobId: job.id });
+    expect(steps).toEqual([]);
+    const delivery = run(job, async () => {
+      steps.push('told');
+    });
+    await vi.advanceTimersByTimeAsync(0);
     expect(steps).toEqual(['told']);
     arrive();
-    await vi.advanceTimersByTimeAsync(0);
+    await delivery;
     expect(steps).toEqual(['told', 'delivered']);
   } finally {
     vi.useRealTimers();
     f.db.close();
   }
 });
+
+test.each(['current', 'changed', 'unavailable', 'replaced check'])(
+  'a queued standalone answer survives restart and verifies the head before approval (%s)',
+  async (head) => {
+    const dir = mkdtempSync(join(tmpdir(), 'answer-'));
+    const file = join(dir, 'answers.db');
+    const f = await fixture(file);
+    let db = f.db;
+    try {
+      const card = f.store.askQuestion(
+        'standalone',
+        { sessionId: 'neo' },
+        {
+          kind: 'choice',
+          text: 'Accept?',
+          options: ['Accept', 'Decline'],
+          multiple: false,
+          noLabel: null,
+          yesLabel: null,
+          retireWhen: { pack: 'test', kind: 'head', params: { head: 'first' } },
+        },
+        Date.now()
+      );
+      let run!: NeoAnswerJob;
+      let checks = 0;
+      const operations = (store: NeoAskTodoRepository) =>
+        createNeoQuestionOperations(
+          store,
+          (handler) => {
+            run = handler;
+          },
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          () => [
+            {
+              id: 'test',
+              cardPolicy: () => ({
+                kind: 'standalone',
+                match: () => null,
+                verify: async () => {
+                  checks++;
+                  if (head === 'unavailable' && checks <= 4)
+                    return { kind: 'reject', reason: 'head unreadable' };
+                  return head === 'changed'
+                    ? { kind: 'reject', reason: 'head changed', retire: true }
+                    : null;
+                },
+              }),
+            },
+          ]
+        );
+      const answer = operations(f.store).find((op) => op.name === 'neo.question.answer')!;
+      const press = () =>
+        answer.execute(
+          { questionId: card.id, answer: 'Accept' },
+          { source: 'rpc', principal: 'local' }
+        );
+      expect(await press()).toMatchObject({
+        ok: true,
+        accepted: true,
+        question: { state: 'open', answer: null },
+      });
+      expect(await press()).toMatchObject({ ok: false });
+      expect(checks).toBe(0);
+      db.close();
+      db = new Database(file);
+      const store = new NeoAskTodoRepository(db);
+      const retry = operations(store).find((op) => op.name === 'neo.question.answer')!;
+      const jobs = new JobQueueRepository(db);
+      const told = vi.fn(async () => {});
+      if (head === 'replaced check') {
+        db.prepare(
+          "UPDATE neo_questions SET retire_when_json = json_set(retire_when_json, '$.params.head', 'second') WHERE id = ?"
+        ).run(card.id);
+        const processor = new JobQueueProcessor(jobs);
+        processor.register(NEO_ANSWER_JOB, (job) => run(job, told));
+        await processor.tick();
+        await processor.stop();
+        expect(jobs.listJobs({ queue: NEO_ANSWER_JOB })).toMatchObject([
+          { status: 'dead', error: expect.stringContaining('card_policy_changed') },
+        ]);
+        expect(checks).toBe(0);
+      }
+      if (head === 'unavailable') {
+        for (let attempt = 1; attempt <= 4; attempt++) {
+          const [failed] = jobs.dequeue(NEO_ANSWER_JOB);
+          await expect(run(failed, told)).rejects.toThrow('head unreadable');
+          const result = jobs.fail(failed.id, 'head unreadable', failed.claimToken);
+          expect(result?.status).toBe(attempt === 4 ? 'dead' : 'pending');
+          if (attempt < 4) jobs.reschedulePending(failed.id, 0);
+        }
+      }
+      if (head === 'unavailable' || head === 'replaced check') {
+        expect(store.getQuestion(card.id)).toMatchObject({ state: 'open', answer: null });
+        expect(told).not.toHaveBeenCalled();
+        expect(
+          await retry.execute(
+            { questionId: card.id, answer: 'Accept' },
+            { source: 'rpc', principal: 'local' }
+          )
+        ).toMatchObject({ ok: true, accepted: true });
+      }
+      const [job] = jobs.dequeue(NEO_ANSWER_JOB);
+      await run(job, told);
+      jobs.complete(job.id);
+      expect(checks).toBe(head === 'unavailable' ? 5 : 1);
+      const current = head !== 'changed';
+      expect(store.getQuestion(card.id)).toMatchObject(
+        current ? { state: 'answered', answer: ['Accept'] } : { state: 'retired', answer: null }
+      );
+      expect(told).toHaveBeenCalledTimes(current ? 1 : 0);
+      expect(jobs.dequeue(NEO_ANSWER_JOB)).toEqual([]);
+    } finally {
+      db.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+);

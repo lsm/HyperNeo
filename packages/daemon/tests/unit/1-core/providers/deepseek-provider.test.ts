@@ -367,6 +367,7 @@ describe('DeepSeekProvider', () => {
           contextWindow: 128_000,
           preferContextWindowMetadata: true,
           thinkingModes: 'granular',
+          effortLevels: ['low', 'high', 'max'],
           description: 'deepseek-v5 via DeepSeek',
           releaseDate: '',
           available: true,

@@ -95,6 +95,23 @@ describe('SessionStatusBar', () => {
     expect(picker?.getAttribute('aria-controls')).toBe('session-preferences');
   });
 
+  it.each(['oxap-deepseek', 'sdk'])(
+    'shows inherited Medium as High for DeepSeek via %s',
+    (harness) => {
+      const { getByRole } = renderBar({
+        harness,
+        currentModelInfo: {
+          ...sonnet,
+          id: 'deepseek-v4-pro',
+          provider: 'opencode',
+          thinkingModes: 'granular',
+        },
+        thinkingLevel: 'medium',
+      });
+      expect(getByRole('img', { name: /^Thinking: high$/i })).toBeTruthy();
+    }
+  );
+
   it('hides thinking for a session whose harness cannot enforce it', async () => {
     const { container, queryByRole } = renderBar({ harness: 'oxap-codex' });
     await openPicker(container);

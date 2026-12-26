@@ -486,7 +486,7 @@ describe('named.routing on neo.todo.edit, written with the session target', () =
     }
   });
 
-  test('a targetless todo given a start target gets its routing, and a refused retarget keeps it', async () => {
+  test('a queued start records the routing of its replacement target', async () => {
     const { db, invoke, add, rank, routingOf, sessions } = setup();
     try {
       const todo = await add('Later', {});
@@ -508,9 +508,9 @@ describe('named.routing on neo.todo.edit, written with the session target', () =
           instruction: 'Do it.',
           target: startOn(tight),
         })
-      ).toMatchObject({ ok: false, reason: expect.stringContaining('has_work') });
-      expect(routingOf(todo.id)).toEqual(routed);
-      expect(sessions.get(todo.id)).toMatchObject({ provider: 'kimi' });
+      ).toMatchObject({ ok: true });
+      expect(routingOf(todo.id)).toMatchObject({ line: tight });
+      expect(sessions.get(todo.id)).toMatchObject({ provider: 'anthropic' });
     } finally {
       db.close();
     }

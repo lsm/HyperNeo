@@ -26,7 +26,7 @@ const start: NeoTodoTarget = {
 };
 const backend = { adapter: 'hyperneo', id: 'backend' };
 
-function world(coding = false) {
+function world(coding = false, rankStart?: NeoPack['rankStart']) {
   const db = new Database(':memory:');
   runMigrations(db, () => {});
   createTables(db);
@@ -57,6 +57,7 @@ function world(coding = false) {
   };
   const pack = {
     id: 'synthetic',
+    rankStart,
     describe: 'synthetic',
     instructions: () => null,
     workerTarget: async (todo, target, status) => {
@@ -171,6 +172,49 @@ describe('createNeoTodoRunner asks the todo pack for its worker target', () => {
       },
     ]);
     expect(w.dispatched().map((call) => call.name)).toEqual(['work.start']);
+  });
+
+  test.each(['start', 'send'] as const)(
+    'an edit during a %s choice dispatches only the replacement',
+    async (verb) => {
+      const w = (current = world());
+      const id = w.add();
+      const replacement = { ...start, model: 'replacement' };
+      w.decideWith((target) => {
+        if (w.asked.length === 1) {
+          w.sessions.create(id, replacement, true);
+          if (verb === 'send') return { value: { verb, ref: backend } };
+        }
+        return { value: target };
+      });
+      await w.runner.start(id);
+      expect(w.asked.map((choice) => choice.target)).toEqual([start, replacement]);
+      expect(w.dispatched()).toEqual([
+        { name: 'work.start', input: expect.objectContaining({ model: 'replacement' }) },
+      ]);
+    }
+  );
+
+  test('an edit during ranking discards the stale promotion and ranks the replacement', async () => {
+    const ranked: string[] = [];
+    const w = (current = world(false, async ({ target }) => {
+      ranked.push(target.adapter);
+      if (ranked.length === 1)
+        w.sessions.create('todo', { ...start, adapter: 'codex-desktop' }, true);
+      return {
+        provider: 'openai',
+        model: target.adapter + '-model',
+        effort: 'medium',
+        rankingId: 'rank',
+      };
+    }));
+    const id = w.add();
+    w.store.updateTodo(w.store.getTodo(id)!, { named: { routing: { pending: true } } }, 2);
+    await w.runner.start(id);
+    expect(ranked).toEqual(['hyperneo', 'codex-desktop']);
+    expect(w.dispatched()).toEqual([
+      { name: 'work.start', input: expect.objectContaining({ model: 'codex-desktop-model' }) },
+    ]);
   });
 
   test('a reuse decision sends to the chosen session and records that send target', async () => {

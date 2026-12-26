@@ -688,7 +688,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     todoId: string,
     ref: WorkRef,
     message: string,
-    options?: { requeueDoing: boolean }
+    options?: { requeueDoing: boolean; expectedTarget?: NeoDriverTarget }
   ): 'message' | 'instruction' | 'none' {
     const store = new NeoAskTodoRepository(this.db);
     const todo = store.getTodo(todoId);
@@ -701,6 +701,8 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     )
       return 'none';
     const previous = this.get(todoId);
+    if (options?.expectedTarget && !isDeepStrictEqual(previous, options.expectedTarget))
+      return 'none';
     const checkout =
       previous?.verb === 'start'
         ? { preparationParameters: previous.preparationParameters ?? {}, sandbox: previous.sandbox }

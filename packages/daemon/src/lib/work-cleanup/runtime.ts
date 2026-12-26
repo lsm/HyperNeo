@@ -42,7 +42,11 @@ import { releaseWorkCleanup } from './release.ts';
 const DAY = 24 * 60 * 60 * 1000;
 const SWEEP_INTERVAL_MS = 60 * 60 * 1000;
 const caller = { source: 'internal', role: 'neo', principal: NEO_TODO_RELEASE_PRINCIPAL } as const;
-const canonical = (path: string) => realpath(path).catch(() => path);
+const canonical = (path: string) =>
+  realpath(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return path;
+    throw error;
+  });
 const exists = (path: string) =>
   access(path).then(
     () => true,
@@ -188,43 +192,43 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       const bound = fresh ? await db.gateway.call(workCleanupReads, 'liveBindings') : [];
       if (bound.some(({ ref }) => !ref))
         return { owner: 'unreadable', inUse: false, unsaved: false };
-      const resolved = fresh
-        ? await resolveOwners(
-            [
-              ...(await readOwners(
-                matched.map(({ ref }) => ref),
-                folder,
-                matched.some(({ owner }) => owner.kind === 'finished_worker')
-                  ? await readFinished()
-                  : finished
-              )),
-              ...bound.flatMap(({ ref, todoId, state }) =>
-                ref
-                  ? [
-                      {
-                        ref,
-                        todoId,
-                        path: null,
-                        repo: null,
-                        owner: { kind: 'todo' as const, state, boundToLiveTodo: true },
-                      },
-                    ]
-                  : []
-              ),
-            ],
-            new Map()
-          )
-        : matched;
-      const target = await canonical(folder);
-      const near = await Promise.all(
-        resolved.map(
-          async (row) =>
-            row.path === folder ||
-            !row.readable ||
-            (isLive(row) && row.path !== null && insideFolder(target, await canonical(row.path)))
-        )
-      );
-      const owners = resolved.filter((_, index) => near[index]);
+      let owners = matched;
+      if (fresh) {
+        const candidates = await resolveOwners(
+          [
+            ...(await readOwners(
+              matched.map(({ ref }) => ref),
+              folder,
+              matched.some(({ owner }) => owner.kind === 'finished_worker')
+                ? await readFinished()
+                : finished
+            )),
+            ...bound.flatMap(({ ref, todoId, state }) =>
+              ref
+                ? [
+                    {
+                      ref,
+                      todoId,
+                      path: null,
+                      repo: null,
+                      owner: { kind: 'todo' as const, state, boundToLiveTodo: true },
+                    },
+                  ]
+                : []
+            ),
+          ],
+          new Map()
+        );
+        owners = [];
+        let canonicalFolder: string | undefined;
+        for (const row of candidates) {
+          if (row.path === folder || !row.readable) owners.push(row);
+          else if (row.path !== null && isLive(row)) {
+            canonicalFolder ??= await canonical(folder);
+            if (insideFolder(canonicalFolder, await canonical(row.path))) owners.push(row);
+          }
+        }
+      }
       read.add(folder);
       const row = owners.find(isLive) ?? owners[0];
       if (!row) return { owner: null, inUse: false, unsaved: false };

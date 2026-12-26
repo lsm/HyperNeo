@@ -1,0 +1,11 @@
+# Check responsiveness during worktree cleanup
+
+Run the [hourly worker cleanup journey](work-cleanup-sweep.md) on a fresh
+isolated daemon. Its final sweep adds a live session whose workspace is a
+symlink to a subdirectory of a cleanup candidate. The fixture delays that one
+path lookup by 1,350 ms, at whichever filesystem API the sweep calls.
+
+Require the sweep RPC to keep the candidate as live and retain its subdirectory.
+Require one delayed lookup, zero event-loop blocks of one second or longer, and
+a successful `system.health` WebSocket reply while the lookup is pending.
+Read these counts in `work-cleanup-sweep.json` and check the wrapper exit code.

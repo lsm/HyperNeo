@@ -1,8 +1,11 @@
 process.env.HYPERNEO_SPACE ??= 'on';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
+import * as fs from 'node:fs';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import * as asyncFs from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
+import { spyOn } from 'bun:test';
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
@@ -96,8 +99,8 @@ try {
   const broken = join(workerRoot(), 'projects/broken/worktrees');
   mkdirSync(dirname(broken), { recursive: true });
   writeFileSync(broken, 'not a directory');
-  const rpc = () => new Promise<unknown>((resolveReply, reject) => {
-    const child = Bun.spawn([process.execPath, join(import.meta.dir, 'rpc.ts'), 'work.cleanup.sweep', '{}'], {
+  const rpc = (name = 'work.cleanup.sweep') => new Promise<unknown>((resolveReply, reject) => {
+    const child = Bun.spawn([process.execPath, join(import.meta.dir, 'rpc.ts'), name, '{}'], {
       env: { ...process.env, VERIFY_PORT: String(app.server.port) }, stdout: 'pipe', stderr: 'inherit',
     });
     void Promise.all([new Response(child.stdout).text(), child.exited]).then(([text, code]) => {
@@ -176,6 +179,75 @@ try {
   assert(JSON.stringify(evidence.mailbox).includes('Work cleanup:'), 'cleanup reaches the attention digest');
   evidence.retained = [trees.clean, trees.unsaved, trees.live, unknown, humanCodex, humanClaude].length;
   console.log('PASS: the sweep archived a finished worker and retained all legacy checkouts and left the old data-root folders alone. The scheduled job completed with one run queued an hour later.');
+
+  const nested = join(trees.clean, 'nested');
+  const alias = join(run, 'live-workspace');
+  mkdirSync(nested);
+  fs.symlinkSync(nested, alias, 'dir');
+  raw.prepare(`INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata)
+    VALUES ('resident','Live workspace',?,'now','now','active','{}','{}')`).run(alias);
+
+  const delayMs = 1_350;
+  const lookup = Promise.withResolvers<void>();
+  let delayedLookups = 0;
+  let lookupPending = false;
+  const hold = (path: unknown) => {
+    if (path !== alias || delayedLookups > 0) return false;
+    delayedLookups++;
+    lookupPending = true;
+    lookup.resolve();
+    return true;
+  };
+  const syncRealpath = fs.realpathSync;
+  const asyncRealpath = asyncFs.realpath;
+  const syncSpy = spyOn(fs, 'realpathSync').mockImplementation((path, options) => {
+    if (hold(path)) {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delayMs);
+      lookupPending = false;
+    }
+    return syncRealpath(path, options);
+  });
+  const asyncSpy = spyOn(asyncFs, 'realpath').mockImplementation(async (path, options) => {
+    if (hold(path)) {
+      await new Promise((done) => setTimeout(done, delayMs));
+      lookupPending = false;
+    }
+    return asyncRealpath(path, options);
+  });
+  let lastTick = performance.now();
+  let longestBlock = 0;
+  let blocksOverOneSecond = 0;
+  const timer = setInterval(() => {
+    const now = performance.now();
+    const lag = now - lastTick - 10;
+    lastTick = now;
+    longestBlock = Math.max(longestBlock, lag);
+    if (lag >= 1_000) blocksOverOneSecond++;
+  }, 10);
+  try {
+    const sweeping = (rpc() as Promise<typeof first>).finally(() => lookup.resolve());
+    const checkingHealth = lookup.promise.then(async () => {
+      const reply = await rpc('rpc:system.health') as { reply: { status: string } };
+      assert.equal(reply.reply.status, 'ok');
+      return lookupPending;
+    });
+    const [sweep, healthDuringLookup] = await Promise.all([
+      sweeping,
+      checkingHealth,
+    ]);
+    assert(sweep.reply.kept.live.includes(trees.clean), 'the symlinked live workspace protects its checkout');
+    assert.equal(existsSync(nested), true);
+    const result = { delayedLookups, blocksOverOneSecond, longestBlockMs: Math.round(longestBlock), healthDuringLookup };
+    evidence.slowRealpath = result;
+    console.log(JSON.stringify(result));
+    assert.equal(delayedLookups, 1);
+    assert.equal(blocksOverOneSecond, 0);
+    assert.equal(healthDuringLookup, true, 'health must reply before the slow lookup returns');
+  } finally {
+    clearInterval(timer);
+    asyncSpy.mockRestore();
+    syncSpy.mockRestore();
+  }
 } finally {
   await app.cleanup();
   writeFileSync(join(run, 'evidence/work-cleanup-sweep.json'), JSON.stringify(evidence, null, 2));

@@ -34,6 +34,8 @@ import type { NeoMemory } from '../../storage/repositories/neo-memory-repository
 import { neoTodoMutations } from '../../storage/repositories/neo-todo-mutation-commit.ts';
 import {
   neoTodoRunnerWrites,
+  TARGET_CHANGED,
+  type StartSelection,
   type StartPromotion,
 } from '../../storage/repositories/neo-todo-runner-state.ts';
 import { parseNeoWorkerBlocker } from './worker-blocker.ts';
@@ -1022,7 +1024,13 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
   const chooseTarget = async (
     todoId: string,
     hold: string | null
-  ): Promise<Gate<NeoTodoTarget | null> & { note?: string; promotion?: StartPromotion }> => {
+  ): Promise<
+    Gate<NeoTodoTarget | null> & {
+      note?: string;
+      promotion?: StartPromotion;
+      selection?: StartSelection;
+    }
+  > => {
     const packs = deps.packs().filter((pack) => pack.workerTarget);
     const ranker = enabledPacks().find((entry) => entry.rankStart);
     const context = await sessions.read(
@@ -1035,6 +1043,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     const { todo, ask } = context;
     let { target } = context;
     const routing = neoTodoStartRouting(todo);
+    const selection = { target: context.target, routing };
     const blockRouting = async (refusal: NeoRoutingRefusal) => {
       const now = Date.now();
       const blocked = await recompute(todo, planNeoRoutingRefusal(refusal, now), now);
@@ -1074,7 +1083,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       };
     }
     const pack = packs.find((candidate) => candidate.id === todo.check?.pack);
-    if (!pack?.workerTarget) return { value: null, promotion };
+    if (!pack?.workerTarget) return { value: null, promotion, selection };
     const decision = await pack.workerTarget(todo, target, (ref) =>
       deps.invoke(caller(ask), 'work.status', { ref })
     );
@@ -1086,7 +1095,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       await note('todo.unworked', waiting, waiting.updatedAt, reason, { reason: 'queue' });
       return record(waiting, reason);
     }
-    if (!decision.value) return { value: null, promotion };
+    if (!decision.value) return { value: null, promotion, selection };
     if (todo.reason?.startsWith(TARGET_WAIT)) {
       store.updateTodo(todo, { reason: null }, Date.now());
       deps.changed();
@@ -1095,10 +1104,15 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     if (
       chosen.verb === 'send' &&
       (target.verb !== 'send' || neoWorkerKey(target.ref) !== neoWorkerKey(chosen.ref))
-    )
-      await sessions.write('queueOn', todoId, chosen.ref, '');
+    ) {
+      const queued = await sessions.write('queueOn', todoId, chosen.ref, '', {
+        requeueDoing: false,
+        expectedTarget: selection.target,
+      });
+      if (queued === 'none') return fail(TARGET_CHANGED);
+    }
     return chosen.verb === 'start'
-      ? { value: chosen, promotion, ...(decision.note ? { note: decision.note } : {}) }
+      ? { value: chosen, promotion, selection, ...(decision.note ? { note: decision.note } : {}) }
       : { value: null };
   };
 
@@ -1138,7 +1152,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       (todoId: string, hold: string | null, chosen: Awaited<ReturnType<typeof chooseTarget>>) =>
         deps.write(neoTodoRunnerWrites, {
           method: 'claim',
-          args: [todoId, Date.now(), hold, chosen.promotion],
+          args: [todoId, Date.now(), hold, chosen.promotion, chosen.selection],
         }),
       ['todoId', 'hold', 'chosen'],
       'receipt'
@@ -1223,10 +1237,13 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     return pending.finally(() => starting.delete(pending));
   };
 
-  const start = async (todoId: string, replaced?: WorkRef) =>
-    drainingStarts
-      ? fail('daemon_stopping: queued work will start after restart.').reason
-      : trackStart(todoId, claimAndDispatch(todoId, replaced));
+  const start = async (todoId: string, replaced?: WorkRef) => {
+    while (!drainingStarts) {
+      const result = await trackStart(todoId, claimAndDispatch(todoId, replaced));
+      if (result.ok || result.reason !== TARGET_CHANGED) return result;
+    }
+    return fail('daemon_stopping: queued work will start after restart.').reason;
+  };
 
   const recoverStart = (superpipe({})('neo.todo.recover-committed-start') as PipelineAPI)
     .input(['todoId'])

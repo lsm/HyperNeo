@@ -154,6 +154,37 @@ describe('todos given work later', () => {
     }
   });
 
+  test('a queued start can change workers repeatedly without replacing its brief', async () => {
+    const { db, store, sessions, invoke, second } = await approvedPlan();
+    try {
+      const original = { verb: 'start', adapter: 'hyperneo', sandbox: true } as const;
+      sessions.create(second.id, original);
+      const target = {
+        verb: 'start' as const,
+        adapter: 'codex-desktop',
+        provider: 'openai',
+        model: 'gpt-5.4',
+        effort: 'high',
+      };
+      for (const effort of ['high', 'medium']) {
+        const next = { ...target, effort };
+        expect(await invoke('neo.todo.edit', { todoId: second.id, target: next })).toMatchObject({
+          ok: true,
+        });
+        expect(sessions.get(second.id)).toEqual({ ...original, ...next });
+        expect(store.getTodo(second.id)?.instruction).toBe(second.instruction);
+      }
+      store.updateTodo(second, { state: 'doing', startedAt: 10 }, 10);
+      expect(await invoke('neo.todo.edit', { todoId: second.id, target })).toMatchObject({
+        ok: false,
+        reason: expect.stringContaining('has_work'),
+      });
+      expect(sessions.get(second.id)).toMatchObject({ effort: 'medium' });
+    } finally {
+      db.close();
+    }
+  });
+
   test('an unstarted step’s instruction can change but never clear, and a target needs one', async () => {
     const { db, store, invoke, first, second } = await approvedPlan();
     try {
