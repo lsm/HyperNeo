@@ -86,6 +86,12 @@ try {
     assert.equal(store.listQuestions(ask.id).length, 0);
   }
   writeFileSync(run + '/recovered', '');
+  const example = '[Before](' + root + '/old.png)';
+  for (const code of ['`' + example + '`', '```md\n' + example + '\n```', '~~~\n' + example + '\n~~~']) {
+    assert.equal(await request(code + '\n[After](' + root + '/new.png)'), 'screenshots');
+    assert.equal(store.listQuestions(ask.id).length, 0);
+  }
+  console.log('Inline and fenced examples: 0 cards.');
   for (const headers of ['After | After', 'Before | Before', 'Home | Settings']) {
     assert.equal(await request(body.replace('Before | After', headers)), 'screenshots');
     assert.equal(store.listQuestions(ask.id).length, 0);

@@ -112,6 +112,24 @@ describe('the coding merge sign-off card', () => {
     expect(signoffImages(url, body)).toHaveLength(0);
   });
 
+  test('ignores example links in Markdown code while keeping real previews', () => {
+    const root = `https://github.com/o/r/blob/${head}`;
+    const example = `[Before](${root}/sample.png)`;
+    const body = [
+      '````md',
+      '```',
+      example,
+      '````',
+      '~~~',
+      example,
+      '~~~',
+      '``' + example + '``',
+      '`' + example + '` [Before](' + root + '/old.png)',
+      `[After](${root}/new.png)`,
+    ].join('\n');
+    expect(signoffImages(url, body).map((image) => image.path)).toEqual(['old.png', 'new.png']);
+  });
+
   test('plain comparison links become preview inputs in table order', () => {
     const root = `https://github.com/o/r/blob/${head}`;
     const body = [
