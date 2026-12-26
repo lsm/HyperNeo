@@ -52,6 +52,12 @@ async function groupWorkspaceHistory(
   });
 }
 
+function requiredPath(data: unknown): string {
+  const { path } = data as { path: string };
+  if (!path || typeof path !== 'string') throw new Error('path is required');
+  return path;
+}
+
 export function setupWorkspaceHandlers(
   messageHub: MessageHub,
   workspaceHistoryRepo: WorkspaceHistoryRepository
@@ -66,11 +72,7 @@ export function setupWorkspaceHandlers(
   });
 
   messageHub.onRequest('workspace.add', async (data) => {
-    const { path } = data as { path: string };
-    if (!path || typeof path !== 'string') {
-      throw new Error('path is required');
-    }
-    const workspacePath = await validateWorkspaceDirectory(path);
+    const workspacePath = await validateWorkspaceDirectory(requiredPath(data));
     await workspaceHistoryRepo.upsertAsync(workspacePath);
 
     return {
@@ -79,11 +81,6 @@ export function setupWorkspaceHandlers(
   });
 
   messageHub.onRequest('workspace.remove', async (data) => {
-    const { path } = data as { path: string };
-    if (!path || typeof path !== 'string') {
-      throw new Error('path is required');
-    }
-    const success = await workspaceHistoryRepo.removeAsync(path);
-    return { success };
+    return { success: await workspaceHistoryRepo.removeAsync(requiredPath(data)) };
   });
 }
