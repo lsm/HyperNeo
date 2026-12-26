@@ -105,20 +105,37 @@ class NeoPlanCheckWorker {
 
   recordAsked(todoId: string, asked: Extract<NeoRemaining, { asked?: unknown }>['asked']): void {
     this.db
-      .prepare(`UPDATE neo_todos SET remaining_json = CASE WHEN ?1 IS NULL
-          THEN json_remove(remaining_json, '$.asked')
-          ELSE json_set(COALESCE(remaining_json, '{}'), '$.asked', json(?1)) END
+      .prepare(`UPDATE neo_todos SET remaining_json = CASE
+          WHEN ?1 IS NULL THEN json_remove(remaining_json, '$.asked')
+          WHEN json_extract(remaining_json, '$.asked.id') = json_extract(?1, '$.id')
+            THEN json_set(remaining_json, '$.asked', json(?1))
+          ELSE json_set(json_remove(COALESCE(remaining_json, '{}'), '$.bare', '$.report.items'),
+            '$.asked', json(?1)) END
         WHERE id = ?2 AND json_extract(COALESCE(remaining_json, '{}'), '$.legacy') IS NULL`)
       .run(asked ? JSON.stringify(asked) : null, todoId);
   }
 
-  recordRemaining(todoId: string, report: NeoRemainingReport): boolean {
+  recordRemaining(
+    to: { todoId: string; question?: string } | { doer: string },
+    reply:
+      | { report: NeoRemainingReport }
+      | { bare: number }
+      | { asked: { input: string | null; pending: null } }
+  ): boolean {
     return (
       this.db
         .prepare(`UPDATE neo_todos
-          SET remaining_json = json_set(COALESCE(remaining_json, '{}'), '$.report', json(?))
-          WHERE id = ? AND json_extract(COALESCE(remaining_json, '{}'), '$.legacy') IS NULL`)
-        .run(JSON.stringify(report), todoId).changes === 1
+          SET remaining_json = json_patch(COALESCE(remaining_json, '{}'), ?1)
+          WHERE json_extract(COALESCE(remaining_json, '{}'), '$.legacy') IS NULL
+            AND (id = ?2 OR (json_extract(remaining_json, '$.asked.doer') = ?3
+              AND state IN ('doing', 'blocked')))
+            AND (?4 IS NULL OR json_extract(remaining_json, '$.asked.id') = ?4)`)
+        .run(
+          JSON.stringify(reply),
+          'todoId' in to ? to.todoId : null,
+          'doer' in to ? to.doer : null,
+          'question' in to ? (to.question ?? null) : null
+        ).changes > 0
     );
   }
 

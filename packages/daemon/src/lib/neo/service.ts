@@ -1542,8 +1542,8 @@ export class NeoService {
           (await this.db.gateway.call(
             neoPlanCheckWrites,
             'recordRemaining',
-            input.remaining.todoId,
-            report
+            { todoId: input.remaining.todoId },
+            { report }
           ))
         )
           this.notifyChanged();
@@ -1551,6 +1551,27 @@ export class NeoService {
       },
       ['remainingRecord', 'input'],
       'remainingRecorded'
+    )
+    .pipe(
+      async (input: Parameters<SessionReportHandler>[0], origin: string) => {
+        const sender = sessionSender(origin);
+        if (
+          sender &&
+          input.kind === 'done' &&
+          !input.remaining &&
+          this.repo.getBindingBySession(input.sessionId)?.kind === 'neo' &&
+          (await this.db.gateway.call(
+            neoPlanCheckWrites,
+            'recordRemaining',
+            { doer: neoWorkerKey(this.senderRef(sender))! },
+            { bare: Date.now() }
+          ))
+        )
+          this.notifyChanged();
+        return true;
+      },
+      ['input', 'origin'],
+      'bareDoneRecorded'
     )
     .pipe(
       (input: Parameters<SessionReportHandler>[0], origin: string) => {

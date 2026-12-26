@@ -174,9 +174,8 @@ export class GlmProvider extends ApiKeyProvider implements Provider {
   }
 
   private static contextWindowForBaseId(baseId: string): number {
-    const staticModel = GlmProvider.staticModelForBaseId(baseId);
-    if (staticModel) return staticModel.contextWindow;
     return (
+      GlmProvider.staticModelForBaseId(baseId)?.contextWindow ??
       GlmProvider.DISCOVERED_CONTEXT_WINDOW_BY_BASE_ID[baseId] ??
       GlmProvider.DISCOVERED_MODEL_CONTEXT_WINDOW
     );
@@ -202,7 +201,7 @@ export class GlmProvider extends ApiKeyProvider implements Provider {
   }
 
   ownsModel(modelId: string): boolean {
-    return modelId === 'glm-5' || modelId.toLowerCase().startsWith('glm-');
+    return modelId.toLowerCase().startsWith('glm-');
   }
 
   getModelForTier(_tier: ModelTier): string | undefined {
@@ -214,16 +213,11 @@ export class GlmProvider extends ApiKeyProvider implements Provider {
   }
 
   buildSdkConfig(modelId: string, sessionConfig?: ProviderSessionConfig): ProviderSdkConfig {
-    const apiKey = sessionConfig?.apiKey || this.getApiKey();
-    if (!apiKey) {
-      throw new Error('Z.ai API key not configured');
-    }
+    const apiKey = this.requireApiKey(undefined, sessionConfig?.apiKey);
 
     const baseUrl = sessionConfig?.baseUrl || GlmProvider.BASE_URL;
 
-    const normalisedModelId = modelId.toLowerCase();
-
-    const baseModelId = normalisedModelId.replace(/(\[1m\])+$/, '');
+    const baseModelId = GlmProvider.baseModelId(modelId);
     const routingBaseModelId = baseModelId.startsWith('glm-') ? baseModelId : 'glm-5-turbo';
     const contextWindow = GlmProvider.contextWindowForBaseId(routingBaseModelId);
     const routingModelId =

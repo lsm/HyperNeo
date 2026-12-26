@@ -25,6 +25,15 @@ function normalizeBaseUrl(url: string): string {
 
 export type KimiRegion = 'china' | 'global';
 
+const MISSING_KEY = 'Kimi API key not configured. Set KIMI_API_KEY or MOONSHOT_API_KEY.';
+const EPOCH_SECONDS = /^\d+(?:\.\d+)?$/;
+const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+const DURATION_UNITS = [
+  ['MINUTE', 'm'],
+  ['HOUR', 'h'],
+  ['DAY', 'd'],
+] as const;
+
 const VALID_REGIONS: ReadonlySet<KimiRegion> = new Set<KimiRegion>(['china', 'global']);
 
 export const KIMI_REGION_ENDPOINTS: Record<
@@ -138,41 +147,24 @@ function usageLabel(
   const duration = usageNumber(window.duration ?? item.duration ?? detail.duration);
   const rawUnit = window.timeUnit ?? item.timeUnit ?? detail.timeUnit;
   const timeUnit = typeof rawUnit === 'string' ? rawUnit.toUpperCase() : '';
-  if (duration) {
-    if (timeUnit.includes('MINUTE')) {
-      return duration >= 60 && duration % 60 === 0
-        ? `${duration / 60}h limit`
-        : `${duration}m limit`;
-    }
-    if (timeUnit.includes('HOUR')) return `${duration}h limit`;
-    if (timeUnit.includes('DAY')) return `${duration}d limit`;
-    return `${duration}s limit`;
+  if (!duration) return fallback || `Limit #${index + 1}`;
+  if (timeUnit.includes('MINUTE') && duration >= 60 && duration % 60 === 0) {
+    return `${duration / 60}h limit`;
   }
-  return fallback || `Limit #${index + 1}`;
+  const unit = DURATION_UNITS.find(([name]) => timeUnit.includes(name))?.[1] ?? 's';
+  return `${duration}${unit} limit`;
 }
 
 function usageResetAt(record: UsageRecord): string | null {
   const value = record.reset_at ?? record.resetAt ?? record.reset_time ?? record.resetTime;
-  if (typeof value === 'number' || (typeof value === 'string' && /^\d+(?:\.\d+)?$/.test(value))) {
-    const seconds = usageNumber(value);
-    if (seconds === null) return null;
-    try {
-      return new Date(seconds * 1000).toISOString();
-    } catch {
-      return null;
-    }
+  let time = Number.NaN;
+  if (typeof value === 'number' || (typeof value === 'string' && EPOCH_SECONDS.test(value))) {
+    time = (usageNumber(value) ?? Number.NaN) * 1000;
+  } else if (typeof value === 'string' && ISO_TIMESTAMP.test(value)) {
+    time = Date.parse(value);
   }
-  if (
-    typeof value !== 'string' ||
-    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value)
-  ) {
-    return null;
-  }
-  try {
-    return new Date(value).toISOString();
-  } catch {
-    return null;
-  }
+  const date = new Date(time);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
 function toUsageWindow(item: UsageRecord, index: number, fallback = ''): UsageWindow | null {
@@ -403,9 +395,12 @@ export class KimiProvider extends CuratedModelsProvider implements Provider {
     return /-(8|32|128)k$/i.test(KimiProvider.normalizeKimiModelId(modelId));
   }
 
+  private static takesEffort(modelId: string): boolean {
+    return KimiProvider.isKimiK3Model(modelId) || KimiProvider.isKimiK2Point8PreviewModel(modelId);
+  }
+
   private static discoveredThinkingModesFor(modelId: string): 'granular' | 'on' | 'off' {
-    if (KimiProvider.isKimiK3Model(modelId)) return 'granular';
-    if (KimiProvider.isKimiK2Point8PreviewModel(modelId)) return 'granular';
+    if (KimiProvider.takesEffort(modelId)) return 'granular';
     if (KimiProvider.resolveContextWindow(modelId) < 65_536) return 'off';
     return 'on';
   }
@@ -522,7 +517,10 @@ export class KimiProvider extends CuratedModelsProvider implements Provider {
     return models && this.forServingRegion(models);
   }
 
-  private static k2Point7Profile<T extends ModelInfo>(model: T): T {
+  private static profileFor(model: ModelInfo, servedId: string): ModelInfo {
+    if (KimiProvider.isKimiK2Point7Model(model.id) || !KimiProvider.isKimiK2Point7Model(servedId)) {
+      return model;
+    }
     return {
       ...model,
       name: 'Kimi K2.7',
@@ -534,12 +532,7 @@ export class KimiProvider extends CuratedModelsProvider implements Provider {
   }
 
   private forServingRegion(models: ModelInfo[]): ModelInfo[] {
-    return models.map((model) =>
-      !KimiProvider.isKimiK2Point7Model(model.id) &&
-      KimiProvider.isKimiK2Point7Model(this.getRoutedModelId(model.id))
-        ? KimiProvider.k2Point7Profile(model)
-        : model
-    );
+    return models.map((model) => KimiProvider.profileFor(model, this.getRoutedModelId(model.id)));
   }
 
   protected discoveryFingerprint(): string {
@@ -551,9 +544,7 @@ export class KimiProvider extends CuratedModelsProvider implements Provider {
   }
 
   async listRemoteModels(options: ListRemoteModelsOptions = {}): Promise<ModelInfo[]> {
-    const apiKey = this.requireApiKey(
-      'Kimi API key not configured. Set KIMI_API_KEY or MOONSHOT_API_KEY.'
-    );
+    const apiKey = this.requireApiKey(MISSING_KEY);
     const discovered = await this.discoverModels(apiKey, {
       url: buildModelListUrl(this.resolveModelListBaseUrl(options.baseUrl), 'openai-chat'),
       force: options.force,
@@ -565,15 +556,9 @@ export class KimiProvider extends CuratedModelsProvider implements Provider {
         return Array.from(new Map(knownModels.map((model) => [model.id, model])).values());
       },
     });
-    return this.finishDiscoveredModels(discovered, options);
-  }
-
-  private finishDiscoveredModels(
-    discovered: ModelInfo[],
-    options: ListRemoteModelsOptions
-  ): ModelInfo[] {
-    if (options.discoveryOnly || discovered.length) return discovered;
-    return this.mergeCuratedModels(discovered);
+    return options.discoveryOnly || discovered.length
+      ? discovered
+      : this.mergeCuratedModels(discovered);
   }
 
   ownsModel(modelId: string): boolean {
@@ -621,8 +606,7 @@ export class KimiProvider extends CuratedModelsProvider implements Provider {
     sessionConfig?: ProviderSessionConfig
   ): 'off' | 'on' | 'granular' | undefined {
     const routed = this.getRoutedModelId(modelId, sessionConfig);
-    if (KimiProvider.isKimiK3Model(routed)) return 'granular';
-    if (KimiProvider.isKimiK2Point8PreviewModel(routed)) return 'granular';
+    if (KimiProvider.takesEffort(routed)) return 'granular';
     if (KimiProvider.isKimiK2Point7Model(routed)) return 'on';
     if (
       this.ownsModel(modelId) &&
@@ -683,10 +667,7 @@ export class KimiProvider extends CuratedModelsProvider implements Provider {
   }
 
   buildSdkConfig(_modelId: string, sessionConfig?: ProviderSessionConfig): ProviderSdkConfig {
-    const apiKey = sessionConfig?.apiKey || this.getApiKey();
-    if (!apiKey) {
-      throw new Error('Kimi API key not configured. Set KIMI_API_KEY or MOONSHOT_API_KEY.');
-    }
+    const apiKey = this.requireApiKey(MISSING_KEY, sessionConfig?.apiKey);
 
     const { baseUrl, servingRegion } = this.resolveEndpoint(sessionConfig);
     if (baseUrl.endsWith('/v1')) {
@@ -727,23 +708,21 @@ export class KimiProvider extends CuratedModelsProvider implements Provider {
   private resolveModelListBaseUrl(baseUrl?: string): string {
     const { kimiRegion, kimiBaseUrl } = getProviderConfig(this.env);
     const configuredBaseUrl = baseUrl ?? kimiBaseUrl;
-    if (configuredBaseUrl) {
-      const normalizedBaseUrl = normalizeBaseUrl(configuredBaseUrl).toLowerCase();
-      if (normalizedBaseUrl === 'https://api.moonshot.cn/anthropic') {
-        return 'https://api.moonshot.cn/v1';
-      }
-      for (const region of VALID_REGIONS) {
-        if (
-          normalizedBaseUrl === KimiProvider.getBaseUrlForRegion(region).toLowerCase() ||
-          normalizedBaseUrl === KimiProvider.getOpenAiBaseUrlForRegion(region).toLowerCase()
-        ) {
-          return KimiProvider.getOpenAiBaseUrlForRegion(region);
-        }
-      }
-      return configuredBaseUrl;
+    if (!configuredBaseUrl) {
+      const region = kimiRegion ? resolveKimiRegion(kimiRegion) : this.defaultRegion;
+      return KimiProvider.getOpenAiBaseUrlForRegion(region);
     }
-    const region = kimiRegion ? resolveKimiRegion(kimiRegion) : this.defaultRegion;
-    return KimiProvider.getOpenAiBaseUrlForRegion(region);
+    const normalizedBaseUrl = normalizeBaseUrl(configuredBaseUrl).toLowerCase();
+    if (normalizedBaseUrl === 'https://api.moonshot.cn/anthropic') {
+      return 'https://api.moonshot.cn/v1';
+    }
+    const known = [...VALID_REGIONS].find((region) =>
+      [
+        KimiProvider.getBaseUrlForRegion(region),
+        KimiProvider.getOpenAiBaseUrlForRegion(region),
+      ].some((url) => url.toLowerCase() === normalizedBaseUrl)
+    );
+    return known ? KimiProvider.getOpenAiBaseUrlForRegion(known) : configuredBaseUrl;
   }
 
   protected toRemoteModelInfo(model: { id: string; name?: string }): ModelInfo | null {
@@ -762,11 +741,9 @@ export class KimiProvider extends CuratedModelsProvider implements Provider {
       exactMatch !== undefined &&
       KimiProvider.hasOneMContextSuffix(model.id) &&
       !KimiProvider.hasOneMContextSuffix(exactMatch.id);
-    if (exactMatch && !exactMatchLosesSuffix)
-      return !KimiProvider.isKimiK2Point7Model(exactMatch.id) &&
-        KimiProvider.isKimiK2Point7Model(model.id)
-        ? KimiProvider.k2Point7Profile(exactMatch)
-        : exactMatch;
+    if (exactMatch && !exactMatchLosesSuffix) {
+      return KimiProvider.profileFor(exactMatch, model.id);
+    }
     let prefixMatch: { model: ModelInfo; length: number } | undefined;
     for (const candidate of KimiProvider.KNOWN_MODELS) {
       for (const rawPrefix of candidate.providerAliasPrefixes ?? []) {
