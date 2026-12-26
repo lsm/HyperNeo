@@ -1,7 +1,6 @@
-import type { CopilotClient, ModelInfo } from '@github/copilot-sdk';
+import type { CopilotClient } from '@github/copilot-sdk';
+import { cachedModelList } from './model-list.js';
 import type { BridgeImage } from './prompt.js';
-
-const MODEL_TTL_MS = 10 * 60_000;
 
 export type VisionFit = { error: string } | { keepFrom: number; limit: number };
 
@@ -14,17 +13,7 @@ function mediaTypeMatches(supported: string[], mediaType: string): boolean {
 }
 
 export function createVisionGate(client: CopilotClient, now: () => number = Date.now) {
-  let cached: { at: number; models: Promise<Map<string, ModelInfo>> } | undefined;
-  const models = () => {
-    if (!cached || now() - cached.at > MODEL_TTL_MS) {
-      const pending = client.listModels().then((list) => new Map(list.map((m) => [m.id, m])));
-      cached = { at: now(), models: pending };
-      pending.catch(() => {
-        if (cached?.models === pending) cached = undefined;
-      });
-    }
-    return cached.models;
-  };
+  const models = cachedModelList(client, now);
   return async (model: string, images: readonly BridgeImage[]): Promise<VisionFit> => {
     const all = { keepFrom: 0, limit: images.length };
     if (images.length === 0) return all;

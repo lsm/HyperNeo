@@ -58,12 +58,6 @@ export function mergeDiscoveredModels(
   staticModels: readonly ModelInfo[],
   discovered: readonly ModelInfo[]
 ): ModelInfo[] {
-  const merged = new Map<string, ModelInfo>();
-  for (const model of staticModels) {
-    merged.set(model.id, model);
-  }
-  for (const model of discovered) {
-    merged.set(model.id, model);
-  }
+  const merged = new Map([...staticModels, ...discovered].map((model) => [model.id, model]));
   return Array.from(merged.values());
 }
