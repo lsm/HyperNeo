@@ -6,7 +6,11 @@ import type { MessageOrigin } from '@hyperneo/shared';
 import type { SDKUserMessage } from '@hyperneo/shared/sdk';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../../storage/database.ts';
-import type { Job, JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
+import {
+  type Job,
+  type JobQueueRepository,
+  unclaimedJob,
+} from '../../storage/repositories/job-queue-repository.ts';
 import type { SDKMessageRepository } from '../../storage/repositories/sdk-message-repository.ts';
 import type { DaemonInternalEventMap, InternalEventBus } from '../internal-event-bus.ts';
 import {
@@ -51,22 +55,9 @@ function jobQueueSupportsMailboxCancel(
 
 function deletedRowAsJob(id: string, payload: Record<string, unknown>): Job {
   return {
-    id,
-    queue: 'mailbox',
-    status: 'dead',
-    payload,
-    result: null,
+    ...unclaimedJob(id, 'mailbox', 'dead', payload),
     error: 'cancelled by session abort',
-    priority: 0,
-    maxRetries: 0,
-    retryCount: 0,
-    runAt: 0,
-    createdAt: 0,
-    startedAt: null,
-    heartbeatAt: null,
-    completedAt: null,
-    claimToken: null,
-  } as Job;
+  };
 }
 
 export function persistSessionDeliveryTeardown(
@@ -244,11 +235,8 @@ const runCancelMailboxForSession = (
   .pipe(materializeCancelledEntriesStage, 'ctx', 'ctx')
   .endAsync('ctx') as (ctx: MailboxCancelCtx) => Promise<MailboxCancelCtx>;
 
-export async function materializeMailboxFailuresForSession(
-  sessionId: string,
-  deps: MailboxCancelMaterializerDeps
-): Promise<string[]> {
-  const ctx = await runCancelMailboxForSession({
+function cancelMailbox(sessionId: string, deps: MailboxCancelMaterializerDeps) {
+  return runCancelMailboxForSession({
     sessionId,
     deps,
     jobQueue: null,
@@ -257,7 +245,13 @@ export async function materializeMailboxFailuresForSession(
     failedDbIds: [],
     cancelled: [],
   });
-  return ctx.cancelled;
+}
+
+export async function materializeMailboxFailuresForSession(
+  sessionId: string,
+  deps: MailboxCancelMaterializerDeps
+): Promise<string[]> {
+  return (await cancelMailbox(sessionId, deps)).cancelled;
 }
 
 export async function teardownSessionDeliveries(
@@ -265,14 +259,5 @@ export async function teardownSessionDeliveries(
   deps: MailboxCancelMaterializerDeps,
   deliveries = { failEnqueued: false, failDeferred: true }
 ): Promise<string[]> {
-  const ctx = await runCancelMailboxForSession({
-    sessionId,
-    deps: { ...deps, deliveries },
-    jobQueue: null,
-    sdkMessageRepo: null,
-    deleted: [],
-    failedDbIds: [],
-    cancelled: [],
-  });
-  return ctx.failedDbIds;
+  return (await cancelMailbox(sessionId, { ...deps, deliveries })).failedDbIds;
 }

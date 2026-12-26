@@ -35,6 +35,31 @@ export interface Job {
   claimToken: string | null;
 }
 
+export function unclaimedJob(
+  id: string,
+  queue: string,
+  status: JobStatus,
+  payload: Record<string, unknown>
+): Job {
+  return {
+    id,
+    queue,
+    status,
+    payload,
+    result: null,
+    error: null,
+    priority: 0,
+    maxRetries: 0,
+    retryCount: 0,
+    runAt: 0,
+    createdAt: 0,
+    startedAt: null,
+    heartbeatAt: null,
+    completedAt: null,
+    claimToken: null,
+  };
+}
+
 export interface EnqueueParams {
   queue: string;
   payload: Record<string, unknown>;

@@ -17,6 +17,7 @@ import {
   type PayloadMatch,
   type ReclaimedJobClaim,
   type SessionFifoPredecessorLane,
+  unclaimedJob,
 } from './repositories/job-queue-repository.ts';
 
 const log = new Logger('job-queue-processor');
@@ -789,23 +790,10 @@ export class JobQueueProcessor {
 
 function jobFromReclaimedClaim(claim: ReclaimedJobClaim): Job {
   return {
-    id: claim.jobId,
-    queue: claim.queue,
-    status: 'pending',
-    payload: {
+    ...unclaimedJob(claim.jobId, claim.queue, 'pending', {
       ...(claim.sessionId ? { sessionId: claim.sessionId } : {}),
       ...(claim.messageUuid ? { messageUuid: claim.messageUuid } : {}),
-    },
-    result: null,
-    error: null,
-    priority: 0,
-    maxRetries: 0,
-    retryCount: 0,
-    runAt: 0,
-    createdAt: 0,
-    startedAt: null,
-    heartbeatAt: null,
-    completedAt: null,
+    }),
     claimToken: claim.claimToken,
   };
 }
