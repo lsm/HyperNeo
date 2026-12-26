@@ -174,13 +174,13 @@ describe('DAEMON_CONFIG_KEY_CATALOG', () => {
       spaceEvents: 4,
       startup: 11,
       server: 7,
-      paths: 7,
+      paths: 6,
       logging: 3,
       models: 7,
       providers: 8,
-      flags: 8,
+      flags: 7,
     });
-    expect(DAEMON_CONFIG_KEY_CATALOG).toHaveLength(73);
+    expect(DAEMON_CONFIG_KEY_CATALOG).toHaveLength(71);
   });
 
   it('has globally unique keys and legacy env names', () => {

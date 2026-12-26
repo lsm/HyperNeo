@@ -31,6 +31,7 @@ import { NeoMemoryRepository } from '../../storage/repositories/neo-memory-repos
 import { createContextHandoffOperation } from '../desktop/context-handoff.ts';
 import { createSessionScheduleOperations } from '../scheduler/operations.ts';
 import { claudeInboxName } from '../drivers/claude-inbox.ts';
+import { retireClaudeDesktopOutbox } from '../../storage/repositories/claude-desktop-outbox-retirement.ts';
 import { createClaudeInboxDriver } from '../drivers/claude-inbox-driver.ts';
 import { ClaudeInboxRouteRepository } from '../../storage/repositories/claude-inbox-route-repository.ts';
 import { createCodexSetupOperation } from '../drivers/codex-setup-operation.ts';
@@ -419,6 +420,9 @@ export async function setupRPCHandlers(
     onError: (error) => log.warn('Claude inbox reply could not be persisted', error),
   });
   void claudeInbox.listen().catch((error) => log.warn('Claude reply inbox not reopened', error));
+  void deps.db.gateway
+    .run(retireClaudeDesktopOutbox, null)
+    .catch((error) => log.warn('Claude Desktop bridge jobs not retired', error));
   void sharedLiveSessions(spawnInWorker)
     .listed()
     .catch(() => {});

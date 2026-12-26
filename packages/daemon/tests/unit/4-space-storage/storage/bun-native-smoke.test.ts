@@ -206,7 +206,7 @@ describe('Bun native proof matrix registration', () => {
       const result = f.invoke();
       expect(result.status).toBe(0);
       expect(result.stdout).toContain('106 legacy helpers');
-      expect(result.stdout).toContain('138 proof cases');
+      expect(result.stdout).toContain('137 proof cases');
       expect(f.sequence()).toEqual(cases);
       const homes = [];
       for (const [name, ...mode] of proofs) {

@@ -207,6 +207,7 @@ import {
   workStartedSessionReads,
   workStartedSessionWrites,
 } from '../repositories/work-started-sessions-worker.ts';
+import { retireClaudeDesktopOutbox } from '../repositories/claude-desktop-outbox-retirement.ts';
 import { codingTodoStorageWrites } from '../../lib/neo/packs/coding/todo-storage.ts';
 import { codingDeliveryWrites } from '../../lib/neo/packs/coding/delivery-facts.ts';
 import {
@@ -513,6 +514,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     messageStatusRead,
     recordOperationRefusal,
     recordClaudeInboxRoute,
+    retireClaudeDesktopOutbox,
     updateNeoSessionSeen,
     saveRemoteDaemonSecret,
     removeRemoteDaemonSecret,
