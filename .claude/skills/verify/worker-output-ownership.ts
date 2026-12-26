@@ -1,3 +1,4 @@
+import { tryOutputRemoval } from '../../../packages/daemon/src/lib/work-cleanup/output-lease.ts';
 import { releaseNeoTodoWorkers } from '../../../packages/daemon/src/lib/neo/todo-release.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
@@ -105,6 +106,33 @@ try {
   await sweep();
   assert.equal(readFileSync(backup, 'utf8'), 'draft');
   renameSync(backup, join(managed, 'draft'));
+  const gateway = app.db.gateway;
+  const call = gateway.call.bind(gateway);
+  let edited = false;
+  let reopeningProtected = false;
+  gateway.call = async (...args) => {
+    const result = await call(...args);
+    if (args[1] === 'finishedOutputs' && args[3] === builds && !edited) {
+      edited = true;
+      writeFileSync(output, 'changed in place');
+    }
+    if (args[1] === 'exclusiveWorkspace' && args[2] === 'first') {
+      const release = tryOutputRemoval();
+      reopeningProtected = !release;
+      release?.();
+    }
+    return result;
+  };
+  await sweep();
+  const editKept = edited && existsSync(output) && readFileSync(output, 'utf8') === 'changed in place';
+  await rpc('session.unarchive', { sessionId: 'first' });
+  gateway.call = call;
+  assert.equal(app.db.getSession('first')?.status, 'active');
+  await sweep();
+  assert.deepEqual({ editKept, reopeningProtected, liveKept: existsSync(output) },
+    { editKept: true, reopeningProtected: true, liveKept: true });
+  evidence.races = { editKept, reopeningProtected, liveKept: true };
+  await archiveOwner('first');
   await sweep();
   const swiftRemoved = !existsSync(builds) && existsSync(managed);
   const replaced = join(run, 'replaced');
