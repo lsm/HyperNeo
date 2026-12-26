@@ -10,11 +10,11 @@ import type { NeoModelPreference } from '@hyperneo/shared/types/settings';
 import { connectionManager } from '../lib/connection-manager.ts';
 import { invokeOperation } from '../lib/operations.ts';
 import { connectionState } from '../lib/state.ts';
-import { navigateToSettings } from '../lib/router.ts';
+import { createSettingsPath, navigateToSettings } from '../lib/router.ts';
 import { providerLogoColor, shortenModelName } from '../lib/provider-brand.ts';
 import type { SessionStore } from '../lib/session-store.ts';
 import { NeoModelMenu } from './NeoModelMenu.tsx';
-import { t } from '../lib/i18n/index.ts';
+import { english, t } from '../lib/i18n/index.ts';
 import { NeoThinkingIcon } from './NeoThinkingIcon.tsx';
 import { ProviderLogo } from '../components/ProviderLogo.tsx';
 
@@ -95,6 +95,13 @@ export function NeoPreferences({
   const held = neo && heldSwitch && (!info || !isEntry(info, neo)) ? heldSwitch : null;
   const selected = neo ? current : pending ? pendingInfo : info;
   const name = shortenModelName(selected?.name || pending?.model || currentId || 'Model');
+  const text = drawer ? t : english;
+  const drawerName =
+    drawer && !chain?.models.some((item) => item.available !== false)
+      ? model.loading
+        ? '…'
+        : t('neo.models.addProvider')
+      : name;
   const thinking = THINKING_LABELS[parseThinking(level) ?? 'off'];
 
   async function save(next: NeoModelPreference, picked = false) {
@@ -185,6 +192,8 @@ export function NeoPreferences({
     : forSession
       ? 'neo-preferences-session'
       : 'neo-preferences';
+  const manageClass =
+    'block w-full rounded-xl px-3 py-2 text-left text-sm text-accent hover:bg-fill-soft';
   function modelButton() {
     if (drawer)
       return (
@@ -197,8 +206,8 @@ export function NeoPreferences({
           onClick={() => setOpen(!open)}
         >
           <span class="shrink-0">{t('drawer.model')}</span>
-          <span class="truncate text-fg-muted" title={name}>
-            {saving ? 'Switching…' : name}
+          <span class="truncate text-fg-muted" title={drawerName}>
+            {saving ? t('neo.models.switching') : drawerName}
           </span>
         </button>
       );
@@ -252,7 +261,7 @@ export function NeoPreferences({
           scope={
             forSession
               ? { idle: t('session.modelScope'), working: t('session.modelScopeWorking') }
-              : { idle: 'For Neo and all its projects', working: 'Neo switches after this reply' }
+              : { idle: text('neo.models.scope'), working: text('neo.models.working') }
           }
           onModel={(next) => void changeModel(next)}
           onThinking={(next) => void changeThinking(next)}
@@ -271,16 +280,22 @@ export function NeoPreferences({
                   })}
                 </p>
               )}
-              <button
-                type="button"
-                class="w-full rounded-xl px-3 py-2 text-left text-sm text-accent hover:bg-fill-soft"
-                onClick={() => {
-                  setOpen(false);
-                  navigateToSettings('neo');
-                }}
-              >
-                {t('neo.models.manage')}
-              </button>
+              {drawer ? (
+                <a href={createSettingsPath('neo')} class={manageClass}>
+                  {t('neo.models.manage')}
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  class={manageClass}
+                  onClick={() => {
+                    setOpen(false);
+                    navigateToSettings('neo');
+                  }}
+                >
+                  {t('neo.models.manage')}
+                </button>
+              )}
             </div>
           )}
         </NeoModelMenu>

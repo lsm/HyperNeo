@@ -163,6 +163,8 @@ For opening a workflow worker's session, check [Space on and off](journeys/workf
 
 For the task message table and its triggers, check [task rows](journeys/task-rows-space-owned.md).
 
+For the model settings jump and remote sign-in, check [drawer language and navigation](journeys/drawer-model-language.md).
+
 For a waiting message in chat, check [Add a provider](journeys/chat-add-provider.md).
 
 For provider sign-in in Neo’s drawer, check [codes and local callbacks](journeys/drawer-provider-sign-in.md).

@@ -538,6 +538,7 @@ describe('NeoDrawer provider settings', () => {
   });
   it('directs remote ChatGPT users to the daemon computer', async () => {
     await open();
+    expect(screen.getByRole('button', { name: /ChatGPT.*computer running HyperNeo/ })).toBeTruthy();
     fireEvent.click(screen.getByText('ChatGPT'));
     expect(screen.getByText(/computer running HyperNeo/)).toBeTruthy();
     expect(screen.queryByText('Sign in with ChatGPT')).toBeNull();

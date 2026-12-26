@@ -8,6 +8,7 @@ import {
   getProviderLabel,
 } from '../hooks/useModelSwitcher.ts';
 import { ProviderLogo } from '../components/ProviderLogo.tsx';
+import { english, t } from '../lib/i18n/index.ts';
 import { NeoIcon } from './NeoIcon.tsx';
 
 export function NeoModelMenu({
@@ -73,7 +74,8 @@ export function NeoModelMenu({
     setQuery('');
     setSection(next);
   };
-  const modelTitle = showThinking ? 'Model & thinking' : 'Model';
+  const text = align === 'drawer' ? t : english;
+  const modelTitle = showThinking ? text('neo.models.title') : 'Model';
   const rows =
     summary &&
     ([
@@ -87,7 +89,7 @@ export function NeoModelMenu({
     <div
       id={id}
       role="group"
-      aria-label={summary ? 'Model, client and thinking settings' : 'Model and thinking settings'}
+      aria-label={summary ? 'Model, client and thinking settings' : text('neo.models.settings')}
       class={`neo-arrive absolute ${position} z-30 mb-3 flex ${align === 'drawer' ? '' : align === 'right' ? 'w-[360px] max-w-[calc(100vw-96px)] sm:max-w-[calc(100vw-64px)]' : 'w-[360px] max-w-[calc(100vw-64px)]'} flex-col overflow-hidden rounded-2xl border border-line-strong bg-surface-raised shadow-xl ${summary && section === 'Model' ? 'new-chat-model-search' : ''}`}
       style={{
         maxHeight:
@@ -125,7 +127,7 @@ export function NeoModelMenu({
         </div>
         <button
           type="button"
-          aria-label="Close model settings"
+          aria-label={text('neo.models.close')}
           class="inline-flex items-center justify-center rounded-lg p-1.5 text-fg-muted hover:bg-fill-soft pointer-coarse:size-11"
           onClick={onClose}
         >
@@ -179,7 +181,7 @@ export function NeoModelMenu({
       <div
         ref={list}
         role="group"
-        aria-label="Models"
+        aria-label={text('neo.models.list')}
         class={`min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-2 pb-3 ${showModels ? '' : 'hidden'}`}
         style={{ maxHeight: '380px' }}
         onKeyDown={(event) => {
@@ -201,7 +203,16 @@ export function NeoModelMenu({
         }}
       >
         {[...groups].map(([provider, entries]) => (
-          <section key={provider} aria-label={roles ? 'Neo models' : getProviderLabel(provider)}>
+          <section
+            key={provider}
+            aria-label={
+              roles
+                ? align === 'drawer'
+                  ? t('drawer.model')
+                  : 'Neo models'
+                : getProviderLabel(provider)
+            }
+          >
             {!roles && (
               <h3 class="flex items-center gap-2 px-3 pb-1 pt-2 text-[11px] font-medium text-fg-faint">
                 <ProviderLogo provider={provider} class="h-3.5 w-3.5" />
@@ -217,7 +228,7 @@ export function NeoModelMenu({
                   aria-label={`${item.name} · ${getProviderLabel(item.provider)}`}
                   aria-pressed={selected}
                   disabled={busy || item.available === false}
-                  title={item.available === false ? 'Not runnable on this account' : undefined}
+                  title={item.available === false ? text('neo.models.unavailable') : undefined}
                   onClick={() => onModel(item)}
                   class={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors focus-visible:outline-accent disabled:opacity-50 ${selected ? 'bg-accent/10 text-accent' : 'text-fg-soft hover:bg-fill-soft'}`}
                 >
@@ -239,15 +250,15 @@ export function NeoModelMenu({
         {!visible.length && (
           <p role="status" class="px-3 py-6 text-center text-sm text-fg-muted">
             {loading
-              ? 'Loading models…'
+              ? text('neo.models.loading')
               : query
                 ? 'No matching models. Try another name.'
-                : 'No models available.'}
+                : text('neo.models.empty')}
           </p>
         )}
         {!loading && !models.length && onReload && (
           <button type="button" onClick={onReload} class="w-full p-2 text-sm text-accent">
-            Retry loading models
+            {text('neo.models.reload')}
           </button>
         )}
       </div>
@@ -256,13 +267,21 @@ export function NeoModelMenu({
         <div class={`shrink-0 border-t border-line bg-surface/40 ${summary ? 'px-3' : 'p-3'}`}>
           {!summary && (
             <div class="mb-2 flex items-center justify-between">
-              <span class="text-xs font-medium text-fg-muted">Thinking</span>
+              <span class="text-xs font-medium text-fg-muted">{text('session.thinking')}</span>
               <span class="text-[10px] text-fg-faint">{working ? scope.working : scope.idle}</span>
             </div>
           )}
           <ThinkingSlider
             level={level}
-            options={thinkingOptions}
+            text={text}
+            options={
+              align === 'drawer'
+                ? thinkingOptions.map(({ value }) => ({
+                    value,
+                    label: t(`neo.models.level.${value}`),
+                  }))
+                : thinkingOptions
+            }
             busy={busy}
             onThinking={onThinking}
             compact={!!summary}
@@ -285,6 +304,7 @@ function nearestOptionIndex(level: Thinking | null, options: { value: Thinking }
 }
 
 function ThinkingSlider({
+  text,
   level,
   options,
   busy,
@@ -292,6 +312,7 @@ function ThinkingSlider({
   compact,
 }: {
   level: Thinking | null;
+  text: typeof t;
   options: { value: Thinking; label: string }[];
   busy: boolean;
   onThinking: (level: Thinking) => void;
@@ -311,7 +332,9 @@ function ThinkingSlider({
   };
   return (
     <div class={`flex items-center gap-3 ${compact ? '' : 'rounded-xl bg-surface px-3 py-2'}`}>
-      {compact && <span class="shrink-0 text-xs font-medium text-fg-muted">Thinking</span>}
+      {compact && (
+        <span class="shrink-0 text-xs font-medium text-fg-muted">{text('session.thinking')}</span>
+      )}
       <div class="relative min-w-0 flex-1">
         <input
           type="range"
@@ -320,7 +343,7 @@ function ThinkingSlider({
           step={1}
           value={shown}
           disabled={busy}
-          aria-label="Thinking"
+          aria-label={text('session.thinking')}
           aria-valuetext={shownLabel}
           onInput={(event) => setPreview(Number((event.target as HTMLInputElement).value))}
           onChangeCapture={(event) => pick(Number((event.target as HTMLInputElement).value))}

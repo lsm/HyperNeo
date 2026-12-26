@@ -3,6 +3,7 @@ import { signal } from '@preact/signals';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ModelInfo } from '@hyperneo/shared';
 import type { SessionStore } from '../../lib/session-store.ts';
+import { locale, t } from '../../lib/i18n/index.ts';
 import { NeoPreferences } from '../NeoPreferences.tsx';
 
 const api = vi.hoisted(() => ({
@@ -14,7 +15,10 @@ vi.mock('../../lib/connection-manager.ts', () => ({
   connectionManager: { getHubIfConnected: () => ({ request: api.request }) },
 }));
 vi.mock('../../lib/state.ts', () => ({ connectionState: { value: 'connected' } }));
-const router = vi.hoisted(() => ({ navigateToSettings: vi.fn() }));
+const router = vi.hoisted(() => ({
+  navigateToSettings: vi.fn(),
+  createSettingsPath: (tab: string) => '/settings?tab=' + tab,
+}));
 vi.mock('../../lib/router.ts', () => router);
 vi.mock('../../hooks/useModelSwitcher.ts', async (original) => {
   const actual = await original<typeof import('../../hooks/useModelSwitcher.ts')>();
@@ -67,6 +71,44 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('Neo preferences', () => {
+  it('prompts for a provider when no saved model is runnable', () => {
+    render(
+      <NeoPreferences
+        drawer
+        sessionId="neo"
+        store={makeStore()}
+        onError={vi.fn()}
+        preference={{ model: 'missing', provider: 'missing', thinkingLevel: 'off', saved: true }}
+      />
+    );
+    expect(screen.getByText('Add a provider first')).toBeTruthy();
+  });
+
+  it('links from the drawer to the full model settings page', () => {
+    render(<NeoPreferences drawer sessionId="neo" store={makeStore()} onError={vi.fn()} />);
+    fireEvent.click(screen.getByText(t('drawer.model')));
+    expect(screen.getByRole('link', { name: t('neo.models.manage') }).getAttribute('href')).toBe(
+      '/settings?tab=neo'
+    );
+  });
+
+  it('uses the drawer language for the thinking control and scope', () => {
+    const previous = locale.value;
+    try {
+      locale.value = 'zh-Hans';
+      render(
+        <NeoPreferences drawer sessionId="neo" store={makeStore(false, 'high')} onError={vi.fn()} />
+      );
+      fireEvent.click(screen.getByText(t('drawer.model')));
+      const slider = screen.getByRole('slider', { name: t('session.thinking') });
+      expect(slider.getAttribute('aria-valuetext')).toMatch(/\p{Script=Han}/u);
+      expect(screen.getByRole('heading').textContent).toMatch(/\p{Script=Han}/u);
+      expect(screen.getByText(t('neo.models.scope')).textContent).toMatch(/\p{Script=Han}/u);
+    } finally {
+      locale.value = previous;
+    }
+  });
+
   it('opens the Neo picker from the drawer and saves the selected fallback', async () => {
     const store = makeStore();
     alignOnSave(store);
