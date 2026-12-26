@@ -1,11 +1,17 @@
 import { expect, test } from 'bun:test';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF,
   NEO_PACK_COMPUTER_USE_INSTRUCTIONS,
   NEO_PACK_COMPUTER_USE_WORKER_GUIDANCE,
 } from '@hyperneo/prompts';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
-import { createComputerUsePack } from '../../../../src/lib/neo/packs/computer-use/pack.ts';
+import {
+  createComputerUsePack,
+  windowOrdering,
+} from '../../../../src/lib/neo/packs/computer-use/pack.ts';
 
 const plainTodo = {} as NeoTodo;
 const desktopTodo = {
@@ -91,4 +97,23 @@ test('the internal helper brief uses the requested Remote Control state', () => 
   expect(CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF).toContain(
     'To turn Remote Control on or off, use set_remote_control with the requested enabled value.'
   );
+});
+
+test('loads the ordering marker for session recovery before extensions start', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'window-order-'));
+  const marker = join(dir, 'window-order.off');
+  const ordering = windowOrdering(marker);
+  try {
+    await writeFile(marker, '');
+    const pack = createComputerUsePack(undefined, ordering.enabled);
+    await ordering.load();
+    expect(pack.instructions()).not.toContain('same window or its dialogs');
+    expect(pack.guidance).toContain('four workers');
+    await rm(marker);
+    await ordering.start();
+    expect(pack.guidance).toBe(NEO_PACK_COMPUTER_USE_INSTRUCTIONS);
+  } finally {
+    ordering.stop();
+    await rm(dir, { recursive: true, force: true });
+  }
 });
