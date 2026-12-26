@@ -12,6 +12,7 @@ import type { ModelInfo } from '@hyperneo/shared';
 import { ApiKeyProvider } from './shared/api-key-provider.ts';
 import { openrouterBalances, openrouterUsageWindows } from './openrouter-usage.ts';
 import { anthropicSdkConfig, singleModelEnv } from './shared/sdk-config.js';
+import { staticModels } from './static-models.ts';
 
 interface OpenRouterModel {
   id: string;
@@ -79,52 +80,39 @@ export class OpenRouterProvider extends ApiKeyProvider implements Provider {
   static readonly DEFAULT_MODEL = 'anthropic/claude-sonnet-4.6';
   static readonly MAX_API_MODELS = 30;
 
-  static readonly FALLBACK_MODELS: ModelInfo[] = [
-    {
-      id: 'openrouter/auto',
-      name: 'OpenRouter Auto',
-      alias: 'openrouter-auto',
-      family: 'openrouter',
-      provider: 'openrouter',
-      contextWindow: 1_000_000,
-      description: 'OpenRouter automatic model routing',
-      releaseDate: '',
-      available: true,
-    },
-    {
-      id: 'anthropic/claude-sonnet-4.6',
-      name: 'Claude Sonnet 4.6 (OpenRouter)',
-      alias: 'openrouter-sonnet',
-      family: 'sonnet',
-      provider: 'openrouter',
-      contextWindow: 200_000,
-      description: 'Claude Sonnet through OpenRouter',
-      releaseDate: '',
-      available: true,
-    },
-    {
-      id: 'anthropic/claude-opus-4.7',
-      name: 'Claude Opus 4.7 (OpenRouter)',
-      alias: 'openrouter-opus',
-      family: 'opus',
-      provider: 'openrouter',
-      contextWindow: 200_000,
-      description: 'Claude Opus through OpenRouter',
-      releaseDate: '',
-      available: true,
-    },
-    {
-      id: 'anthropic/claude-haiku-4.5',
-      name: 'Claude Haiku 4.5 (OpenRouter)',
-      alias: 'openrouter-haiku',
-      family: 'haiku',
-      provider: 'openrouter',
-      contextWindow: 200_000,
-      description: 'Claude Haiku through OpenRouter',
-      releaseDate: '',
-      available: true,
-    },
-  ];
+  static readonly FALLBACK_MODELS: ModelInfo[] = staticModels(
+    { family: 'openrouter', provider: 'openrouter', contextWindow: 200_000 },
+    [
+      {
+        id: 'openrouter/auto',
+        name: 'OpenRouter Auto',
+        alias: 'openrouter-auto',
+        contextWindow: 1_000_000,
+        description: 'OpenRouter automatic model routing',
+      },
+      {
+        id: 'anthropic/claude-sonnet-4.6',
+        name: 'Claude Sonnet 4.6 (OpenRouter)',
+        alias: 'openrouter-sonnet',
+        family: 'sonnet',
+        description: 'Claude Sonnet through OpenRouter',
+      },
+      {
+        id: 'anthropic/claude-opus-4.7',
+        name: 'Claude Opus 4.7 (OpenRouter)',
+        alias: 'openrouter-opus',
+        family: 'opus',
+        description: 'Claude Opus through OpenRouter',
+      },
+      {
+        id: 'anthropic/claude-haiku-4.5',
+        name: 'Claude Haiku 4.5 (OpenRouter)',
+        alias: 'openrouter-haiku',
+        family: 'haiku',
+        description: 'Claude Haiku through OpenRouter',
+      },
+    ]
+  );
 
   private modelCache: ModelInfo[] | null = null;
   private lastAuthError: string | undefined;

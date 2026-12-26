@@ -14,6 +14,7 @@ import { ApiKeyProvider } from './shared/api-key-provider.ts';
 import { buildModelListUrl } from './shared/model-list.js';
 import { mergeDiscoveredModels } from './shared/discovery-cache.js';
 import { anthropicSdkConfig, singleModelEnv } from './shared/sdk-config.js';
+import { staticModels } from './static-models.ts';
 
 export class MinimaxProvider extends ApiKeyProvider implements Provider {
   readonly id = 'minimax';
@@ -32,52 +33,39 @@ export class MinimaxProvider extends ApiKeyProvider implements Provider {
   static readonly BASE_URL = 'https://api.minimax.io/anthropic';
   static readonly MODEL_LIST_BASE_URL = 'https://api.minimax.io/v1';
 
-  static readonly MODELS: ModelInfo[] = [
-    {
-      id: 'MiniMax-M2.5',
-      name: 'MiniMax-M2.5',
-      alias: 'minimax',
-      family: 'minimax',
-      provider: 'minimax',
-      contextWindow: 200000,
-      description: 'MiniMax-M2.5 · Flagship Coding Model',
-      releaseDate: '2026-01-01',
-      available: true,
-    },
-    {
-      id: 'MiniMax-M2.5-highspeed',
-      name: 'MiniMax-M2.5-highspeed',
-      alias: 'minimax-fast',
-      family: 'minimax',
-      provider: 'minimax',
-      contextWindow: 200000,
-      description: 'MiniMax-M2.5-highspeed · Fast Coding Model',
-      releaseDate: '2026-01-01',
-      available: true,
-    },
-    {
-      id: 'MiniMax-M2.7',
-      name: 'MiniMax-M2.7',
-      alias: 'minimax-m27',
-      family: 'minimax',
-      provider: 'minimax',
-      contextWindow: 200000,
-      description: 'MiniMax-M2.7 · Flagship Coding Model',
-      releaseDate: '2026-03-01',
-      available: true,
-    },
-    {
-      id: 'MiniMax-M2.7-highspeed',
-      name: 'MiniMax-M2.7-highspeed',
-      alias: 'minimax-m27-fast',
-      family: 'minimax',
-      provider: 'minimax',
-      contextWindow: 200000,
-      description: 'MiniMax-M2.7-highspeed · Fast Coding Model',
-      releaseDate: '2026-03-01',
-      available: true,
-    },
-  ];
+  static readonly MODELS: ModelInfo[] = staticModels(
+    { family: 'minimax', provider: 'minimax', contextWindow: 200000 },
+    [
+      {
+        id: 'MiniMax-M2.5',
+        name: 'MiniMax-M2.5',
+        alias: 'minimax',
+        description: 'MiniMax-M2.5 · Flagship Coding Model',
+        releaseDate: '2026-01-01',
+      },
+      {
+        id: 'MiniMax-M2.5-highspeed',
+        name: 'MiniMax-M2.5-highspeed',
+        alias: 'minimax-fast',
+        description: 'MiniMax-M2.5-highspeed · Fast Coding Model',
+        releaseDate: '2026-01-01',
+      },
+      {
+        id: 'MiniMax-M2.7',
+        name: 'MiniMax-M2.7',
+        alias: 'minimax-m27',
+        description: 'MiniMax-M2.7 · Flagship Coding Model',
+        releaseDate: '2026-03-01',
+      },
+      {
+        id: 'MiniMax-M2.7-highspeed',
+        name: 'MiniMax-M2.7-highspeed',
+        alias: 'minimax-m27-fast',
+        description: 'MiniMax-M2.7-highspeed · Fast Coding Model',
+        releaseDate: '2026-03-01',
+      },
+    ]
+  );
 
   setCredentials(credentials: ProviderCredentials): void {
     super.setCredentials(credentials);
