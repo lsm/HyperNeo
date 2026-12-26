@@ -8,6 +8,21 @@ import type { WorkAdapter } from './types.ts';
 const TEXT_LIMIT = 16_000;
 const MAX_PAGE_MESSAGES = 21;
 const unavailable: WorkTurnPage = { turns: [], availability: 'reply_unavailable' };
+export const AcpListCapability = z.object({
+  protocolVersion: z.literal(1),
+  agentCapabilities: z.object({ sessionCapabilities: z.object({ list: z.object({}) }) }),
+});
+export const AcpSessionPage = z.object({
+  sessions: z.array(
+    z.object({
+      sessionId: z.string().min(1),
+      cwd: z.string().refine(isAbsolute),
+      title: z.string().nullish(),
+      updatedAt: z.string().nullish(),
+    })
+  ),
+  nextCursor: z.string().nullish(),
+});
 const Init = z.object({
   protocolVersion: z.literal(1),
   agentCapabilities: z.object({ loadSession: z.literal(true) }),

@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { basename, isAbsolute, join } from 'node:path';
+import { basename, join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { CursorStore, CursorStoreRead } from '../../storage/cursor-cli-store-read.ts';
@@ -7,7 +7,11 @@ import { readTurnUrls } from '../../storage/hyperneo-turn-facts-read.ts';
 import { ProcessJsonRpcTransport } from '../process-json-rpc.ts';
 import { buildSafeProcessEnv } from '../safe-process-env.ts';
 import { readTurnCursor } from './antigravity-desktop-history.ts';
-import { createAcpReplayHistory } from './antigravity-history.ts';
+import {
+  AcpListCapability,
+  AcpSessionPage,
+  createAcpReplayHistory,
+} from './antigravity-history.ts';
 import { createCursorStart } from './cursor-start.ts';
 import { skipLocatedQuery } from './hyperneo-adapter.ts';
 import type {
@@ -24,24 +28,7 @@ import { reject } from './work-operations.ts';
 const ADAPTER = 'cursor-cli';
 const MAX_PAGES = 10;
 const DISCOVERY_TIMEOUT_MS = 30_000;
-const InitializeResult = z.object({
-  protocolVersion: z.literal(1),
-  agentCapabilities: z.object({
-    sessionCapabilities: z.object({ list: z.object({}) }),
-  }),
-});
-const SessionList = z.object({
-  sessions: z.array(
-    z.object({
-      sessionId: z.string().min(1),
-      cwd: z.string().refine(isAbsolute),
-      title: z.string().nullish(),
-      updatedAt: z.string().nullish(),
-    })
-  ),
-  nextCursor: z.string().nullish(),
-});
-type Session = z.infer<typeof SessionList>['sessions'][number];
+type Session = z.infer<typeof AcpSessionPage>['sessions'][number];
 type ReadStore = (read: CursorStoreRead) => Promise<CursorStore | null>;
 type ArchiveState = {
   read: () => ReadonlySet<string>;
@@ -86,7 +73,7 @@ async function listSessions(
 
   async function readPages(): Promise<Session[]> {
     const init = await request('initialize', { protocolVersion: 1, clientCapabilities: {} });
-    if (!InitializeResult.safeParse(init).success)
+    if (!AcpListCapability.safeParse(init).success)
       throw new Error('Cursor CLI does not support ACP session listing.');
     const sessions = new Map<string, Session>();
     const seenCursors = new Set<string>();
@@ -94,7 +81,7 @@ async function listSessions(
     let cursor: string | undefined;
     let chargedPages = 0;
     while (chargedPages < MAX_PAGES) {
-      const result = SessionList.safeParse(
+      const result = AcpSessionPage.safeParse(
         await request('session/list', { cwd: query.folder, cursor })
       );
       if (!result.success) throw new Error('Cursor CLI returned invalid session metadata.');
