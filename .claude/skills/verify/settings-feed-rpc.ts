@@ -1,10 +1,13 @@
-import { writeFileSync } from 'node:fs';
+import { realpathSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { readLocalCredential } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 
-const port = process.env.VERIFY_PORT;
+const { VERIFY_PORT: port, HYPERNEO_DATA_DIR: dataDir, RUN: run } = process.env;
 const [, , out, workspace] = process.argv;
-if (!port || !out || !workspace || !process.env.HYPERNEO_DATA_DIR)
-  throw new Error('usage: VERIFY_PORT= HYPERNEO_DATA_DIR= bun settings-feed-rpc.ts <out> <dir>');
+if (!port || !out || !workspace || !dataDir || !run)
+  throw new Error('usage: with-run.sh settings-feed-rpc.sh <port> <evidence-file>');
+if (port === '8399' || realpathSync(dataDir) !== join(realpathSync(run), 'data'))
+  throw new Error('refusing to drive a daemon outside this verify run');
 
 const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, {
   headers: { authorization: `Bearer ${await readLocalCredential()}` },
