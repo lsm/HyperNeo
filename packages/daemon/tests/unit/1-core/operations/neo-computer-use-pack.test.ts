@@ -31,6 +31,14 @@ test('gives workers the desktop permission wait rule only when the todo uses des
   ).toBeNull();
 });
 
+test('tells Neo to order work by window and keep independent windows parallel', () => {
+  const instructions = createComputerUsePack().instructions();
+  expect(instructions).toContain('same window or its dialogs one at a time');
+  expect(instructions).toContain("previous todo's ID in the next todo's after list");
+  expect(instructions).toContain('Across matters, wait for the current todo to finish');
+  expect(instructions).toContain('Independent windows can run in parallel');
+});
+
 test('tells workers to keep going on a locked Mac and to wait their turn', () => {
   const guidance = createComputerUsePack().workerContext?.(desktopTodo) ?? '';
   expect(guidance).toContain('A locked Mac is not a blocker.');
