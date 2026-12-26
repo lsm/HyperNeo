@@ -13,7 +13,7 @@ type NeoRemainingAsked = {
   doer: string;
   again?: true;
   id?: string;
-  pending?: true;
+  pending?: string;
 };
 
 export type NeoRemaining =
@@ -90,7 +90,14 @@ export function neoDoneByDoer(facts: {
       reason: `remaining_unsent: the question to its doer was not delivered (${input.failure}).`,
     };
   if (!report?.items || report.at < asked.at) {
-    if (bare < asked.at) return asked.pending ? ask(asked.again) : { kind: 'wait' };
+    if (bare < asked.at)
+      return asked.pending
+        ? {
+            kind: 'ask',
+            asked: { ...current, ...(asked.again && { again: asked.again }) },
+            message: asked.pending,
+          }
+        : { kind: 'wait' };
     if (asked.again)
       return {
         kind: 'unanswered',

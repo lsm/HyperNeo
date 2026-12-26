@@ -127,7 +127,7 @@ waits for the answer as usual. Two failures are possible:
   the question again. A todo is never left waiting, unseen, for an answer to a question
   that was not sent.
 - If the daemon stops before the send is confirmed, a `pending` question with no reply is
-  sent again. The doer may get it twice, which is harmless: the latest report wins.
+  sent again with the text stored on it. The doer may get it twice, which is harmless: the latest report wins.
 
 `continue` is recorded like `ask`: an accepted send writes `asked` with the same
 `key` and the send time. The earlier report is now before the current question, so it no

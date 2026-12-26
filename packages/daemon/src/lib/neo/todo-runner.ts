@@ -599,7 +599,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
           const asked = { ...remaining.asked, id, at: Date.now(), input: null };
           const record = (value: object) =>
             deps.write(neoPlanCheckWrites, { method: 'recordAsked', args: [todo.id, value] });
-          await record({ ...asked, pending: true });
+          await record({ ...asked, pending: remaining.message });
           const result = await proceed(todo.id, remaining.message);
           const sent = result.ok && 'sent' in result ? result.sent : undefined;
           if (sent) {
