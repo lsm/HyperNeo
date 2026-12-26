@@ -35,3 +35,24 @@ if (color !== 'apricot') {
 Before the change the session frame retains its strong line in all 16
 non-Apricot cases. Check that Apricot keeps its session border and that the
 line returns on blur for the other colors. Leave the draft unsent.
+
+## Disabled primary action
+
+Serve a fixture using the built web stylesheet and the real ConfirmModal through
+the isolated daemon's static route. Set confirmButtonVariant to primary and have
+onConfirm set isLoading to true without submitting an operation. For every color
+and appearance, click Confirm, wait for Processing and let transitions finish.
+Check the background with the pointer over the button and again after moving it
+away. This Playwright assertion fails at 255 when the palette masks the disabled
+utility. The enabled background should still have alpha 255.
+
+```js
+const button = page.getByRole('button', { name: 'Processing...' });
+const alpha = await button.evaluate((element) => {
+  const ctx = document.createElement('canvas').getContext('2d');
+  ctx.fillStyle = getComputedStyle(element).backgroundColor;
+  ctx.fillRect(0, 0, 1, 1);
+  return ctx.getImageData(0, 0, 1, 1).data[3];
+});
+assert.ok(Math.abs(alpha - 128) <= 1);
+```
