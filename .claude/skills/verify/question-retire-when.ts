@@ -222,6 +222,10 @@ exit 1
       return { messageId, turn, withdraw };
     };
     for (const content of [
+      'Update the changelog and merge',
+      "Correct me if I'm wrong, CI is green, ship it",
+      'Fix CI before merging, then approve it',
+      '\u5148\u6539\u56fe\u6807\uff0c\u7136\u540e\u5408\u5e76',
       'Is CI green?', 'Looks good', 'Change looks good', 'Fix is ready', 'Do not change the icon',
       '\u6539\u597d\u4e86\uff0c\u5408\u5e76\u5427',
       '\u66f4\u65b0\u4e86\u6587\u6863\uff0c\u53ef\u4ee5\u5408\u5e76\u4e86',
