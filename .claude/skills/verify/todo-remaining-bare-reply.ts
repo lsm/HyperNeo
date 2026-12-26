@@ -110,7 +110,8 @@ try {
     const todo = store.getTodo('lane')!;
     const inputs = db.prepare("SELECT message FROM work_delivery_inputs WHERE todo_id = 'lane' ORDER BY rowid").all() as { message: string }[];
     const told = (db.prepare("SELECT COUNT(*) AS n FROM job_queue WHERE queue = 'neo_notes' AND payload LIKE '%remaining_unanswered%'").get() as { n: number }).n;
-    observed.push({ step, state: todo.state, blockedReason: todo.blockedReason, questions: inputs.length, told });
+    const remaining = (db.prepare("SELECT remaining_json AS json FROM neo_todos WHERE id = 'lane'").get() as { json: string | null }).json;
+    observed.push({ step, state: todo.state, blockedReason: todo.blockedReason, questions: inputs.length, told, remaining });
     return { todo, inputs, told };
   };
 

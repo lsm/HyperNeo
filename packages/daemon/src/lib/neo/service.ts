@@ -1558,7 +1558,7 @@ export class NeoService {
         if (
           sender &&
           input.kind === 'done' &&
-          !(input.remaining || input.check || input.steps || input.harder) &&
+          !input.remaining &&
           this.repo.getBindingBySession(input.sessionId)?.kind === 'neo' &&
           (await this.db.gateway.call(
             neoPlanCheckWrites,

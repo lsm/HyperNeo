@@ -112,8 +112,9 @@ without parsing the record text. So the Decide slice adds a `sent` field to that
 `{ delivered: true }` for the first, `{ input: <id> }` for the second, and none for the
 third. Only a result with `sent` counts as accepted. `asked` is written on acceptance,
 and `input` names the queued follow-up, or is null for a send that already returned
-delivered. Before the send, `asked` is stored as `pending` with an id of its own, so a reply
-that arrives during the send is kept and a new id drops the replies to the question before.
+delivered. The write that decides to ask also stores `asked` as `pending` with an id of its
+own, so no reply can fall between the two, and a new id drops the replies to the question
+before. A confirmed send updates only the question with that id.
 While `input`'s outcome is still empty, the question counts as sent and the todo
 waits for the answer as usual. Two failures are possible:
 

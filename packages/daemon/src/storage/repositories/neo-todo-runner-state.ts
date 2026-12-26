@@ -9,7 +9,11 @@ import { requireNeoTodoStartable } from '../../lib/neo/todo-runner.ts';
 import { neoTodoStartRefusal, neoTodoStartRouting } from '../../lib/neo/todo-start-gate.ts';
 import { neoPlanCompletion, type PlanFacts } from '../../lib/neo/todo-follow-up.ts';
 import { type NeoWorkerFolder, sameNeoTodoCheck } from '../../lib/neo/todo-completion.ts';
-import { neoDoneByDoer, type NeoDoerDecision } from '../../lib/neo/todo-remaining.ts';
+import {
+  neoDoneByDoer,
+  type NeoDoerDecision,
+  type NeoRemainingAsked,
+} from '../../lib/neo/todo-remaining.ts';
 import { neoPlanCheckReads } from './neo-plan-check-worker.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
@@ -23,7 +27,7 @@ type State = {
   startNext: string | null;
   leftovers?: string;
   records?: string[];
-  remaining?: Extract<NeoDoerDecision, { message: string }>;
+  remaining?: { asked: NeoRemainingAsked; message: string };
 };
 type Start = {
   todo: NeoTodo;
@@ -149,8 +153,17 @@ const recompute = (superpipe({})('neo.todo.runner-state') as PipelineAPI)
           ? 'remaining_unreported: its doer has not said what remains of its instruction.'
           : `remaining_${byDoer.kind}: its doer is asked what remains of its instruction.`,
       ];
-      const remaining = byDoer.kind === 'wait' ? {} : { remaining: byDoer };
-      return { reason: { todo, startNext: null, records, ...remaining } };
+      if (byDoer.kind === 'wait') return { reason: { todo, startNext: null, records } };
+      const { message } = byDoer;
+      const asked: NeoRemainingAsked = {
+        id: crypto.randomUUID(),
+        at: now,
+        ...byDoer.asked,
+        input: null,
+        pending: message,
+      };
+      doers.recordAsked(todo.id, asked);
+      return { reason: { todo, startNext: null, records, remaining: { asked, message } } };
     },
     ['store', 'doers', 'outcome', 'byDoer', 'now'],
     'result:outcome'

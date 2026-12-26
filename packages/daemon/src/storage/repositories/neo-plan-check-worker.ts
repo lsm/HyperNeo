@@ -116,8 +116,11 @@ class NeoPlanCheckWorker {
   }
 
   recordRemaining(
-    to: { todoId: string } | { doer: string },
-    reply: { report: NeoRemainingReport } | { bare: number }
+    to: { todoId: string; question?: string } | { doer: string },
+    reply:
+      | { report: NeoRemainingReport }
+      | { bare: number }
+      | { asked: { input: string | null; pending: null } }
   ): boolean {
     return (
       this.db
@@ -125,11 +128,13 @@ class NeoPlanCheckWorker {
           SET remaining_json = json_patch(COALESCE(remaining_json, '{}'), ?1)
           WHERE json_extract(COALESCE(remaining_json, '{}'), '$.legacy') IS NULL
             AND (id = ?2 OR (json_extract(remaining_json, '$.asked.doer') = ?3
-              AND state IN ('doing', 'blocked')))`)
+              AND state IN ('doing', 'blocked')))
+            AND (?4 IS NULL OR json_extract(remaining_json, '$.asked.id') = ?4)`)
         .run(
           JSON.stringify(reply),
           'todoId' in to ? to.todoId : null,
-          'doer' in to ? to.doer : null
+          'doer' in to ? to.doer : null,
+          'question' in to ? (to.question ?? null) : null
         ).changes > 0
     );
   }
