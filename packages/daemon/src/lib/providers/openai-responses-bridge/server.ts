@@ -1095,29 +1095,25 @@ async function streamResponsesToAnthropic({
     ensureStarted();
     closeThinkingBlock();
     closeTextBlock();
-    if (producedContent || incomplete) {
-      onReasoningItems?.(responseReasoningItems);
-    }
     if (!producedContent && !incomplete) {
       logger.warn(
         'openai-responses: upstream 200 produced an empty stream with no content ' +
           'blocks; surfacing as a retryable server failure instead of an empty end_turn'
       );
       send(errorSSE('api_error', serverFailureMessage('it returned an empty response', 200)));
-      send(messageStopSSE());
-      closeController();
-      return;
+    } else {
+      onReasoningItems?.(responseReasoningItems);
+      const stopReason =
+        emittedFunctionCalls.size > 0 ? 'tool_use' : incomplete ? 'max_tokens' : 'end_turn';
+      send(
+        messageDeltaSSE(stopReason, {
+          inputTokens: completedUsage?.inputTokens ?? estimatedInputTokens,
+          outputTokens: completedUsage?.outputTokens || heuristicOutputTokens,
+          thinkingTokens: completedUsage?.reasoningTokens,
+          modelContextWindow: resolveContextWindow(model, modelContextWindow),
+        })
+      );
     }
-    const stopReason =
-      emittedFunctionCalls.size > 0 ? 'tool_use' : incomplete ? 'max_tokens' : 'end_turn';
-    send(
-      messageDeltaSSE(stopReason, {
-        inputTokens: completedUsage?.inputTokens ?? estimatedInputTokens,
-        outputTokens: completedUsage?.outputTokens || heuristicOutputTokens,
-        thinkingTokens: completedUsage?.reasoningTokens,
-        modelContextWindow: resolveContextWindow(model, modelContextWindow),
-      })
-    );
     send(messageStopSSE());
     closeController();
   } catch (err) {
