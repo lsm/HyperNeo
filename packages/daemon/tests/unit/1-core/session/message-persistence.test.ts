@@ -518,7 +518,6 @@ describe('MessagePersistence', () => {
       mockDb,
       mockInternalEventBus,
       mockJobQueue,
-      undefined,
       resolveSession
     );
 
@@ -539,7 +538,6 @@ describe('MessagePersistence', () => {
       mockDb,
       mockInternalEventBus,
       mockJobQueue,
-      undefined,
       resolveSession
     );
 
