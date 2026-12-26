@@ -1,5 +1,5 @@
 import { withoutCopiedClaudeToken } from '../copied-claude-token.ts';
-import { runtimeWorkerUrl } from '../runtime-worker-url.ts';
+import { startRuntimeWorker } from '../runtime-worker-url.ts';
 import type { SpawnFn, SpawnOptions, SpawnSignal } from './types.ts';
 
 type Output = 'stdout' | 'stderr';
@@ -35,13 +35,9 @@ export function createWorkerSpawn(): SpawnFn {
     if (!children.size) active?.unref?.();
   };
   const startWorker = () => {
-    const worker: SpawnWorker = new Worker(
-      runtimeWorkerUrl(
-        './spawn-worker.ts',
-        './daemon/src/lib/runtime-spawn/spawn-worker.ts',
-        import.meta.url
-      ).toString(),
-      { type: 'module' }
+    const worker: SpawnWorker = startRuntimeWorker(
+      'lib/runtime-spawn/spawn-worker.ts',
+      import.meta.url
     );
     const reset = () => {
       if (active !== worker) return;

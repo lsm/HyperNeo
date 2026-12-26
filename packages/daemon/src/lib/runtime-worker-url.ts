@@ -1,4 +1,4 @@
-import { win32 } from 'node:path';
+import { posix, win32 } from 'node:path';
 
 export function runtimeWorkerUrl(
   source: string,
@@ -14,4 +14,22 @@ export function runtimeWorkerUrl(
   }
   const embedded = moduleUrl.includes('/$bunfs/root/');
   return new URL(embedded ? compiled : source, moduleUrl);
+}
+
+export function startRuntimeWorker(
+  entry: string,
+  moduleUrl: string,
+  extensionEnv?: () => Record<string, string>
+): Worker {
+  const url = runtimeWorkerUrl(
+    './' + posix.basename(entry),
+    './daemon/src/' + entry,
+    moduleUrl
+  ).toString();
+  return new Worker(
+    url,
+    extensionEnv
+      ? ({ type: 'module', env: { ...process.env, ...extensionEnv() } } as WorkerOptions)
+      : { type: 'module' }
+  );
 }
