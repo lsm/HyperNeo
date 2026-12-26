@@ -801,6 +801,7 @@ For proposal answers and their read-only cards, follow [proposal answers in chat
 For shared pairing replies, check [setup and replay](journeys/pairing-setup-replies.md).
 
 For pairing approvals, check [pending requests](journeys/pending-pair-list.md).
+For daemon-to-daemon pairing on the web listener, check [Neo peer routes](journeys/neo-peer-web-server.md).
 
 For the headless Relay sign-in command, check [device authorization](journeys/relay-device-login.md).
 For desktop Relay sign-in and connection recovery, check [desktop Relay settings](journeys/relay-desktop-login.md).
