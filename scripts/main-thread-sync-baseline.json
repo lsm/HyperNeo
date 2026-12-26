@@ -486,7 +486,7 @@
     "db": 28
   },
   "packages/daemon/src/storage/repositories/neo-publication-repository.ts": {
-    "db": 18
+    "db": 16
   },
   "packages/daemon/src/storage/repositories/neo-question-answer-repository.ts": {
     "db": 2

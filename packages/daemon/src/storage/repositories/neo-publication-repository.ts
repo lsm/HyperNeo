@@ -12,7 +12,7 @@ import type {
   NeoPublicationInput,
 } from '@hyperneo/shared/types/neo-publication';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import { z } from 'zod';
+import { admitPage, columns, pageRows, type Row } from './neo-conversation-ask-repository.ts';
 import {
   admitNeoPublication,
   admitPublicationCard,
@@ -25,15 +25,6 @@ import { readNeoConversationQuestion } from './neo-answered-card-read.ts';
 
 export type NeoPublicationWriteResult = NeoPublicationAppendResult & { versionCreated?: true };
 type AppendOptions = { unownedReplyTo?: boolean; cardQuestionId?: string };
-
-type Row = { sequence: number; payloadJson: string; createdAt: string };
-const columns = 'sequence, payload_json AS payloadJson, created_at AS createdAt';
-const page = z.object({
-  conversationId: z.string().uuid(),
-  after: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
-  limit: z.number().int().min(1).max(100),
-  before: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional(),
-});
 
 function decode(row: Row): NeoPublication {
   const {
@@ -320,27 +311,10 @@ const append = (superpipe({})('neo-publication-append') as PipelineAPI)
 
 const readPage = (superpipe({})('neo-publication-page') as PipelineAPI)
   .input(['input', 'db'])
+  .pipe(admitPage, 'input', 'result:publications')
   .pipe(
-    (input: unknown) => {
-      const parsed = page.safeParse(input);
-      return parsed.success ? { value: parsed.data } : { reason: null };
-    },
-    'input',
-    'result:publications'
-  )
-  .pipe(
-    (db: Database, input: z.infer<typeof page>) =>
-      (
-        db
-          .prepare(
-            input.before === undefined
-              ? `SELECT ${columns} FROM neo_publications
-        WHERE conversation_id = ? AND sequence > ? ORDER BY sequence LIMIT ?`
-              : `SELECT * FROM (SELECT ${columns} FROM neo_publications
-        WHERE conversation_id = ? AND sequence < ? ORDER BY sequence DESC LIMIT ?) ORDER BY sequence`
-          )
-          .all(input.conversationId, input.before ?? input.after, input.limit) as Row[]
-      ).map(decode),
+    (db: Database, input: Parameters<typeof pageRows>[2]) =>
+      pageRows(db, 'neo_publications', input).map(decode),
     ['db', 'publications'],
     'publications'
   )
