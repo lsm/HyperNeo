@@ -2,7 +2,6 @@ import { describe, expect, test } from 'bun:test';
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import {
   buildOneShotQueryOptions,
-  firstAssistantText,
   oneShotModelIds,
   readAssistantReply,
   runOneShotModel,
@@ -32,6 +31,14 @@ const failed = (error: string, text: string) =>
 async function* stream(...messages: SDKMessage[]) {
   yield* messages;
 }
+
+const reply = (messages: readonly SDKMessage[], separator?: string) =>
+  runOneShotModel(
+    request({
+      separator,
+      query: (() => stream(...messages)) as unknown as OneShotModelRequest['query'],
+    })
+  );
 
 describe('buildOneShotQueryOptions', () => {
   test('builds a tool-free single-turn query with the request env', () => {
@@ -90,7 +97,7 @@ describe('buildOneShotQueryOptions', () => {
   });
 });
 
-describe('firstAssistantText', () => {
+describe('runOneShotModel reply text', () => {
   test.each([
     ['joins text blocks with a space', [assistant('a', 'b')], undefined, 'a b'],
     ['joins with a custom separator', [assistant('a', 'b')], '\n', 'a\nb'],
@@ -103,7 +110,7 @@ describe('firstAssistantText', () => {
       'next',
     ],
   ] as const)('%s', async (_label, messages, separator, expected) => {
-    expect(await firstAssistantText(stream(...messages), separator)).toBe(expected);
+    expect(await reply(messages, separator)).toBe(expected);
   });
 });
 
@@ -122,10 +129,10 @@ describe('readAssistantReply', () => {
   });
 });
 
-describe('firstAssistantText with an error reply', () => {
+describe('runOneShotModel with an error reply', () => {
   test('throws instead of returning the error text as the answer', async () => {
     await expect(
-      firstAssistantText(stream(failed('model_not_found', 'There is an issue with the model.')))
+      reply([failed('model_not_found', 'There is an issue with the model.')])
     ).rejects.toThrow('The model answered with an error: model_not_found');
   });
 });

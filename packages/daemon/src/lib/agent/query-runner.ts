@@ -420,7 +420,6 @@ export interface QueryRunnerContext {
     queuedMessages?: SDKMessage[],
     runnerGeneration?: number
   ): Promise<void>;
-  onSlashCommandsFetched(): Promise<void>;
   onModelsFetched(queryGeneration?: number, attemptToken?: QueryAttemptToken): Promise<void>;
   onMarkApiSuccess(message: SDKMessage, queryGeneration?: number): Promise<void>;
 
