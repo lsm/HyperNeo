@@ -197,6 +197,29 @@ exit 1
     writeFileSync(pr, JSON.stringify({ url, headRefOid: pushedHead, state: 'OPEN' }));
     await service.sweepPacks();
     await checkRetired(replacement.question.id);
+    const redirect = await ask(updated);
+    assert(redirect.question);
+    const questionId = redirect.question.id;
+    const messageId = crypto.randomUUID();
+    const sent = await rpc('neo.message.send', {
+      sessionId: owner, requestId: messageId, content: 'Change the icon first',
+      replyTo: { kind: 'question', id: questionId },
+    });
+    assert(sent.ok, JSON.stringify(sent));
+    const sdkId = app.db.getSDKMessageRepo().findMessageIdByUuid(owner, messageId);
+    assert(sdkId);
+    await app.db.writeSDKMessage('updateMessageStatus', [sdkId], 'consumed');
+    const turn = createOperationMcpHandler(
+      () => app!.sessionManager.getOperationRegistry(),
+      () => ({ sessionId: owner, role: 'neo', consumedInputIds: [messageId] })
+    );
+    const withdraw = async (reason: string) => {
+      const response = await turn({ name: 'neo.question.retire', input: { questionId, messageId, reason } });
+      receipts.push({ name: 'neo.question.retire', response });
+      return JSON.stringify(response);
+    };
+    assert.match(await withdraw('The human said “Change the icon first”.'), /retired/);
+    await checkRetired(questionId);
     const current = await ask(updated);
     assert(current.ok && current.question);
     const gate = () => decideCodingDaemonMerge({
