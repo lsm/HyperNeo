@@ -222,7 +222,7 @@ import { OXAP_REOPEN_DELIVERY_FAILURE } from './lib/oxap/oxap-reopen.ts';
 import { settleMessageDeliveryDeadLetter } from './lib/job-handlers/message-delivery-dead-letter.ts';
 import { asMessageDeliveryPayload } from './lib/agent/message-delivery.ts';
 import { deliveryMetrics } from './lib/agent/message-delivery-metrics.ts';
-import { McpImportService, seedDefaultMcpEntries } from './lib/mcp/index.ts';
+import { seedDefaultMcpEntries } from './lib/mcp/index.ts';
 import { FileIndex } from './lib/file-index.ts';
 import { Logger, installConsoleLogCapture, subscribeToStructuredLogs } from './lib/logger.ts';
 import { createStartupPhaseTimer } from './lib/startup-phase-timer.ts';
@@ -820,25 +820,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
 
     seedDefaultMcpEntries(db);
 
-    const mcpImportService = new McpImportService(db);
-    startupTimer.start('mcp import sweep (.mcp.json)');
-    if (process.env.NODE_ENV !== 'test') {
-      try {
-        const { results, orphanPruned } = await mcpImportService.refreshAll();
-        const added = results.reduce((s, r) => s + r.added, 0);
-        const updated = results.reduce((s, r) => s + r.updated, 0);
-        const removed = results.reduce((s, r) => s + r.removed, 0) + orphanPruned;
-        const skippedFiles = results.filter((r) => r.status !== 'ok').length;
-        logInfo(
-          `[Daemon] MCP import sweep: ${added} added, ${updated} updated, ${removed} removed` +
-            (skippedFiles > 0 ? `, ${skippedFiles} file(s) skipped` : '') +
-            ` across ${results.length} scanned`
-        );
-      } catch (err) {
-        logError('[Daemon] MCP import sweep failed (non-fatal):', err);
-      }
-    }
-
     const skillsManager = new SkillsManager(
       db.skills,
       db.appMcpServers,
@@ -1269,7 +1250,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       reactiveDb,
       liveQueries,
       skillsManager,
-      mcpImportService,
       mcpOAuthOperations: mcpOAuth.operations,
       oxapSettings,
       fileIndex,

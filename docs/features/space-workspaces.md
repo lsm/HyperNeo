@@ -260,19 +260,6 @@ worktrees are deliberately **not** registered workspaces.
   each registered workspace (with a worktree / direct mode toggle); a single-workspace
   space goes straight to creation.
 
-## Per-workspace `.mcp.json` imports
-
-Each registered workspace may carry an `.mcp.json`; the daemon imports its `mcpServers` into
-the global MCP registry as `source: 'imported'` rows, namespaced
-`<workspace-label>:<server-name>` (bare `<server-name>` for unlabeled workspaces,
-`...:2`, `...:3` on collisions; names claimed by user/builtin rows are skipped). The sweep
-runs at daemon startup, on the global `workspace.add` history RPC, and on the
-`mcp.imports.refresh` RPC (the web MCP settings' "Refresh imports" button). A malformed
-`.mcp.json` pins — previously imported rows are preserved rather than pruned — and only a
-removed/missing file prunes. Note `space.workspace.add` itself does not trigger a scan: a
-newly registered workspace's `.mcp.json` is picked up by the next startup sweep or an
-explicit refresh.
-
 ## Known limitations
 
 - **One frozen PR per workflow run, unchanged by multi-workspace.** The reviewed PR URL is

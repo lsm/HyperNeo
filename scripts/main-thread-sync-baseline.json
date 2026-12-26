@@ -166,9 +166,6 @@
   "packages/daemon/src/lib/live-query/registry.ts": {
     "db": 2
   },
-  "packages/daemon/src/lib/mcp/mcp-import-service.ts": {
-    "io": 4
-  },
   "packages/daemon/src/lib/neo/folder.ts": {
     "io": 1
   },
