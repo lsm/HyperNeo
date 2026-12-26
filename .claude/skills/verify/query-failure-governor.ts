@@ -79,9 +79,9 @@ try{
   for(let prior=0;prior<5;prior++)await manager.handleError(sessionId,failure,ErrorCategory.SYSTEM);
   evidence.throttleSaturated=true;
  }
- let releaseLate=()=>{};
+ let releaseLate=()=>{},handoffs=0;
  if(phase==='scoped'){const agent=app.sessionManager.getSession(sessionId)!;agent.onResultLimitError=async()=>true;armCompaction=()=>agent.messageQueue.armInternalCompactionResultAttribution();}
- if(phase==='consumed-handoff'){const agent=app.sessionManager.getSession(sessionId)!;agent.onRateLimitExhausted=async()=>true;}
+ if(phase==='consumed-handoff'){const agent=app.sessionManager.getSession(sessionId)!;agent.onRateLimitExhausted=async()=>{handoffs++;return true;};}
  if(phase==='deadline'){
   const agent=app.sessionManager.getSession(sessionId)!;const options=await agent.optionsBuilder.build();
   agent.optionsBuilder.build=()=>new Promise(resolve=>{releaseLate=()=>resolve(options);});
@@ -101,7 +101,28 @@ try{
   const state=()=>app.sessionManager.getSession(sessionId)!.stateManager.getState().status;
   await until(()=>attempts.length===4&&state()==='rate_limit_cooldown','retried prompt never reached the retry queries');
   assert.equal((await read()).metadata.queryFailureEpisode?.failures,0);evidence.attempts=[...attempts];evidence.retriesReceivedPrompt=true;
- }else if(phase==='consumed-handoff'){await until(async()=>(await read()).metadata.queryFailureEpisode?.failures===1,'handoff did not observe the failure');await new Promise(done=>setTimeout(done,2300));assert.equal(attempts.length,1);assert.equal((await read()).metadata.queryFailureEpisode?.failed,false);evidence.acceptedHandoffPreserved=true;
+ }else if(phase==='consumed-handoff'){
+  await until(()=>handoffs===1,'the limit never reached the recovery handoff');await new Promise(done=>setTimeout(done,2300));
+  assert.equal(handoffs,1);assert.equal(attempts.length,1);const episode=(await read()).metadata.queryFailureEpisode;assert.equal(episode?.failures,0);assert.equal(episode?.failed,false);evidence.acceptedHandoffPreserved=true;
+ }else if(phase==='auth'){
+  const state=()=>app.sessionManager.getSession(sessionId)!.stateManager.getState().status;
+  const needsLogin=()=>app.db.providers.getNeedsLoginAt('anthropic');
+  await until(()=>needsLogin()!==null&&state()==='rate_limit_cooldown','a rejected login did not hold the turn');
+  await new Promise(done=>setTimeout(done,2200));assert.equal(attempts.length,1);assert.equal(state(),'rate_limit_cooldown');
+  const held=(await read()).metadata.queryFailureEpisode!;assert.equal(held.failures,0);assert.equal(held.failed,false);
+  const row=app.db.getDatabase().prepare('SELECT metadata FROM sessions WHERE id=?').get(sessionId) as {metadata:string};assert.deepEqual(JSON.parse(row.metadata).queryFailureEpisode,held);
+  healthy=true;
+  const provider=(await hub.request<{providers:{id:string;providerId:string}[]}>('providers.list',{})).providers.find(item=>item.providerId==='anthropic')!;
+  await hub.request('providers.update',{id:provider.id,params:{},credentials:{apiKey:'synthetic-never-sent-2'}});
+  await until(async()=>{const rows=await hub.request<{sdkMessages:{type:string;is_error?:boolean;result?:string}[]}>('message.sdkMessages',{sessionId});return rows.sdkMessages.some(item=>item.type==='result'&&item.is_error===false&&item.result==='Recovered synthetic reply');},'the saved credential did not resume the held prompt',60000);
+  assert.equal(needsLogin(),null);assert.equal(attempts.length,2);evidence.heldForSignIn=true;evidence.resumedByCredential=true;
+ }else if(phase==='provider'){
+  await until(()=>errors.some(event=>event.sessionId===sessionId&&JSON.stringify(event).includes(failure)),'the exhausted backoff never published the provider error',25000);
+  assert.equal(attempts.length,4);assert(attempts[1]-attempts[0]>=1950&&attempts[2]-attempts[1]>=3950&&attempts[3]-attempts[2]>=7950);
+  const episode=(await read()).metadata.queryFailureEpisode!;assert.equal(episode.failures,0);assert.equal(episode.failed,false);
+  healthy=true;
+  await until(async()=>{const rows=await hub.request<{sdkMessages:{type:string;is_error?:boolean;result?:string}[]}>('message.sdkMessages',{sessionId});return rows.sdkMessages.some(item=>item.type==='result'&&item.is_error===false&&item.result==='Recovered synthetic reply');},'the undelivered prompt was not redelivered after the provider recovered');
+  assert.equal(attempts.length,5);evidence.attempts=[...attempts];evidence.redeliveredAfterRecovery=true;
  }else if(phase==='scoped'){
   await until(()=>scopedCount===5,'scoped results incorrectly stopped the owning query');
   const prior=(await read()).metadata.queryFailureEpisode!;assert.equal(prior.failures,1);assert.equal(prior.failed,false);assert(prior.error.includes(failure));

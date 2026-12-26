@@ -24,17 +24,23 @@ must succeed and clear its failure count. This proof uses the actual governor,
 not the isolated retry-routing fixture used in the existing QueryRunner suite.
 
 A change to the retry finalizer table (`query-retry-routing.ts`) needs `after`,
-`transient`, `startup`, `resume` and `consumed-validation` to pass. The
-`provider`, `auth` and `consumed-handoff` phases currently time out waiting for
-the failure cap or episode, with or without such a change; compare their
-`proof.log` retry lines against the base instead of counting them as proof.
+`transient`, `startup`, `resume`, `consumed-validation`, `provider`, `auth` and
+`consumed-handoff` to pass. The three-failure budget does not count the faults
+of the last three, so they assert their own outcomes. `provider` requires
+three backoffs of at least two, four and eight seconds, the original error
+published, no charge, and redelivery once the provider recovers. `auth` requires
+one start, a turn held for sign-in with no charge, and a saved credential that
+resumes it. That start fails before reading the prompt, so the hold has no
+prompt to resend and the delivery job redelivers it after about 30 seconds; the
+`claude-login-retry` journey covers the immediate resume. `consumed-handoff`
+requires one accepted recovery handoff, no charge and no second start.
 
 The focused query-failure-episode tests check restore across governor instances,
 changed error messages within one budget, stale failure after explicit reset,
 admission waiting across explicit recovery, and a preparation promise that never resolves. The query-runner characterization
 suite isolates the new governor while preserving existing retry-route decisions;
 it does not independently prove the new budget. Run both plus the repository
-check. Repeat the helper with deadline for an actual hung options build, zero SDK starts, late completion and recovery. Repeat with startup, auth, transient, provider and resume to check the common budget across known retry routes.
+check. Repeat the helper with deadline for an actual hung options build, zero SDK starts, late completion and recovery. Repeat with startup, transient and resume to check the common budget across known retry routes.
 
 Repeat with hollow: six hollow task-notification results must reach the existing
 five-continuation exhaustion owner, with a delayed first continuation. Hollow
