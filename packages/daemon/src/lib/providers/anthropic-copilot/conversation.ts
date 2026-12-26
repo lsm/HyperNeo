@@ -1,5 +1,5 @@
 import { runLagPhase } from '../../event-loop-activity.ts';
-import { approveAll, type CopilotClient, type CopilotSession } from '@github/copilot-sdk';
+import type { CopilotClient, CopilotSession } from '@github/copilot-sdk';
 import type { ReasoningEffort } from './reasoning-effort.js';
 import type { AnthropicMessage, AnthropicTool } from './types.js';
 import {
@@ -8,6 +8,7 @@ import {
   extractToolResultIsError,
   type BridgeImage,
 } from './prompt.js';
+import { sharedSessionConfig } from './session-config.js';
 import { mapAnthropicToolsToSdkTools, ToolBridgeRegistry } from './tool-bridge.js';
 import { Logger } from '../../logger.js';
 
@@ -111,43 +112,17 @@ export class ConversationManager {
     const toolNames = tools.map((t) => t.name);
 
     const session = await client.createSession({
-      clientName: 'neokai-anthropic-copilot',
-      model,
-      streaming: true,
+      ...sharedSessionConfig({
+        model,
+        systemMessage,
+        cwd,
+        reasoningEffort,
+        userInputAnswer: 'User input is not available in API mode.',
+        logger,
+      }),
       infiniteSessions: { enabled: false },
-      workingDirectory: cwd,
-      ...(reasoningEffort ? { reasoningEffort } : {}),
       tools: sdkTools,
       availableTools: toolNames,
-      ...(systemMessage
-        ? { systemMessage: { mode: 'replace' as const, content: systemMessage } }
-        : {}),
-      onPermissionRequest: approveAll,
-      onUserInputRequest: () =>
-        Promise.resolve({ answer: 'User input is not available in API mode.', wasFreeform: true }),
-      hooks: {
-        onPreToolUse: () => Promise.resolve({ permissionDecision: 'allow' as const }),
-        onPostToolUse: () => {},
-        onErrorOccurred: (input) => {
-          const errorMsg = typeof input.error === 'string' ? input.error : String(input.error);
-          logger.warn(
-            `SDK error (${input.errorContext}, recoverable=${String(input.recoverable)}): ${errorMsg}`
-          );
-          const isQuotaError =
-            errorMsg.includes('402') ||
-            errorMsg.toLowerCase().includes('no quota') ||
-            errorMsg.toLowerCase().includes('quota exceeded') ||
-            errorMsg.toLowerCase().includes('insufficient_quota');
-          if (
-            !isQuotaError &&
-            input.recoverable &&
-            (input.errorContext === 'model_call' || input.errorContext === 'tool_execution')
-          ) {
-            return { errorHandling: 'retry' as const, retryCount: 2 };
-          }
-          return undefined;
-        },
-      },
     });
 
     conv = { session, registry };
