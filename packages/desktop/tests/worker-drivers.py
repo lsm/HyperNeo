@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+import contextlib
 import ctypes
 import json
 import os
@@ -464,7 +465,9 @@ class WorkerDrivers(unittest.TestCase):
             client.settimeout(30)
             client.connect(str(self.root / 'desktop/control.sock'))
             request = dict(action=action, **({} if worker is None else {'worker': worker}), **params)
-            client.sendall((json.dumps(request) + '\n').encode())
+            # A refused peer gets a reply before the host reads any request.
+            with contextlib.suppress(BrokenPipeError):
+                client.sendall((json.dumps(request) + '\n').encode())
             with client.makefile('rb') as stream:
                 return json.loads(stream.readline())
 
