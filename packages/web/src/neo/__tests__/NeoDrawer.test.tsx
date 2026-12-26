@@ -508,25 +508,15 @@ describe('NeoDrawer provider settings', () => {
       await open();
       fireEvent.click(screen.getByText(displayName));
       expect(screen.getByText('Off')).toBeTruthy();
-      vi.useFakeTimers();
-      try {
-        await act(async () => {
-          fireEvent.click(screen.getByText(`Sign in with ${label}`));
-        });
-        expect(screen.getByText('Cancel')).toBeTruthy();
-        expect(updateProvider).not.toHaveBeenCalled();
-        listProviderAuthStatus.mockResolvedValue({
-          providers: [{ id: providerId, signIn: 'done', isAuthenticated: true }],
-        });
-        await act(async () => {
-          await vi.advanceTimersByTimeAsync(2000);
-        });
-        expect(updateProvider).toHaveBeenCalledExactlyOnceWith('existing', { isEnabled: true });
-        expect(createProvider).not.toHaveBeenCalled();
-        expect(screen.getByText('Add a provider')).toBeTruthy();
-      } finally {
-        vi.useRealTimers();
-      }
+      fireEvent.click(screen.getByText(`Sign in with ${label}`));
+      await screen.findByText('Cancel');
+      expect(updateProvider).not.toHaveBeenCalled();
+      listProviderAuthStatus.mockResolvedValue({
+        providers: [{ id: providerId, signIn: 'done', isAuthenticated: true }],
+      });
+      await screen.findByText('Add a provider', {}, { timeout: 5000 });
+      expect(updateProvider).toHaveBeenCalledExactlyOnceWith('existing', { isEnabled: true });
+      expect(createProvider).not.toHaveBeenCalled();
     }
   );
   it('directs remote ChatGPT users to the daemon computer', async () => {
