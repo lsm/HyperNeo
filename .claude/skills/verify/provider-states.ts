@@ -7,6 +7,7 @@ import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createHttpWsServer } from '../../../packages/daemon/src/lib/runtime-server/index.ts';
 import { createWebSocketHandlers } from '../../../packages/daemon/src/routes/setup-websocket.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { AnthropicProvider } from '../../../packages/daemon/src/lib/providers/anthropic-provider.ts';
 import { OpenRouterProvider } from '../../../packages/daemon/src/lib/providers/openrouter-provider.ts';
 import { getProviderRegistry } from '../../../packages/daemon/src/lib/providers/registry.ts';
 import { recordClassifiedProviderFailure } from '../../../packages/daemon/src/lib/providers/provider-failure-store.ts';
@@ -56,7 +57,6 @@ const fixtures: Fixture[] = [
     displayName: 'Inherited Sign-in',
     authType: 'oauth',
     available: true,
-    auth: { isAuthenticated: true, method: 'oauth', credentialSource: 'inherited' },
     state: 'ready',
     status: 'Using your Claude Code sign-in',
   },
@@ -207,6 +207,14 @@ try {
   assert.deepEqual(await router.getModels(), []);
   registry.unregister(router.id);
   registry.register(router);
+  const inherited = new AnthropicProvider({ CLAUDE_CODE_OAUTH_TOKEN: 'proof-secret' });
+  let accountQueries = 0;
+  Object.defineProperty(inherited, 'readControlQuery', {
+    value: async () => {
+      accountQueries++;
+      throw new Error('Synthetic account lookup failed');
+    },
+  });
   for (const fixture of fixtures) {
     if (fixture.providerId === 'switched-off' || fixture.providerId === router.id) continue;
     registry.register({
@@ -215,6 +223,9 @@ try {
       isAvailable: async () => fixture.available,
       getModels: async () => [],
       ...(fixture.auth ? { getAuthStatus: async () => fixture.auth } : {}),
+      ...(fixture.providerId === 'inherited'
+        ? { getAuthStatus: inherited.getAuthStatus.bind(inherited) }
+        : {}),
       ...(fixture.providerId === 'ready-key'
         ? { getCredentials: async () => ({ type: 'api_key', apiKey: 'sk-proof-secret' }) }
         : {}),
@@ -308,7 +319,9 @@ try {
     );
     observed.push({ options, states });
   }
+  assert.equal(accountQueries, 0, 'listing providers must not start account queries');
   const authReply = await call('auth.providers', {});
+  assert.equal(accountQueries, 1, 'full auth details still request the inherited account');
   assert(!JSON.stringify(authReply).includes('proof-secret'), 'auth.providers leaked a key');
 
   const pairing = await call<{ ok: boolean; code: string }>('operation.invoke', {

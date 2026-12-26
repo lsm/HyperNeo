@@ -9,6 +9,7 @@ import {
 } from '../../../../src/lib/rpc-handlers/provider-handlers';
 import { getProviderRegistry, resetProviderRegistry } from '../../../../src/lib/providers/registry';
 import { resetProviderFactory } from '../../../../src/lib/providers/factory';
+import { AnthropicProvider } from '../../../../src/lib/providers/anthropic-provider';
 import { GlmProvider } from '../../../../src/lib/providers/glm-provider';
 import {
   clearModelsCache,
@@ -246,6 +247,31 @@ describe('Provider RPC handlers', () => {
       expect(ok?.state).toBe('ready');
       expect(failed?.available).toBe(false);
       expect(failed?.state).toBe('unreachable');
+    });
+
+    it('leaves inherited account lookups to the auth details request', async () => {
+      repo.createProvider({
+        providerId: 'anthropic',
+        displayName: 'Anthropic',
+        kind: 'built_in',
+        authType: 'oauth',
+      });
+      let lookups = 0;
+      const provider = new AnthropicProvider({ CLAUDE_CODE_OAUTH_TOKEN: 'synthetic' });
+      Object.defineProperty(provider, 'readControlQuery', {
+        value: async () => {
+          lookups++;
+          throw new Error('account unavailable');
+        },
+      });
+      getProviderRegistry().register(provider);
+      const list = setup().get('providers.list')!;
+      for (const options of [{}, { forNewSession: true }, { forSettings: true }]) {
+        expect(await list(options, {})).toMatchObject({ providers: [{ state: 'ready' }] });
+      }
+      expect(lookups).toBe(0);
+      await provider.getAuthStatus();
+      expect(lookups).toBe(1);
     });
 
     it('lists usability without returning provider credentials or auth details', async () => {

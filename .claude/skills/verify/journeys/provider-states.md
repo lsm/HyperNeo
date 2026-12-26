@@ -15,7 +15,8 @@ browser. `providers.list` returns `ready` (including inherited credentials and a
 due for refresh), `needs_sign_in`, `refused`, `unreachable` (transient failure, failed
 connection check or stopped local server) and `off`. A credential failure is `refused`
 for a key and `needs_sign_in` for a sign-in. Exercise OpenRouter discovery with a synthetic
-403 response and a persisted OAuth login requirement on an unhealthy provider. Full settings keeps today's wording and raw
+403 response and a persisted OAuth login requirement on an unhealthy provider. Across the three list modes, require zero inherited account queries, then one for
+`auth.providers` even when that lookup fails. Full settings keeps today's wording and raw
 error text for every state, and no `providers.list` or `auth.providers` reply contains a
 key. Evidence: `provider-states.json`, `provider-states-web.json`,
 `provider-states-1280.png` and `provider-states-390.png`.
