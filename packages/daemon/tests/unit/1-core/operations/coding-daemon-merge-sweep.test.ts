@@ -1545,6 +1545,24 @@ test('an external merge after a failed attempt still notifies its owner through 
 
 const FOUR_HOURS = 4 * 3_600_000;
 
+test('a missing screenshot request reaches Neo when the worker is gone', async () => {
+  labels = ['human-merge'];
+  files = ['App/Views/Home.swift'];
+  db.prepare('UPDATE pack_coding_pr_ledger SET owner=?').run(
+    JSON.stringify({ adapter: 'hyperneo', id: 'fixture-owner' })
+  );
+  const attempts: string[] = [];
+  await sweep(spawn, {
+    tell: async (owner) => {
+      attempts.push(owner.id);
+      return 'gone' as const;
+    },
+  })(10);
+  expect(attempts).toEqual(['fixture-owner']);
+  expect(notices).toEqual([expect.stringContaining('ui_screenshots_required')]);
+  expect(merges()).toHaveLength(0);
+});
+
 test('a UI sign-off hold asks for evidence in the PR body', async () => {
   labels = ['human-merge', 'ui'];
   const { run, wakes } = entry();
