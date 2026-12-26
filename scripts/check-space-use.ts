@@ -1,7 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { spaceOnlyExports } from './space-only-exports.ts';
-import { spaceOnlyExports } from './space-only-exports.ts';
 
 const source = 'packages/daemon/src';
 
