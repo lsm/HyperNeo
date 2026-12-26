@@ -42,9 +42,7 @@ gets the same page.
 Android gets the same two rows and screens as the iPhone.
 
 **In the chat.** When a message is waiting because no provider is set up, the chat says "Neo needs
-an AI provider" with an Add button. When Neo's provider fails, the chat names it and
-opens its screen. When Neo is held because a sign-in or key stopped working,
-the existing notice opens that provider's screen.
+an AI provider" with an Add button.
 
 ## Setting up a provider
 
@@ -66,7 +64,7 @@ Local Ollama and custom servers are added in full settings. Once added, they app
 Keys are typed only on these screens, never in chat. They go to the daemon's credential store
 and are never sent back.
 
-**Key entry needs a safe connection.** The rule applies to the daemon connection that carries the
+**Key entry needs a safe connection.** These screens enforce the rule. It applies to the daemon connection that carries the
 key: `wss`, the relay, or `ws` to a loopback address. The page's own address, or running on the
 daemon's computer, is not enough. A key request belongs to the connection it was allowed on: if that
 connection drops, the request fails and is not sent on the next one.
@@ -84,7 +82,7 @@ added on the phone appears on an open web page. No settings are stored on a clie
 
 **One state per provider.** Today the web works out a provider's state itself
 (`provider-status.ts`). `providers.list` returns it instead, as `state`: `ready`,
-`needs_sign_in`, `unchecked`, `refused`, `unreachable` or `off`. `state` decides only whether the provider is
+`needs_sign_in`, `refused`, `unreachable` or `off`. `state` decides only whether the provider is
 usable, so the phones do not need a copy of that rule. A failed connection check counts as
 `unreachable`, and a sign-in due for a refresh still counts as `ready`. The web keeps today's
 words for both, and the raw error text, from `authStatus` and `healthStatus`, so full settings
@@ -95,77 +93,45 @@ first start becomes a provider record. `providers.list` reports it as available,
 `ready` and the page does not ask for setup. The screen says where it comes from. A
 Claude Code sign-in cannot be removed here, as in full settings.
 
-## A refused key
+## Checking a key before saving it
 
-Tried on an isolated daemon, with a provider that answered once and then refused the key. The next
-message was marked delivered and never answered, and the snapshot said nothing. Adding a second,
-working provider did not help the next message. Repairing the first did not bring either back.
+Today a key is saved without a check. `providers.test` then calls `getModels()`, which can return
+cached or built-in models, or an empty list, after a refusal. So a bad key can look healthy.
 
-**One record decides.** The daemon already keeps one failure record per provider
-(`provider-failure-store.ts`). Model loading and refused turns write it, and `auth.providers` reads
-it. The row's `refused` state and delivery will both read it. Delivery does so in `isProviderOn`
-(`session-provider-plan.ts`), which today asks only `isAvailable()`: for most key providers, that a
-key exists. A temporary failure, such as a timeout, does not block a provider that worked.
+On these screens, "Save and check" checks the typed key first, with a fresh request to the provider
+that needs the key:
 
-**A real key check.** `providers.test` calls `getModels()` today, which can return cached or
-built-in models, or an empty list, after a refusal. It will instead make a fresh request that needs
-the key and return a typed result:
-
-| Result | Effect |
+| Result | What happens |
 |---|---|
-| accepted | clears the record; the provider is ready |
-| refused (HTTP 401 or 403) | records a refusal |
-| unknown (timeout, other error) | changes nothing and says the key could not be checked |
+| accepted | the key is saved, which wakes a waiting message as it does today |
+| refused (HTTP 401 or 403) | nothing is saved; the screen says the key was refused |
+| unknown (timeout, other error) | nothing is saved; the screen says the key could not be checked |
 
-A result counts only if the credential has not changed since the check began. The same rule covers
-every provider that takes a key, Claude included.
+When nothing is saved, the key already in use and its failure record stay as they were. The check
+and the save are one daemon call: an option on `providers.create` and `providers.update`. Full
+settings does not send the option, so it saves and tests as today. The check covers every provider
+that takes a key, Claude included.
 
-**Saving a key checks it first.** Today saving clears the record and wakes delivery at once. Saving
-a key will mark the provider `unchecked`, store the key and run the check in the same call. Delivery
-skips an `unchecked` provider, so a waiting message cannot go out before the check passes. If the
-result is unknown, the waiting message's next try checks again.
+## The first message
 
-**When Neo's selected provider cannot be used,** delivery tries Neo's own fallback list, with the
-chain that usage limits already use. If a model there works, it answers. If not, the message waits.
-Today this case can end the message with an error when another provider is on; for Neo it will wait
-instead. The chat then offers "Use another model" when another provider is ready. Neo does not pick
-one by itself, because the user chose that model and another may cost money.
+A message sent with no provider already waits in the daemon's delivery queue and is tried again
+every 30 seconds (`NO_PROVIDER_RETRY_MS`). Tried on an isolated daemon: after a provider was added,
+the message got one model request and one reply. This design keeps that queue. Clients never resend.
 
-## How a waiting message continues
+What is missing is telling the user. The daemon saves a text notice in the waiting session ("No
+model service is logged in yet…"), but Neo's chat does not show it. A new optional field,
+`providerNotice`, is set while Neo's message waits for that reason and is gone once it goes out.
+The chat then shows "Neo needs an AI provider" and the Add button. For Neo's own sessions the field
+replaces the text; other sessions keep it.
 
-There is one path: the daemon's delivery queue. A waiting message is one saved job under its
-original ID, tried again every 30 seconds (`NO_PROVIDER_RETRY_MS`). Each try reads the provider
-state and Neo's model afresh, so adding a provider, repairing a key and picking another model all
-lead to the same next try. The job survives a daemon restart. Clients never resend.
+The field is sent in `neo.snapshot` and in the `neo.working` event. That event is skipped today when
+`working` is unchanged; it will also be sent when only the notice appears or clears.
 
-- **No provider:** this works today. Tried on an isolated daemon: the message waited, and after a
-  provider was added it got one model request and one reply.
-- **Key refused during the turn:** the message is already marked delivered. The daemon ends the
-  turn and gives the message back to the queue in one transaction, as the Retry button does
-  (`retryPrompt`). From then on only the queue owns it. This does not use the Claude sign-in hold,
-  which a model switch cancels.
+**Older apps.** `working` and the values of `modelHold.reason` do not change. A phone app from
+before this change ignores the new field and behaves as it does today.
 
-## Telling the user why
-
-The daemon saves a typed reason on the waiting job, in place of today's text. A new optional field,
-`providerNotice`, is read from that job, so it goes away when the message is delivered:
-
-| `kind` | When | The chat says | The button opens |
-|---|---|---|---|
-| `missing` | no provider is set up | "Neo needs an AI provider" | AI providers |
-| `failed` | the provider that blocked this message, by id and name | "Neo can't use OpenRouter" | that provider's screen, which shows why |
-| `failed`, no provider named | none was selected and none works | "None of your AI providers works" | AI providers |
-
-It is sent in `neo.snapshot` and in the `neo.working` event. That event is skipped today when
-`working` is unchanged; it will also be sent when only the notice appears, changes or clears.
-
-**Older apps.** `working` and the values of `modelHold.reason` do not change, and these waits are
-not added to them. A phone app from before this change ignores the new field and behaves as it does
-today.
-
-Today the daemon also saves a text notice in the waiting session ("No model service is logged in
-yet…", or "key rejected"). Neo's chat does not show it. For Neo's own sessions `providerNotice`
-replaces that text. Other sessions do not show it, so they keep the text as their only notice.
+**Known gap, for a separate fix:** when a provider that worked starts refusing its key, the next
+message is marked delivered and never answered, and today's Retry cannot recover it.
 
 ## Implementation steps
 
@@ -174,47 +140,41 @@ have merged.
 
 | # | Where | Change | Needs | Size |
 |---|---|---|---|---|
-| 1 | daemon | `providers.test` makes a real key check |  | Estimate: 7 files, 160 lines, 220 test lines |
-| 2 | daemon | Saving a key checks it before use | 1 | Estimate: 4 files, 90 lines, 160 test lines |
-| 3 | daemon, web | `providers.list` returns `state`; the web's rule reads it | 2 | Estimate: 4 files, 90 lines, 120 test lines |
-| 4 | daemon | Neo's message waits when its provider is refused | 2 | Estimate: 5 files, 150 lines, 240 test lines |
-| 5 | daemon | A key refused during a turn returns the message to the queue | 4 | Estimate: 4 files, 100 lines, 200 test lines |
-| 6 | daemon | `providerNotice` says why Neo waits | 5 | Estimate: 7 files, 120 lines, 200 test lines |
-| 7 | web | AI providers with key entry | 3 | Estimate: 5 files, 200 lines, 200 test lines |
-| 8 | web | Claude, GitHub and ChatGPT sign-in there | 7 | Estimate: 3 files, 80 lines, 100 test lines |
-| 9 | web | The chat notice | 6, 8 | Estimate: 3 files, 80 lines, 100 test lines |
-| 10 | web | Neo's model in the drawer | 7 | Estimate: 2 files, 50 lines, 60 test lines |
-| 11 | iPhone | AI providers with key entry | 3 | Estimate: 5 files, 220 lines, 170 test lines |
-| 12 | iPhone | Claude and GitHub sign-in there | 11 | Estimate: 3 files, 70 lines, 80 test lines |
-| 13 | iPhone | The chat notice | 6, 12 | Estimate: 3 files, 80 lines, 90 test lines |
-| 14 | iPhone | Neo's model in Settings | 11 | Estimate: 2 files, 50 lines, 50 test lines |
-| 15 | Android | AI providers with key entry | 3 | Estimate: 4 files, 230 lines, 160 test lines |
-| 16 | Android | Claude and GitHub sign-in there | 15 | Estimate: 3 files, 150 lines, 120 test lines |
-| 17 | Android | The chat notice | 6, 16 | Estimate: 3 files, 90 lines, 90 test lines |
-| 18 | Android | Neo's model in Settings | 15 | Estimate: 2 files, 50 lines, 50 test lines |
+| 1 | daemon | `providers.test` can check a typed key without saving it |  | Estimate: 7 files, 160 lines, 220 test lines |
+| 2 | daemon | A key can be saved only after that check accepts it | 1 | Estimate: 3 files, 60 lines, 140 test lines |
+| 3 | daemon, web | `providers.list` returns `state`; the web's rule reads it |  | Estimate: 4 files, 90 lines, 120 test lines |
+| 4 | daemon | `providerNotice` says Neo waits for a provider |  | Estimate: 5 files, 90 lines, 140 test lines |
+| 5 | web | AI providers with key entry | 2, 3 | Estimate: 5 files, 200 lines, 200 test lines |
+| 6 | web | Claude, GitHub and ChatGPT sign-in there | 5 | Estimate: 3 files, 80 lines, 100 test lines |
+| 7 | web | The chat notice with its Add button | 4, 6 | Estimate: 3 files, 60 lines, 80 test lines |
+| 8 | web | Neo's model in the drawer | 5 | Estimate: 2 files, 50 lines, 60 test lines |
+| 9 | iPhone | AI providers with key entry | 2, 3 | Estimate: 5 files, 220 lines, 170 test lines |
+| 10 | iPhone | Claude and GitHub sign-in there | 9 | Estimate: 3 files, 70 lines, 80 test lines |
+| 11 | iPhone | The chat notice with its Add button | 4, 10 | Estimate: 3 files, 60 lines, 70 test lines |
+| 12 | iPhone | Neo's model in Settings | 9 | Estimate: 2 files, 50 lines, 50 test lines |
+| 13 | Android | AI providers with key entry | 2, 3 | Estimate: 4 files, 230 lines, 160 test lines |
+| 14 | Android | Claude and GitHub sign-in there | 13 | Estimate: 3 files, 150 lines, 120 test lines |
+| 15 | Android | The chat notice with its Add button | 4, 14 | Estimate: 3 files, 70 lines, 70 test lines |
+| 16 | Android | Neo's model in Settings | 13 | Estimate: 2 files, 50 lines, 50 test lines |
 
-Steps 7 and 8 reuse the web's key and sign-in forms, and step 12 the iPhone's sign-in sheet. Each
+Steps 5 and 6 reuse the web's key and sign-in forms, and step 10 the iPhone's sign-in sheet. Each
 client step is usable on its own. The three clients can be built in parallel.
 
 ## Acceptance
 
-Each row is a journey on an isolated daemon, driven through the client. The first two run on all
+Each row is a journey on an isolated daemon, driven through the client. The first three run on all
 four: web, desktop, iPhone and Android.
 
 | Case | Expected |
 |---|---|
 | New daemon, no provider, send a message, then add a provider from the chat link | the notice shows, then clears; the message gets one reply, with no second copy |
+| Pick Neo's model in Settings, then send a message | that model answers |
 | Claude sign-in, GitHub sign-in, and a key | each ends with the provider ready and a first reply from Neo |
 | Add a provider on the phone while the web page is open | the web shows it without a reload |
-| A refused key, for each provider that takes one | the screen says it was refused; the provider is not ready and Neo does not use it |
-| Neo's provider worked, then refuses the key; no fallback; send a message | the chat names that provider; after a good key the same message gets one reply |
-| The same, and the user picks another model instead | the same message gets one reply from that model |
-| The same, with a working model in Neo's fallback list | that model answers; the row shows the refused provider |
-| A message waits, then a bad key and next a good key are saved | the bad key is never used for the message; the good key brings one reply |
-| The key check times out | no success is shown; a refused provider stays refused and a new key stays unchecked |
-| The daemon restarts while a refused message waits, then the key is repaired | the same message gets one reply |
+| A refused key, for each provider that takes one | the screen says it was refused; nothing is saved and a waiting message keeps waiting |
+| Replacing a working key with a refused one, or the check times out | the screen says so; the old key still works |
 | The chat is already open when a message starts and stops waiting | the notice appears and clears without a reload |
-| Today's iPhone and Android apps with the new daemon, in each waiting case | they load and behave as today, with no new or wrong notice |
+| Today's iPhone and Android apps with the new daemon, while a message waits | they load and behave as today, with no new or wrong notice |
 | A phone on a plain HTTP address opens a key screen | no key field; the page explains what to do; recorded traffic holds no key |
 | The connection changes to plain HTTP while a key is typed, or drops while it is sent | no key goes out on the new connection; the page explains why |
 | A web page opened by the daemon computer's plain HTTP network address | no key field, though it is the same computer |
@@ -232,5 +192,7 @@ four: web, desktop, iPhone and Android.
 - **First-run setup:** it can be skipped, and the chat link covers people who do.
 - **Rearranging connection controls:** they work today.
 - **ChatGPT sign-in from other devices:** it needs a new callback path and its own design.
+- **Recovering a message whose key was refused:** the known gap above needs its own fix.
+- **A daemon check on how a key arrives:** full settings still accepts keys over plain HTTP, as today.
 - **Models for workers:** they are chosen automatically, and the user can tell Neo a preference.
 - **A combined settings read or a shared provider catalog:** the existing calls are enough.
