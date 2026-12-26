@@ -96,6 +96,22 @@ try {
     const store = new NeoAskTodoRepository(db);
     const matter = await approveStandaloneProposal(store, first);
     assert.deepEqual(open(), [matter.id]);
+    if (process.argv.includes('family-order')) {
+      const add = (id: string, askId: string) => store.addTodo(id, askId, {
+        title: id, doneWhen: 'Recorded', check: null, named: null, instruction: null,
+      }, 4);
+      add('parent-step', matter.id);
+      for (const [id, createdAt] of [['a', 3], ['z', 2], ['b', 2]] as const) {
+        const child = store.openMatter({ ...matter, id, parentId: matter.id, title: id, createdAt });
+        add(id, id);
+        store.settleMatter(child, 'done', 'Recorded', 5);
+      }
+      const retry = await invoke('retry with child matters', 'neo.matter.propose', {
+        title: matter.title, request: matter.request, sourcePlan: null, goal: false,
+      });
+      assert.equal(retry.matter.id, matter.id);
+      assert.deepEqual(retry.todos.map((todo: { id: string }) => todo.id), ['parent-step', 'z', 'b', 'a']);
+    }
     if (process.argv.includes('outcome')) {
       db.prepare(`INSERT INTO neo_matters (id,session_id,title,request,status,created_at,updated_at)
         VALUES ('discussion',?,'Decision','Discuss','open',1,1),('history',?,'History','Archive','done',1,1)`).run(sender,sender);
