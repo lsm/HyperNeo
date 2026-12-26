@@ -3,6 +3,7 @@ import { createDecipheriv, createPublicKey, diffieHellman, hkdfSync } from 'node
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { createDaemonApp } from '../src/app.ts';
+import { publicationIdFor } from '../src/lib/neo/publication-operation.ts';
 import { invokeOperation } from '../src/lib/operations/invoke.ts';
 import { createOperationMcpHandler } from '../src/lib/operations/mcp-adapter.ts';
 import type { RelayQrFields } from '../src/lib/relay/relay-enrollment.ts';
@@ -117,6 +118,7 @@ export async function verifyRelayReply({
   assert.deepEqual(JSON.parse(clear.toString()), {
     kind: 'neo.reply',
     conversationId,
+    publicationId: publicationIdFor(sessionId, 'relay-proof-offline'),
     text: 'The reply is ready: relay-proof-offline.',
   });
   assert(!envelope.includes('The reply is ready'));
