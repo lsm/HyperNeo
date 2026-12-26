@@ -227,9 +227,9 @@ describe('atomic tool default commits', () => {
       config: { maxConcurrentTasks: 3 },
     });
     const target = captureToolPreferenceRow(db, {
-      table: 'spaces',
+      table: 'extension_defaults',
       id: space.id,
-    }) as ToolPreferenceSnapshot & { key: { table: 'spaces'; id: string } };
+    }) as ToolPreferenceSnapshot & { key: { table: 'extension_defaults'; id: string } };
     const guard = captureToolPreferenceRow(db, {
       table: 'mcp_enablement',
       server_id: 'browser',
@@ -271,9 +271,9 @@ describe('atomic tool default commits', () => {
   });
   it('refuses a missing defaults target without changing source rows', () => {
     const missing = captureToolPreferenceRow(db, {
-      table: 'spaces',
+      table: 'extension_defaults',
       id: 'missing',
-    }) as ToolPreferenceSnapshot & { key: { table: 'spaces'; id: string } };
+    }) as ToolPreferenceSnapshot & { key: { table: 'extension_defaults'; id: string } };
     let called = false;
     expect(
       commitToolDefaultUpdate(db, missing, [], selection, () => {
@@ -346,7 +346,7 @@ describe('default commit last-change timestamps', () => {
     db.prepare('UPDATE spaces SET updated_at=1000 WHERE id=?').run(edited.id);
     db.prepare('UPDATE spaces SET updated_at=2000 WHERE id=?').run(other.id);
     expect(spaces.listSpaces().map((space) => space.id)).toEqual([other.id, edited.id]);
-    const target = captureToolPreferenceRow(db, { table: 'spaces', id: edited.id });
+    const target = captureToolPreferenceRow(db, { table: 'extension_defaults', id: edited.id });
     const before = Date.now();
     expect(commitToolDefaultUpdate(db, target, [], selection, () => true)).toBe('won');
     expect(spaces.listSpaces().map((space) => space.id)).toEqual([edited.id, other.id]);

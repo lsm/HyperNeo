@@ -52,7 +52,7 @@ try {
   const fixtures=['inheriting','veto'].map(name=>spaces.createSpace({slug:name,name,workspacePath:join(run,name)}));
   for(const space of fixtures)raw.prepare('UPDATE spaces SET config=?,stopped=1 WHERE id=?').run(JSON.stringify({toolSelectionDefaults:original}),space.id);
   app.db.mcpEnablement.setOverride('space',fixtures[1].id,server.id,false);
-  const readDefault=(id?:string)=>{const target=captureToolPreferenceRow(raw,id?{table:'spaces',id}:{table:'global_settings',id:1});return JSON.parse(String(target.row![id?'config':'settings'])).toolSelectionDefaults as SessionToolSelection;};
+  const readDefault=(id?:string)=>{const target=captureToolPreferenceRow(raw,id?{table:'extension_defaults',id}:{table:'global_settings',id:1});return JSON.parse(String(target.row![id?'config':'settings'])).toolSelectionDefaults as SessionToolSelection;};
   const selected=(id:string|undefined,key=server.id)=>readDefault(id).choices[`mcp:${key}`]!.selected;
   const legacy=app.db.appMcpServers.create({name:'legacy-bypass',sourceType:'stdio',command:'not-executed',enabled:true});
   const implicit=spaces.createSpace({slug:'implicit',name:'Implicit',workspacePath:join(run,'implicit')});

@@ -1,9 +1,16 @@
 import type { PromptProvenanceInit } from '../../../daemon/src/lib/agent/agent-session.ts';
 import { basename, resolve } from 'node:path';
 import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
+import type { ExtensionToolDefaults } from '../../../daemon/src/storage/schema/extensions.ts';
 import { SpaceRepository } from './space-repository.ts';
 import { SpaceWorkflowRepository } from './space-workflow-repository.ts';
 import { SpaceWorkspaceRepository } from './space-workspace-repository.ts';
+
+export const SPACE_TOOL_DEFAULTS: ExtensionToolDefaults = {
+  table: 'spaces',
+  column: 'config',
+  updatedAt: Date.now,
+};
 
 export function spaceSlotSkillVetoes(db: Database, provenance: PromptProvenanceInit): string[] {
   if (!provenance.workflowRunId || !provenance.nodeId) return [];
