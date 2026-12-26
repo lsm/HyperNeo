@@ -6,7 +6,7 @@ Status: proposal, 2026-12-25, tracked in #14771 under epic #13825. Design only; 
 
 The goal is to take the daemon from about 250,000 production lines to about 150,000, with the same behaviour and the same features.
 
-The slices below remove no feature and should end near 228,000 lines, about 21,000 fewer. That is an estimate from a small sample, not a floor: the code may shrink more or less than this. If an earlier, better trial held everywhere, the daemon would end near 205,000. No safe route to 150,000 is known today. The owner has also chosen six features to remove. That is separate work and is not in this estimate.
+The slices below remove no feature and should end near 228,000 lines, about 21,000 fewer. That is an estimate from a small sample, not a floor: the code may shrink more or less than this. If an earlier, better trial held everywhere, the daemon would end near 205,000. No safe route to 150,000 is known today. The owner has also chosen seven features to remove. That is separate work and is not in this estimate.
 
 So this plan does the safe part and measures again early. It does not hide the gap by moving code to another package, turning code into JSON, or widening the line limit.
 
@@ -212,9 +212,9 @@ After steps 1 to 3 and the first 10 PRs of step 5, count again. Ten PRs cover ab
 
 ## Features the owner chose to remove
 
-On 25 December the owner chose to remove the Git history of Neo's home folder, `@` file suggestions in the message box, importing MCP servers from Claude's configuration, rewinding a chat and its files, copying a session, and coordinator mode inside a session. Talking to other people's Neo and extending Neo's rules with your own files stay. The plugin bridge for Claude Desktop is undecided.
+On 25 December the owner chose to remove the Git history of Neo's home folder, `@` file suggestions in the message box, importing MCP servers from Claude's configuration, rewinding a chat and its files, copying a session, coordinator mode inside a session, and the plugin bridge for Claude Desktop (about 1,001 lines). Talking to other people's Neo and extending Neo's rules with your own files stay.
 
-Each removal gets its own plan, and its savings are not in the forecast above. Two slices overlap: `refreshFromFile` in slice 5 goes with the MCP import, and slice 14 is dropped if coordinator mode goes first.
+The seven add up to about 5,950 lines by a separate estimate. Each removal gets its own plan, and its savings are not in the forecast above. Two slices overlap: `refreshFromFile` in slice 5 goes with the MCP import, and slice 14 is dropped if coordinator mode goes first.
 
 ## Appendix: names to delete in step 2
 
