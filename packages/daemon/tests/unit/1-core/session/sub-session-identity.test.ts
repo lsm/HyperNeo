@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'bun:test';
 import {
-  hasRuntimeWorkerOperations,
-  isWorkflowSubSessionIdentity,
-} from '../../../../src/lib/session/sub-session-identity';
-import {
   buildExecutionBaseSessionId,
   buildPostApprovalSessionId,
+  hasRuntimeWorkerOperations,
+  isWorkflowSubSessionIdentity,
   taskIdFromSubSessionIdentity,
 } from '../../../../../space/src/session-resolution/sub-session-ids';
 

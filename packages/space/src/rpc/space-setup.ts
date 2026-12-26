@@ -131,6 +131,7 @@ import type {
   ExtensionCoreCalls,
   SessionHooks,
 } from '../../../daemon/src/lib/extensions/contract.ts';
+import { createWorkflowSessionHooks } from '../session-resolution/workflow-session-hooks.ts';
 import { createSpaceSessionRunHooks } from '../runtime/session-run-hooks.ts';
 import { createSpaceSessionRemoval } from '../session-resolution/session-removal.ts';
 import type { FamilyOperationContext } from '../../../daemon/src/lib/rpc-handlers/family-operations/context.ts';
@@ -1403,7 +1404,6 @@ function completeSpaceSetup(
   );
 
   spaceRuntimeService.setTaskAgentManager(taskAgentManager);
-  deps.sessionManager.setSpaceRuntimeMcpProvider(spaceRuntimeService);
   spaceRuntimeService.start();
 
   setSessionResolutionDeps(
@@ -1519,6 +1519,9 @@ export async function createSpaceRpc(deps: SpaceRpcDependencies, core: Extension
       deps.internalEventBus
     ),
     ...createSpaceScopeHooks(family),
+    ...createWorkflowSessionHooks((session, options) =>
+      services.spaceRuntimeService.provisionWorkflowSession(session, options)
+    ),
     ensureSession: (target) => ensureSession(target, agents.sessionResolutionDeps()),
     resolveClones: services.resolveClones,
     primaryAgentFor: (sessionId) => {

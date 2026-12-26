@@ -15,7 +15,7 @@ import {
   type OperationRegistry,
 } from '../../../../src/lib/operations/registry.ts';
 import { SessionManager } from '../../../../src/lib/session/session-manager.ts';
-import { hasRuntimeWorkerOperations } from '../../../../src/lib/session/sub-session-identity.ts';
+import { hasRuntimeWorkerOperations } from '../../../../../space/src/session-resolution/sub-session-ids.ts';
 import type { TaskAgentManagerConfig } from '../../../../../space/src/runtime/task-agent-manager.ts';
 import { TaskAgentManager } from '../../../../../space/src/runtime/task-agent-manager.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';

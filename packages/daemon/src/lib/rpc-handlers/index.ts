@@ -320,7 +320,13 @@ export async function setupRPCHandlers(
 
   setupDialogHandlers(deps.messageHub);
 
-  setupQuestionHandlers(deps.messageHub, deps.sessionManager, deps.internalEventBus);
+  setupQuestionHandlers(
+    deps.messageHub,
+    deps.sessionManager,
+    deps.internalEventBus,
+    undefined,
+    deps.extensions.sessions
+  );
 
   const unsubLiveQuery = setupLiveQueryHandlers(
     deps.messageHub,

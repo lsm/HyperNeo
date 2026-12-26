@@ -108,14 +108,11 @@ import type { MailboxMessage } from '../../../daemon/src/lib/mailbox/entry.ts';
 import { handoffPromptToMailbox } from '../../../daemon/src/lib/mailbox/handoff.ts';
 import { sanitizeAssistantUsageInSDKSessionFile } from '../../../daemon/src/lib/sdk-session-file-manager.ts';
 import {
-  hasRuntimeWorkerOperations,
-  isWorkflowSubSessionIdentity,
-} from '../../../daemon/src/lib/session/sub-session-identity.ts';
-import {
   buildExecutionBaseSessionId,
   buildPostApprovalSessionId,
   sanitizeAgentNameForId,
   taskIdFromSubSessionIdentity,
+  workflowSessionUsable,
 } from '../session-resolution/sub-session-ids.ts';
 import { buildWorkerDispatcherContractTools } from '../actions/worker-contract-tools.ts';
 import {
@@ -1394,13 +1391,6 @@ export class TaskAgentManager {
               });
             }
 
-            existing.onMissingWorkflowMcpServers = async (
-              target: AgentSession,
-              missing: string[]
-            ) => {
-              await this.mcpSelfHeal(target, missing);
-            };
-
             return existingSessionId;
           }
         }
@@ -1484,10 +1474,6 @@ export class TaskAgentManager {
         }
       }
     }
-
-    subSession.onMissingWorkflowMcpServers = async (target: AgentSession, missing: string[]) => {
-      await this.mcpSelfHeal(target, missing);
-    };
 
     await subSession.startStreamingQuery();
 
@@ -2275,12 +2261,6 @@ export class TaskAgentManager {
       phase: 'rehydrate',
     });
 
-    agentSession.onMissingMemberSpaceMcpServers = async (sid: string) => {
-      await this.config.spaceRuntimeService.reattachMemberSpaceTools(sid);
-    };
-    agentSession.onMissingWorkflowMcpServers = async (target: AgentSession, missing: string[]) => {
-      await this.mcpSelfHeal(target, missing);
-    };
     this.reattachSlotContextReset(agentSession);
 
     if (!this.subSessions.has(taskId)) {
@@ -3867,9 +3847,6 @@ export class TaskAgentManager {
       await this.handleSubSessionComplete(taskId, execution.workflowNodeId, subSessionId);
     });
 
-    agentSession.onMissingWorkflowMcpServers = async (target: AgentSession, missing: string[]) => {
-      await this.mcpSelfHeal(target, missing);
-    };
     this.reattachSlotContextReset(agentSession);
 
     const pendingToolContinuations =
@@ -5215,10 +5192,6 @@ export class TaskAgentManager {
         );
       }
 
-      spawned.onMissingMemberSpaceMcpServers = async (sid: string) => {
-        await this.config.spaceRuntimeService.reattachMemberSpaceTools(sid);
-      };
-
       await this.ensureNodeAgentAttached(spawned, {
         taskId,
         subSessionId: actualSessionId,
@@ -5334,9 +5307,7 @@ export class TaskAgentManager {
     if (!candidate) return null;
     const data = candidate.getSessionData();
     if (data.status === 'ended' || data.status === 'archived') return null;
-    if (isWorkflowSubSessionIdentity(candidateId) && !hasRuntimeWorkerOperations(data.config)) {
-      return null;
-    }
+    if (!workflowSessionUsable(candidateId, data.config)) return null;
     return candidateId;
   }
 }

@@ -17,6 +17,7 @@ import { JobQueueRepository as TitleJobRepository } from '../../../../src/storag
 import { bindGateway, DbGateway } from '../../../../src/storage/db-gateway/db-gateway';
 import { sessionTitleEnqueueWrites } from '../../../../src/storage/repositories/session-title-enqueue-write';
 import type { Database as SQLiteDatabase } from '../../../../src/storage/sqlite-compat';
+import { createWorkflowSessionHooks } from '../../../../../space/src/session-resolution/workflow-session-hooks';
 import { createMailboxTestDb } from '../../../helpers/mailbox-test-db';
 
 function markWorkerOperations(session: AgentSession): void {
@@ -328,6 +329,46 @@ describe('SessionManager', () => {
       expect(result).not.toBeNull();
     });
 
+    it('opens any session at once when no extension answers', async () => {
+      const mockSession: Session = {
+        id: 'space:s1:task:t1:exec:e0',
+        title: 'Worker',
+        workspacePath: '/test',
+        status: 'active',
+        config: {},
+        metadata: {},
+      };
+      (mockDb.getSession as ReturnType<typeof mock>).mockReturnValue(mockSession);
+      mockDb.sessionHooks = {};
+
+      const session = await sessionManager.getSessionAsync(mockSession.id);
+
+      expect(session!.getSessionData().id).toBe(mockSession.id);
+      expect(sessionManager.isRuntimeSettingsPreparing(mockSession.id)).toBe(false);
+    });
+
+    it('waiters that do not start the turn share one preparation that attached nothing', async () => {
+      const sessionId = 'space:s1:task:t1:exec:e30';
+      sessionManager.registerSession(makeWorkerFake(sessionId));
+      let release: () => void = () => {};
+      const provision = mock(
+        () =>
+          new Promise<void>((resolve) => {
+            release = resolve;
+          })
+      );
+      mockDb.sessionHooks = createWorkflowSessionHooks(provision);
+
+      const first = sessionManager.getSessionAsync(sessionId, { startQuery: false });
+      const second = sessionManager.getSessionAsync(sessionId, { startQuery: false });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(sessionManager.isRuntimeSettingsPreparing(sessionId)).toBe(true);
+      release();
+      await Promise.all([first, second]);
+
+      expect(provision).toHaveBeenCalledTimes(1);
+    });
+
     it('provisions a workflow sub-session before returning it', async () => {
       const mockSession: Session = {
         id: 'space:s1:task:t1:exec:e2',
@@ -341,7 +382,6 @@ describe('SessionManager', () => {
       (mockDb.getSession as ReturnType<typeof mock>).mockReturnValue(mockSession);
 
       const provider = {
-        reattachMemberSpaceTools: mock(async () => {}),
         provisionWorkflowSession: mock(
           async (
             session: AgentSession,
@@ -352,7 +392,7 @@ describe('SessionManager', () => {
           }
         ),
       };
-      sessionManager.setSpaceRuntimeMcpProvider(provider);
+      mockDb.sessionHooks = createWorkflowSessionHooks(provider.provisionWorkflowSession);
 
       const session = await sessionManager.getSessionAsync(mockSession.id);
 
@@ -380,7 +420,6 @@ describe('SessionManager', () => {
         signalProvisioningStarted = resolve;
       });
       const provider = {
-        reattachMemberSpaceTools: mock(async () => {}),
         provisionWorkflowSession: mock(
           (session: AgentSession) =>
             new Promise<void>((resolve) => {
@@ -392,7 +431,7 @@ describe('SessionManager', () => {
             })
         ),
       };
-      sessionManager.setSpaceRuntimeMcpProvider(provider);
+      mockDb.sessionHooks = createWorkflowSessionHooks(provider.provisionWorkflowSession);
 
       const first = sessionManager.getSessionAsync(mockSession.id, { startQuery: false });
       const second = sessionManager.getSessionAsync(mockSession.id, { startQuery: false });
@@ -417,7 +456,6 @@ describe('SessionManager', () => {
       (mockDb.getSession as ReturnType<typeof mock>).mockReturnValue(mockSession);
 
       const provider = {
-        reattachMemberSpaceTools: mock(async () => {}),
         provisionWorkflowSession: mock(
           async (
             session: AgentSession,
@@ -428,7 +466,7 @@ describe('SessionManager', () => {
           }
         ),
       };
-      sessionManager.setSpaceRuntimeMcpProvider(provider);
+      mockDb.sessionHooks = createWorkflowSessionHooks(provider.provisionWorkflowSession);
 
       const session = await sessionManager.getSessionAsync(mockSession.id, { startQuery: false });
 
@@ -452,7 +490,6 @@ describe('SessionManager', () => {
       (mockDb.getSession as ReturnType<typeof mock>).mockReturnValue(mockSession);
 
       const provider = {
-        reattachMemberSpaceTools: mock(async () => {}),
         provisionWorkflowSession: mock(
           async (
             session: AgentSession,
@@ -463,7 +500,7 @@ describe('SessionManager', () => {
           }
         ),
       };
-      sessionManager.setSpaceRuntimeMcpProvider(provider);
+      mockDb.sessionHooks = createWorkflowSessionHooks(provider.provisionWorkflowSession);
 
       const session = await sessionManager.getSessionAsync(mockSession.id, {
         replayPendingMessages: false,
@@ -512,7 +549,6 @@ describe('SessionManager', () => {
       sessionManager.registerSession(worker);
 
       const provider = {
-        reattachMemberSpaceTools: mock(async () => {}),
         provisionWorkflowSession: mock(
           async (
             session: AgentSession,
@@ -523,7 +559,7 @@ describe('SessionManager', () => {
           }
         ),
       };
-      sessionManager.setSpaceRuntimeMcpProvider(provider);
+      mockDb.sessionHooks = createWorkflowSessionHooks(provider.provisionWorkflowSession);
 
       await sessionManager.getSessionAsync(sessionId, { replayPendingMessages: false });
       await sessionManager.getSessionAsync(sessionId, {});
@@ -538,7 +574,6 @@ describe('SessionManager', () => {
       sessionManager.registerSession(worker);
 
       const provider = {
-        reattachMemberSpaceTools: mock(async () => {}),
         provisionWorkflowSession: mock(
           async (
             session: AgentSession,
@@ -549,7 +584,7 @@ describe('SessionManager', () => {
           }
         ),
       };
-      sessionManager.setSpaceRuntimeMcpProvider(provider);
+      mockDb.sessionHooks = createWorkflowSessionHooks(provider.provisionWorkflowSession);
 
       const resolve = (
         sessionManager as unknown as {
@@ -572,7 +607,6 @@ describe('SessionManager', () => {
       let replayAttempts = 0;
 
       const provider = {
-        reattachMemberSpaceTools: mock(async () => {}),
         provisionWorkflowSession: mock(
           async (
             session: AgentSession,
@@ -584,7 +618,7 @@ describe('SessionManager', () => {
           }
         ),
       };
-      sessionManager.setSpaceRuntimeMcpProvider(provider);
+      mockDb.sessionHooks = createWorkflowSessionHooks(provider.provisionWorkflowSession);
 
       await sessionManager.getSessionAsync(sessionId);
       await sessionManager.getSessionAsync(sessionId);
@@ -606,7 +640,6 @@ describe('SessionManager', () => {
       (mockDb.getSession as ReturnType<typeof mock>).mockReturnValue(mockSession);
 
       const provider = {
-        reattachMemberSpaceTools: mock(async () => {}),
         provisionWorkflowSession: mock(
           async (
             session: AgentSession,
@@ -617,7 +650,7 @@ describe('SessionManager', () => {
           }
         ),
       };
-      sessionManager.setSpaceRuntimeMcpProvider(provider);
+      mockDb.sessionHooks = createWorkflowSessionHooks(provider.provisionWorkflowSession);
 
       const session = await sessionManager.getSessionAsync(mockSession.id, {
         startQuery: false,
@@ -645,7 +678,6 @@ describe('SessionManager', () => {
       (mockDb.getSession as ReturnType<typeof mock>).mockReturnValue(mockSession);
 
       const provider = {
-        reattachMemberSpaceTools: mock(async () => {}),
         provisionWorkflowSession: mock(
           async (
             session: AgentSession,
@@ -656,7 +688,7 @@ describe('SessionManager', () => {
           }
         ),
       };
-      sessionManager.setSpaceRuntimeMcpProvider(provider);
+      mockDb.sessionHooks = createWorkflowSessionHooks(provider.provisionWorkflowSession);
 
       await sessionManager.getSessionAsync(mockSession.id, { startQuery: false });
       await sessionManager.getSessionAsync(mockSession.id, {});
@@ -682,7 +714,6 @@ describe('SessionManager', () => {
       });
       let awaitingFirstCall = true;
       const provider = {
-        reattachMemberSpaceTools: mock(async () => {}),
         provisionWorkflowSession: mock(
           (session: AgentSession) =>
             new Promise<void>((resolve) => {
@@ -697,7 +728,7 @@ describe('SessionManager', () => {
             })
         ),
       };
-      sessionManager.setSpaceRuntimeMcpProvider(provider);
+      mockDb.sessionHooks = createWorkflowSessionHooks(provider.provisionWorkflowSession);
 
       const first = sessionManager.getSessionAsync(sessionId);
       await provisioningStarted;
@@ -717,6 +748,34 @@ describe('SessionManager', () => {
       expect(firstSession).toBe(instanceB);
     });
 
+    it('prepares a replacement for a lookup that does not start the turn', async () => {
+      const sessionId = 'space:s1:task:t1:exec:e31';
+      const replaced = makeWorkerFake(sessionId);
+      const replacement = makeWorkerFake(sessionId);
+      sessionManager.registerSession(replaced);
+      let release: () => void = () => {};
+      const provision = mock(async (session: AgentSession) => {
+        await new Promise<void>((resolve) => {
+          if (session === replaced) release = resolve;
+          else setTimeout(resolve, 20);
+        });
+        markWorkerOperations(session);
+      });
+      mockDb.sessionHooks = createWorkflowSessionHooks(provision);
+
+      const first = sessionManager.getSessionAsync(sessionId, { startQuery: false });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      sessionManager.registerSession(replacement);
+      const second = sessionManager.getSessionAsync(sessionId, { startQuery: false });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      release();
+
+      expect(await second).toBe(replacement);
+      expect(replacement.getSessionData().config.workerOperations).toBe(true);
+      expect(await first).toBe(replacement);
+      expect(provision).toHaveBeenCalledTimes(2);
+    });
+
     it('holds the control barrier until replacement provisioning settles', async () => {
       const sessionId = 'space:s1:task:t1:exec:e15';
       const instanceA = makeWorkerFake(sessionId);
@@ -731,7 +790,6 @@ describe('SessionManager', () => {
       let releaseSecond: () => void = () => {};
       let providerCalls = 0;
       const provider = {
-        reattachMemberSpaceTools: mock(async () => {}),
         provisionWorkflowSession: mock(
           (session: AgentSession, options?: { onReplaySettled?: (succeeded: boolean) => void }) =>
             new Promise<void>((resolve) => {
@@ -751,7 +809,7 @@ describe('SessionManager', () => {
             })
         ),
       };
-      sessionManager.setSpaceRuntimeMcpProvider(provider);
+      mockDb.sessionHooks = createWorkflowSessionHooks(provider.provisionWorkflowSession);
 
       const first = sessionManager.getSessionAsync(sessionId);
       await firstStarted;
@@ -790,7 +848,6 @@ describe('SessionManager', () => {
       });
       let awaitingFirstCall = true;
       const provider = {
-        reattachMemberSpaceTools: mock(async () => {}),
         provisionWorkflowSession: mock(
           (session: AgentSession) =>
             new Promise<void>((resolve) => {
@@ -805,7 +862,7 @@ describe('SessionManager', () => {
             })
         ),
       };
-      sessionManager.setSpaceRuntimeMcpProvider(provider);
+      mockDb.sessionHooks = createWorkflowSessionHooks(provider.provisionWorkflowSession);
 
       const first = sessionManager.getSessionAsync(sessionId);
       await provisioningStarted;
@@ -846,7 +903,6 @@ describe('SessionManager', () => {
       });
       let providerCalls = 0;
       const provider = {
-        reattachMemberSpaceTools: mock(async () => {}),
         provisionWorkflowSession: mock((session: AgentSession) => {
           providerCalls += 1;
           if (providerCalls === 1) {
@@ -859,7 +915,7 @@ describe('SessionManager', () => {
           return Promise.resolve();
         }),
       };
-      sessionManager.setSpaceRuntimeMcpProvider(provider);
+      mockDb.sessionHooks = createWorkflowSessionHooks(provider.provisionWorkflowSession);
 
       const lookup = sessionManager.getSessionAsync(sessionId);
       await provisioningStarted;
@@ -890,7 +946,6 @@ describe('SessionManager', () => {
       });
       let providerCalls = 0;
       const provider = {
-        reattachMemberSpaceTools: mock(async () => {}),
         provisionWorkflowSession: mock((session: AgentSession) => {
           providerCalls += 1;
           if (providerCalls === 1) {
@@ -906,7 +961,7 @@ describe('SessionManager', () => {
           return Promise.resolve();
         }),
       };
-      sessionManager.setSpaceRuntimeMcpProvider(provider);
+      mockDb.sessionHooks = createWorkflowSessionHooks(provider.provisionWorkflowSession);
 
       const lookup = sessionManager.getSessionAsync(sessionId);
       await provisioningStarted;
@@ -930,115 +985,6 @@ describe('SessionManager', () => {
     });
   });
 
-  describe('setSpaceRuntimeMcpProvider (Space member self-heal wiring)', () => {
-    it('wires onMissingMemberSpaceMcpServers on every constructed session when a provider is set', () => {
-      const mockSession: Session = {
-        id: 'test-session-id',
-        title: 'Test',
-        workspacePath: '/test',
-        status: 'active',
-        config: {},
-        metadata: {},
-      };
-      (mockDb.getSession as ReturnType<typeof mock>).mockReturnValue(mockSession);
-
-      const provider = { reattachMemberSpaceTools: mock(async () => {}) };
-      sessionManager.setSpaceRuntimeMcpProvider(provider);
-
-      const session = sessionManager.getSession('test-session-id');
-
-      expect(session).not.toBeNull();
-      expect(typeof session!.onMissingMemberSpaceMcpServers).toBe('function');
-    });
-
-    it('wired callback delegates to provider.reattachMemberSpaceTools(sessionId)', async () => {
-      const mockSession: Session = {
-        id: 'member-session-1',
-        title: 'Member',
-        workspacePath: '/ops',
-        status: 'active',
-        config: {},
-        metadata: {},
-      };
-      (mockDb.getSession as ReturnType<typeof mock>).mockReturnValue(mockSession);
-
-      const provider = { reattachMemberSpaceTools: mock(async () => {}) };
-      sessionManager.setSpaceRuntimeMcpProvider(provider);
-
-      const session = sessionManager.getSession('member-session-1');
-      await session!.onMissingMemberSpaceMcpServers!('member-session-1', ['space-actions']);
-
-      expect(provider.reattachMemberSpaceTools).toHaveBeenCalledTimes(1);
-      expect(provider.reattachMemberSpaceTools).toHaveBeenCalledWith('member-session-1');
-    });
-
-    it('leaves onMissingMemberSpaceMcpServers undefined when no provider is set', () => {
-      const mockSession: Session = {
-        id: 'no-provider-session',
-        title: 'NoProvider',
-        workspacePath: '/test',
-        status: 'active',
-        config: {},
-        metadata: {},
-      };
-      (mockDb.getSession as ReturnType<typeof mock>).mockReturnValue(mockSession);
-
-      const session = sessionManager.getSession('no-provider-session');
-
-      expect(session).not.toBeNull();
-      expect(session!.onMissingMemberSpaceMcpServers).toBeUndefined();
-    });
-
-    it('wires onMissingWorkflowMcpServers on constructed sessions when the provider implements it', async () => {
-      const mockSession: Session = {
-        id: 'space:s1:task:t1:exec:e1',
-        title: 'Worker',
-        workspacePath: '/ops',
-        status: 'active',
-        config: {},
-        metadata: {},
-        context: { spaceId: 's1', taskId: 't1' },
-      };
-      (mockDb.getSession as ReturnType<typeof mock>).mockReturnValue(mockSession);
-
-      const provider = {
-        reattachMemberSpaceTools: mock(async () => {}),
-        reattachWorkflowMcpServers: mock(async () => {}),
-      };
-      sessionManager.setSpaceRuntimeMcpProvider(provider);
-
-      const session = sessionManager.getSession('space:s1:task:t1:exec:e1');
-
-      expect(session).not.toBeNull();
-      expect(typeof session!.onMissingWorkflowMcpServers).toBe('function');
-      await session!.onMissingWorkflowMcpServers!(session!, ['space-actions']);
-
-      expect(provider.reattachWorkflowMcpServers).toHaveBeenCalledTimes(1);
-      expect(provider.reattachWorkflowMcpServers).toHaveBeenCalledWith(session, ['space-actions']);
-    });
-
-    it('leaves onMissingWorkflowMcpServers undefined when the provider does not implement it', () => {
-      const mockSession: Session = {
-        id: 'space:s2:task:t2:exec:e2',
-        title: 'Worker',
-        workspacePath: '/ops',
-        status: 'active',
-        config: {},
-        metadata: {},
-        context: { spaceId: 's2', taskId: 't2' },
-      };
-      (mockDb.getSession as ReturnType<typeof mock>).mockReturnValue(mockSession);
-
-      const provider = { reattachMemberSpaceTools: mock(async () => {}) };
-      sessionManager.setSpaceRuntimeMcpProvider(provider);
-
-      const session = sessionManager.getSession('space:s2:task:t2:exec:e2');
-
-      expect(session).not.toBeNull();
-      expect(session!.onMissingWorkflowMcpServers).toBeUndefined();
-    });
-  });
-
   describe('registerSession / unregisterSession', () => {
     it('control loading a Space worker with queued input does not provision or replay', async () => {
       const row = AgentSession.createSessionFromInit(
@@ -1055,10 +1001,7 @@ describe('SessionManager', () => {
         { id: 'queued', text: 'pending work', sendStatus: 'pending' },
       ]);
       const provision = mock(async () => {});
-      sessionManager.setSpaceRuntimeMcpProvider({
-        reattachMemberSpaceTools: provision,
-        provisionWorkflowSession: provision,
-      });
+      mockDb.sessionHooks = createWorkflowSessionHooks(provision);
       const replay = spyOn(
         AgentSession.prototype,
         'replayPendingMessagesForImmediateMode'
@@ -2253,7 +2196,6 @@ describe('SessionManager', () => {
         signalProvisioningStarted = resolve;
       });
       const provider = {
-        reattachMemberSpaceTools: mock(async () => {}),
         provisionWorkflowSession: mock(
           () =>
             new Promise<void>((resolve) => {
@@ -2262,7 +2204,7 @@ describe('SessionManager', () => {
             })
         ),
       };
-      sessionManager.setSpaceRuntimeMcpProvider(provider);
+      mockDb.sessionHooks = createWorkflowSessionHooks(provider.provisionWorkflowSession);
 
       const lookup = sessionManager.getSessionAsync(sessionId);
       await provisioningStarted;

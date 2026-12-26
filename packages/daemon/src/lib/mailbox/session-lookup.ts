@@ -1,34 +1,22 @@
-import {
-  hasRuntimeWorkerOperations,
-  isWorkflowSubSessionIdentity,
-} from '../session/sub-session-identity.ts';
+import type { SessionHooks } from '../extensions/contract.ts';
 import type { SessionManager } from '../session-manager.ts';
-import type { AgentSession } from '../agent/agent-session.ts';
 
 export async function resolveMailboxSession(
   sessionId: string,
   sessionManager: Pick<SessionManager, 'getCachedSession' | 'getSessionAsync'> | null,
-  indexedSession: ((sessionId: string) => AgentSession | undefined) | undefined
+  hooks: Pick<SessionHooks, 'indexedSession' | 'usable'>
 ) {
-  const indexed = indexedSession?.(sessionId);
+  const indexed = hooks.indexedSession?.(sessionId);
   if (indexed && sessionManager?.getCachedSession(sessionId) === indexed) {
     const data = indexed.getSessionData();
     if (data.status === 'ended') return null;
-    if (isWorkflowSubSessionIdentity(sessionId) && !hasRuntimeWorkerOperations(data.config)) {
-      return null;
-    }
+    if (hooks.usable?.(data) === false) return null;
     return indexed;
   }
   const session = (await sessionManager?.getSessionAsync(sessionId)) ?? null;
   if (session && session.getSessionData().status === 'ended') {
     return null;
   }
-  if (
-    session &&
-    isWorkflowSubSessionIdentity(sessionId) &&
-    !hasRuntimeWorkerOperations(session.getSessionData().config)
-  ) {
-    return null;
-  }
+  if (session && hooks.usable?.(session.getSessionData()) === false) return null;
   return session;
 }

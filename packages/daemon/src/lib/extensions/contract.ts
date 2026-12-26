@@ -50,7 +50,17 @@ export interface ToolErrorGuardrail {
   ): Promise<boolean>;
 }
 
+export interface SessionOpenOptions {
+  startQuery?: boolean;
+  replayPendingMessages?: boolean;
+}
+
 export interface SessionHooks {
+  usable?(session: Session): boolean;
+  preparation?(
+    session: AgentSession,
+    options: SessionOpenOptions
+  ): (() => Promise<void>) | undefined;
   policy?(session: Session): SessionPolicy;
   sessionSpaceId?(session: Session): string | undefined;
   liveSession?(sessionId: string): AgentSession | undefined;

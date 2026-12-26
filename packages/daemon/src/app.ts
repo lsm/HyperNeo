@@ -66,10 +66,6 @@ import { DevicePairingRepository } from './storage/repositories/device-pairing-r
 import { Database } from './storage/database.ts';
 import { migrateSessionToolSelections } from './storage/repositories/session-tool-selection-migration.ts';
 import { SessionManager } from './lib/session-manager.ts';
-import {
-  hasRuntimeWorkerOperations,
-  isWorkflowSubSessionIdentity,
-} from './lib/session/sub-session-identity.ts';
 import { AuthManager } from './lib/auth-manager.ts';
 import { SettingsManager } from './lib/settings-manager.ts';
 import { StateProjectionService } from './lib/state-projection-service.ts';
@@ -1612,7 +1608,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       isSessionHeldByTaskLimit: (sessionId) =>
         extensions.sessions.isHeldByLimit?.(sessionId) ?? false,
       getSession: (sessionId) =>
-        resolveMailboxSession(sessionId, sessionManager, extensions.sessions.indexedSession),
+        resolveMailboxSession(sessionId, sessionManager, extensions.sessions),
       captureAdmission: extensions.captureMailboxAdmission,
       isSessionArchived: (sessionId: string) =>
         reactiveDb?.db.getSession(sessionId)?.status === 'archived',
@@ -1654,11 +1650,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
             return indexed;
           }
           const session = (await sessionManager?.getSessionAsync(sessionId)) ?? null;
-          if (
-            session &&
-            isWorkflowSubSessionIdentity(sessionId) &&
-            !hasRuntimeWorkerOperations(session.getSessionData().config)
-          ) {
+          if (session && extensions.sessions.usable?.(session.getSessionData()) === false) {
             return null;
           }
           return session;
