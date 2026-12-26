@@ -21,11 +21,9 @@ import {
   createSessionCounters,
   humanSessionColumnsPredicate,
 } from './session-counters.ts';
-import { createTaskMessageRows } from './task-message-rows.ts';
 import { SDK_MESSAGE_COLUMN_TYPES } from '../sdk-message-columns.ts';
 import { createSdkMessageFilterIndexes } from './sdk-message-filter-indexes.ts';
 import { runMigration418 } from './m418-sdk-message-bodies.ts';
-import { runMigration419 } from './m419-task-message-body-triggers.ts';
 import { runMigration422 } from './m422-tool-continuation-expiry-indexes.ts';
 import { DEFAULT_GLOBAL_TOOLS_CONFIG, DEFAULT_GLOBAL_SETTINGS } from '@hyperneo/shared';
 
@@ -444,8 +442,6 @@ export function createTables(db: BunDatabase): void {
   createExtensionTables(db);
   createSessionCounters(db);
   backfillSessionCounters(db, humanSessionColumnsPredicate(''));
-  createTaskMessageRows(db);
-  runMigration419(db);
 
   createIndexes(db);
 }

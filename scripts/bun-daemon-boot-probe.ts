@@ -5,6 +5,8 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Database } from '../packages/daemon/src/storage/sqlite-compat.ts';
 import { createLocalSocket } from '../packages/daemon/src/lib/pairing/local-credential.ts';
+import { registerSchemaExtension } from '../packages/daemon/src/storage/schema/extensions.ts';
+import { createTables, runMigrations } from '../packages/daemon/src/storage/schema/index.ts';
 import { SPACE_SCHEMA } from '../packages/space/src/storage/schema/space-schema.ts';
 import { MessageHub, WebSocketClientTransport } from '../packages/shared/src/mod.ts';
 
@@ -42,15 +44,20 @@ const tableNames = (db: Database) =>
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
       .all() as { name: string }[]
   ).map((row) => row.name);
-const spaceTableNames = () => {
+const freshTableNames = () => {
   const db = new Database(':memory:');
   try {
-    for (const statement of SPACE_SCHEMA.baseline?.statements ?? []) db.exec(statement);
-    SPACE_SCHEMA.tables?.(db);
-    return new Set(tableNames(db));
+    runMigrations(db, () => {});
+    createTables(db);
+    return tableNames(db);
   } finally {
     db.close();
   }
+};
+const spaceTableNames = () => {
+  const daemon = new Set(freshTableNames());
+  registerSchemaExtension(SPACE_SCHEMA);
+  return new Set(freshTableNames().filter((name) => !daemon.has(name)));
 };
 assert(process.versions.bun, 'Use Bun for this probe');
 assert.equal(process.env.NODE_ENV, 'test');

@@ -141,6 +141,8 @@ For worktrees left behind by online tests, check [a second pass in one checkout]
 For what sessions ask an extension, check [session hooks](journeys/session-space-hooks.md).
 For opening a workflow worker's session, check [Space on and off](journeys/workflow-session-open.md).
 
+For the task message table and its triggers, check [task rows](journeys/task-rows-space-owned.md).
+
 ## Rules
 
 - Owned HTTP preview servers must await `app.guardRequest(request)` before
