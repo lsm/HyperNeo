@@ -16,6 +16,7 @@ import { CuratedModelsProvider } from './shared/curated-models-provider.ts';
 import { buildModelListUrl } from './shared/model-list.js';
 import { providerDiscoveryFingerprint } from './shared/discovery-cache.js';
 import { PROVIDER_REQUEST_TIMEOUT_MS } from './shared/request-timeout.ts';
+import { anthropicSdkConfig } from './shared/sdk-config.js';
 
 function normalizeBaseUrl(url: string): string {
   return url.trim().replace(/\/+$/, '');
@@ -723,23 +724,19 @@ export class KimiProvider extends CuratedModelsProvider implements Provider {
       this.ownsModel(_modelId) ? routingModelId : _modelId
     );
 
-    return {
-      envVars: {
-        ANTHROPIC_BASE_URL: baseUrl,
-        ANTHROPIC_AUTH_TOKEN: apiKey,
-        ANTHROPIC_MODEL: routingModelId,
-        ANTHROPIC_DEFAULT_OPUS_MODEL: routingModelId,
-        ANTHROPIC_DEFAULT_SONNET_MODEL: routingModelId,
-        ANTHROPIC_DEFAULT_HAIKU_MODEL: routingModelId,
-        CLAUDE_CODE_SUBAGENT_MODEL: routingModelId,
-        ENABLE_TOOL_SEARCH: 'false',
-        CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(contextWindow),
-        API_TIMEOUT_MS: PROVIDER_REQUEST_TIMEOUT_MS,
-        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-      },
-      isAnthropicCompatible: true,
-      apiVersion: 'v1',
-    };
+    return anthropicSdkConfig({
+      ANTHROPIC_BASE_URL: baseUrl,
+      ANTHROPIC_AUTH_TOKEN: apiKey,
+      ANTHROPIC_MODEL: routingModelId,
+      ANTHROPIC_DEFAULT_OPUS_MODEL: routingModelId,
+      ANTHROPIC_DEFAULT_SONNET_MODEL: routingModelId,
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: routingModelId,
+      CLAUDE_CODE_SUBAGENT_MODEL: routingModelId,
+      ENABLE_TOOL_SEARCH: 'false',
+      CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(contextWindow),
+      API_TIMEOUT_MS: PROVIDER_REQUEST_TIMEOUT_MS,
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+    });
   }
 
   translateModelIdForSdk(modelId: string): string {

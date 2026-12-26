@@ -41,6 +41,7 @@ import * as http from 'http';
 import { CredentialProbeCache } from './shared/credential-probe.js';
 import { sessionThinkingForLevel } from './shared/session-thinking.ts';
 import * as crypto from 'crypto';
+import { anthropicSdkConfig } from './shared/sdk-config.js';
 
 const logger = new Logger('anthropic-to-codex-bridge-provider');
 
@@ -918,24 +919,20 @@ export class AnthropicToCodexBridgeProvider implements Provider {
 
     bridgeServer.setSessionModelConfig?.(sessionId, sdkModelId, resolvedId);
 
-    return {
-      envVars: {
-        ANTHROPIC_BASE_URL: bridgeBaseUrl,
-        ANTHROPIC_API_KEY: `codex-bridge-${sessionId}`,
-        CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(
-          isChatgptOAuth
-            ? (codexBackendContextWindow(resolvedId) ?? entry.contextWindow)
-            : entry.contextWindow
-        ),
-        CLAUDE_CODE_OAUTH_TOKEN: '',
-        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-        ANTHROPIC_DEFAULT_OPUS_MODEL: sdkModelId,
-        ANTHROPIC_DEFAULT_SONNET_MODEL: sdkModelId,
-        ANTHROPIC_DEFAULT_HAIKU_MODEL: this.getModelForTier('haiku') ?? sdkModelId,
-      },
-      isAnthropicCompatible: true,
-      apiVersion: 'v1',
-    };
+    return anthropicSdkConfig({
+      ANTHROPIC_BASE_URL: bridgeBaseUrl,
+      ANTHROPIC_API_KEY: `codex-bridge-${sessionId}`,
+      CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(
+        isChatgptOAuth
+          ? (codexBackendContextWindow(resolvedId) ?? entry.contextWindow)
+          : entry.contextWindow
+      ),
+      CLAUDE_CODE_OAUTH_TOKEN: '',
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+      ANTHROPIC_DEFAULT_OPUS_MODEL: sdkModelId,
+      ANTHROPIC_DEFAULT_SONNET_MODEL: sdkModelId,
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: this.getModelForTier('haiku') ?? sdkModelId,
+    });
   }
 
   async ensureBridgeStarted(

@@ -12,7 +12,7 @@ import { THINKING_EFFORTS } from '@hyperneo/shared';
 import { ApiKeyProvider } from './shared/api-key-provider.ts';
 import { mergeDiscoveredModels } from './shared/discovery-cache.js';
 import { glmUsageWindows } from './glm-usage.ts';
-import { PROVIDER_REQUEST_TIMEOUT_MS } from './shared/request-timeout.ts';
+import { anthropicSdkConfig, singleModelEnv } from './shared/sdk-config.js';
 
 export class GlmProvider extends ApiKeyProvider implements Provider {
   readonly id = 'glm';
@@ -265,22 +265,11 @@ export class GlmProvider extends ApiKeyProvider implements Provider {
     const routingModelId =
       GlmProvider.staticModelForBaseId(routingBaseModelId)?.id ?? routingBaseModelId;
 
-    const envVars: Record<string, string> = {
+    return anthropicSdkConfig({
       ANTHROPIC_BASE_URL: baseUrl,
       ANTHROPIC_AUTH_TOKEN: apiKey,
-      API_TIMEOUT_MS: PROVIDER_REQUEST_TIMEOUT_MS,
-      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-      CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(contextWindow),
-      ANTHROPIC_DEFAULT_HAIKU_MODEL: routingModelId,
-      ANTHROPIC_DEFAULT_SONNET_MODEL: routingModelId,
-      ANTHROPIC_DEFAULT_OPUS_MODEL: routingModelId,
-    };
-
-    return {
-      envVars,
-      isAnthropicCompatible: true,
-      apiVersion: 'v1',
-    };
+      ...singleModelEnv(routingModelId, contextWindow),
+    });
   }
 
   translateModelIdForSdk(_modelId: string): string {

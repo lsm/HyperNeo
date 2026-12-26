@@ -1081,4 +1081,58 @@ describe('JobQueueRepository', () => {
       expect(repository.hasActiveDeliveryJob('sess-1', 'msg-other')).toBe(false);
     });
   });
+
+  describe('claim fence', () => {
+    it.each(['fail', 'markDead'] as const)('%s ignores a stale claim token', (method) => {
+      repository.enqueue({ queue: 'test', payload: {} });
+      const [claimed] = repository.dequeue('test');
+
+      expect(repository[method](claimed.id, 'stale', 'other-claim')).toBeNull();
+      expect(repository.getJob(claimed.id)).toEqual(claimed);
+    });
+
+    it.each(['fail', 'markDead'] as const)('%s ignores a token once unclaimed', (method) => {
+      const job = repository.enqueue({ queue: 'test', payload: {} });
+      const [claimed] = repository.dequeue('test');
+      repository.requeue(job.id, Date.now(), claimed.claimToken);
+
+      expect(repository[method](job.id, 'late', claimed.claimToken)).toBeNull();
+      expect(repository.getJob(job.id)!.error).toBeNull();
+    });
+
+    it('fail with the current claim retries, then marks dead', () => {
+      repository.enqueue({ queue: 'test', payload: {}, maxRetries: 1, runAt: 0 });
+      const [first] = repository.dequeue('test');
+      const retried = repository.fail(first.id, 'one', first.claimToken)!;
+      expect(retried).toMatchObject({ status: 'pending', retryCount: 1, error: 'one' });
+
+      repository.reschedulePending(first.id, 0);
+      const [second] = repository.dequeue('test');
+      expect(second.claimToken).not.toBe(first.claimToken);
+      const dead = repository.fail(second.id, 'two', second.claimToken)!;
+      expect(dead).toMatchObject({ status: 'dead', retryCount: 1, error: 'two' });
+    });
+
+    it('markDead with the current claim marks the job dead', () => {
+      repository.enqueue({ queue: 'test', payload: {} });
+      const [claimed] = repository.dequeue('test');
+
+      const dead = repository.markDead(claimed.id, 'gone', claimed.claimToken)!;
+
+      expect(dead).toMatchObject({ status: 'dead', error: 'gone', retryCount: 0 });
+      expect(dead.completedAt).not.toBeNull();
+    });
+
+    it('dequeue skips excluded payload values and job ids', () => {
+      repository.enqueue({ queue: 'test', payload: { role: 'steer' } });
+      const skipped = repository.enqueue({ queue: 'test', payload: {} });
+      const wanted = repository.enqueue({ queue: 'test', payload: {} });
+
+      const claimed = repository.dequeue('test', 5, { path: '$.role', equals: 'steer' }, [
+        skipped.id,
+      ]);
+
+      expect(claimed.map((job) => job.id)).toEqual([wanted.id]);
+    });
+  });
 });

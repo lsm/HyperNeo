@@ -68,7 +68,7 @@ try {
     sandboxSwitch: await refusedBy('session.sandbox.switch', { sessionId, sandboxEnabled: true }),
   };
   assert.match(String(doors.sdkToOxap), /Claude Code chat cannot move to an OXAP Codex provider/);
-  assert.match(String(doors.oxapToSdk), /OXAP Codex model haiku does not publish support for this thinking level/);
+  assert.match(String(doors.oxapToSdk), /An OXAP Codex chat cannot change its provider/);
   assert.match(String(doors.planMode), /on-request approval in the workspace; this restriction is not supported/);
   assert.match(String(doors.thinkingUpdate), /OXAP Codex model codex-6-luna does not publish support for this thinking level/);
   assert.match(JSON.stringify(doors.thinkingSet), /OXAP Codex model codex-6-luna does not publish support for this thinking level/);

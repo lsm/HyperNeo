@@ -96,7 +96,7 @@ function unenforced(config: Partial<SessionConfig>): boolean {
   );
 }
 
-function decideCodexAdmission(
+export function codexSessionRefusal(
   config: Partial<SessionConfig>,
   space: boolean,
   neoRoot: boolean,
@@ -122,11 +122,6 @@ function decideCodexAdmission(
   if (unenforced(config)) return UNENFORCED_RESTRICTION;
   return undefined;
 }
-
-export const codexSessionRefusal = (superpipe({})('oap.session.admission') as PipelineAPI)
-  .input(['config', 'space', 'neoRoot', 'runtimeGuards'])
-  .pipe(decideCodexAdmission, ['config', 'space', 'neoRoot', 'runtimeGuards'], 'reason')
-  .end('reason') as typeof decideCodexAdmission;
 
 function switchGate(
   config: Pick<SessionConfig, 'harness' | 'provider'>,
