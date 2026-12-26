@@ -102,6 +102,28 @@ describe('worker turn reports through the attention entry', () => {
     expect(notes.progress()).toEqual([]);
   });
 
+  test('a report on a todo that waits for its pull request does not wake Neo', async () => {
+    const until = {
+      pack: 'coding',
+      kind: 'pr_merged',
+      params: { urls: ['https://github.com/acme/repo/pull/1'] },
+    };
+    store.updateTodo(
+      store.getTodo(todo.id)!,
+      { state: 'blocked', blockedBy: 'waiting', wait: { since: T0, until } },
+      T0
+    );
+    await report({ id: 'turn-1', at: T0 + 100, message: 'CI is still running' });
+    expect(notes.urgent()).toEqual([]);
+    expect(notes.progress()).toHaveLength(1);
+    await report({
+      id: 'turn-2',
+      at: T0 + 200,
+      message: 'Blocked (needs_human): approve the release',
+    });
+    expect(notes.urgent()).toHaveLength(1);
+  });
+
   test('a failure still wakes Neo when the worker uses the silent turn ending', async () => {
     await report({ id: 'turn-1', at: T0 + 100, message: 'No response requested.' }, 'failed');
     expect(notes.urgent()).toHaveLength(1);

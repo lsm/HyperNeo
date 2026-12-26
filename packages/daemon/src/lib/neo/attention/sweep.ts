@@ -75,8 +75,8 @@ export async function readNeoSteps(
   const waiting = await neoPackWaiting(
     deps.packs(),
     steps.flatMap((row) => {
-      const next = owner(row);
-      return !row.facts.held && next.owner === 'neo' ? [row.todo] : [];
+      const launching = row.todo.state === 'doing' && !row.facts.worker;
+      return !row.facts.held && (launching || owner(row).owner === 'neo') ? [row.todo] : [];
     })
   );
   const stuck = await neoPackStuck(
