@@ -1,7 +1,6 @@
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 
-const baselinePath = 'scripts/space-use-baseline.json';
 const source = 'packages/daemon/src';
 
 const loader = `${source}/lib/space-module-loader.ts`;
@@ -64,57 +63,11 @@ function scan(root: string): Lists {
   return found;
 }
 
-function parseBaseline(text: string): Lists {
-  const value = JSON.parse(text);
-  if (!kinds.every((kind) => Array.isArray(value?.[kind]))) {
-    throw new Error('Invalid Space use baseline');
-  }
-  return value;
-}
-
 if (import.meta.main) {
-  const update = process.argv.includes('--update');
-  const [rootArg, baseArg] = process.argv.slice(2).filter((arg) => arg !== '--update');
-  const root = resolve(rootArg ?? join(import.meta.dir, '..'));
-  const base = baseArg ?? process.env.DB_RATCHET_BASE ?? 'origin/dev';
-  try {
-    const git = (...args: string[]) => {
-      const result = Bun.spawnSync(['git', ...args], { cwd: root });
-      if (result.exitCode !== 0) throw new Error(result.stderr.toString());
-      return result.stdout.toString();
-    };
-    const current = scan(root);
-    const file = join(root, baselinePath);
-    const baseline = parseBaseline(readFileSync(file, 'utf8'));
-    const previous = git('ls-tree', base, '--', baselinePath).trim()
-      ? parseBaseline(git('show', `${base}:${baselinePath}`))
-      : null;
-    const errors: string[] = [];
-    const stale: Lists = { imports: [], tables: [] };
-    for (const kind of kinds) {
-      console.log(`Space use: ${current[kind].length} files left that ${messages[kind]}`);
-      for (const path of current[kind]) {
-        if (!baseline[kind].includes(path)) errors.push(`${path} ${messages[kind]}`);
-      }
-      for (const path of baseline[kind]) {
-        if (previous && !previous[kind].includes(path)) {
-          errors.push(`${baselinePath} may only shrink: ${path} was added to "${kind}"`);
-        }
-        if (!current[kind].includes(path)) stale[kind].push(path);
-      }
-    }
-    if (update && !errors.length) {
-      writeFileSync(file, `${JSON.stringify(current, null, 2)}\n`);
-    } else if (kinds.some((kind) => stale[kind].length)) {
-      for (const kind of kinds) {
-        for (const path of stale[kind]) errors.push(`${path} no longer ${messages[kind]}`);
-      }
-      errors.push('shrink the list: run bun run check:space-use --update and commit it');
-    }
-    for (const error of errors) console.error(error);
-    process.exitCode = errors.length ? 1 : 0;
-  } catch (error) {
-    console.error(String(error));
-    process.exitCode = 1;
+  const found = scan(resolve(process.argv[2] ?? join(import.meta.dir, '..')));
+  for (const kind of kinds) {
+    console.log(`Space use: ${found[kind].length} files that ${messages[kind]}`);
+    for (const path of found[kind]) console.error(`${path} ${messages[kind]}`);
   }
+  process.exitCode = kinds.some((kind) => found[kind].length) ? 1 : 0;
 }

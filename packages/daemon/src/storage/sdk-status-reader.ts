@@ -1,6 +1,7 @@
 import type { NeoCardSearchPage } from './neo-card-search.ts';
 import type { WorkDetail, WorkTurnFact } from '../lib/drivers/types.ts';
 import { runtimeWorkerUrl } from '../lib/runtime-worker-url.ts';
+import { extensionWorkerEnv } from '../lib/space-module-loader.ts';
 import type { CodexSnapshot, CodexThreadDetail } from '../lib/drivers/codex-desktop-adapter.ts';
 import type { AntigravityDesktopRead } from '../lib/drivers/antigravity-desktop-discovery.ts';
 import type { AntigravitySteps, AntigravityStepsRead } from './antigravity-cli-steps-read.ts';
@@ -233,7 +234,7 @@ export class SDKStatusReader {
           './daemon/src/storage/sdk-status-worker.ts',
           import.meta.url
         ).toString(),
-        { type: 'module' }
+        { type: 'module', env: { ...process.env, ...extensionWorkerEnv() } } as WorkerOptions
       ),
     private readonly timeoutMs = 30_000,
     private readonly queryObservability?: SQLiteQueryObservabilityOptions,

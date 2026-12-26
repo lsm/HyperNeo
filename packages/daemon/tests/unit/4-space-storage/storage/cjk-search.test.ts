@@ -42,7 +42,7 @@ describe('shared Chinese card and message search', () => {
     );
   const messages = (query: string) => facade.getSDKMessageRepo().searchMessages({ query }).results;
   const chats = (query: string) =>
-    searchWorkChats(facade.getDatabase(), { sessions: true, spaceTasks: true }, query, 10);
+    searchWorkChats(facade.getDatabase(), { sessions: true, tasks: 'space_tasks' }, query, 10);
 
   test('finds a three-character substring in the middle of an unspaced Han run', () => {
     card('old', '历史记录', '旧记录里的构建版本已完成');

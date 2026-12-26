@@ -18,6 +18,8 @@ import { readAntigravitySteps } from './antigravity-cli-steps-read.ts';
 import { readAntigravityDesktop } from './antigravity-desktop-read.ts';
 import { readCursorStore } from './cursor-cli-store-read.ts';
 import { SDKMessageRepository } from './repositories/sdk-message-repository.ts';
+import { registerSchemaExtension } from './schema/extensions.ts';
+import { loadExtensionSchemas } from '../lib/space-module-loader.ts';
 import { subscribeToStructuredLogs } from '../lib/logger.ts';
 import {
   projectSDKStatusPage,
@@ -281,4 +283,5 @@ worker.onmessage = ({ data }) => {
   }
 };
 
+for (const schema of await loadExtensionSchemas()) registerSchemaExtension(schema);
 worker.postMessage({ ready: true });

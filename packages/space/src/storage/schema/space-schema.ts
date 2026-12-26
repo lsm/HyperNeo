@@ -1,4 +1,12 @@
-import { SPACE_TOOL_DEFAULTS, spaceSlotSkillVetoes } from '../space-storage-hooks.ts';
+import {
+  SPACE_ENDED_TASK_SESSIONS,
+  SPACE_MESSAGE_TASKS,
+  SPACE_OWNED_SESSIONS,
+  SPACE_TOOL_DEFAULTS,
+  spaceOwnsWorkspace,
+  spaceSlotSkillVetoes,
+} from '../space-storage-hooks.ts';
+import { SPACE_INVENTORY_SOURCES } from '../space-inventory-sources.ts';
 import type { Database as BunDatabase } from '../../../../daemon/src/storage/sqlite-compat.ts';
 import type { SchemaExtension } from '../../../../daemon/src/storage/schema/extensions.ts';
 import { migrateLegacyArtifactsToShapes } from './workflow-artifact-shapes.ts';
@@ -285,6 +293,11 @@ export const SPACE_SCHEMA: SchemaExtension = {
   sessionSkillVetoes: spaceSlotSkillVetoes,
   repair: migrateLegacyArtifactsToShapes,
   toolDefaults: SPACE_TOOL_DEFAULTS,
+  messageTasks: SPACE_MESSAGE_TASKS,
+  inventory: SPACE_INVENTORY_SOURCES,
+  ownedSessions: SPACE_OWNED_SESSIONS,
+  endedTaskSessions: SPACE_ENDED_TASK_SESSIONS,
+  ownsWorkspace: spaceOwnsWorkspace,
   githubTables: {
     watched: 'space_github_watched_repos',
     settings: 'space_github_source_settings',

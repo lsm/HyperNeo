@@ -11,7 +11,7 @@ import {
 import { saveTurnVector } from '../../../../src/storage/turn-vectors';
 import { installBaseline } from '../../helpers/baseline-schema';
 
-const tables = { sessions: true, spaceTasks: false };
+const tables = { sessions: true };
 
 describe('searchWorkChats', () => {
   let db: Database;
@@ -241,14 +241,9 @@ describe('vectorWorkChats', () => {
         vector.run(Number(lastInsertRowid), blob([0, 1]));
       }
     })();
-    const found = vectorWorkChats(
-      db,
-      { sessions: false, spaceTasks: false },
-      Float32Array.from([1, 0]),
-      'm',
-      5,
-      ['message']
-    );
+    const found = vectorWorkChats(db, { sessions: false }, Float32Array.from([1, 0]), 'm', 5, [
+      'message',
+    ]);
     expect(found.map((chat) => chat.sessionId)).toEqual(['quiet']);
     db.close();
   });
@@ -334,22 +329,9 @@ describe('vectorWorkChats', () => {
     save(1, [1, 0, 0]);
     save(2, [0.9, 0.1, 0]);
     save(3, [0, 0, 1]);
-    const chats = vectorWorkChats(
-      db,
-      { sessions: false, spaceTasks: false },
-      Float32Array.from([1, 0, 0]),
-      'm',
-      10
-    );
+    const chats = vectorWorkChats(db, { sessions: false }, Float32Array.from([1, 0, 0]), 'm', 10);
     expect(
-      vectorWorkChats(
-        db,
-        { sessions: false, spaceTasks: false },
-        Float32Array.from([1, 0, 0]),
-        'm',
-        10,
-        ['codex']
-      )
+      vectorWorkChats(db, { sessions: false }, Float32Array.from([1, 0, 0]), 'm', 10, ['codex'])
     ).toEqual([]);
     expect(chats.map((chat) => [chat.sessionId, chat.hits, chat.lastHitAt])).toEqual([
       ['font-chat', 2, 20],

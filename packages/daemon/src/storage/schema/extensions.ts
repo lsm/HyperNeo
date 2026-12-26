@@ -16,6 +16,23 @@ export interface ExtensionToolDefaults {
   updatedAt(): number;
 }
 
+export interface ExtensionMessageTasks {
+  table: string;
+  columns: readonly ['id', 'space_id', 'task_number', 'status', 'completed_at', 'updated_at'];
+}
+
+export interface ExtensionInventorySource {
+  kind: string;
+  table: string;
+  query: string;
+  visible: string;
+}
+
+export interface ExtensionSessionCondition {
+  table: string;
+  where: string;
+}
+
 export interface SchemaExtension {
   id: string;
   tables(db: BunDatabase): void;
@@ -31,19 +48,27 @@ export interface SchemaExtension {
   sessionSkillVetoes?(db: BunDatabase, provenance: PromptProvenanceInit): string[];
   githubTables?: ExtensionGitHubTables;
   toolDefaults?: ExtensionToolDefaults;
+  messageTasks?: ExtensionMessageTasks;
+  inventory?: readonly ExtensionInventorySource[];
+  ownedSessions?: ExtensionSessionCondition;
+  endedTaskSessions?: ExtensionSessionCondition;
+  ownsWorkspace?(db: BunDatabase, spaceId: string, path: string): boolean;
   operations?: ReadonlyMap<string, DbOp<never, unknown>>;
 }
 
 const schemaExtensions = new Map<string, SchemaExtension>();
+const SINGLE_OWNER = [
+  ['githubTables', 'GitHub tables'],
+  ['toolDefaults', 'tool defaults'],
+  ['messageTasks', 'message tasks'],
+] as const;
 
 export function registerSchemaExtension(extension: SchemaExtension): void {
-  const owner = [...schemaExtensions.values()].find((other) => other.githubTables);
-  if (extension.githubTables && owner && owner.id !== extension.id) {
-    throw new Error(`Extension "${owner.id}" already registered the GitHub tables`);
-  }
-  const defaults = [...schemaExtensions.values()].find((other) => other.toolDefaults);
-  if (extension.toolDefaults && defaults && defaults.id !== extension.id) {
-    throw new Error(`Extension "${defaults.id}" already registered the tool defaults`);
+  for (const [key, label] of SINGLE_OWNER) {
+    const owner = [...schemaExtensions.values()].find((other) => other[key]);
+    if (extension[key] && owner && owner.id !== extension.id) {
+      throw new Error(`Extension "${owner.id}" already registered the ${label}`);
+    }
   }
   schemaExtensions.set(extension.id, extension);
 }
@@ -87,6 +112,33 @@ export function extensionGitHubTables(): ExtensionGitHubTables[] {
 
 export function extensionToolDefaults(): ExtensionToolDefaults | undefined {
   return [...schemaExtensions.values()].find((extension) => extension.toolDefaults)?.toolDefaults;
+}
+
+export function extensionMessageTaskTable(db: BunDatabase): string | undefined {
+  const table = [...schemaExtensions.values()].find((extension) => extension.messageTasks)
+    ?.messageTasks?.table;
+  return table && schemaTableExists(db, table) ? table : undefined;
+}
+
+export function extensionInventorySources(): ExtensionInventorySource[] {
+  return [...schemaExtensions.values()].flatMap((extension) => extension.inventory ?? []);
+}
+
+export function extensionSessionCondition(
+  db: BunDatabase,
+  key: 'ownedSessions' | 'endedTaskSessions'
+): string {
+  const parts = [...schemaExtensions.values()].flatMap((extension) => {
+    const condition = extension[key];
+    return condition && schemaTableExists(db, condition.table) ? [`(${condition.where})`] : [];
+  });
+  return parts.length ? `(${parts.join(' OR ')})` : '0';
+}
+
+export function extensionOwnsWorkspace(db: BunDatabase, spaceId: string, path: string): boolean {
+  return [...schemaExtensions.values()].every(
+    (extension) => extension.ownsWorkspace?.(db, spaceId, path) ?? true
+  );
 }
 
 export function extensionDbOperation(name: string): DbOp<never, unknown> | undefined {

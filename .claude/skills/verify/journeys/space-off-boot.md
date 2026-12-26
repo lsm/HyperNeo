@@ -23,5 +23,10 @@ schema and row count unchanged, no `space` extension, no `space.list` handler,
 no Space entry on the web, and no error in the log. Then it turns Space back on
 and finds the old rows. `toolDefaults` in the evidence shows who a tool switch
 reaches: every space without its own veto with Space on, only the global default
-and new sessions with Space off, and the spaces again once Space is back on. Unset `HYPERNEO_SPACE` in that run's shell: `proof-run.sh`
+and new sessions with Space off, and the spaces again once Space is back on. `sharedReadsOff` and
+`sharedReadsOn` show what a user meets in message search, the daemon snapshot and a
+workspace change: with Space off, a message of an archived task is found, no Space
+kind is listed and an old Space session may use any folder; with Space on, the
+message is hidden, the kinds are listed and an unregistered folder is refused.
+Unset `HYPERNEO_SPACE` in that run's shell: `proof-run.sh`
 defaults it to `on` for proofs that need Space, and this helper sets it itself.

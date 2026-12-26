@@ -12,7 +12,7 @@ const run = resolve(process.argv.at(-1) ?? '');
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
-for (const name of ['workspace', 'vetoed', 'evidence', 'bin']) mkdirSync(join(run, name), { recursive: true });
+for (const name of ['workspace', 'vetoed', 'unregistered', 'evidence', 'bin']) mkdirSync(join(run, name), { recursive: true });
 writeFileSync(join(run, 'bin/gh'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
 const dbPath = join(run, 'data/daemon.db');
 
@@ -102,6 +102,36 @@ const newSessionChoice = async (hub: MessageHub, serverId: string) => {
   return session.config.toolSelection?.choices[`mcp:${serverId}`]?.selected;
 };
 
+const seedSpaceWork = () => {
+  const db = new Database(dbPath);
+  const now = Date.now();
+  try {
+    const { id: spaceId } = db.prepare("SELECT id FROM spaces WHERE name = 'Old space'").get() as { id: string };
+    const session = db.prepare(`INSERT INTO sessions (id, title, workspace_path, created_at, last_active_at, status, config, metadata, type, session_context)
+      VALUES (?, 'Old worker', NULL, ?, ?, 'active', '{}', '{}', 'worker', ?)`);
+    for (const id of ['old-worker', 'folderless-off', 'folderless-on'])
+      session.run(id, new Date(now).toISOString(), new Date(now).toISOString(), JSON.stringify({ spaceId }));
+    db.prepare(`INSERT INTO space_tasks (id, space_id, task_number, title, status, created_at, updated_at)
+      VALUES ('old-task', ?, 901, 'Old task', 'archived', ?, ?)`).run(spaceId, now, now);
+    for (const [id, taskId] of [['plain', null], ['tasked', 'old-task']])
+      db.prepare(`INSERT INTO message_search_content (kind, source_id, message_id, session_id, task_id, message_type, title, body, timestamp)
+        VALUES ('message', ?, ?, 'old-worker', ?, 'assistant', 'Old worker', 'quokka lantern report', ?)`).run(id, id, taskId, now);
+  } finally {
+    db.close();
+  }
+};
+const sharedReads = async (hub: MessageHub, sessionId: string) => {
+  const { results } = await hub.request<{ results: { sourceId: string }[] }>('message.search', { query: 'quokka lantern' });
+  const snapshot = await hub.request<{ resources: { kind: string; total: number }[] }>('operation.invoke', { name: 'daemon.snapshot', input: { limit: 1 } });
+  const moved = await hub.request('session.setWorkspace', { sessionId, workspacePath: join(run, 'unregistered'), worktreeMode: 'direct' })
+    .then(() => 'moved', (error) => (/is not registered to space/.test(String(error)) ? 'refused: not registered' : String(error)));
+  return {
+    found: results.map(({ sourceId }) => sourceId).sort(),
+    inventory: Object.fromEntries(snapshot.resources.filter(({ kind }) => kind !== 'session').map(({ kind, total }) => [kind, total])),
+    unregisteredFolder: moved,
+  };
+};
+
 const names = spaceTables();
 let serverId = '';
 assert(names.length > 50);
@@ -118,6 +148,7 @@ await daemon('on', async (hub) => {
   await hub.request('mcp.registry.setEnabled', { id: serverId, enabled: true });
   assert.equal(await newSessionChoice(hub, serverId), true);
 });
+seedSpaceWork();
 const before = snapshot(names);
 assert.equal((before.spaces as { rows: number }).rows, 2);
 const defaultsOn = storedDefaults(serverId);
@@ -139,6 +170,9 @@ const offLog = await daemon(null, async (hub, port) => {
   }
   evidence.operationsReachable = reachable;
   assert.deepEqual(reachable.filter((name) => !/^schedule\.(session|reminder)\./.test(name)), []);
+  const reads = await sharedReads(hub, 'folderless-off');
+  evidence.sharedReadsOff = reads;
+  assert.deepEqual(reads, { found: ['plain', 'tasked'], inventory: {}, unregisteredFolder: 'moved' });
   await hub.request('mcp.registry.setEnabled', { id: serverId, enabled: false });
   assert.equal(await newSessionChoice(hub, serverId), false);
   const directRpc = await hub.request('space.create', { name: 'No', workspacePath: join(run, 'workspace') }).then(() => false, (error) => String(error));
@@ -186,6 +220,12 @@ await daemon('on', async (hub) => {
   const list = Array.isArray(spaces) ? spaces : spaces.spaces;
   assert.equal(list.length, 2, 'turning Space back on must find the old rows');
   evidence.spaceBackOnFindsOldRow = true;
+  const reads = await sharedReads(hub, 'folderless-on');
+  evidence.sharedReadsOn = reads;
+  assert.deepEqual(reads.found, ['plain']);
+  assert.equal(reads.inventory.space, 2);
+  assert.equal(reads.inventory.task, 0);
+  assert.equal(reads.unregisteredFolder, 'refused: not registered');
   await hub.request('mcp.registry.setEnabled', { id: serverId, enabled: true });
   await hub.request('mcp.registry.setEnabled', { id: serverId, enabled: false });
   assert.equal(await newSessionChoice(hub, serverId), false);

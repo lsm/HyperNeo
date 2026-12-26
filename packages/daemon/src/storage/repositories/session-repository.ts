@@ -10,6 +10,11 @@ import { initialSessionToolSelection } from './session-initial-tool-selection.ts
 import { claimExclusiveWorkspace } from './work-started-sessions-worker.ts';
 import type { SessionUpdate } from './session-status-write.ts';
 import type { Database as BunDatabase } from '../sqlite-compat.ts';
+import {
+  extensionMessageTaskTable,
+  extensionOwnsWorkspace,
+  extensionSessionCondition,
+} from '../schema/extensions.ts';
 import type { SQLiteValue } from '../types.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import { neoSessionStatus } from '../../lib/neo/session-status.ts';
@@ -32,7 +37,6 @@ import {
   type SessionStatus,
   type SessionStatusFacts,
   type SessionWriteOutcome,
-  TERMINAL_TASK_SESSION_ARCHIVE_STATUSES,
 } from './session-status-write.ts';
 import {
   buildSessionRuntimeSettingsWrite,
@@ -101,39 +105,8 @@ export class SessionRepository {
     }
   }
 
-  private workspaceTablesExist(): boolean {
-    return this.tableExists('space_workspaces') && this.tableExists('spaces');
-  }
-
-  private guardSpaceWorkspaceOwnership(spaceId: string, workspacePath: string): void {
-    const owner = this.db
-      .prepare(
-        `SELECT space_id AS spaceId FROM (
-          SELECT space_id FROM space_workspaces WHERE space_id = ? AND path = ?
-          UNION ALL
-          SELECT id AS space_id FROM spaces WHERE id = ? AND workspace_path = ?
-        ) LIMIT 1`
-      )
-      .get(spaceId, workspacePath, spaceId, workspacePath) as { spaceId: string } | undefined;
-    if (!owner) {
-      throw new Error(
-        `Workspace ${workspacePath} is not registered to space ${spaceId}; session creation blocked`
-      );
-    }
-  }
-
   isWorkspaceRegisteredToSpace(spaceId: string, workspacePath: string): boolean {
-    if (!this.workspaceTablesExist()) return true;
-    const owner = this.db
-      .prepare(
-        `SELECT 1 FROM (
-          SELECT space_id FROM space_workspaces WHERE space_id = ? AND path = ?
-          UNION ALL
-          SELECT id AS space_id FROM spaces WHERE id = ? AND workspace_path = ?
-        ) LIMIT 1`
-      )
-      .get(spaceId, workspacePath, spaceId, workspacePath) as { '1': number } | undefined;
-    return !!owner;
+    return extensionOwnsWorkspace(this.db, spaceId, workspacePath);
   }
 
   createSessionWithToolDefaults(session: Session, options?: SessionCreationOptions) {
@@ -189,10 +162,12 @@ export class SessionRepository {
     const spaceId = session.context?.spaceId;
     const ownershipPath = options?.ownershipPath;
     const claim = options?.exclusiveWorkspace;
-    const guardWorkspace =
-      options?.enforceWorkspaceOwnership && spaceId && ownershipPath && this.workspaceTablesExist();
+    const guardWorkspace = options?.enforceWorkspaceOwnership && spaceId && ownershipPath;
     const insert = () => {
-      if (guardWorkspace) this.guardSpaceWorkspaceOwnership(spaceId, ownershipPath);
+      if (guardWorkspace && !this.isWorkspaceRegisteredToSpace(spaceId, ownershipPath))
+        throw new Error(
+          `Workspace ${ownershipPath} is not registered to space ${spaceId}; session creation blocked`
+        );
       if (claim) claimExclusiveWorkspace(this.db, session.id, claim.folder, claim.identity);
       stmt.run(...values);
     };
@@ -399,16 +374,9 @@ export class SessionRepository {
   }
 
   private sessionStatusFacts(id: string): SessionStatusFacts | null {
-    const terminalTask = this.tableExists('space_tasks')
-      ? `EXISTS (
-           SELECT 1 FROM space_tasks t
-           WHERE t.status IN (${toSqlStringList(TERMINAL_TASK_SESSION_ARCHIVE_STATUSES)})
-             AND (t.id = s.task_id OR t.task_agent_session_id = s.id
-               OR s.id LIKE ('space:%:task:' || t.id || ':%'))
-         ) AND COALESCE(s.type, 'worker') NOT IN ('room_chat', 'space_chat', 'spaces_global')`
-      : '0';
+    const ended = extensionSessionCondition(this.db, 'endedTaskSessions');
     const row = this.db
-      .prepare(`SELECT s.status, ${terminalTask} AS terminal_task FROM sessions s WHERE s.id = ?`)
+      .prepare(`SELECT s.status, ${ended} AS terminal_task FROM sessions s WHERE s.id = ?`)
       .get(id) as { status: SessionStatus; terminal_task: number } | undefined;
     return row ? { status: row.status, terminalTask: row.terminal_task === 1 } : null;
   }
@@ -656,16 +624,16 @@ export class SessionRepository {
 
   private rebuildMessageSearchRows(sessionId: string, now: number): void {
     if (!this.tableExists('message_search_content') || !this.tableExists('sdk_messages')) return;
-    const hasSpaceTasks = this.tableExists('space_tasks');
+    const tasks = extensionMessageTaskTable(this.db);
     const retentionCutoffMs = now - MESSAGE_SEARCH_TERMINAL_SESSION_TTL_MS;
-    const spaceTaskColumns = hasSpaceTasks
+    const taskColumns = tasks
       ? 'st.space_id, st.task_number'
       : 'NULL AS space_id, NULL AS task_number';
-    const spaceTaskJoin = hasSpaceTasks ? 'LEFT JOIN space_tasks st ON st.id = sm.task_id' : '';
+    const taskJoin = tasks ? `LEFT JOIN ${tasks} st ON st.id = sm.task_id` : '';
     const roomPrefixGuards = ROOM_SESSION_PREFIXES.map(
       (prefix) => `sm.session_id NOT LIKE '${prefix.replace(/'/g, "''")}%'`
     ).join(' AND ');
-    const spaceTaskPolicy = hasSpaceTasks
+    const taskPolicy = tasks
       ? `AND COALESCE(st.status, '') != 'archived'
 				  AND NOT (
 					COALESCE(st.status, '') IN (${toSqlStringList(TERMINAL_SPACE_TASK_STATUSES)})
@@ -674,7 +642,7 @@ export class SessionRepository {
       : '';
     this.deleteMessageSearchRows(sessionId);
     const params: SQLiteValue[] = [sessionId, retentionCutoffMs];
-    if (hasSpaceTasks) params.push(retentionCutoffMs);
+    if (tasks) params.push(retentionCutoffMs);
     this.db
       .prepare(
         `INSERT INTO message_search_content (
@@ -689,7 +657,7 @@ export class SessionRepository {
 						COALESCE(CASE WHEN json_valid(${sdkMessageBodyAt('sm.rowid')}) THEN json_extract(${sdkMessageBodyAt('sm.rowid')}, '$.uuid') END, sm.id) AS message_id,
 						sm.session_id,
 						sm.task_id,
-						${spaceTaskColumns},
+						${taskColumns},
 						sm.message_type,
 						s.title,
 						CASE
@@ -709,7 +677,7 @@ export class SessionRepository {
 							+ CAST(substr(strftime('%f', sm.timestamp), 4, 3) AS INTEGER) AS timestamp
 					FROM sdk_messages sm
 					JOIN sessions s ON s.id = sm.session_id
-					${spaceTaskJoin}
+					${taskJoin}
 					WHERE sm.session_id = ?
 					  AND json_valid(${sdkMessageBodyAt('sm.rowid')})
 					  AND sm.message_type IN (${toSqlStringList(SEARCHABLE_MESSAGE_TYPES)})
@@ -738,7 +706,7 @@ export class SessionRepository {
 						OR sm.session_id LIKE 'space:%'
 						OR s.type IN ('space_chat')
 					  )
-					  ${spaceTaskPolicy}
+					  ${taskPolicy}
 				) projected
 				WHERE TRIM(
 					COALESCE(projected.body, ''),
