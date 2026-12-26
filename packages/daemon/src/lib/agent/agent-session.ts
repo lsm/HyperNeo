@@ -1,4 +1,8 @@
-import { NEO_NIGHTLY_PREFIX, neoCompactionView } from '../neo/session-policy.ts';
+import {
+  NEO_NIGHTLY_PREFIX,
+  neoCompactionView,
+  neoCoordinatorBinding,
+} from '../neo/session-policy.ts';
 import { canonicalThinkingLevel, storedThinking } from '../thinking-level-write.ts';
 import type {
   SessionToolApplication,
@@ -223,6 +227,7 @@ import {
 import { type ProviderRegistry, resolveAvailableQueryProvider } from '../providers/registry.ts';
 import {
   isProviderOn,
+  NO_PROVIDER_NOTICE,
   NO_PROVIDER_RETRY_MS,
   planSessionProvider,
 } from '../session/session-provider-plan.ts';
@@ -733,11 +738,10 @@ export class AgentSession
         const provider = (this.session.config.provider as string | undefined) ?? 'anthropic';
         const rawModel = this.session.config.model ?? 'sonnet';
         const info = await getModelInfo(rawModel, 'global', provider).catch(() => null);
-        const conversationId = new NeoRepository(this.db.getDatabase()).readConversationId();
         return sessionFallbackChain(
           {
             sessionId: this.session.id,
-            frontSessionId: conversationId ? frontSessionId(conversationId) : null,
+            frontSessionId: this.neoFrontSessionId(),
           },
           gs,
           { provider, model: info?.id ?? rawModel, alias: info?.alias }
@@ -3366,6 +3370,11 @@ export class AgentSession
     return AUTO_COMPACT_COMMAND;
   }
 
+  private neoFrontSessionId(): string | null {
+    const conversation = new NeoRepository(this.db.getDatabase()).readConversationId();
+    return conversation ? frontSessionId(conversation) : null;
+  }
+
   private async applySessionProviderPlan(
     registry: ProviderRegistry,
     pinned: string | undefined
@@ -3381,18 +3390,25 @@ export class AgentSession
       },
       sdkFallbackProviders(registry.getAll(), (id) => this.db.providers.getProviderByProviderId(id))
     );
-    if (plan.kind === 'fail') {
+    if (
+      plan.kind === 'wait' &&
+      plan.notice === NO_PROVIDER_NOTICE &&
+      (neoCoordinatorBinding(this.db, this.session.id) ||
+        this.session.id === this.neoFrontSessionId())
+    ) {
+      await this.stateManager.setProviderNotice(plan.notice);
+    } else if (plan.kind !== 'move') {
+      await this.stateManager.setProviderNotice();
       if (this.providerNoticeShown !== plan.notice) {
         this.providerNoticeShown = plan.notice;
-        await this.queryRunner.displayErrorAsAssistantMessage(plan.notice, { markAsError: true });
+        await this.queryRunner.displayErrorAsAssistantMessage(plan.notice, {
+          markAsError: plan.kind === 'fail',
+        });
       }
-      throw new MessageDeliveryTerminalTurnError(plan.notice, 'provider_off');
     }
+    if (plan.kind === 'fail')
+      throw new MessageDeliveryTerminalTurnError(plan.notice, 'provider_off');
     if (plan.kind === 'wait') {
-      if (this.providerNoticeShown !== plan.notice) {
-        this.providerNoticeShown = plan.notice;
-        await this.queryRunner.displayErrorAsAssistantMessage(plan.notice, { markAsError: false });
-      }
       return {
         outcome: 'blocked',
         retryAt: Date.now() + NO_PROVIDER_RETRY_MS,
@@ -3507,6 +3523,7 @@ export class AgentSession
               this.providerNoticeShown = null;
             }
           }
+          await this.stateManager.setProviderNotice();
           if (this.isCleaningUp()) return { outcome: 'aborted' };
           if (claimGuard && !claimGuard()) return { outcome: 'aborted' };
 

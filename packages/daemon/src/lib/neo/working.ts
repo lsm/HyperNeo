@@ -1,6 +1,10 @@
 import { workerIdentity } from '@hyperneo/shared/types/worker-identity';
 import { modelHoldOf } from '@hyperneo/shared/types/model-hold';
-import type { NeoWorkingSession, NeoWorkingStatus } from '@hyperneo/shared/types/neo-snapshot';
+import type {
+  NeoWorkingEvent,
+  NeoWorkingSession,
+  NeoWorkingStatus,
+} from '@hyperneo/shared/types/neo-snapshot';
 import type { RateLimitHoldReason } from '@hyperneo/shared/state-types';
 import { z } from 'zod';
 import type { Database as BunDatabase } from '../../storage/sqlite-compat.ts';
@@ -35,6 +39,7 @@ type Row = {
   reason?: RateLimitHoldReason | null;
   since?: number | null;
   retryAt?: number | null;
+  providerNotice?: string | null;
 };
 
 const WORKING = new Set<string>(['queued', 'processing', 'rate_limit_cooldown']);
@@ -67,7 +72,7 @@ export function projectNeoWorking(
     .sort((a, b) => a.sessionId.localeCompare(b.sessionId));
 }
 
-export function neoWorkingKey(working: readonly NeoWorkingSession[]): string {
+export function neoWorkingKey(working: NeoWorkingEvent): string {
   return JSON.stringify(working);
 }
 
@@ -76,19 +81,19 @@ const STATE = (field: string) =>
 
 const SESSION_FIELDS = `s.title AS name, ${STATE('status')} AS status, ${STATE('reason')} AS reason,
   ${STATE('since')} AS since, ${STATE('retryAt')} AS retryAt,
+  ${STATE('providerNotice')} AS providerNotice,
   CASE WHEN json_valid(s.config) THEN json_extract(s.config, '$.provider') END AS provider`;
 
 export function readNeoWorking(
   db: BunDatabase,
   conversationId: string | null,
   includeFrontActivity = false
-): NeoWorkingSession[] {
+): NeoWorkingEvent {
   const columns = db.prepare('PRAGMA table_info(sessions)').all() as { name: string }[];
-  if (!columns.some((column) => column.name === 'processing_state')) return [];
-  return projectNeoWorking(
-    db
-      .prepare(
-        `SELECT b.session_id AS sessionId, b.concern_id AS projectId, c.title AS title,
+  if (!columns.some((column) => column.name === 'processing_state')) return { working: [] };
+  const rows = db
+    .prepare(
+      `SELECT b.session_id AS sessionId, b.concern_id AS projectId, c.title AS title,
            CASE WHEN b.concern_id IS NULL THEN 'neo' END AS role, ${SESSION_FIELDS}
            FROM neo_session_bindings b
            JOIN sessions s ON s.id = b.session_id
@@ -97,8 +102,11 @@ export function readNeoWorking(
          UNION ALL
          SELECT s.id, NULL, NULL, 'front', ${SESSION_FIELDS}
            FROM sessions s WHERE s.id = ? AND s.status IS NOT 'archived'`
-      )
-      .all(conversationId ? frontSessionId(conversationId) : null) as Row[],
-    includeFrontActivity
-  );
+    )
+    .all(conversationId ? frontSessionId(conversationId) : null) as Row[];
+  const providerNotice = rows.find((row) => row.providerNotice)?.providerNotice;
+  return {
+    working: projectNeoWorking(rows, includeFrontActivity),
+    ...(providerNotice ? { providerNotice } : {}),
+  };
 }

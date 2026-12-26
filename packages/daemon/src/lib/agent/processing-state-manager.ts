@@ -198,7 +198,7 @@ export class ProcessingStateManager {
     }
   }
 
-  private persistToDatabase(): void {
+  private async persistToDatabase(): Promise<void> {
     const failed = (error: unknown) =>
       this.logger.error('Failed to persist processing state to database:', error);
     try {
@@ -207,7 +207,7 @@ export class ProcessingStateManager {
           ? { ...this.processingState, heldPrompt: this.heldPrompt }
           : this.processingState
       );
-      this.db.updateSession(this.sessionId, { processingState: serialized }).catch(failed);
+      await this.db.updateSession(this.sessionId, { processingState: serialized });
     } catch (error) {
       failed(error);
     }
@@ -281,6 +281,14 @@ export class ProcessingStateManager {
 
   async setQueued(messageId: string): Promise<void> {
     await this.setState({ status: 'queued', messageId });
+  }
+
+  async setProviderNotice(providerNotice?: string): Promise<void> {
+    const state = this.processingState;
+    if (state.status !== 'queued' && state.status !== 'idle') return;
+    if (state.providerNotice === providerNotice) return;
+    this.processingState = { ...state, providerNotice };
+    await this.persistAndPublish(true);
   }
 
   async setQueuedIfIdle(messageId: string): Promise<boolean> {
@@ -558,8 +566,9 @@ export class ProcessingStateManager {
     await this.persistAndPublish();
   }
 
-  private persistAndPublish() {
-    this.persistToDatabase();
+  private async persistAndPublish(waitForWrite = false) {
+    const write = this.persistToDatabase();
+    if (waitForWrite) await write;
     return this.internalEventBus.publish('session.updated', {
       sessionId: this.sessionId,
       source: 'processing-state',

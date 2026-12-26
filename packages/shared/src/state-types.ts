@@ -100,8 +100,8 @@ export type ProcessingWaiting = 'model' | 'reconnecting';
 export type RateLimitHoldReason = 'network' | 'login' | 'limit' | 'overloaded' | 'server_error';
 
 export type AgentProcessingState =
-  | { status: 'idle' }
-  | { status: 'queued'; messageId: string }
+  | { status: 'idle'; providerNotice?: string }
+  | { status: 'queued'; messageId: string; providerNotice?: string }
   | {
       status: 'processing';
       messageId: string;

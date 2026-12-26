@@ -41,7 +41,10 @@ export const CLIENT_EVENT_SCHEMAS = {
   'liveQuery.snapshot': z.object({ ...Query, rows: Rows }),
   'neo.changed': z.object({}),
   'neo.speech': SpeechEvent,
-  'neo.working': z.object({ working: z.array(NeoWorkingSessionSchema) }),
+  'neo.working': z.object({
+    providerNotice: z.string().optional(),
+    working: z.array(NeoWorkingSessionSchema),
+  }),
   'state.session': SessionEventSchema,
   'state.settings': SettingsEventSchema,
   'voice.stream.text': z.object({

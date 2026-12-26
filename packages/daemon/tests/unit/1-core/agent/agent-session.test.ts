@@ -6440,10 +6440,11 @@ describe('AgentSession', () => {
     });
 
     it.each([
+      ['a Neo', { model: 'model-no-provider-owns' }],
       ['a pinned', { provider: 'custom:removed' as Session['config']['provider'] }],
       ['an unpinned', { model: 'model-no-provider-owns' }],
       ['a logged-out pinned', { provider: 'glm' as Session['config']['provider'] }],
-    ])('keeps %s session waiting and says why once when no provider is on', async (_, config) => {
+    ])('explains why %s session waits without a provider', async (kind, config) => {
       const db = await createTestDb();
       const registry = initializeProviders();
       await waitForOptionalProviderRegistration(registry);
@@ -6454,11 +6455,19 @@ describe('AgentSession', () => {
       markBuiltInProviderDisabled('anthropic');
       registry.unregister('anthropic');
       try {
-        const session = createTestSession(sessionId);
+        const neo = kind === 'a Neo';
+        const id = neo ? 'neo:00000000-0000-4000-8000-000000000099' : sessionId;
+        const session = createTestSession(id);
         session.config = { ...session.config, ...config };
         await db.createSession(session);
+        if (neo)
+          new NeoRepository(db.getDatabase()).reserveBinding({
+            sessionId: id,
+            projectId: null,
+            kind: 'neo',
+          });
         db.getSDKMessageRepo().saveUserMessage(
-          sessionId,
+          id,
           {
             type: 'user',
             uuid: steerUuid,
@@ -6468,7 +6477,7 @@ describe('AgentSession', () => {
         );
         const bus = await createTestInternalEventBus();
         const agentSession = new AgentSession(
-          db.getSession(sessionId) ?? session,
+          db.getSession(id) ?? session,
           db,
           { event: mock(async () => {}) } as unknown as MessageHub,
           bus,
@@ -6492,9 +6501,13 @@ describe('AgentSession', () => {
         }
         const notices = db
           .getSDKMessageRepo()
-          .getSDKMessages(sessionId)
+          .getSDKMessages(id)
           .messages.filter((message) => JSON.stringify(message).includes(NO_PROVIDER_NOTICE));
-        expect(notices).toHaveLength(1);
+        expect(notices).toHaveLength(neo ? 0 : 1);
+        if (neo)
+          expect(agentSession.getProcessingState()).toMatchObject({
+            providerNotice: NO_PROVIDER_NOTICE,
+          });
       } finally {
         for (const spy of availability) spy.mockRestore();
         markBuiltInProviderEnabled('anthropic');
