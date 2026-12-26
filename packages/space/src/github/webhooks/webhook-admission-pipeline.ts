@@ -1,6 +1,6 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
-import { verifySignature } from '../../github/webhook-handler.ts';
-import type { ExternalEventExtensionConfig } from '../types.ts';
+import { verifySignature } from '../../../../daemon/src/lib/github/webhook-handler.ts';
+import type { ExternalEventExtensionConfig } from '../../../../daemon/src/lib/external-events/types.ts';
 import {
   normalizeGitHubDeployment,
   normalizeGitHubDeploymentStatus,
@@ -9,8 +9,8 @@ import {
   repoFromPayload,
   type GitHubPollingRepo,
   type NormalizedGitHubEvent,
-} from './github-normalizer.ts';
-import type { GitHubWatchedRepo } from './github-repository.ts';
+} from '../../../../daemon/src/lib/external-events/github/github-normalizer.ts';
+import type { GitHubWatchedRepo } from '../../../../daemon/src/lib/external-events/github/github-repository.ts';
 import {
   admittedWatchedRepos,
   classifyPrResolutionOutcome,

@@ -1,10 +1,13 @@
 import { existsSync } from 'node:fs';
 import type { SpaceDaemonModule } from '../../../space/src/daemon-module.ts';
 import {
+  SPACE_ADAPTER_ID,
+  SPACE_ADAPTER_TRAITS,
+} from '../../../space/src/drivers/space-adapter-traits.ts';
+import {
   hasSchemaExtension,
   registerWorkAdapter,
   type SchemaExtension,
-  type WorkAdapterTraits,
 } from '../storage/schema/extensions.ts';
 import type { DaemonConfigKeyEntry } from '@hyperneo/shared';
 import { readConfigFamily, registerExtensionSettings } from './config-file.ts';
@@ -41,16 +44,8 @@ export async function loadExtensionSettings(): Promise<void> {
   if (source) registerExtensionSettings(source.SPACE_SETTINGS);
 }
 
-async function loadAdapterTraits(): Promise<void> {
-  const source = await findSpaceSource<{
-    SPACE_ADAPTER_ID: string;
-    SPACE_ADAPTER_TRAITS: WorkAdapterTraits;
-  }>('drivers/space-adapter-traits.ts');
-  if (source) registerWorkAdapter(source.SPACE_ADAPTER_ID, source.SPACE_ADAPTER_TRAITS);
-}
-
 export async function loadExtensionModules(): Promise<DaemonExtensionModule[]> {
-  await loadAdapterTraits();
+  registerWorkAdapter(SPACE_ADAPTER_ID, SPACE_ADAPTER_TRAITS);
   if (!isSpaceEnabled()) return [];
   const { spaceDaemonModule } = await loadSpaceSource<{ spaceDaemonModule: SpaceDaemonModule }>(
     'daemon-module.ts'
@@ -59,7 +54,7 @@ export async function loadExtensionModules(): Promise<DaemonExtensionModule[]> {
 }
 
 export async function loadExtensionSchemas(): Promise<SchemaExtension[]> {
-  await loadAdapterTraits();
+  registerWorkAdapter(SPACE_ADAPTER_ID, SPACE_ADAPTER_TRAITS);
   if (!isSpaceEnabled()) return [];
   const { SPACE_STORAGE } = await loadSpaceSource<{ SPACE_STORAGE: SchemaExtension }>(
     'storage/schema-extension.ts'

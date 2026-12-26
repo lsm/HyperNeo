@@ -10,7 +10,7 @@ import type {
   ExternalEventExtension,
   HttpExternalEventExtension,
 } from '../../../../src/lib/external-events/types';
-import { GitHubEventExtension } from '../../../../src/lib/external-events/github';
+import { GitHubEventExtension } from '../../helpers/github-webhooks-extension';
 import { InternalEventBus } from '../../../../src/lib/internal-event-bus';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
 import { createExternalEventConfigStore } from '../../helpers/external-event-config-store';
@@ -149,7 +149,7 @@ describe('external event extension startup primitives', () => {
       }
       await manager.startExtension(registered.sourceId, context);
     }
-    setupSpaceGitHubHandlers(hub, extension, context);
+    setupSpaceGitHubHandlers(hub, extension, extension.webhooks, context);
 
     seedTask(db);
     const watchRepo = getRequestHandler(hub, 'space.github.watchRepo');
@@ -302,7 +302,7 @@ describe('external event extension startup primitives', () => {
       config,
       onSourceConfigChanged() {},
     };
-    setupSpaceGitHubHandlers(hub, extension, context);
+    setupSpaceGitHubHandlers(hub, extension, extension.webhooks, context);
 
     const watchRepo = getRequestHandler(hub, 'space.github.watchRepo');
     expect(watchRepo).toBeDefined();
@@ -392,7 +392,7 @@ describe('external event extension startup primitives', () => {
       config,
       onSourceConfigChanged() {},
     };
-    setupSpaceGitHubHandlers(hub, extension, context);
+    setupSpaceGitHubHandlers(hub, extension, extension.webhooks, context);
 
     const pollOnce = getRequestHandler(hub, 'space.github.pollOnce');
     expect(pollOnce).toBeDefined();
@@ -410,7 +410,7 @@ describe('external event extension startup primitives', () => {
       config,
       onSourceConfigChanged() {},
     };
-    setupSpaceGitHubHandlers(hub, extension, context);
+    setupSpaceGitHubHandlers(hub, extension, extension.webhooks, context);
 
     const pollOnce = getRequestHandler(hub, 'space.github.pollOnce');
     expect(pollOnce).toBeDefined();
@@ -422,7 +422,7 @@ describe('external event extension startup primitives', () => {
     const hub = new MessageHub({ defaultSessionId: 'global' });
     const current = await config.getGlobalConfig('github');
     await config.setGlobalConfig('github', { ...current, globallyEnabled: false });
-    setupSpaceGitHubHandlers(hub, extension, {
+    setupSpaceGitHubHandlers(hub, extension, extension.webhooks, {
       publisher: service,
       config,
       onSourceConfigChanged() {},
@@ -446,7 +446,7 @@ describe('external event extension startup primitives', () => {
       config,
       onSourceConfigChanged() {},
     };
-    setupSpaceGitHubHandlers(hub, extension, context);
+    setupSpaceGitHubHandlers(hub, extension, extension.webhooks, context);
     db.prepare(
       `UPDATE external_event_extension_configs SET capabilities_json = ? WHERE source = 'github'`
     ).run(JSON.stringify({ webhooks: true, polling: true, rpcConfig: false }));

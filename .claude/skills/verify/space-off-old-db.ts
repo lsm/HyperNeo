@@ -5,6 +5,8 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
+import { registerSchemaExtension } from '../../../packages/daemon/src/storage/schema/extensions.ts';
+import { createTables, runMigrations } from '../../../packages/daemon/src/storage/schema/index.ts';
 import { SPACE_SCHEMA } from '../../../packages/space/src/storage/schema/space-schema.ts';
 import { MessageHub, WebSocketClientTransport, type Session } from '../../../packages/shared/src/mod.ts';
 
@@ -16,15 +18,20 @@ for (const name of ['workspace', 'vetoed', 'unregistered', 'evidence', 'bin']) m
 writeFileSync(join(run, 'bin/gh'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
 const dbPath = join(run, 'data/daemon.db');
 
-const spaceTables = () => {
+const freshTables = () => {
   const db = new Database(':memory:');
   try {
-    for (const statement of SPACE_SCHEMA.baseline?.statements ?? []) db.exec(statement);
-    SPACE_SCHEMA.tables?.(db);
+    runMigrations(db, () => {});
+    createTables(db);
     return (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all() as { name: string }[]).map((row) => row.name);
   } finally {
     db.close();
   }
+};
+const spaceTables = () => {
+  const daemon = freshTables();
+  registerSchemaExtension(SPACE_SCHEMA);
+  return freshTables().filter((name) => !daemon.includes(name));
 };
 const snapshot = (names: string[]) => {
   const db = new Database(dbPath, { readonly: true });

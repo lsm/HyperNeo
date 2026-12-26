@@ -9,8 +9,9 @@ import {
   createSpaceGitHubIndexes,
   createSpaceGitHubTables,
 } from '../../../../space/src/storage/schema/space-github';
-import { createTaskMessageRows } from '../../../src/storage/schema/task-message-rows';
-import { runMigration419 } from '../../../src/storage/schema/m419-task-message-body-triggers';
+import { runMigration418 } from '../../../src/storage/schema/m418-sdk-message-bodies';
+import { createTaskMessageRows } from '../../../../space/src/storage/schema/task-message-rows';
+import { runMigration419 } from '../../../../space/src/storage/schema/m419-task-message-body-triggers';
 import { createWorkflowEventSubscriptionTables } from '../../../../space/src/storage/schema/workflow-event-subscriptions';
 import type { Database as BunDatabase } from '../../../src/storage/sqlite-compat';
 import { installBaseline } from './baseline-schema';
@@ -671,12 +672,7 @@ export function createSpaceTables(db: BunDatabase): void {
 			FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
 		)
 	`);
-  db.exec(`CREATE TABLE IF NOT EXISTS sdk_message_bodies (
-    seq INTEGER PRIMARY KEY,
-    sdk_message TEXT NOT NULL
-  )`);
-  db.exec(`CREATE TRIGGER IF NOT EXISTS sdk_message_bodies_ad AFTER DELETE ON sdk_messages
-    BEGIN DELETE FROM sdk_message_bodies WHERE seq=old.rowid; END`);
+  runMigration418(db);
   db.exec(`
 		CREATE TABLE IF NOT EXISTS sdk_message_replacements (
 			source_message_id TEXT NOT NULL,

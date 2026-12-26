@@ -1,4 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 const SPACE_TABLES = [
@@ -12,15 +14,16 @@ const SPACE_TABLES = [
   'space_agent_memory',
   'space_agent_template_hides',
   'space_session_event_subscriptions',
+  'task_message_rows',
 ];
 
-async function freshSchema() {
+async function freshSchema(path = ':memory:') {
   vi.resetModules();
   const { createTables, runMigrations } = await import('../../../../src/storage/schema/index.ts');
   const { Database } = await import('../../../../src/storage/sqlite-compat.ts');
   const { registerSchemaExtension } = await import('../../../../src/storage/schema/extensions.ts');
   const { SPACE_SCHEMA } = await import('../../../../../space/src/storage/schema/space-schema.ts');
-  const db = new Database(':memory:');
+  const db = new Database(path);
   return {
     db,
     migrate: () => {
@@ -89,6 +92,55 @@ describe('Space schema extension', () => {
     expect(existing.db.prepare("SELECT id FROM spaces WHERE id = 'kept'").get()).toEqual({
       id: 'kept',
     });
+  });
+
+  test('task message rows keep following messages while Space is off and after it returns', async () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'space-off-')), 'daemon.db');
+    const rows = (db: Awaited<ReturnType<typeof freshSchema>>) =>
+      db.db.prepare('SELECT id, turn_index FROM task_message_rows ORDER BY id').all();
+    const write = (db: Awaited<ReturnType<typeof freshSchema>>, id: string) =>
+      db.db
+        .prepare(
+          `INSERT INTO sdk_messages (id, session_id, task_id, message_type, sdk_message, timestamp, conversation_turn_index)
+           VALUES (?, 's', 't', 'assistant', '{}', '2026-10-20T00:00:00Z', 1)`
+        )
+        .run(id);
+    try {
+      const on = await freshSchema(file);
+      on.turnSpaceOn();
+      on.migrate();
+      on.db.exec(
+        `INSERT INTO sessions (id, title, created_at, last_active_at, status, config, metadata)
+         VALUES ('s', '', '', '', 'active', '{}', '{}')`
+      );
+      write(on, 'a');
+      write(on, 'b');
+      const schema = on.schema();
+      on.db.close();
+
+      const off = await freshSchema(file);
+      off.migrate();
+      expect(off.schema()).toEqual(schema);
+      write(off, 'c');
+      off.db.exec("DELETE FROM sdk_messages WHERE id = 'a'");
+      off.db.exec("UPDATE sdk_messages SET conversation_turn_index = 7 WHERE id = 'b'");
+      const whileOff = [
+        { id: 'b', turn_index: 7 },
+        { id: 'c', turn_index: 1 },
+      ];
+      expect(rows(off)).toEqual(whileOff);
+      off.db.close();
+
+      const back = await freshSchema(file);
+      back.turnSpaceOn();
+      back.migrate();
+      expect(back.schema()).toEqual(schema);
+      write(back, 'd');
+      expect(rows(back)).toEqual([...whileOff, { id: 'd', turn_index: 1 }]);
+      back.db.close();
+    } finally {
+      rmSync(dirname(file), { recursive: true, force: true });
+    }
   });
 
   test('the workflow artifact repair waits for Space and then runs at every start', async () => {

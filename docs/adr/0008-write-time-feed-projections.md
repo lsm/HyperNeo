@@ -45,6 +45,7 @@ projection lands:
   cascades even with `recursive_triggers` off, so a session delete clears its
   rows (tested in #5788). No writer can
   bypass it and the flags match the legacy predicates by construction.
+  Space's schema extension creates the table and its triggers.
 - The thread and active-turn feeds keep their selection rules but read the
   flags and join `sdk_messages` only for the rows they return.
 - Existing tasks are projected on their first subscribe, which is idempotent;

@@ -1,5 +1,5 @@
 import type { NamedQuery } from '../../../daemon/src/lib/live-query/types.ts';
-import { ensureTaskMessageRows } from '../../../daemon/src/storage/schema/task-message-rows.ts';
+import { ensureTaskMessageRows } from '../storage/schema/task-message-rows.ts';
 import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
 import { mapActiveTurnEntryRow } from './activity-preview.ts';
 import {

@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { writeSdkMessageBody } from '../../../../src/storage/repositories/sdk-message-body-write';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
-import { runMigration419 } from '../../../../src/storage/schema/m419-task-message-body-triggers';
-import { createTaskMessageRows } from '../../../../src/storage/schema/task-message-rows';
-import { ensureTaskMessageRows } from '../../../../src/storage/schema/task-message-rows';
-import { TASK_MESSAGE_FLAG as F } from '../../../../src/storage/schema/task-message-rows';
+import { runMigration419 } from '../../../../../space/src/storage/schema/m419-task-message-body-triggers';
+import { createTaskMessageRows } from '../../../../../space/src/storage/schema/task-message-rows';
+import { ensureTaskMessageRows } from '../../../../../space/src/storage/schema/task-message-rows';
+import { TASK_MESSAGE_FLAG as F } from '../../../../../space/src/storage/schema/task-message-rows';
 import {
   deriveSdkMessageColumns,
   SDK_MESSAGE_COLUMN_TYPES,

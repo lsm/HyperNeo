@@ -137,7 +137,19 @@ describe('database schema equivalence', () => {
     };
   }
 
-  function compareWithRelease(name: string, start = migrate): void {
+  const PROJECTION = /^(idx_)?task_message_(rows|bodies)/;
+
+  function withoutTaskMessageRows(schema: unknown): unknown {
+    const kept = (schema as SchemaObject[]).filter(({ name }) => !PROJECTION.test(name));
+    expect((schema as SchemaObject[]).length - kept.length).toBe(9);
+    return kept;
+  }
+
+  function compareWithRelease(
+    name: string,
+    start = migrate,
+    freshSchema: (released: unknown) => unknown = (released) => released
+  ): void {
     const release = new Database(':memory:');
     const upgraded = new Database(':memory:');
     const fresh = new Database(':memory:');
@@ -147,19 +159,22 @@ describe('database schema equivalence', () => {
       const expected = fullSchema(release);
       for (const db of [fresh, upgraded]) db.exec('PRAGMA foreign_keys = ON');
       upgraded.exec(fixture(name));
-      for (const db of [fresh, upgraded]) {
+      for (const [db, schema] of [
+        [fresh, freshSchema(expected)],
+        [upgraded, expected],
+      ] as const) {
         start(db);
-        expect(fullSchema(db)).toEqual(expected);
+        expect(fullSchema(db)).toEqual(schema);
         start(db);
-        expect(fullSchema(db)).toEqual(expected);
+        expect(fullSchema(db)).toEqual(schema);
       }
     } finally {
       for (const db of [release, upgraded, fresh]) db.close();
     }
   }
 
-  test('fresh and upgraded databases have the v0.77.0 schema with Space off', async () => {
-    compareWithRelease('v0.77.0.sql', await schemaWithSpaceOff());
+  test('with Space off, an upgrade keeps the v0.77.0 schema and a fresh database lacks only the task message rows', async () => {
+    compareWithRelease('v0.77.0.sql', await schemaWithSpaceOff(), withoutTaskMessageRows);
   });
 
   test('a fresh database starts with GitHub events on and every released migration marked', () => {

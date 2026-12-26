@@ -18,6 +18,8 @@ import { createLongHorizonAgentTables } from './long-horizon-agents.ts';
 import { createSpaceSessionEventSubscriptionTables } from './space-session-event-subscriptions.ts';
 import { createSpaceAgentTemplatesTable } from './space-agent-templates.ts';
 import { createWorkflowEventSubscriptionTables } from './workflow-event-subscriptions.ts';
+import { createTaskMessageRows } from './task-message-rows.ts';
+import { runMigration419 } from './m419-task-message-body-triggers.ts';
 import spaceBaseline from './baseline-space-v077.json' with { type: 'json' };
 
 function createAgentMemoryTables(db: BunDatabase): void {
@@ -225,6 +227,8 @@ function createSpaceTables(db: BunDatabase): void {
   createSpaceSessionEventSubscriptionTables(db);
   createSpaceAgentTemplatesTable(db);
   createWorkflowEventSubscriptionTables(db);
+  createTaskMessageRows(db);
+  runMigration419(db);
 }
 
 function createSpaceIndexes(db: BunDatabase): void {

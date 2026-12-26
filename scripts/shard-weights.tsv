@@ -110,8 +110,8 @@
 4	packages/daemon/tests/unit/1-core/agent/usage-accounting.test.ts
 8	packages/daemon/tests/unit/1-core/agent/yield-ownership-gates.test.ts
 260	packages/daemon/tests/unit/1-core/audit/audit-list-operation.test.ts
-8	packages/daemon/tests/unit/1-core/briefings/assemble-session-briefing.test.ts
-7	packages/daemon/tests/unit/1-core/briefings/builtin-server-briefings.test.ts
+8	packages/daemon/tests/unit/5-space/briefings/assemble-session-briefing.test.ts
+7	packages/daemon/tests/unit/5-space/briefings/builtin-server-briefings.test.ts
 17	packages/daemon/tests/unit/1-core/clients/client-operations.test.ts
 15	packages/daemon/tests/unit/1-core/core/auth-manager.test.ts
 2221	packages/daemon/tests/unit/1-core/core/backfill-deepseek-provider.test.ts
@@ -211,7 +211,7 @@
 10	packages/daemon/tests/unit/1-core/operations/default-model-operations.test.ts
 154	packages/daemon/tests/unit/1-core/operations/delivery-parity.test.ts
 27	packages/daemon/tests/unit/1-core/operations/discovery.test.ts
-9	packages/daemon/tests/unit/1-core/operations/door-briefing.test.ts
+9	packages/daemon/tests/unit/5-space/briefings/door-briefing.test.ts
 13	packages/daemon/tests/unit/1-core/operations/get-operation.test.ts
 15	packages/daemon/tests/unit/1-core/operations/handler-invoker.test.ts
 26	packages/daemon/tests/unit/1-core/operations/invoke-admission.test.ts

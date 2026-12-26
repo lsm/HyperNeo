@@ -1,12 +1,13 @@
 import type { Session, Space } from '@hyperneo/shared';
-import type { ScopeContribution } from '../../../daemon/src/lib/briefings/contribution.ts';
-import type { SessionScopeResolver } from '../../../daemon/src/lib/briefings/scope-resolver.ts';
+import type { ScopeContribution } from '../briefings/contribution.ts';
 import { resolveSessionSpaceId } from '../session-resolution/space-caller-scope.ts';
 import {
   resolveSpaceMcpSessionPolicy,
   type SpaceMcpSessionPolicyContext,
 } from '../session-resolution/space-mcp-session-policy.ts';
 import { spaceScopeContribution, spaceScopeRole } from './space-scope-contribution.ts';
+
+export type SessionScopeResolver = (sessionId: string) => ScopeContribution | undefined;
 
 export interface SpaceScopeDependencies extends SpaceMcpSessionPolicyContext {
   readonly getSession: (sessionId: string) => Session | null;

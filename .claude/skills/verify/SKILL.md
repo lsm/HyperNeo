@@ -140,7 +140,10 @@ For worktrees left behind by online tests, check [a second pass in one checkout]
 
 For what sessions ask an extension, check [session hooks](journeys/session-space-hooks.md).
 For settings, adapter traits, roles and job retention an extension registers, check [Space registrations](journeys/space-registrations.md).
+For the system prompt text an extension adds, check [prompts on and off](journeys/system-prompt-extension.md).
 For opening a workflow worker's session, check [Space on and off](journeys/workflow-session-open.md).
+
+For the task message table and its triggers, check [task rows](journeys/task-rows-space-owned.md).
 
 ## Rules
 

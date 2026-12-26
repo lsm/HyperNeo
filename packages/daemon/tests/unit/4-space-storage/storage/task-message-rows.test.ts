@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import {
   createTaskMessageRows,
   ensureTaskMessageRows,
-} from '../../../../src/storage/schema/task-message-rows';
+} from '../../../../../space/src/storage/schema/task-message-rows';
 import { runMigration418 } from '../../../../src/storage/schema/m418-sdk-message-bodies';
 import { Database } from '../../../../src/storage/sqlite-compat';
 

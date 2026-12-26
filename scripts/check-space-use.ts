@@ -22,7 +22,7 @@ export const spaceTables = `
   space_long_horizon_agent_goals space_long_horizon_agent_reminders space_long_horizon_agents
   space_session_event_subscriptions space_tasks space_workflow_definition_versions
   space_workflow_event_subscriptions space_workflow_nodes space_workflow_runs space_workflows
-  space_workspaces space_worktrees spaces task_schedules workflow_hook_result_artifacts
+  space_workspaces space_worktrees spaces task_message_rows task_schedules workflow_hook_result_artifacts
   workflow_hook_state workflow_run_artifacts
 `
   .trim()

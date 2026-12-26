@@ -1,5 +1,5 @@
-import type { GitHubPollingRepo } from './github-normalizer.ts';
-import type { GitHubWatchedRepo } from './github-repository.ts';
+import type { GitHubPollingRepo } from '../../../../daemon/src/lib/external-events/github/github-normalizer.ts';
+import type { GitHubWatchedRepo } from '../../../../daemon/src/lib/external-events/github/github-repository.ts';
 
 export type WebhookKind = 'status' | 'deployment-family' | 'generic';
 
