@@ -5,7 +5,8 @@ landed (#1130 deliveryRetryInfo extraction, #1131 worker_shutting_down boundary 
 ordered send-status index). All measurements come from the 3.69M-row APFS clone of the
 production daemon DB at `/tmp/hyperneo-bench/daemon-clone.db` (31 GB, largest session
 167,972 messages), with the SQL taken from the post-fix `dev` tree via
-`packages/daemon/scripts/benchmark/explain-sweep.ts`.
+[`packages/daemon/scripts/benchmark/explain-sweep.ts`](https://github.com/lsm/HyperNeo/blob/750efa541f2ac76771d1d306761ac22c448da23e/packages/daemon/scripts/benchmark/explain-sweep.ts)
+(since removed).
 
 ## Method
 
@@ -91,5 +92,5 @@ already-shipped drop.
 - Plans, no stats: `/tmp/hyperneo-bench/explain_pre_analyze_v2.txt`
 - Plans, post-ANALYZE: `/tmp/hyperneo-bench/explain_post_analyze.txt`
 - Plans, post-ANALYZE + dead-index drop: `/tmp/hyperneo-bench/explain_test_post_drop.txt`
-- Harness: `packages/daemon/scripts/benchmark/explain-sweep.ts` (`BENCH_DB_PATH` env to
+- Harness: [`packages/daemon/scripts/benchmark/explain-sweep.ts`](https://github.com/lsm/HyperNeo/blob/750efa541f2ac76771d1d306761ac22c448da23e/packages/daemon/scripts/benchmark/explain-sweep.ts) (`BENCH_DB_PATH` env to
   retarget; reads the named-query SQL straight from the daemon source so it tracks `dev`)

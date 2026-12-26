@@ -12,6 +12,9 @@ measured B-trees, and 579 MB for `idx_sdk_messages_task_session`.
 
 ## Reproduce
 
+The harness, [`packages/daemon/scripts/benchmark/sdk-message-index-audit.ts`](https://github.com/lsm/HyperNeo/blob/750efa541f2ac76771d1d306761ac22c448da23e/packages/daemon/scripts/benchmark/sdk-message-index-audit.ts),
+was since removed. Check out that commit to run it.
+
 ```sh
 bun packages/daemon/scripts/benchmark/sdk-message-index-audit.ts --classify
 bun packages/daemon/scripts/benchmark/sdk-message-index-audit.ts
@@ -43,7 +46,7 @@ cardinality does not create a new index shape; timestamp-only and `(timestamp, r
 | Session pages | `sdk-message-repository.ts:576-648` | latest; before timestamp; before timestamp-rowid; since timestamp; since timestamp-rowid; child tool-use `IN (...)` | `parent_tool_use_id`; child seek; bounded temp order for rowid |
 | Background metadata | `sdk-message-repository.ts:652-753`; `live-query-handlers.ts:2912-3062` | subtype arms, terminal anti-join, task starts, latest progress window | `session_subtype_parent`; bounded/window temp order |
 | Session type and latest/count | `sdk-message-repository.ts:756-844,1235-1315,1586-1629` | type; type+subtype; latest visible; visible count; assistant after ID timestamp; timestamp count | session timestamp, parent, UUID indexes; no table scan |
-| User status | `sdk-message-repository.ts:931-1046,1191-1197`; `explain-sweep.ts:33-66` | count; user count; ordered rowid projection with optional limit; rowid hydration; ordered status list | `send_status_timestamp`; no temp order for timestamp-rowid FIFO |
+| User status | `sdk-message-repository.ts:931-1046,1191-1197`; [`explain-sweep.ts:33-66`](https://github.com/lsm/HyperNeo/blob/750efa541f2ac76771d1d306761ac22c448da23e/packages/daemon/scripts/benchmark/explain-sweep.ts#L33-L66) | count; user count; ordered rowid projection with optional limit; rowid hydration; ordered status list | `send_status_timestamp`; no temp order for timestamp-rowid FIFO |
 | UUID and delivery | `sdk-message-repository.ts:987-1046,1255-1315,1442-1561,1696-1717`; `job-queue-repository.ts:424-433` | session+UUID; session+status+UUID; type+UUID; UUID `IN` + statuses; transition lookup | `session_uuid`; status/order predicates partially covered |
 | Delivery watermarks | `sdk-message-repository.ts:1317-1402,1481-1519` | terminal success/intercepted/error outer scans plus inner session+UUID consumed-sequence lookup | parent index outer; session UUID inner; temp order for consumed sequence |
 | Timestamp ranges and rewind | `sdk-message-repository.ts:1199-1233,1586-1630` | session timestamp `>`/`>=` read, delete, count; assistant after point watermark | `session_timestamp_id` plus PK subquery |
