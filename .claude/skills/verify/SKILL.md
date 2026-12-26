@@ -843,6 +843,8 @@ follow the [voice draft slant journey](journeys/voice-draft-slant.md).
 For investigation settlement, removal and attention, follow [investigation build follow-up](journeys/investigation-build-follow-up.md).
 For findings implemented without a direct follow-up, check [implemented findings](journeys/implemented-findings.md).
 
+For a todo whose start was refused or left uncertain, follow [refused start retry](journeys/todo-refused-start-retry.md).
+
 For a follow-up queued for a todo that never starts, follow [the start window journey](journeys/worker-input-start-window.md).
 
 For several follow-ups queued to one busy Codex worker, check [batch delivery](journeys/codex-batch-follow-ups.md).

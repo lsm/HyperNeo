@@ -3605,14 +3605,18 @@ describe('neo todo runner uncertainty', () => {
     const h = setup();
     try {
       const todo = h.add();
-      h.sessions.create(todo.id, {
-        verb: 'start',
-        adapter: 'hyperneo',
-        provider: 'opencode',
-        model: 'deepseek-v4-pro',
-        effort: 'medium',
-        place: { machine: 'laptop', name: 'repo', folder: '/repo' },
-      });
+      h.sessions.create(
+        todo.id,
+        {
+          verb: 'start',
+          adapter: 'hyperneo',
+          provider: 'opencode',
+          model: 'deepseek-v4-pro',
+          effort: 'medium',
+          place: { machine: 'laptop', name: 'repo', folder: '/repo' },
+        },
+        true
+      );
       h.setStart(() => ({ ok: false, reason: 'unsupported_model', detail: 'Hub is off.' }));
       await h.runner.start(todo.id);
       h.setStart(() => undefined);

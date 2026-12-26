@@ -28,6 +28,7 @@ import type { MailboxHandoffOutcome } from '../mailbox/handoff.ts';
 import type { MailboxDeliveryMode } from '../mailbox/entry.ts';
 import { sessionUnavailable } from '../session-resolution/session-lookup.ts';
 import { withReplyLine } from '../messaging/session-reply.ts';
+import { OxapSessionAdmissionError } from '../agent/session-engine.ts';
 import { ModelUnavailableError } from '../session/session-lifecycle.ts';
 import { DesktopModelsExhaustedError } from '../session/desktop-model-chain.ts';
 import { matchChatsBy } from './match-chats.ts';
@@ -588,7 +589,8 @@ export async function createHyperneoSession(
     if (
       ((request.model !== undefined || request.provider !== undefined) &&
         error instanceof ModelUnavailableError) ||
-      error instanceof DesktopModelsExhaustedError
+      error instanceof DesktopModelsExhaustedError ||
+      error instanceof OxapSessionAdmissionError
     )
       return { reason: reject('unsupported_model', error.message) };
     throw error;

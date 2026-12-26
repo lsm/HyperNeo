@@ -224,7 +224,7 @@ export class NeoDriverSessionRows {
   recordRetry(id: string, clear = false): number {
     this.db
       .prepare(
-        `UPDATE ${this.table} SET retries = CASE WHEN ?2 THEN 0 ELSE retries + 1 END WHERE ${this.key} = ?1`
+        `UPDATE ${this.table} SET start_interrupted = 0, retries = CASE WHEN ?2 THEN 0 ELSE retries + 1 END WHERE ${this.key} = ?1`
       )
       .run(id, Number(clear));
     return this.readRetries(id);

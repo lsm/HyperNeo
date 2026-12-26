@@ -26,6 +26,7 @@ import { neoCardActionWrites } from '../../storage/repositories/neo-card-action-
 import { relayEnrollmentFor } from '../relay/relay-enrollment.ts';
 import { NeoSpeech } from './speech.ts';
 import { ensurePrompt } from '../agent/message-delivery-outbox.ts';
+import { startEffort } from '../agent/session-engine.ts';
 import type { RunDbOp } from '../../storage/db-gateway/db-op.ts';
 import { neoFrontTargetsReads } from '../../storage/repositories/neo-front-targets-read.ts';
 import { neoSessionTrackWrites } from '../../storage/repositories/neo-session-track-write.ts';
@@ -497,6 +498,15 @@ export class NeoService {
         ref.adapter === 'hyperneo' && !ref.daemon
           ? this.sessions.getSessionFromDB(ref.id)?.metadata.workerTemplate
           : undefined,
+      fitStart: (target) =>
+        target.adapter === 'hyperneo' && !target.place?.daemon && target.provider && target.effort
+          ? {
+              ...target,
+              effort: startEffort(target.provider, target.effort, () =>
+                db.providers.getProviderByProviderId(target.provider!)
+              ),
+            }
+          : target,
       workerNames: () => this.workerNames ?? fallbackWorkerNames,
       recordTurns: (ref) =>
         recordWorkerTurns(ref, this.turnRecording()).catch((error) =>
