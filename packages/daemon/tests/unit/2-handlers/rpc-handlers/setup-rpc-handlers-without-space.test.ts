@@ -104,9 +104,6 @@ describe('setupRPCHandlers without an extension', () => {
       reactiveDb,
       liveQueries: noopProxy(),
       skillsManager: noopProxy(),
-      fileIndex: {
-        search: () => [{ path: 'src/shared-index.ts', name: 'shared-index.ts', type: 'file' }],
-      },
     } as unknown as RPCHandlerDependencies);
   });
 
@@ -124,20 +121,6 @@ describe('setupRPCHandlers without an extension', () => {
 
   it('gives sessions no hooks', () => {
     expect(db.sessionHooks).toEqual({});
-  });
-
-  it('searches the file index it is given', async () => {
-    const search = handlers.get('reference.search');
-    expect(await search?.({ sessionId: 'any', query: 'shared-index' }, {})).toEqual({
-      results: [
-        {
-          type: 'file',
-          id: 'src/shared-index.ts',
-          displayText: 'shared-index.ts',
-          subtitle: 'src/shared-index.ts',
-        },
-      ],
-    });
   });
 
   it('gives sessions a core operation registry without Space families', () => {

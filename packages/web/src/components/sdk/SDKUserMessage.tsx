@@ -23,11 +23,7 @@ import type { JSX } from 'preact';
 import { Fragment } from 'preact';
 import type { ReferenceMetadata } from '@hyperneo/shared';
 
-function renderMessageText(
-  text: string,
-  metadata: ReferenceMetadata,
-  sessionId?: string
-): JSX.Element {
+function renderMessageText(text: string, metadata: ReferenceMetadata): JSX.Element {
   if (!text.includes('@ref{')) {
     return <>{text}</>;
   }
@@ -48,7 +44,6 @@ function renderMessageText(
               id={seg.id}
               displayText={seg.displayText}
               status={seg.status}
-              sessionId={sessionId}
             />
           );
         }
@@ -375,7 +370,7 @@ export function SDKUserMessage({
   ) : (
     <div class="bg-accent rounded-[20px] px-3 py-1.5 md:px-3.5 md:py-2">
       <div class="text-accent-fg whitespace-pre-wrap break-words">
-        {renderMessageText(textContent, referenceMetadata, sessionId)}
+        {renderMessageText(textContent, referenceMetadata)}
       </div>
 
       {imageBlocks.length > 0 && (

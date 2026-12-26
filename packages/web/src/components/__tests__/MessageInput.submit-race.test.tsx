@@ -69,16 +69,6 @@ vi.mock('../../hooks', () => ({
     close: vi.fn(() => {}),
     handleKeyDown: mockCommandHandleKeyDown,
   }),
-  useReferenceAutocomplete: () => ({
-    showAutocomplete: mockReferenceShowAutocomplete,
-    results: [],
-    selectedIndex: 0,
-    searchQuery: '',
-    handleSelect: vi.fn(() => {}),
-    close: vi.fn(() => {}),
-    handleKeyDown: mockReferenceHandleKeyDown,
-  }),
-  extractActiveAtQuery: vi.fn(() => null),
   useFileAttachments: () => ({
     attachments: [],
     fileInputRef: { current: null },

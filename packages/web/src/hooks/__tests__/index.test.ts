@@ -10,8 +10,6 @@ import {
   useInterrupt,
   useFileAttachments,
   useGroupMessages,
-  useReferenceAutocomplete,
-  extractActiveAtQuery,
 } from '../index.ts';
 
 describe('Hooks Index', () => {
@@ -59,16 +57,6 @@ describe('Hooks Index', () => {
     it('should export useGroupMessages', () => {
       expect(useGroupMessages).toBeDefined();
       expect(typeof useGroupMessages).toBe('function');
-    });
-
-    it('should export useReferenceAutocomplete', () => {
-      expect(useReferenceAutocomplete).toBeDefined();
-      expect(typeof useReferenceAutocomplete).toBe('function');
-    });
-
-    it('should export extractActiveAtQuery', () => {
-      expect(extractActiveAtQuery).toBeDefined();
-      expect(typeof extractActiveAtQuery).toBe('function');
     });
   });
 });

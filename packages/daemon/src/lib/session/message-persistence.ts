@@ -5,8 +5,6 @@ import type {
   MessageDeliveryMode,
   MessageImage,
   MessageOrigin,
-  ReferenceMetadata,
-  Session,
 } from '@hyperneo/shared';
 import { composeDraftWhole } from '@hyperneo/shared';
 import type { SDKUserMessage } from '@hyperneo/shared/sdk';
@@ -14,20 +12,11 @@ import type { Database } from '../../storage/database.ts';
 import type { JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
 import type { AgentSession } from '../agent/agent-session.ts';
 import type { MessageDeliveryOrigin } from '../agent/message-delivery.ts';
-import {
-  buildReferenceContext,
-  prependContextToMessage,
-} from '../agent/reference-context-builder.ts';
 import { expandBuiltInCommand } from '../built-in-commands.ts';
 import type { DaemonInternalEventMap, InternalEventBus } from '../internal-event-bus.ts';
 import { Logger } from '../logger.ts';
 import { renderAddress } from '../mailbox/address.ts';
 import { handoffPromptToMailbox } from '../mailbox/handoff.ts';
-import {
-  type PreprocessedMessage,
-  ReferenceResolver,
-  type ResolutionContext,
-} from './reference-resolver.ts';
 import type { SessionCache } from './session-cache.ts';
 
 type MessageImageInput = MessageImage | ImageContent;
@@ -65,54 +54,9 @@ export class MessagePersistence {
     private db: Database,
     private internalEventBus: InternalEventBus<DaemonInternalEventMap>,
     private jobQueue: JobQueueRepository,
-    private referenceResolver?: ReferenceResolver,
     private resolveSession?: (sessionId: string) => Promise<AgentSession | null>
   ) {
     this.logger = new Logger('MessagePersistence');
-  }
-
-  private async preprocessReferences(text: string, session: Session): Promise<PreprocessedMessage> {
-    try {
-      const mentions = ReferenceResolver.extractReferences(text);
-      if (mentions.length === 0) {
-        return { text, referenceMetadata: {}, resolvedReferences: {} };
-      }
-
-      const context: ResolutionContext = {
-        workspacePath: session.worktree?.worktreePath ?? session.workspacePath ?? null,
-      };
-
-      const resolved = await this.referenceResolver!.resolveAllReferences(mentions, context);
-
-      const referenceMetadata: ReferenceMetadata = {};
-
-      for (const [token, ref] of Object.entries(resolved)) {
-        referenceMetadata[token] = {
-          type: ref.type,
-          id: ref.id,
-          displayText: extractDisplayText(ref.type, ref.id, ref.data),
-        };
-      }
-
-      const seenTokens = new Set<string>();
-      for (const mention of mentions) {
-        const token = `@ref{${mention.type}:${mention.id}}`;
-        if (!seenTokens.has(token) && !(token in referenceMetadata)) {
-          seenTokens.add(token);
-          referenceMetadata[token] = {
-            type: mention.type,
-            id: mention.id,
-            displayText: mention.id,
-            status: 'unresolved',
-          };
-        }
-      }
-
-      return { text, referenceMetadata, resolvedReferences: resolved };
-    } catch (err) {
-      this.logger.warn('[MessagePersistence] Reference preprocessing failed, skipping:', err);
-      return { text, referenceMetadata: {}, resolvedReferences: {} };
-    }
   }
 
   async persist(data: MessagePersistenceData): Promise<void> {
@@ -158,20 +102,9 @@ export class MessagePersistence {
       const expandedContent = expandBuiltInCommand(content);
       const finalContent = expandedContent || content;
 
-      const preprocessed = this.referenceResolver
-        ? await this.preprocessReferences(finalContent, session)
-        : {
-            text: finalContent,
-            referenceMetadata: {} as ReferenceMetadata,
-            resolvedReferences: {},
-          };
+      const messageContent = buildMessageContent(finalContent, images);
 
-      const refContext = buildReferenceContext(preprocessed.resolvedReferences);
-      const agentContent = prependContextToMessage(finalContent, refContext);
-
-      const messageContent = buildMessageContent(agentContent, images);
-
-      const sdkUserMessage: SDKUserMessage & { referenceMetadata?: ReferenceMetadata } = {
+      const sdkUserMessage: SDKUserMessage = {
         type: 'user' as const,
         uuid: messageId as UUID,
         session_id: sessionId,
@@ -183,9 +116,6 @@ export class MessagePersistence {
               ? [{ type: 'text' as const, text: messageContent }]
               : messageContent,
         },
-        ...(Object.keys(preprocessed.referenceMetadata).length > 0 && {
-          referenceMetadata: preprocessed.referenceMetadata,
-        }),
       };
 
       const processingState = agentSession.getProcessingState();
@@ -231,9 +161,6 @@ export class MessagePersistence {
             role: 'user',
             content: sdkUserMessage.message.content,
           },
-          ...(sdkUserMessage.referenceMetadata
-            ? { referenceMetadata: sdkUserMessage.referenceMetadata }
-            : {}),
         },
         origin: mailboxOrigin,
         deliveryMode: isManualMode ? 'defer' : effectiveDeliveryMode,
@@ -294,16 +221,6 @@ export class MessagePersistence {
       throw error;
     }
   }
-}
-
-function extractDisplayText(type: string, id: string, data: unknown): string {
-  if (data !== null && typeof data === 'object') {
-    const d = data as Record<string, unknown>;
-    if ((type === 'file' || type === 'folder') && typeof d['path'] === 'string') {
-      return d['path'];
-    }
-  }
-  return id;
 }
 
 function buildMessageContent(

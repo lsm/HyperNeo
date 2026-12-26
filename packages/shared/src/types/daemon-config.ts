@@ -53,7 +53,6 @@ export interface DaemonBehaviorConfig {
     providerMaxRetries?: number;
     providerRetryBaseDelayMs?: number;
     taskNotificationRequeryBaseDelayMs?: number;
-    fileIndexPollMs?: number;
   };
   spaceEvents?: {
     externalEventDigestIdleDebounceMs?: number;
@@ -161,7 +160,6 @@ const FAMILY_ROWS: FamilyRows = {
     providerMaxRetries: [3, 'max retries for failed provider queries'],
     providerRetryBaseDelayMs: [2_000, 'base delay for provider retry backoff'],
     taskNotificationRequeryBaseDelayMs: [500, 'base delay for task-notification requery backoff'],
-    fileIndexPollMs: [60_000, 'poll interval for the workspace file index'],
   },
   spaceEvents: {
     externalEventDigestIdleDebounceMs: [30_000, 'idle debounce before digest pulls'],

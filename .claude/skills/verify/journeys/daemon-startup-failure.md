@@ -9,7 +9,7 @@ bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/daemon
 The helper starts actual isolated daemons on ephemeral loopback ports with
 synthetic databases and no providers, credentials or external HTTP. It injects
 the same startup rejection immediately after bind and after processors start.
-It also injects a throwing file-index disposer and a stalled session cleanup.
+It also injects a throwing live-query disposer and a stalled session cleanup.
 For each, the original rejection must survive, the listening port must be
 reusable, the database must be closed and its lock gone, and started processors
 must report no polling. The helper records observations before its own fallback

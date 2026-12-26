@@ -272,7 +272,6 @@
     "packages/daemon/tests/unit/2-handlers/rpc-handlers/operation-handlers.test.ts": 2,
     "packages/daemon/tests/unit/2-handlers/rpc-handlers/provider-handlers.test.ts": 4,
     "packages/daemon/tests/unit/2-handlers/rpc-handlers/question-handlers.test.ts": 11,
-    "packages/daemon/tests/unit/2-handlers/rpc-handlers/reference-handlers.test.ts": 12,
     "packages/daemon/tests/unit/2-handlers/rpc-handlers/session-handlers.test.ts": 19,
     "packages/daemon/tests/unit/2-handlers/rpc-handlers/settings-standing-rules.test.ts": 1,
     "packages/daemon/tests/unit/2-handlers/rpc-handlers/skill-handlers.test.ts": 2,

@@ -15,7 +15,6 @@ import { createDaemonApp, releaseStartupFileLogCapture } from '../../../../src/a
 import type { Config } from '../../../../src/config';
 import { MAILBOX_EXPIRE_FIRE } from '../../../../src/lib/job-queue-constants';
 import * as watchdog from '../../../../src/lib/event-loop-watchdog';
-import { FileIndex } from '../../../../src/lib/file-index';
 import { SQLiteQueryObserver } from '../../../../src/storage/sqlite-query-observability';
 import {
   clearStructuredLogSubscribers,
@@ -379,8 +378,8 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
             source: 'logger',
           });
           await app.flushStructuredLogs();
-          const dispose = app.fileIndex.dispose.bind(app.fileIndex);
-          spyOn(app.fileIndex, 'dispose').mockImplementation(() => {
+          const dispose = app.liveQueries.dispose.bind(app.liveQueries);
+          spyOn(app.liveQueries, 'dispose').mockImplementation(() => {
             dispose();
             observer.recordExecution({
               descriptor: {
@@ -543,34 +542,9 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
       expect(daemonContext.messageHub).toBeDefined();
       expect(daemonContext.sessionManager).toBeDefined();
       expect(daemonContext.settingsManager).toBeDefined();
-      expect(daemonContext.fileIndex).toBeDefined();
-
-      expect(daemonContext.fileIndex.isReady()).toBe(false);
 
       await daemonContext.cleanup();
     });
-  });
-
-  test('starts one workspace file index and stops it on cleanup', async () => {
-    const workspaceRoot = mkdtempSync(join(tmpdir(), 'hyperneo-one-file-index-'));
-    const init = spyOn(FileIndex.prototype, 'init');
-    const dispose = spyOn(FileIndex.prototype, 'dispose');
-    try {
-      const app = await createDaemonApp({
-        config: { ...config, workspaceRoot },
-        verbose: false,
-      });
-      try {
-        expect(init.mock.contexts).toEqual([app.fileIndex]);
-      } finally {
-        await app.cleanup();
-      }
-      expect(dispose.mock.contexts).toEqual([app.fileIndex]);
-    } finally {
-      init.mockRestore();
-      dispose.mockRestore();
-      rmSync(workspaceRoot, { recursive: true, force: true });
-    }
   });
 
   describe('lock file cleanup on graceful shutdown', () => {

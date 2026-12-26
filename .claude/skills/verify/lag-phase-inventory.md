@@ -13,7 +13,6 @@ awaited time and cannot by itself attribute an event-loop block.
 | Scheduled work | Actual default period | Recorded phase | Owning code |
 |---|---|---|---|
 | Stranded delivery reconciliation | 60 s per provisioned session | `timer:stranded_deliveries` | `lib/agent/agent-session.ts`, `SESSION_RECONCILE_INTERVAL_MS` |
-| Workspace file refresh | 60 s, configurable | `timer:file_index_refresh` | `lib/file-index.ts`, `pollInterval` |
 | Claude and Codex transcript feeds and usage ingest | durable job, 60 s | `job:work.transcripts.refresh` | `lib/drivers/transcript-refresh.ts` |
 | Neo session/work status refresh | durable job, 60 s | `job:neo.work.driver.refresh` | `lib/neo/driver-refresh.ts` |
 | Codex Desktop scan | on demand, including status refresh | `scanner:codex_desktop` | `lib/drivers/codex-desktop-adapter.ts`, `loadCodexSnapshot` |
