@@ -129,3 +129,19 @@ it('keeps the original file preview accessible after the thumbnail loads', async
   fireEvent.click(screen.getByRole('button', { name: 'Open preview: Before' }));
   expect(artifactPreviewStack.value.at(-1)).toEqual({ kind: 'artifact', artifactId: 'a' });
 });
+
+it('recovers a transient thumbnail failure without reconnecting or changing the list', async () => {
+  vi.mocked(readArtifactPreview).mockResolvedValueOnce({ state: 'daemon_unavailable' });
+  render(<ArtifactCards artifacts={[before]} />);
+  fireEvent.click(await screen.findByAltText('Before'));
+  expect(screen.getByRole('dialog', { name: 'Before' })).toBeTruthy();
+  expect(readArtifactPreview).toHaveBeenCalledTimes(2);
+});
+
+it('does not retry a revoked image when loading its neighbor', async () => {
+  vi.mocked(readArtifactPreview).mockResolvedValueOnce({ state: 'revoked' });
+  render(<ArtifactCards artifacts={[before, after]} />);
+  await screen.findByAltText('After');
+  expect(screen.getByRole('button', { name: 'Open preview: Before' })).toBeTruthy();
+  expect(readArtifactPreview).toHaveBeenCalledTimes(2);
+});
