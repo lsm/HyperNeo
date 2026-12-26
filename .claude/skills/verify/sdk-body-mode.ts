@@ -14,6 +14,7 @@ assert(port > 0 && port !== 8399);
 mkdirSync(join(run, 'evidence'), { recursive: true });
 const { createDaemonApp } = await import('../../../packages/daemon/src/app.ts');
 const { getConfig } = await import('../../../packages/daemon/src/config.ts');
+const { readLocalCredential } = await import('../../../packages/daemon/src/lib/pairing/local-credential.ts');
 const { DatabaseCore } = await import('../../../packages/daemon/src/storage/database-core.ts');
 const { configureLogger, LogLevel, subscribeToStructuredLogs } = await import('../../../packages/daemon/src/lib/logger.ts');
 const { Database } = await import('../../../packages/daemon/src/storage/sqlite-compat.ts');
@@ -85,7 +86,7 @@ async function start() {
   startupMs.push(performance.now() - begin);
   await pause(0);
   serving = true;
-  ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+  ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { authorization: `Bearer ${readLocalCredential()}` } } as never);
   await new Promise<void>((done, fail) => { ws!.onopen = () => done(); ws!.onerror = () => fail(new Error('RPC connect failed')); });
   assert.equal((await rpc('system.health')).status, 'ok');
   const deadline = Date.now() + 120000;

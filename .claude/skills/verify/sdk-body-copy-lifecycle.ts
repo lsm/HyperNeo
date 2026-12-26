@@ -18,6 +18,7 @@ const load = (path: string) => import(pathToFileURL(join(root, 'packages/daemon/
 const [{ DatabaseCore }, { Database }, { SDKMessageRepository }, { reserveSdkBodyBackupPath, sdkBodyBackupChannel }, { createDaemonApp }, { getConfig }, logger] = await Promise.all([
   load('storage/database-core.ts'), load('storage/sqlite-compat.ts'), load('storage/repositories/sdk-message-repository.ts'), load('storage/sdk-message-body-backup.ts'), load('app.ts'), load('config.ts'), load('lib/logger.ts'),
 ]);
+const credentials = existsSync(join(root, 'packages/daemon/src/lib/pairing/local-credential.ts')) ? await load('lib/pairing/local-credential.ts') : undefined;
 mkdirSync(join(run, 'home'), { recursive: true });
 mkdirSync(join(run, 'evidence'), { recursive: true });
 const pause = (ms = 10) => new Promise((done) => setTimeout(done, ms));
@@ -72,7 +73,7 @@ const replies: number[] = [];
 try {
   app = await createDaemonApp({ config: getConfig({ port, host: '127.0.0.1', dbPath }), verbose: false });
   logger.configureLogger({ level: logger.LogLevel.INFO });
-  ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+  ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, credentials && ({ headers: { authorization: `Bearer ${credentials.readLocalCredential()}` } } as never));
   await new Promise<void>((done, fail) => { ws!.onopen = () => done(); ws!.onerror = () => fail(new Error('WebSocket failed')); });
   const started = performance.now();
   while (performance.now() - started < 65000) {
