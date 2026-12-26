@@ -7,6 +7,7 @@ import {
 import { codingLedgerReads } from '../../../../src/lib/neo/packs/coding/pr-ledger.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
+import { NeoMatterRepository } from '../../../../src/storage/repositories/neo-matter-repository.ts';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
 import { workCleanupReads } from '../../../../src/storage/repositories/work-cleanup-worker.ts';
 import { readCatchUpWorkers } from '../../../../src/storage/repositories/work-delivery-input-repository.ts';
@@ -322,6 +323,55 @@ describe('Neo todo query plans at observed row counts', () => {
       expect(list(1)).toEqual(['open', 'newer', 'asking', 'unfinished']);
       expect(list(2)).toEqual(['open', 'newer', 'older', 'asking', 'unfinished']);
       expect(list(2, { updatedAt: 5, id: 'newer' })).toEqual(['older']);
+    } finally {
+      db.close();
+    }
+  });
+
+  test('removed todos are read only in the families of waiting matters', () => {
+    const db = new Database(':memory:');
+    try {
+      runMigrations(db, () => {});
+      createTables(db);
+      const matter = db.prepare(`INSERT INTO neo_matters
+        (id, parent_id, session_id, title, request, status, created_at, updated_at)
+        VALUES (?, ?, 'neo', '', '', ?, 1, 1)`);
+      const todo = db.prepare(`INSERT INTO neo_todos
+        (id, matter_id, position, title, done_when, state, created_at, updated_at)
+        VALUES (?, ?, 0, '', '', ?, 1, 1)`);
+      const family = (name: string, waiting: string, removed: string) => {
+        matter.run(name, null, 'open');
+        for (const child of ['a', 'b']) matter.run(`${name}-${child}`, name, 'open');
+        todo.run(`${name}-waiting`, `${name}${waiting}`, 'todo');
+        todo.run(`${name}-removed`, `${name}${removed}`, 'removed');
+      };
+      family('same', '', '');
+      family('child', '', '-a');
+      family('parent', '-a', '');
+      family('sibling', '-a', '-b');
+      matter.run('unrelated', null, 'open');
+      todo.run('unrelated-waiting', 'unrelated', 'blocked');
+      matter.run('settled', null, 'done');
+      todo.run('settled-waiting', 'settled', 'todo');
+      todo.run('settled-removed', 'settled', 'removed');
+      const statements: string[] = [];
+      const spy = new Proxy(db, {
+        get: (target, key) =>
+          key === 'prepare'
+            ? (sql: string) => (statements.push(sql), target.prepare(sql))
+            : Reflect.get(target, key),
+      });
+      new NeoMatterRepository(spy).listAwaitingNeoDecision();
+      const lookup = statements.find((sql) => sql.includes("'removed'"))!;
+      expect((db.prepare(lookup).all() as { id: string }[]).map(({ id }) => id)).toEqual([
+        'same',
+        'child',
+        'parent-a',
+        'sibling-a',
+      ]);
+      expect(todoPlan(db, lookup, []).filter((detail) => /\bgone\b/.test(detail))).toEqual([
+        expect.stringContaining('(state=? AND matter_id=?)'),
+      ]);
     } finally {
       db.close();
     }
