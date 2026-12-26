@@ -544,6 +544,7 @@ export class SessionManager {
       }
       if (existing.session === session) {
         await existing.promise;
+        if (options.startQuery === false) return;
       } else {
         await existing.promise.catch(() => {});
         const cached = this.getCachedSession(sessionId);
@@ -552,7 +553,6 @@ export class SessionManager {
           return;
         }
       }
-      if (options.startQuery === false) return;
     }
   }
 

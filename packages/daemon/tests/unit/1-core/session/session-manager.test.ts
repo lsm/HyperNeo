@@ -748,6 +748,34 @@ describe('SessionManager', () => {
       expect(firstSession).toBe(instanceB);
     });
 
+    it('prepares a replacement for a lookup that does not start the turn', async () => {
+      const sessionId = 'space:s1:task:t1:exec:e31';
+      const replaced = makeWorkerFake(sessionId);
+      const replacement = makeWorkerFake(sessionId);
+      sessionManager.registerSession(replaced);
+      let release: () => void = () => {};
+      const provision = mock(async (session: AgentSession) => {
+        await new Promise<void>((resolve) => {
+          if (session === replaced) release = resolve;
+          else setTimeout(resolve, 20);
+        });
+        markWorkerOperations(session);
+      });
+      mockDb.sessionHooks = createWorkflowSessionHooks(provision);
+
+      const first = sessionManager.getSessionAsync(sessionId, { startQuery: false });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      sessionManager.registerSession(replacement);
+      const second = sessionManager.getSessionAsync(sessionId, { startQuery: false });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      release();
+
+      expect(await second).toBe(replacement);
+      expect(replacement.getSessionData().config.workerOperations).toBe(true);
+      expect(await first).toBe(replacement);
+      expect(provision).toHaveBeenCalledTimes(2);
+    });
+
     it('holds the control barrier until replacement provisioning settles', async () => {
       const sessionId = 'space:s1:task:t1:exec:e15';
       const instanceA = makeWorkerFake(sessionId);
