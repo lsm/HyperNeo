@@ -922,7 +922,7 @@ export function createNeoTodoOperations(
   const write = async (plan: TodoPlan, input?: EditPlan): Promise<TodoReceipt | Rejection> => {
     const checked = plan.todo;
     const pausing = (input?.hold ?? input?.wait) != null;
-    if (input?.addUrls || input?.check || input?.hold !== undefined || input?.wait !== undefined) {
+    if (input?.hold !== undefined || input?.wait !== undefined) {
       const latest = latestTodo(plan);
       if ('reason' in latest) return latest.reason;
       const clear = requireNeoHoldCardClear(
@@ -940,7 +940,7 @@ export function createNeoTodoOperations(
     if (plan.patch.state === 'done' || plan.patch.blockedBy === 'check') {
       const latest = latestTodo(plan);
       if ('reason' in latest) return latest.reason;
-      if (!sameNeoTodoCheck(checked, input?.addUrls || input?.check ? plan.todo : latest.value))
+      if (!sameNeoTodoCheck(checked, latest.value))
         return {
           ok: false,
           reason: 'todo_changed: completion check changed; retry with the current check.',
@@ -1017,6 +1017,14 @@ export function createNeoTodoOperations(
   ) => Promise<TodoReceipt | Rejection>;
 
   const edit = owned(superpipe({})('neo.todo.edit') as PipelineAPI)
+    .pipe(
+      (todo: NeoTodo, input: EditPlan): Gate<NeoTodo> =>
+        input.check || input.addUrls
+          ? fail('check_edit_unwired: check edits go through the todo writer.')
+          : { value: todo },
+      ['outcome', 'input'],
+      'result:outcome'
+    )
     .pipe(
       (todo: NeoTodo, input: EditPlan) =>
         requireNeoHoldCardClear(

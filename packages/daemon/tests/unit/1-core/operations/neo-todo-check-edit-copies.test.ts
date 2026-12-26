@@ -90,12 +90,10 @@ describe('the two check edit copies', () => {
   test.each([
     { startedAt: null, state: 'todo' },
     { startedAt: 3, state: 'doing' },
-  ] as const)('only the planner copy reopens a done todo as $state', async (row) => {
+  ] as const)('the planner reopens a done todo as $state', async (row) => {
     const done = { state: 'done', startedAt: row.startedAt, finishedAt: 4 } as const;
     const planned = await setup(done).planner({ kind: 'edit', check: evidence('new') });
     expect(planned.patch).toMatchObject({ state: row.state, finishedAt: null, reason: null });
-    const written = await setup(done).operation({ check: evidence('new') });
-    expect(written.todo).toMatchObject({ state: 'done', finishedAt: 4 });
   });
 
   test('the planner copy keeps a done todo done when the check is the same', async () => {
@@ -105,4 +103,14 @@ describe('the two check edit copies', () => {
     });
     expect(planned.patch?.state).toBeUndefined();
   });
+
+  test.each([{ check: evidence('new') }, { addUrls: ['https://example.invalid/a'] }])(
+    'the unwired edit refuses %o instead of dropping it',
+    async (input) => {
+      expect(await setup().operation(input)).toMatchObject({
+        ok: false,
+        reason: expect.stringMatching(/^check_edit_unwired:/),
+      });
+    }
+  );
 });
