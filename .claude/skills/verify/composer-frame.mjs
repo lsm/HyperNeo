@@ -34,7 +34,12 @@ try {
         probe.style.color = `var(${token})`; el.append(probe);
         const value = getComputedStyle(probe).color; probe.remove(); return value;
       };
-      return { border: style.borderTopColor, shadow: style.boxShadow,
+      const probe = document.createElement('span');
+      probe.className = 'border-accent/60';
+      el.append(probe);
+      const accentBorder = getComputedStyle(probe).borderTopColor;
+      probe.remove();
+      return { border: style.borderTopColor, accentBorder, shadow: style.boxShadow,
         send: color('--neo-send'), sendFg: color('--neo-send-fg'), control: color('--control-fill'), danger: color('--danger'),
         width: el.getBoundingClientRect().width, height: el.getBoundingClientRect().height };
     });
@@ -68,13 +73,13 @@ try {
     assert.equal(await pill.evaluate(el => getComputedStyle(el).fontSize), '14px');
     assert.equal((await pill.boundingBox()).height, 32);
     }
-    assert.notEqual(focused.border, 'rgba(0, 0, 0, 0)');
+    assert.equal(focused.border, before ? focused.accentBorder : 'rgba(0, 0, 0, 0)');
     if (!before) assert(focused.shadow.includes('0.12') && focused.shadow.includes('32px'));
     await form.screenshot({ path: `${run}/evidence/${theme}-${width}-focused.png` });
     await input.evaluate(el => el.blur());
     await page.waitForTimeout(200);
     const blurred = await sample();
-    assert.equal(blurred.border, before ? collapsed.border : 'rgba(0, 0, 0, 0)');
+    assert.equal(blurred.border, before ? collapsed.border : focused.border);
     assert.equal(await input.inputValue(), 'Synthetic draft');
     if (!before) {
     assert.equal(blurred.send, theme === 'light' ? 'rgb(159, 102, 73)' : 'rgb(225, 171, 137)');
@@ -97,7 +102,7 @@ try {
     assert.equal(stopFace.height,32);assert.equal(stopFace.width,40);assert.equal(stopFace.color,'rgb(255, 255, 255)');
     assert.equal(await form.getByRole('button',{name:'Realtime voice',exact:true}).count(),0);
     assert.notEqual(recording.border, 'rgba(0, 0, 0, 0)');
-    if (!before) assert.equal(recording.border, focused.border);
+    if (!before) assert.equal(recording.border, recording.accentBorder);
     if (!before) assert(recording.shadow.includes('0.12') && recording.shadow.includes('32px'));
     await form.screenshot({ path: `${run}/evidence/${theme}-${width}-recording.png` });
     await form.getByRole('button', { name: 'Cancel recording', exact: true }).click();
