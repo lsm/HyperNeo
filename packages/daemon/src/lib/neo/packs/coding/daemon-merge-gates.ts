@@ -31,6 +31,7 @@ export type CodingDaemonMergeFacts =
         state: string;
         body?: string;
       }[];
+      composeUi?: boolean;
       files: readonly string[] | null;
       labels: readonly string[] | null;
     };

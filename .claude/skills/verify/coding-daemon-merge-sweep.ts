@@ -84,8 +84,10 @@ if(largeFiles){pr.changedFiles=allPaths.length;pr.files=allPaths.slice(0,100).ma
 const review={state:'APPROVED',commit_id:head,user:{login:'fixture-bot',type:'Bot'},html_url:url+'#review'};
 let published=0;const publish=(extra={})=>writeFileSync(join(run,'fixture.json'),JSON.stringify({pr,reviews:[[review]],labels:[[{name:'bug'}],[{name:'human-merge'}]],updatedAt:new Date(Date.UTC(2026,0,1)+1000*published++).toISOString(),...extra}));publish();
 writeFileSync(join(run,'bin/gh'),`#!/usr/bin/env bun
-if (process.argv.some(arg => arg.includes('${head}:app/src/main/java/example/Greeting.kt'))) {
-  console.log(JSON.stringify({data:{repository:{f0:{text:'@Composable fun Greeting() {}', isTruncated:false}}}}));
+const source = process.argv.find(arg => arg.includes('${head}:app/src/main/java/example/'));
+if (source) {
+  const text = source.includes('/Greeting.kt') ? '@Composable fun Greeting() {}' : 'data class Store(val id: Int)';
+  console.log(JSON.stringify({data:{repository:{f0:{text, isTruncated:false}}}}));
   process.exit(0);
 }
 const endpoint = process.argv.find(arg => arg.startsWith('repos/synthetic/merge/git/'));
@@ -1203,6 +1205,7 @@ try{
      assert.equal(store.listQuestions('signoff-ask').length, 0, 'Compose requires previews');
      assert.equal(mergeCalls().length, 0);
      console.log('Greeting.kt with @Composable: 0 cards, 0 merges.');
+     pr.files = [{path: 'app/src/main/java/example/Store.kt'}];
      publish();
      tick += 600_000;
    }

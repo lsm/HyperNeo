@@ -50,7 +50,7 @@ export const mergeComparison = (
   url: string,
   facts: Extract<CodingDaemonMergeFacts, { ok: true }>
 ) =>
-  missingScreenshots({ files: facts.files, labels: facts.labels }) &&
+  missingScreenshots({ files: facts.files, labels: facts.labels, composeUi: facts.composeUi }) &&
   comparisonKey(url, facts.body);
 
 export const codingMergeNeedsOnlySignoff = (

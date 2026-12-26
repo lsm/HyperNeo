@@ -32,3 +32,8 @@ Run `coding-daemon-merge-sweep.ts merge-signoff late-ui` through proof-run.sh.
 Adding UI on a second label page before the press must retire the original
 card without a merge. Removing the label permits a new card on the same head.
 Only its verified answer may authorize the synthetic merge.
+
+Run `coding-daemon-merge-sweep.ts merge-signoff compose` through proof-run.sh.
+Without a UI label, a pinned Greeting.kt containing `@Composable` outside UI
+directories must leave zero cards and zero merges. A Kotlin data class alone
+must allow the text card and one synthetic merge after approval.

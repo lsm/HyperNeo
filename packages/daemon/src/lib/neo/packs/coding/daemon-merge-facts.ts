@@ -1,3 +1,4 @@
+import { hasComposeUi, missingScreenshots } from './ui-screenshots.ts';
 import { gatewayFor } from '../../../../storage/db-gateway/db-gateway.ts';
 import { codingTodoPrReads } from './todo-prs.ts';
 import { codingLedgerReads } from './pr-ledger.ts';
@@ -215,6 +216,21 @@ const read = (superpipe({})('coding.read-daemon-merge-facts') as PipelineAPI)
   .pipe(parse, ['responses', 'url'], 'result:observed')
   .pipe(
     async (observed: Observed, url: string, spawn: SpawnFn) => {
+      const facts = project(observed);
+      if (
+        facts.ok &&
+        facts.files &&
+        !missingScreenshots({ files: facts.files, labels: facts.labels })
+      ) {
+        facts.composeUi = await hasComposeUi(
+          parsePrUrl(url)!,
+          facts.files,
+          facts.head,
+          (args) => runGhJson(args, homedir(), spawn),
+          facts.deletedPaths,
+          observed[0].baseRefOid
+        );
+      }
       const result = await runGhJson(
         ['gh', 'pr', 'view', url, '--json', 'headRefOid,state,baseRefOid'],
         homedir(),
@@ -231,7 +247,7 @@ const read = (superpipe({})('coding.read-daemon-merge-facts') as PipelineAPI)
         head.data.headRefOid === observed[0].headRefOid &&
         head.data.baseRefOid === observed[0].baseRefOid &&
         head.data.state === observed[0].state
-        ? { value: observed }
+        ? { value: facts }
         : failed(
             'head_base_or_state_changed_during_read: The PR head, base or state changed during collection. Read the current PR again before merging.'
           );
@@ -239,7 +255,6 @@ const read = (superpipe({})('coding.read-daemon-merge-facts') as PipelineAPI)
     ['observed', 'url', 'spawn'],
     'result:observed'
   )
-  .pipe(project, 'observed', 'observed')
   .pipe(
     (facts: ReturnType<typeof project>, db: Database, url: string) =>
       readCodingLocalMergeFacts(db, url, facts),

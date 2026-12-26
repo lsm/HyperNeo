@@ -1,3 +1,4 @@
+import type { ParsedPrUrl } from '../../../github/parse-pr-url.ts';
 import { codingPrFileArgs, CodingPrFilePages, codingPrFilePagesMatch } from './pr-files.ts';
 import { stat } from 'node:fs/promises';
 import type { NeoCardPolicyRequest } from '../../pack-contract.ts';
@@ -30,13 +31,70 @@ function androidUi(path: string) {
   );
 }
 
+const sourceFiles = z.record(
+  z.string(),
+  z.object({ text: z.string(), isTruncated: z.literal(false) })
+);
+const sourceResponse = z.object({ data: z.object({ repository: sourceFiles }) });
+
+export async function hasComposeUi(
+  target: ParsedPrUrl,
+  files: readonly string[],
+  head: string | undefined,
+  read: typeof runCodingGh,
+  deleted: readonly string[] = [],
+  base?: string
+) {
+  const paths = files.filter(
+    (path) =>
+      path.endsWith('.kt') &&
+      !/(?:^|\/)(?:__tests__|tests?|androidTest|testFixtures)\/|(?:Test|Spec|\.test|\.spec)\.kt$/i.test(
+        path
+      )
+  );
+  for (let start = 0; start < paths.length; start += 20) {
+    const batch = paths.slice(start, start + 20);
+    const fields = batch.map((path, i) => {
+      const sha = deleted.includes(path) ? base : head;
+      if (!sha || !/^[a-f0-9]{40}$/i.test(sha)) throw new Error('Missing Kotlin source revision');
+      return `f${i}:object(expression:${JSON.stringify(sha + ':' + path)}){... on Blob{text isTruncated}}`;
+    });
+    const result = await read(
+      [
+        'gh',
+        'api',
+        'graphql',
+        '--hostname',
+        target.host,
+        '-f',
+        'owner=' + target.owner,
+        '-f',
+        'name=' + target.repo,
+        '-f',
+        `query=query CodingCompose($owner:String!,$name:String!){repository(owner:$owner,name:$name){${fields.join(' ')}}}`,
+      ],
+      'graphql'
+    );
+    if (!result.ok) throw Object.assign(new Error(result.error), result);
+    const { repository } = sourceResponse.parse(result.data).data;
+    for (const [i] of batch.entries()) {
+      const file = repository['f' + i];
+      if (!file) throw new Error('Incomplete Kotlin source response');
+      if (/@(?:androidx\.compose\.runtime\.)?Composable\b/.test(file.text)) return true;
+    }
+  }
+  return false;
+}
+
 export function missingScreenshots({
+  composeUi = false,
   card = '',
   purpose = '',
   body = '',
   files,
   labels,
 }: {
+  composeUi?: boolean;
   card?: string;
   purpose?: string;
   body?: string;
@@ -45,6 +103,7 @@ export function missingScreenshots({
 }) {
   const wording = [card, purpose].join('\n');
   const ui =
+    composeUi ||
     labels?.some((label) => /^ui$/i.test(label)) ||
     files?.some(
       (path) =>
@@ -156,7 +215,10 @@ export async function checkUiCard(
       )
         throw new Error('Incomplete or stale pull request files. Retry the review request.');
     }
-    if (missingScreenshots({ files, labels: pr.labels?.map((label) => label.name) }))
+    if (
+      missingScreenshots({ files, labels: pr.labels?.map((label) => label.name) }) ||
+      (await hasComposeUi(target, files, pr.headRefOid, read))
+    )
       return screenshotReason;
   }
   return required ? screenshotReason : null;
