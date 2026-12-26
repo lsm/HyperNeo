@@ -5,7 +5,7 @@ import {
 import { NeoAskTodoRepository } from '../../../../storage/repositories/neo-ask-todo-repository.ts';
 import {
   codingMergeSigned,
-  codingMergeSignoffId,
+  currentMergeSignoff,
   codingMergeSignoffWaiting,
 } from './merge-signoff.ts';
 import { NeoTrackerMirrorRepository } from '../../../../storage/repositories/neo-tracker-mirror.ts';
@@ -200,7 +200,7 @@ export class CodingTodoPrRepository {
   }
 
   mergePreviewOwner(url: string, head: string, count: number) {
-    const card = new NeoAskTodoRepository(this.db).getQuestion(codingMergeSignoffId(url, head));
+    const { card } = currentMergeSignoff(new NeoAskTodoRepository(this.db), url, head);
     if (!card?.askId || card.state !== 'open' || (card.artifacts?.length ?? 0) >= count)
       return null;
     const scopes = this.mergeCardReceipts(url, head);
@@ -208,7 +208,7 @@ export class CodingTodoPrRepository {
   }
 
   hasMergeSignoffCard(url: string, head: string) {
-    const card = new NeoAskTodoRepository(this.db).getQuestion(codingMergeSignoffId(url, head));
+    const { card } = currentMergeSignoff(new NeoAskTodoRepository(this.db), url, head);
     return !!card && codingMergeSignoffWaiting(card);
   }
 
@@ -476,9 +476,7 @@ export class CodingTodoPrRepository {
     const plans = this.plansForPr(key);
     const store = new NeoAskTodoRepository(this.db);
     if (!plans.length)
-      return codingMergeSigned(store.getQuestion(codingMergeSignoffId(key, revision)))
-        ? true
-        : undefined;
+      return codingMergeSigned(currentMergeSignoff(store, key, revision).card) ? true : undefined;
     const active = plans.filter(
       (todo) => todo.blockedBy !== 'failure' && store.getCheckable(todo.id)
     );

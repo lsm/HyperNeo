@@ -479,9 +479,9 @@ describe('the coding merge sign-off card', () => {
     ).toBe(false);
   });
 
-  test('a withdrawn card holds the merge and is never opened again for that head', () => {
+  test('an answered card without a valid signature keeps the merge on hold', () => {
     const card = codingMergeSignoffCard(url, facts, { todoId: 'todo' }, policy);
-    const existing = { ...card, state: 'retired' as const, answeredBy: null, answer: null };
+    const existing = { ...card, state: 'answered' as const, answeredBy: null, answer: null };
     let asked = false;
     const heldBack = () => {
       asked = true;

@@ -1138,7 +1138,43 @@ try{
      [{ url, state: 'OPEN', checks: 'passing', review: 'approved', head }], tick);
    await runSweep();
    assert.equal(mergeCalls().length, 0, 'An unsigned head must not merge');
-   const [card, ...others] = store.listQuestions('signoff-ask');
+   const [first, ...others] = store.listQuestions('signoff-ask');
+   let card = first;
+   if (process.argv.includes('reissue')) {
+     assert(store.retireQuestion(first, 'Review paused', null, Date.now()));
+     const attempted = await invokeOperation(app.sessionManager.getOperationRegistry(), 'neo.question.ask', {
+       kind: 'choice', text: 'Merge this change?', options: ['Merge'], buttonOnly: true,
+       intent: { pack: 'coding', kind: 'merge_approval' },
+       retireWhen: { pack: 'coding', kind: 'pr_merged', params: { urls: [url], head } },
+     }, { source: 'internal', role: 'neo', sessionId: root });
+     assert(attempted.kind === 'completed');
+     console.log('Separate approval', JSON.stringify(attempted.value));
+     const duplicate = store.listQuestions('signoff-ask').find(q => q.state === 'open');
+     if (duplicate) {
+       const press = await rpc('neo.question.answer', { questionId: duplicate.id, answer: 'Merge' });
+       assert(press.ok);
+       console.log('Separate approval pressed');
+     }
+     const hold = store.askQuestion('review-hold', 'signoff-ask', {
+       kind: 'choice', text: 'Review complete?', options: ['Done'], todoId: todo.id,
+       multiple: false, yesLabel: null, noLabel: null,
+     }, Date.now());
+     tick += 600_000;
+     await runSweep();
+     assert.deepEqual(store.listQuestions('signoff-ask').filter(q => q.state === 'open').map(q => q.id), [hold.id]);
+     assert(store.retireQuestion(hold, 'Review complete', null, Date.now()));
+     tick += 600_000;
+     await runSweep();
+     await runSweep();
+     const open = store.listQuestions('signoff-ask').filter(q => q.state === 'open');
+     console.log('Fresh cards', open.length, 'merges', mergeCalls().length);
+     assert.equal(open.length, 1);
+     assert.match(JSON.stringify(attempted.value), /merge_signoff_is_daemon_owned/);
+     assert.equal(mergeCalls().length, 0);
+     assert.equal(store.getQuestion(first.id)?.state, 'retired');
+     card = open[0];
+     assert.notEqual(first.id, card.id);
+   }
    assert.equal(others.length, 0);
    assert.equal(card.cause, 'coding-merge-signoff');
    if (storedBefore) db.prepare('UPDATE neo_questions SET subject_json = NULL WHERE id = ?').run(card.id);
@@ -1160,6 +1196,16 @@ try{
    assert.equal(signed.answeredBy, 'button');
    assert.deepEqual([signed.answer].flat(), ['Merge']);
    assert.equal(mergeCalls().length, 0, 'Signing only records the decision');
+   if (process.argv.includes('reissue')) {
+     for (const change of [{ reviews: [[]] }, { pr: { ...pr, mergeStateStatus: 'UNSTABLE' } },
+       { fail: '/labels' }, { finalHead: 'b'.repeat(40) }]) {
+       publish(change);
+       tick += 600_000;
+       await runSweep();
+       assert.equal(mergeCalls().length, 0, JSON.stringify(change));
+     }
+     publish();
+   }
    tick += 600_000;
    await runSweep();
    await runSweep();
