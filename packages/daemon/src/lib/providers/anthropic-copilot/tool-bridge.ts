@@ -6,15 +6,16 @@ import { AnthropicStreamWriter } from './sse.js';
 
 const TOOL_RESULT_TIMEOUT_MS = 5 * 60 * 1000;
 
+type ToolOutcome = { text: string; isError: boolean; images?: BridgeImage[] };
+
+type PendingCall = {
+  resolve: (result: ToolOutcome) => void;
+  reject: (err: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
+};
+
 export class ToolBridgeRegistry {
-  private pending = new Map<
-    string,
-    {
-      resolve: (result: { text: string; isError: boolean; images?: BridgeImage[] }) => void;
-      reject: (err: Error) => void;
-      timer: ReturnType<typeof setTimeout>;
-    }
-  >();
+  private pending = new Map<string, PendingCall>();
 
   private activeWriter: AnthropicStreamWriter | null = null;
   private activeRes: ServerResponse | null = null;
@@ -52,7 +53,7 @@ export class ToolBridgeRegistry {
     toolCallId: string,
     toolName: string,
     toolInput: unknown
-  ): Promise<{ text: string; isError: boolean; images?: BridgeImage[] }> {
+  ): Promise<ToolOutcome> {
     this.pendingEmissions.push({ toolCallId, toolName, toolInput });
 
     if (!this.flushScheduled) {
@@ -62,18 +63,24 @@ export class ToolBridgeRegistry {
       });
     }
 
-    return new Promise<{ text: string; isError: boolean; images?: BridgeImage[] }>(
-      (resolve, reject) => {
-        const timer = setTimeout(() => {
-          this.pending.delete(toolCallId);
-          reject(new Error(`Tool call "${toolName}" (${toolCallId}) timed out waiting for result`));
-        }, TOOL_RESULT_TIMEOUT_MS);
-        timer.unref();
+    return new Promise<ToolOutcome>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(toolCallId);
+        reject(new Error(`Tool call "${toolName}" (${toolCallId}) timed out waiting for result`));
+      }, TOOL_RESULT_TIMEOUT_MS);
+      timer.unref();
 
-        this.pending.set(toolCallId, { resolve, reject, timer });
-        this.onPendingToolCall?.(toolCallId);
-      }
-    );
+      this.pending.set(toolCallId, { resolve, reject, timer });
+      this.onPendingToolCall?.(toolCallId);
+    });
+  }
+
+  private take(toolCallId: string): PendingCall | undefined {
+    const pending = this.pending.get(toolCallId);
+    if (!pending) return undefined;
+    clearTimeout(pending.timer);
+    this.pending.delete(toolCallId);
+    return pending;
   }
 
   private flushEmissions(): void {
@@ -86,17 +93,12 @@ export class ToolBridgeRegistry {
 
     if (!writer || !res) {
       for (const { toolCallId, toolName } of emissions) {
-        const pending = this.pending.get(toolCallId);
-        if (pending) {
-          clearTimeout(pending.timer);
-          this.pending.delete(toolCallId);
-          pending.reject(
-            new Error(
-              `ToolBridgeRegistry: no active SSE response when tool "${toolName}" was called. ` +
-                'This is a bug — setActiveResponse() must be called before session.send().'
-            )
-          );
-        }
+        this.take(toolCallId)?.reject(
+          new Error(
+            `ToolBridgeRegistry: no active SSE response when tool "${toolName}" was called. ` +
+              'This is a bug — setActiveResponse() must be called before session.send().'
+          )
+        );
       }
       return;
     }
@@ -117,12 +119,9 @@ export class ToolBridgeRegistry {
     isError = false,
     images?: BridgeImage[]
   ): boolean {
-    const pending = this.pending.get(toolCallId);
-    if (!pending) return false;
-    clearTimeout(pending.timer);
-    this.pending.delete(toolCallId);
-    pending.resolve({ text: result, isError, images });
-    return true;
+    const pending = this.take(toolCallId);
+    pending?.resolve({ text: result, isError, images });
+    return pending !== undefined;
   }
 
   rejectAll(err: Error): void {

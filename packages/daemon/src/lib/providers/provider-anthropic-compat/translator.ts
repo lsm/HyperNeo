@@ -72,10 +72,8 @@ export type AnthropicRequest = {
 
 export { extractSystemText } from '../shared/system-text.js';
 
-const SSE_SEP = '\n\n';
-
-function sseEvent(event: string, data: unknown): string {
-  return `event: ${event}\ndata: ${JSON.stringify(data)}${SSE_SEP}`;
+function sseEvent(type: string, fields: object = {}): string {
+  return `event: ${type}\ndata: ${JSON.stringify({ type, ...fields })}\n\n`;
 }
 
 export function messageStartSSE(
@@ -85,7 +83,6 @@ export function messageStartSSE(
   modelContextWindow?: number | null
 ): string {
   return sseEvent('message_start', {
-    type: 'message_start',
     message: {
       id: messageId,
       type: 'message',
@@ -105,64 +102,37 @@ export function messageStartSSE(
   });
 }
 
-export function contentBlockStartTextSSE(index: number): string {
-  return sseEvent('content_block_start', {
-    type: 'content_block_start',
-    index,
-    content_block: { type: 'text', text: '' },
-  });
+function blockStartSSE(index: number, content_block: object): string {
+  return sseEvent('content_block_start', { index, content_block });
 }
 
-export function contentBlockStartToolUseSSE(
+function blockDeltaSSE(index: number, delta: object): string {
+  return sseEvent('content_block_delta', { index, delta });
+}
+
+export const contentBlockStartTextSSE = (index: number): string =>
+  blockStartSSE(index, { type: 'text', text: '' });
+
+export const contentBlockStartToolUseSSE = (
   index: number,
   toolUseId: string,
   name: string
-): string {
-  return sseEvent('content_block_start', {
-    type: 'content_block_start',
-    index,
-    content_block: { type: 'tool_use', id: toolUseId, name, input: {} },
-  });
-}
+): string => blockStartSSE(index, { type: 'tool_use', id: toolUseId, name, input: {} });
 
-export function contentBlockStartThinkingSSE(index: number): string {
-  return sseEvent('content_block_start', {
-    type: 'content_block_start',
-    index,
-    content_block: { type: 'thinking', thinking: '' },
-  });
-}
+export const contentBlockStartThinkingSSE = (index: number): string =>
+  blockStartSSE(index, { type: 'thinking', thinking: '' });
 
-export function thinkingDeltaSSE(index: number, thinking: string): string {
-  return sseEvent('content_block_delta', {
-    type: 'content_block_delta',
-    index,
-    delta: { type: 'thinking_delta', thinking },
-  });
-}
+export const thinkingDeltaSSE = (index: number, thinking: string): string =>
+  blockDeltaSSE(index, { type: 'thinking_delta', thinking });
 
-export function textDeltaSSE(index: number, text: string): string {
-  return sseEvent('content_block_delta', {
-    type: 'content_block_delta',
-    index,
-    delta: { type: 'text_delta', text },
-  });
-}
+export const textDeltaSSE = (index: number, text: string): string =>
+  blockDeltaSSE(index, { type: 'text_delta', text });
 
-export function inputJsonDeltaSSE(index: number, partialJson: string): string {
-  return sseEvent('content_block_delta', {
-    type: 'content_block_delta',
-    index,
-    delta: { type: 'input_json_delta', partial_json: partialJson },
-  });
-}
+export const inputJsonDeltaSSE = (index: number, partialJson: string): string =>
+  blockDeltaSSE(index, { type: 'input_json_delta', partial_json: partialJson });
 
-export function contentBlockStopSSE(index: number): string {
-  return sseEvent('content_block_stop', {
-    type: 'content_block_stop',
-    index,
-  });
-}
+export const contentBlockStopSSE = (index: number): string =>
+  sseEvent('content_block_stop', { index });
 
 export type MessageDeltaUsage = {
   outputTokens: number;
@@ -178,7 +148,6 @@ export function messageDeltaSSE(
   usage: MessageDeltaUsage
 ): string {
   return sseEvent('message_delta', {
-    type: 'message_delta',
     delta: { stop_reason: stopReason, stop_sequence: null },
     usage: {
       input_tokens: usage.inputTokens ?? null,
@@ -191,10 +160,7 @@ export function messageDeltaSSE(
   });
 }
 
-export function messageStopSSE(): string {
-  return sseEvent('message_stop', { type: 'message_stop' });
-}
+export const messageStopSSE = (): string => sseEvent('message_stop');
 
-export function errorSSE(errorType: AnthropicErrorType, message: string): string {
-  return sseEvent('error', { type: 'error', error: { type: errorType, message } });
-}
+export const errorSSE = (errorType: AnthropicErrorType, message: string): string =>
+  sseEvent('error', { error: { type: errorType, message } });

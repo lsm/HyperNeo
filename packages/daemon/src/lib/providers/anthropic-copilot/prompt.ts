@@ -35,39 +35,27 @@ function imageFromBlock(block: ImageBlock): BridgeImage {
   throw new Error('Image block has an invalid source');
 }
 
+function blocksOf(msg: AnthropicMessage): ContentBlock[] {
+  return typeof msg.content === 'string' ? [] : msg.content;
+}
+
 export function messageTopLevelImages(msg: AnthropicMessage): BridgeImage[] {
-  if (typeof msg.content === 'string') return [];
-  const images: BridgeImage[] = [];
-  for (const block of msg.content) {
-    if (block.type === 'image') images.push(imageFromBlock(block));
-  }
-  return images;
+  return blocksOf(msg).flatMap((block) => (block.type === 'image' ? [imageFromBlock(block)] : []));
 }
 
 export function messageTopLevelText(msg: AnthropicMessage): string {
   if (typeof msg.content === 'string') return msg.content;
-  const texts: string[] = [];
-  for (const block of msg.content) {
-    if (block.type === 'text' && block.text) texts.push(block.text);
-  }
-  return texts.join('\n');
+  return msg.content
+    .flatMap((block) => (block.type === 'text' && block.text ? [block.text] : []))
+    .join('\n');
 }
 
 export function collectImages(messages: AnthropicMessage[]): BridgeImage[] {
-  const images: BridgeImage[] = [];
-  for (const msg of messages) {
-    if (typeof msg.content === 'string') continue;
-    for (const block of msg.content) {
-      if (block.type === 'image') {
-        images.push(imageFromBlock(block));
-      } else if (block.type === 'tool_result' && Array.isArray(block.content)) {
-        for (const part of block.content) {
-          if (part.type === 'image') images.push(imageFromBlock(part));
-        }
-      }
-    }
-  }
-  return images;
+  return messages.flatMap(blocksOf).flatMap((block) => {
+    if (block.type === 'image') return [imageFromBlock(block)];
+    if (block.type !== 'tool_result' || !Array.isArray(block.content)) return [];
+    return block.content.flatMap((part) => (part.type === 'image' ? [imageFromBlock(part)] : []));
+  });
 }
 
 function toolResultParts(content: string | Array<TextBlock | ImageBlock> | undefined): {
@@ -98,23 +86,20 @@ function omitted(omission: ImageOmission | undefined, count: number): string[] {
 
 function formatBlocks(
   blocks: ContentBlock[],
-  role: 'user' | 'assistant',
+  label: string,
   parts: string[],
   omission: ImageOmission | undefined
 ): void {
   for (const block of blocks) {
     if (block.type === 'text') {
-      if (!block.text) continue;
-      parts.push(role === 'user' ? `[User]: ${block.text}` : `[Assistant]: ${block.text}`);
-    } else if (block.type === 'thinking') {
+      if (block.text) parts.push(`${label}: ${block.text}`);
     } else if (block.type === 'tool_use') {
       parts.push(`[Assistant called tool ${block.name} with args: ${JSON.stringify(block.input)}]`);
     } else if (block.type === 'tool_result') {
-      const r = block as ToolResultBlock;
-      const prefix = r.is_error ? '[Tool error for' : '[Tool result for';
-      const { text, images } = toolResultParts(r.content);
+      const prefix = block.is_error ? '[Tool error for' : '[Tool result for';
+      const { text, images } = toolResultParts(block.content);
       const notes = omitted(omission, images.length);
-      parts.push(`${prefix} ${r.tool_use_id}]: ${[text, ...notes].join('\n')}`);
+      parts.push(`${prefix} ${block.tool_use_id}]: ${[text, ...notes].join('\n')}`);
     } else if (block.type === 'image') {
       parts.push(...omitted(omission, 1));
     }
@@ -127,11 +112,9 @@ export function formatAnthropicPrompt(
 ): string {
   const parts: string[] = [];
   for (const msg of messages) {
-    if (typeof msg.content === 'string') {
-      parts.push(msg.role === 'user' ? `[User]: ${msg.content}` : `[Assistant]: ${msg.content}`);
-    } else {
-      formatBlocks(msg.content, msg.role, parts, omission);
-    }
+    const label = msg.role === 'user' ? '[User]' : '[Assistant]';
+    if (typeof msg.content === 'string') parts.push(`${label}: ${msg.content}`);
+    else formatBlocks(msg.content, label, parts, omission);
   }
   return parts.join('\n\n');
 }
@@ -146,47 +129,29 @@ export function extractSystemText(system: string | TextBlock[] | undefined): str
   return text || undefined;
 }
 
+function userToolResults(messages: AnthropicMessage[]): ToolResultBlock[] {
+  return messages
+    .filter((msg) => msg.role === 'user')
+    .flatMap(blocksOf)
+    .filter((block): block is ToolResultBlock => block.type === 'tool_result');
+}
+
 export function extractToolResultIds(messages: AnthropicMessage[]): string[] {
-  const ids: string[] = [];
-  for (const msg of messages) {
-    if (msg.role !== 'user') continue;
-    if (typeof msg.content === 'string') continue;
-    for (const block of msg.content as ContentBlock[]) {
-      if (block.type === 'tool_result') {
-        ids.push((block as ToolResultBlock).tool_use_id);
-      }
-    }
-  }
-  return ids;
+  return userToolResults(messages).map((r) => r.tool_use_id);
+}
+
+function findToolResult(messages: AnthropicMessage[], toolUseId: string) {
+  return userToolResults(messages).find((r) => r.tool_use_id === toolUseId);
 }
 
 export function extractToolResultIsError(messages: AnthropicMessage[], toolUseId: string): boolean {
-  for (const msg of messages) {
-    if (msg.role !== 'user') continue;
-    if (typeof msg.content === 'string') continue;
-    for (const block of msg.content as ContentBlock[]) {
-      if (block.type !== 'tool_result') continue;
-      const r = block as ToolResultBlock;
-      if (r.tool_use_id !== toolUseId) continue;
-      return r.is_error === true;
-    }
-  }
-  return false;
+  return findToolResult(messages, toolUseId)?.is_error === true;
 }
 
 export function extractToolResultParts(
   messages: AnthropicMessage[],
   toolUseId: string
 ): { text: string; images: BridgeImage[] } | undefined {
-  for (const msg of messages) {
-    if (msg.role !== 'user') continue;
-    if (typeof msg.content === 'string') continue;
-    for (const block of msg.content as ContentBlock[]) {
-      if (block.type !== 'tool_result') continue;
-      const r = block as ToolResultBlock;
-      if (r.tool_use_id !== toolUseId) continue;
-      return toolResultParts(r.content);
-    }
-  }
-  return undefined;
+  const result = findToolResult(messages, toolUseId);
+  return result && toolResultParts(result.content);
 }

@@ -42,7 +42,7 @@ export interface ClaudeSubscriptionPkce {
 export function createClaudeSubscriptionPkce(
   random: (size: number) => Buffer = crypto.randomBytes
 ): ClaudeSubscriptionPkce {
-  const verifier = random(32).toString('base64url');
+  const verifier = createClaudeSubscriptionState(random);
   const challenge = crypto.createHash('sha256').update(verifier).digest().toString('base64url');
   return { verifier, challenge };
 }
@@ -105,13 +105,11 @@ async function requestClaudeSubscriptionTokens(
     return { status: response.status, token: null, ...(oauthError ? { oauthError } : {}) };
   }
   const parsed = (await response.json()) as ClaudeSubscriptionTokenResponse;
-  if (typeof parsed.access_token !== 'string' || !parsed.access_token) {
-    return { status: response.status, token: null };
-  }
-  if (typeof parsed.expires_in !== 'number') {
-    return { status: response.status, token: null };
-  }
-  return { status: response.status, token: parsed };
+  const usable =
+    typeof parsed.access_token === 'string' &&
+    !!parsed.access_token &&
+    typeof parsed.expires_in === 'number';
+  return { status: response.status, token: usable ? parsed : null };
 }
 
 export async function exchangeClaudeSubscriptionCode(params: {
@@ -165,6 +163,10 @@ function callbackParams(source: string): URLSearchParams | null {
   return [...params.keys()].length > 0 ? params : null;
 }
 
+function codeAndState(code?: string | null, state?: string | null) {
+  return code && state ? { code, state } : null;
+}
+
 export function parseClaudeSubscriptionCallback(input: string): ClaudeSubscriptionCallback {
   const trimmed = input.trim();
   if (!trimmed) return null;
@@ -178,18 +180,12 @@ export function parseClaudeSubscriptionCallback(input: string): ClaudeSubscripti
     const params = callbackParams(trimmed);
     const error = params?.get('error');
     if (error) return { error };
-    const code = params?.get('code');
-    const state = params?.get('state');
-    if (!code || !state) return null;
     if (url.pathname !== '/oauth/code/callback') return null;
-    return { code, state };
+    return codeAndState(params?.get('code'), params?.get('state'));
   }
   const hashIndex = trimmed.indexOf('#');
   if (hashIndex <= 0) return null;
-  const code = trimmed.slice(0, hashIndex);
-  const state = trimmed.slice(hashIndex + 1);
-  if (!code || !state) return null;
-  return { code, state };
+  return codeAndState(trimmed.slice(0, hashIndex), trimmed.slice(hashIndex + 1));
 }
 
 export async function refreshClaudeSubscriptionToken(params: {
