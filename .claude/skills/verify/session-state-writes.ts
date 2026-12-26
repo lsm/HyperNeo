@@ -94,7 +94,6 @@ check(
   states.some((state) => state.sessionInfo?.metadata.messageCount >= 1),
   'subscriber told the result usage'
 );
-// The query stays alive after the turn, so this takes the active-query branch.
 await switchTo('haiku', 'with the query still alive');
 await turn('Say hello again.', 2);
 check(true, 'second turn finished on the switched model');
