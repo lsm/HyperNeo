@@ -12,10 +12,9 @@ assert.equal(process.env.HOME, join(run, 'home')); assert.equal(process.env.HYPE
 assert(!existsSync(dbPath)); mkdirSync(join(run, 'evidence'), { recursive: true });
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const load = (path: string) => import(pathToFileURL(join(root, 'packages/daemon/src', path)).href);
-const [{ DatabaseCore }, { Database }, { SDKMessageRepository }, { createDaemonApp }, { getConfig }, logger] = await Promise.all([
-  load('storage/database-core.ts'), load('storage/sqlite-compat.ts'), load('storage/repositories/sdk-message-repository.ts'), load('app.ts'), load('config.ts'), load('lib/logger.ts'),
+const [{ DatabaseCore }, { Database }, { SDKMessageRepository }, { createDaemonApp }, { getConfig }, { readLocalCredential }, logger] = await Promise.all([
+  load('storage/database-core.ts'), load('storage/sqlite-compat.ts'), load('storage/repositories/sdk-message-repository.ts'), load('app.ts'), load('config.ts'), load('lib/pairing/local-credential.ts'), load('lib/logger.ts'),
 ]);
-const credentials = existsSync(join(root, 'packages/daemon/src/lib/pairing/local-credential.ts')) ? await load('lib/pairing/local-credential.ts') : undefined;
 const copySourceHash = createHash('sha256').update(readFileSync(join(root, 'packages/daemon/src/storage/sdk-message-body-copy.ts'))).digest('hex');
 const core = new DatabaseCore(dbPath); await core.initialize(); const seed = core.getDb();
 seed.exec('PRAGMA foreign_keys=OFF');
@@ -49,7 +48,7 @@ try {
       return (...params: unknown[]) => { const result = value.apply(target, params); if (!injected) { injected = true; const until = performance.now() + 300; while (performance.now() < until) {} } return result; };
     } });
   };
-  ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, credentials && ({ headers: { authorization: `Bearer ${credentials.readLocalCredential()}` } } as never)); await new Promise<void>((done, fail) => { ws!.onopen = () => done(); ws!.onerror = () => fail(new Error('WebSocket failed')); });
+  ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { authorization: `Bearer ${readLocalCredential()}` } } as never); await new Promise<void>((done, fail) => { ws!.onopen = () => done(); ws!.onerror = () => fail(new Error('WebSocket failed')); });
   const deadline = Date.now() + 75000;
   while (!logs.some((entry) => entry.phase === 'complete') && Date.now() < deadline) {
     const id = crypto.randomUUID(), at = performance.now();
