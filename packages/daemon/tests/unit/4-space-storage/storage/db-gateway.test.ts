@@ -35,6 +35,7 @@ import {
   recordWorkDeliveryOutcome,
 } from '../../../../src/storage/repositories/work-delivery-input-repository';
 import { neoNamedFolderReads } from '../../../../src/storage/repositories/neo-named-folder-worker';
+import { neoWakeReads } from '../../../../src/storage/repositories/neo-refresh-reads';
 import { neoTodoReads } from '../../../../src/storage/repositories/neo-matter-repository';
 import { neoTodoSessionReads } from '../../../../src/storage/repositories/neo-todo-session-repository';
 import { workCleanupReads } from '../../../../src/storage/repositories/work-cleanup-worker';
@@ -118,6 +119,7 @@ describe('DbGateway', () => {
       gateway.call(neoTodoSessionReads, 'finishedWorkers', 0),
       gateway.call(neoTodoSessionReads, 'neoStepFacts'),
       gateway.call(neoTodoSessionReads, 'queueFacts'),
+      gateway.run(neoWakeReads, { conversationId: 'conversation', limit: 50 }),
       gateway.call(neoNamedFolderReads, 'named', crypto.randomUUID(), 'neo', '/synthetic'),
     ];
     const card = gateway.call(neoTodoReads, 'getQuestion', 'card');
