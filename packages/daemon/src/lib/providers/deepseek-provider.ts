@@ -79,13 +79,10 @@ export class DeepSeekProvider extends CuratedModelsProvider implements Provider 
   async getModels(): Promise<ModelInfo[]> {
     const apiKey = this.getApiKey();
     if (!apiKey) return this.mergeCuratedModels(DeepSeekProvider.MODELS);
-    let models: ModelInfo[];
-    try {
-      const discovered = await this.listRemoteModels({ discoveryOnly: true });
-      models = discovered.length ? discovered : this.mergeCuratedModels(DeepSeekProvider.MODELS);
-    } catch {
-      models = this.mergeCuratedModels(DeepSeekProvider.MODELS);
-    }
+    const discovered = await this.listRemoteModels({ discoveryOnly: true }).catch(() => []);
+    const models = discovered.length
+      ? discovered
+      : this.mergeCuratedModels(DeepSeekProvider.MODELS);
     await this.verifyCredentials({
       baseUrl: DeepSeekProvider.BASE_URL,
       apiKey,
@@ -115,7 +112,7 @@ export class DeepSeekProvider extends CuratedModelsProvider implements Provider 
           }
         }
         const remoteIds = new Set(models.map((model) => model.id.toLowerCase()));
-        const discovered = mergeDiscoveredModels(
+        return mergeDiscoveredModels(
           [],
           models
             .filter((model) => this.ownsModel(model.id))
@@ -132,7 +129,6 @@ export class DeepSeekProvider extends CuratedModelsProvider implements Provider 
               })
             )
         );
-        return discovered;
       },
       finishFresh: (discovered) =>
         options.discoveryOnly || discovered.length
@@ -191,8 +187,7 @@ export class DeepSeekProvider extends CuratedModelsProvider implements Provider 
   }
 
   buildSdkConfig(modelId: string, sessionConfig?: ProviderSessionConfig): ProviderSdkConfig {
-    const apiKey = sessionConfig?.apiKey || this.getApiKey();
-    if (!apiKey) throw new Error('DeepSeek API key not configured');
+    const apiKey = this.requireApiKey(undefined, sessionConfig?.apiKey);
 
     const routingModelId =
       DeepSeekProvider.resolveModelId(modelId) ?? DeepSeekProvider.DEFAULT_MODEL;
