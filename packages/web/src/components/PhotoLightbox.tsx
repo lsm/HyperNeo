@@ -41,7 +41,7 @@ function LoadedPhoto({ photo }: { photo: Extract<GalleryPhoto, { load: unknown }
       controller.abort();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [photo]);
+  }, [photo.pageId ?? photo]);
   return typeof src === 'object' ? (
     <div
       class="w-[90vw] max-w-3xl [&>video]:max-h-[90vh]"
@@ -155,7 +155,7 @@ export function PhotoLightbox({
         }}
       >
         {'load' in photo ? (
-          <LoadedPhoto key={index} photo={photo} />
+          <LoadedPhoto key={photo.pageId ?? index} photo={photo} />
         ) : (
           <img src={photo.src} alt={photo.label} class={imageClass} />
         )}
@@ -237,7 +237,7 @@ export function PhotoThumbnail({
   showLabels,
   startIndex,
 }: {
-  src: string;
+  src?: string;
   fullSrc?: string;
   label: string;
   style?: CSSProperties;
@@ -254,12 +254,21 @@ export function PhotoThumbnail({
         class="block max-w-full cursor-zoom-in rounded-xl"
         onClick={() => setOpen(true)}
       >
-        <img
-          src={src}
-          alt={label}
-          style={style}
-          class="max-h-64 max-w-full rounded-xl object-contain"
-        />
+        {src ? (
+          <img
+            src={src}
+            alt={label}
+            style={style}
+            class="max-h-64 max-w-full rounded-xl object-contain"
+          />
+        ) : (
+          <span
+            style={style}
+            class="flex max-w-full items-center justify-center rounded-xl bg-fill-soft text-sm text-fg-muted"
+          >
+            {t('chat.photo')}
+          </span>
+        )}
       </button>
       {open && (
         <PhotoLightbox

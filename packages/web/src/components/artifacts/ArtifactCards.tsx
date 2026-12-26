@@ -3,7 +3,8 @@ import { useEffect, useRef, useReducer } from 'preact/hooks';
 import { readArtifactPreview } from '../../lib/artifact-preview-client.ts';
 import { connectionManager } from '../../lib/connection-manager.ts';
 import { connectionState } from '../../lib/state.ts';
-import { PhotoThumbnail } from '../PhotoLightbox.tsx';
+import { limitedRead, THUMBNAIL_MAX_BYTES } from '../../lib/live-file-client.ts';
+import { type GalleryPhoto, PhotoThumbnail } from '../PhotoLightbox.tsx';
 import { t } from '../../lib/i18n/index.ts';
 import { openArtifactPreview } from '../../lib/artifact-preview-store.ts';
 import { formatBytes, KIND_LABELS } from './ArtifactPreview.tsx';
@@ -15,14 +16,22 @@ function releaseImage(image: SavedImage) {
   if (image.url) URL.revokeObjectURL(image.url);
 }
 
+function readImage(id: string, signal: AbortSignal) {
+  return limitedRead(signal, async () => {
+    const hub = await connectionManager.getHub();
+    signal.throwIfAborted();
+    const preview = await readArtifactPreview(hub, id, signal);
+    if (preview.state !== 'ready' || !preview.image) throw new Error('unavailable');
+    return preview.image;
+  });
+}
+
 async function loadImage(id: string, entry: SavedImage) {
   const { signal } = entry.controller;
-  const hub = await connectionManager.getHub();
-  if (signal.aborted) return;
-  const preview = await readArtifactPreview(hub, id, signal);
-  if (signal.aborted || preview.state !== 'ready' || !preview.image) return;
+  const blob = await readImage(id, signal);
+  signal.throwIfAborted();
   const image = new Image();
-  const url = URL.createObjectURL(preview.image);
+  const url = URL.createObjectURL(blob);
   try {
     image.src = url;
     await image.decode();
@@ -76,30 +85,49 @@ export function ArtifactCards({
   const images =
     artifacts?.filter((item): item is ArtifactRef => !('type' in item) && item.kind === 'image') ??
     [];
-  const entries = useSavedImages(images.map((item) => item.artifactId));
+  const entries = useSavedImages(
+    images.filter((item) => item.byteLength <= THUMBNAIL_MAX_BYTES).map((item) => item.artifactId)
+  );
   if (!artifacts?.length) return null;
-  const photos = images.flatMap(({ artifactId, title }) => {
-    const src = entries.get(artifactId)?.url;
-    return src ? [{ pageId: artifactId, src, label: title }] : [];
-  });
+  const photos = images.flatMap<GalleryPhoto & { pageId: string }>(
+    ({ artifactId, title, byteLength }) => {
+      const page = { pageId: artifactId, label: title };
+      if (byteLength > THUMBNAIL_MAX_BYTES)
+        return [{ ...page, load: (signal: AbortSignal) => readImage(artifactId, signal) }];
+      const src = entries.get(artifactId)?.url;
+      return src ? [{ ...page, src }] : [];
+    }
+  );
   const rows = artifacts.filter(
-    (item) => 'type' in item || item.kind !== 'image' || !entries.get(item.artifactId)?.url
+    (item) => 'type' in item || !photos.some((photo) => photo.pageId === item.artifactId)
   );
   return (
     <ul aria-label={t('artifact.attached')} class="mt-3 flex flex-col items-stretch gap-1.5">
       {photos.length > 0 && (
         <li class="flex flex-wrap gap-2">
-          {photos.map(({ src, label }, index) => (
-            <figure key={src} class="w-32 max-w-full">
+          {photos.map((photo, index) => (
+            <figure key={photo.pageId} class="w-32 max-w-full">
               <PhotoThumbnail
-                src={src}
-                label={label}
+                src={'src' in photo ? photo.src : undefined}
+                label={photo.label}
                 photos={photos}
                 showLabels
                 startIndex={index}
                 style={{ width: '8rem', height: '6rem' }}
               />
-              <figcaption class="break-words text-center text-sm">{label}</figcaption>
+              <figcaption class="break-words text-center text-sm">
+                {photo.label}
+                <button
+                  type="button"
+                  class="block w-full text-xs text-accent"
+                  aria-label={t('artifact.openNamed', { name: photo.label })}
+                  onClick={() =>
+                    openArtifactPreview({ kind: 'artifact', artifactId: photo.pageId }, photo.label)
+                  }
+                >
+                  {t('artifact.openPreview')}
+                </button>
+              </figcaption>
             </figure>
           ))}
         </li>

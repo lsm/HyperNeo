@@ -78,7 +78,8 @@ const checkLiveFile = (superpipe({})('check-live-file') as PipelineAPI)
 
 const waiting = new Set<() => void>();
 let active = 0;
-async function limitedRead<T>(signal: AbortSignal, read: () => Promise<T>): Promise<T> {
+export const THUMBNAIL_MAX_BYTES = 4 * 1024 * 1024;
+export async function limitedRead<T>(signal: AbortSignal, read: () => Promise<T>): Promise<T> {
   signal.throwIfAborted();
   if (active === 4) {
     await new Promise<void>((resolve, reject) => {
@@ -141,7 +142,7 @@ function createCheck(hub: MessageHub, target: Reference) {
           typeof result === 'object' &&
           'ready' in result &&
           result.kind === 'image' &&
-          result.byteLength <= 4 * 1024 * 1024
+          result.byteLength <= THUMBNAIL_MAX_BYTES
             ? result
             : undefined;
         if (picture?.version !== image?.version) clearPicture();

@@ -23,3 +23,8 @@ With both images open in the gallery, interrupt the browser WebSocket.
 Page back while reconnecting and verify the same image stays open on reconnect.
 Add an attachment to the same list and check the browser's artifact reads.
 Only the new image should be fetched. Removing it leaves the original URLs intact.
+
+Use a PNG larger than 4 MiB alongside a small PNG. Check that the large image
+has no artifact reads until its gallery page opens. From the small thumbnail's
+Open preview action, download the complete file and compare its original name
+and bytes with the fixture.
