@@ -26,7 +26,7 @@ changes the legacy row, but the global canonical default stays off. With wiring:
   canonical global key as off; never infer an enable from legacy flags. Require
   canonicalMissingKeyRemainsOff=true. A known global on still resets an empty
   local template to on: knownGlobalClearInherited=true. Only absence in both
-  templates permits the no-write path. Import reconciliation remains owned by 3d.
+  templates permits the no-write path.
 - Save two registry toggles concurrently: both succeed without losing either
   canonical choice. Internal worker serialization owns the atomic transition.
 - Fail a later Space write with a synthetic SQL trigger: earlier registry and
@@ -41,7 +41,6 @@ Require evidence/mcp-default-writes.json pass=true and true registryCrudAndInten
 bothSpaceApis, repeatedClear, parallelToggles, rollbackWithoutNotification,
 absentTemplatePreserved, frozenSessionPreserved and restartRetainedDefaults.
 mcpDefaultCallerWired=true and skillDefaultCallerWired=true (see skill-default-writes);
-importDefaultCallerWired=true (see mcp-import-defaults);
 sdkConsumerWired, sdkApplyVerified and queryStarted remain false. No attachment
 or Use here UI proof is claimed. All owned resources close in finally.
 

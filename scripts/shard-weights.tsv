@@ -405,7 +405,6 @@
 6	packages/daemon/tests/unit/2-handlers/job-handlers/session-title-handler.test.ts
 8	packages/daemon/tests/unit/2-handlers/job-handlers/skill-validate.handler.test.ts
 289	packages/daemon/tests/unit/2-handlers/job-handlers/task-schedule-fire.handler.test.ts
-957	packages/daemon/tests/unit/2-handlers/mcp/mcp-import-service.test.ts
 3	packages/daemon/tests/unit/2-handlers/mcp/mcp-server-namespace.test.ts
 5	packages/daemon/tests/unit/2-handlers/mcp/resolve-mcp-servers.test.ts
 161	packages/daemon/tests/unit/2-handlers/mcp/seed-defaults.test.ts

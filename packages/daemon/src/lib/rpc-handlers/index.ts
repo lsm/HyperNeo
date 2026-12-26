@@ -107,7 +107,6 @@ import { readLiveSessionList } from '../../storage/repositories/session-list-liv
 import { setupReferenceHandlers } from './reference-handlers.ts';
 import type { FileIndex } from '../file-index.ts';
 import { LiveQueryEngine } from '../../storage/live-query.ts';
-import type { McpImportService } from '../mcp/index.ts';
 import { registerAppMcpHandlers, setupAppMcpHandlers } from './app-mcp-handlers.ts';
 import { registerSkillHandlers } from './skill-handlers.ts';
 import type { SkillsManager } from '../skills-manager.ts';
@@ -146,7 +145,6 @@ export interface RPCHandlerDependencies {
   reactiveDb: ReactiveDatabase;
   liveQueries: LiveQueryEngine;
   skillsManager: SkillsManager;
-  mcpImportService: McpImportService;
   mcpOAuthOperations?: ReturnType<
     typeof import('../connections/mcp-oauth-operations.ts').createMcpOAuthOperations
   >['operations'];
@@ -362,12 +360,7 @@ export async function setupRPCHandlers(
   registerSkillHandlers(deps.messageHub, deps.skillsManager, deps.internalEventBus, undefined);
 
   const workspaceHistoryRepo = new WorkspaceHistoryRepository(deps.db.getDatabase());
-  setupWorkspaceHandlers(
-    deps.messageHub,
-    workspaceHistoryRepo,
-    deps.mcpImportService,
-    deps.internalEventBus
-  );
+  setupWorkspaceHandlers(deps.messageHub, workspaceHistoryRepo);
 
   setupGitHandlers(deps.messageHub, deps.sessionManager.getWorktreeManager());
 

@@ -490,7 +490,6 @@ Commands:
 - `space.import.execute`
 - `space.mcp.setEnabled`
 - `space.mcp.clearOverride`
-- `mcp.imports.refresh`
 - `externalEvents.extensions.setGlobalEnabled`
 - `space.github.config.set`
 - `space.github.enable`
@@ -513,7 +512,6 @@ Events:
 - `space.workflow.updated`
 - `space.workflow.deleted`
 - `space.mcp.enablement.updated`
-- `mcp.imports.refreshed`
 - `externalEvents.extension.updated`
 - `space.externalEvents.delivery.created`
 - `space.externalEvents.delivery.updated`
@@ -529,7 +527,7 @@ Notes:
 - Existing workflow-template RPCs map as follows during migration: `spaceWorkflow.listBuiltInTemplates` -> `space.workflowTemplate.builtin.list`, `spaceWorkflow.syncFromTemplate` -> `space.workflow.syncFromTemplate`, and `spaceWorkflow.resyncDuplicates` -> `space.workflow.resyncDuplicates`.
 - Existing export/import RPCs map as follows during migration: `spaceExport.agents` -> `space.export.agents`, `spaceExport.bundle` -> `space.export.bundle`, `spaceExport.workflows` -> `space.export.workflows`, `spaceImport.preview` -> `space.import.preview`, and `spaceImport.execute` -> `space.import.execute`.
 - Existing long-horizon-agent RPCs map as follows during migration: `spaceLongHorizonAgent.list` -> `space.longHorizonAgent.list`, `spaceLongHorizonAgent.create` -> `space.longHorizonAgent.create`, `spaceLongHorizonAgent.update` -> `space.longHorizonAgent.update`, `spaceLongHorizonAgent.delete` -> `space.longHorizonAgent.delete`, `spaceLongHorizonAgent.listBuiltInTemplates` -> `space.longHorizonAgentTemplate.builtin.list`, `spaceLongHorizonAgent.listReminders` -> `space.longHorizonAgent.reminders.list`, `spaceLongHorizonAgent.createReminder` -> `space.longHorizonAgent.reminder.create`, `spaceLongHorizonAgent.deleteReminder` -> `space.longHorizonAgent.reminder.delete`, `spaceLongHorizonAgent.listSubscriptions` -> `space.longHorizonAgent.subscriptions.list`, `spaceLongHorizonAgent.createSubscription` -> `space.longHorizonAgent.subscription.create`, `spaceLongHorizonAgent.updateSubscription` -> `space.longHorizonAgent.subscription.update`, and `spaceLongHorizonAgent.deleteSubscription` -> `space.longHorizonAgent.subscription.delete`.
-- Existing MCP settings paths map as follows during migration: `mcpEnablement.bySpace` -> `space.mcp.enablement.list`, `space.mcp.setEnabled` and `space.mcp.clearOverride` keep their command names, `mcp.imports.refresh` keeps its global import-refresh command name, and `settings.mcp.refreshImports` maps to the same import-refresh target until legacy settings callers migrate.
+- Existing MCP settings paths map as follows during migration: `mcpEnablement.bySpace` -> `space.mcp.enablement.list`, `space.mcp.setEnabled` and `space.mcp.clearOverride` keep their command names.
 - Existing per-space GitHub source toggles remain explicit commands during migration: `space.github.enable` enables the GitHub external-event source for a Space and `space.github.disable` disables it. If a later implementation folds these into `space.github.config.set`, that command must preserve the same per-space enablement semantics and the compatibility bridge must continue to expose the existing RPC names until callers migrate.
 - Existing GitHub repository settings RPCs map as follows during migration: `space.github.listConfig` -> `space.github.config.list`, `space.github.listWatchedRepos` -> `space.github.watchedRepos.list`, `space.github.watchRepo` -> `space.github.watchedRepos.add`, and `space.github.unwatchRepo` -> `space.github.watchedRepos.remove`. `space.github.watchedRepos.add` must preserve the current upsert/edit semantics of `space.github.watchRepo` for enabled, webhook-enabled, and polling-enabled toggles, or the bridge must expose a separate `space.github.watchedRepos.update` alias before cleanup.
 - Existing GitHub webhook RPCs map as follows during migration: `space.github.autoConfigureWebhook` -> `space.github.webhook.autoConfigure` and `space.github.checkWebhook` -> `space.github.webhook.check`.

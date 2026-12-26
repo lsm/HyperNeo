@@ -163,36 +163,6 @@ describe('SpaceMcpSettings', () => {
     expect(mockToastSuccess).toHaveBeenCalled();
   });
 
-  it('refresh imports calls mcp.imports.refresh and toasts a summary', async () => {
-    mockHubRequest.mockResolvedValueOnce({ ok: true, imported: 2, removed: 0, notes: [] });
-    const { getByTestId } = render(<SpaceMcpSettings spaceId="space-1" />);
-    const btn = getByTestId('space-mcp-refresh-imports') as HTMLButtonElement;
-
-    fireEvent.click(btn);
-
-    await waitFor(() => {
-      expect(mockHubRequest).toHaveBeenCalledWith('mcp.imports.refresh', {});
-    });
-    await waitFor(() => {
-      expect(mockToastSuccess).toHaveBeenCalledWith(expect.stringContaining('2 imported'));
-    });
-  });
-
-  it('surfaces scanner notes via toast.info', async () => {
-    mockHubRequest.mockResolvedValueOnce({
-      ok: true,
-      imported: 0,
-      removed: 0,
-      notes: ['/tmp/foo: parse error — oops'],
-    });
-    const { getByTestId } = render(<SpaceMcpSettings spaceId="space-1" />);
-    fireEvent.click(getByTestId('space-mcp-refresh-imports') as HTMLButtonElement);
-
-    await waitFor(() => {
-      expect(mockToastInfo).toHaveBeenCalledWith('/tmp/foo: parse error — oops');
-    });
-  });
-
   it('shows empty state when there are no entries', () => {
     setEntries([]);
     const { container } = render(<SpaceMcpSettings spaceId="space-1" />);

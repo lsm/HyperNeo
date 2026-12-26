@@ -294,7 +294,6 @@
     "packages/daemon/tests/unit/2-handlers/rpc/history-snapshot-reader.test.ts": 1,
     "packages/daemon/tests/unit/2-handlers/rpc/mcp-default-writes.test.ts": 3,
     "packages/daemon/tests/unit/2-handlers/rpc/mcp-handlers.test.ts": 1,
-    "packages/daemon/tests/unit/2-handlers/rpc/mcp-import-defaults.test.ts": 2,
     "packages/daemon/tests/unit/2-handlers/rpc/message-handlers.test.ts": 3,
     "packages/daemon/tests/unit/2-handlers/rpc/question-handlers.test.ts": 10,
     "packages/daemon/tests/unit/2-handlers/rpc/rewind-handlers.test.ts": 1,
