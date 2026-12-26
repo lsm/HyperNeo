@@ -59,7 +59,7 @@ import { reject } from './work-operations.ts';
 import { hyperneoWorkDetailRead } from '../../storage/repositories/hyperneo-work-detail-read.ts';
 import { readWorkerLastTurn } from '../../storage/repositories/work-started-sessions-worker.ts';
 import { DESKTOP_WORKER_TEMPLATE_KEY } from '../desktop/worker-profile.ts';
-import { ExclusiveWorkspaceError } from './exclusive-worker-workspace.ts';
+import { ExclusiveWorkspaceError, isExclusiveWorkerPath } from './exclusive-worker-workspace.ts';
 
 const SESSIONS_PER_PLACE = 20;
 const REPLY_LIMIT = 4_000;
@@ -137,7 +137,7 @@ export interface HyperneoSessionControl {
     prepared?: { sessionId: string; projectPath: string },
     workerTemplate?: string,
     permissionMode?: HyperneoPermissionMode,
-    exclusiveWorkspace?: true
+    exclusiveWorkspace?: true | 'auto'
   ): Promise<string>;
   resolveModel(model: string, provider?: string): Promise<{ id: string; provider: string } | null>;
   resolveDefaultModel?(): Promise<{ id: string; provider: string } | null>;
@@ -699,7 +699,7 @@ export async function openHyperneoWork(
     ok: true,
     value: {
       ...work,
-      ...(request.exclusiveWorkspace
+      ...(request.exclusiveWorkspace && row.directory && isExclusiveWorkerPath(row.directory)
         ? workExecutionLocation(row.directory ?? undefined, deps.machine)
         : {}),
       ...(!request.inPlace && row.directory && row.directory !== row.folder

@@ -686,6 +686,8 @@ These helpers preserve CLI tool results and report simulated Desktop transport
 separately from actual OS enforcement. Never disable the sandbox for these proofs.
 
 
+For automatic checkout ownership, follow [todo worker cleanup](journeys/todo-worker-checkout.md).
+
 Worker resource cleanup removes only empty work folders. The
 [archive preservation journey](journeys/worker-work-folders.md) checks actual
 archive and deletion with synthetic checkouts and runtimes.

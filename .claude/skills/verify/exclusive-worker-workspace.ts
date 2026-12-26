@@ -405,7 +405,17 @@ try {
   const todo = todos.addTodo(
     'exclusive-cleanup-todo',
     ask.id,
-    { title: 'Finished worker', doneWhen: 'Done', instruction: null, named: null, check: { pack: 'coding', kind: 'pr_merged', params: { urls: ['https://github.com/example/fixture/pull/1'] } } },
+    {
+      title: 'Finished worker',
+      doneWhen: 'Done',
+      instruction: null,
+      named: null,
+      check: {
+        pack: 'coding',
+        kind: 'pr_merged',
+        params: { urls: ['https://github.com/example/fixture/pull/1'] },
+      },
+    },
     now
   );
   const beforeTodo = observedTurns;
@@ -476,7 +486,9 @@ try {
       const receipt = await rpc('neo.session.archive', { ref: worker.ref });
       retained.push({ reason, receipt, remains: existsSync(worker.directory) });
       evidence.retained = retained;
-      assert.equal(receipt.value?.worktree?.removed, false, JSON.stringify(retained.at(-1)));
+      if (!receipt.ok) assert.equal(receipt.reason, 'worker_folder_dirty', JSON.stringify(receipt));
+      else assert.equal(receipt.value?.worktree?.removed, false, JSON.stringify(retained.at(-1)));
+      if (reason === 'database') assert(existsSync(join(worker.directory, 'record.db')));
       assert(existsSync(worker.directory));
     } finally {
       if (handle !== undefined) closeSync(handle);
