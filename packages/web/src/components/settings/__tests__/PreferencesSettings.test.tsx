@@ -9,7 +9,7 @@ const { updateGlobalSettings, toastError } = vi.hoisted(() => ({
 vi.mock('../../../lib/api-helpers.ts', () => ({ updateGlobalSettings }));
 vi.mock('../../../lib/toast.ts', () => ({ toast: { error: toastError } }));
 
-import { resolvedTheme, themeSetting } from '../../../lib/theme.ts';
+import { palette, resolvedTheme, themeSetting } from '../../../lib/theme.ts';
 import { PreferencesSettings } from '../PreferencesSettings.tsx';
 
 const selectWith = (container: Element, value: string) =>
@@ -25,11 +25,11 @@ describe('PreferencesSettings', () => {
     toastError.mockClear();
   });
 
-  it('shows the four everyday items in order and saves nothing on open', () => {
+  it('shows the five everyday items in order and saves nothing on open', () => {
     render(<PreferencesSettings />);
     expect(screen.getByText('Language and appearance')).toBeTruthy();
     expect(screen.getByText('Chats')).toBeTruthy();
-    const labels = ['Language', 'Theme', 'Default chat view', 'Show archived sessions'];
+    const labels = ['Language', 'Colors', 'Theme', 'Default chat view', 'Show archived sessions'];
     const nodes = labels.map((label) => screen.getByText(label));
     nodes
       .slice(1)
@@ -38,7 +38,7 @@ describe('PreferencesSettings', () => {
           nodes[index].compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING
         ).toBeTruthy()
       );
-    expect(document.querySelectorAll('select')).toHaveLength(3);
+    expect(document.querySelectorAll('select')).toHaveLength(4);
     expect(screen.getAllByRole('switch')).toHaveLength(1);
     expect(updateGlobalSettings).not.toHaveBeenCalled();
   });
@@ -86,6 +86,17 @@ describe('PreferencesSettings', () => {
     fireEvent.change(select, { target: { value: 'zh-Hans' } });
     await waitFor(() => expect(toastError).toHaveBeenCalledWith('Failed to update language'));
     await waitFor(() => expect(selectWith(container, 'zh-Hans').value).toBe('system'));
+  });
+
+  it('switches the palette in this browser without saving a global setting', () => {
+    const { container } = render(<PreferencesSettings />);
+    const select = selectWith(container, 'apricot');
+    expect(select.value).toBe('mono');
+    fireEvent.change(select, { target: { value: 'apricot' } });
+    expect(palette.value).toBe('apricot');
+    fireEvent.change(select, { target: { value: 'mono' } });
+    expect(palette.value).toBe('mono');
+    expect(updateGlobalSettings).not.toHaveBeenCalled();
   });
 
   it('switches the theme in this browser without saving a global setting', () => {

@@ -1420,9 +1420,13 @@ export default function MessageInput({
                       }}
                       aria-label="Stop recording and transcribe"
                       title="Stop recording and transcribe"
-                      class="grid h-9 w-9 place-items-center rounded-full bg-danger shadow-[0_2px_10px_rgba(239,68,68,0.4)] hover:bg-danger disabled:cursor-not-allowed disabled:opacity-50"
+                      class="grid h-9 w-9 place-items-center rounded-full bg-danger shadow-[0_2px_10px_color-mix(in_srgb,var(--danger)_40%,transparent)] hover:bg-danger disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="#fff">
+                      <svg
+                        class="h-3.5 w-3.5"
+                        viewBox="0 0 24 24"
+                        fill="var(--recording-control-fg, #fff)"
+                      >
                         <rect x="6" y="6" width="12" height="12" rx="2" />
                       </svg>
                     </button>

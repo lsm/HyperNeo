@@ -9,7 +9,14 @@ import { setupFocusTrap } from '../components/ui/Modal.tsx';
 import { connectionManager } from '../lib/connection-manager.ts';
 import { invokeOperation } from '../lib/operations.ts';
 import { createSettingsPath } from '../lib/router.ts';
-import { setTheme, themeSetting, type ThemeSetting } from '../lib/theme.ts';
+import {
+  palette,
+  setPalette,
+  setTheme,
+  themeSetting,
+  type Palette,
+  type ThemeSetting,
+} from '../lib/theme.ts';
 import type { LanguageSetting } from '@hyperneo/shared/types/settings';
 import { updateGlobalSettings } from '../lib/api-helpers.ts';
 import { languageSetting, t } from '../lib/i18n/index.ts';
@@ -184,6 +191,21 @@ export function NeoDrawer({
           </p>
         </section>
         <section aria-label={t('drawer.appearance')} class="neo-drawer-section">
+          <label class="neo-drawer-row" for="neo-palette-setting">
+            <span>{t('drawer.palette')}</span>
+            <select
+              id="neo-palette-setting"
+              value={palette.value}
+              onChange={(event) => setPalette(event.currentTarget.value as Palette)}
+              class="neo-drawer-select"
+            >
+              {(['mono', 'apricot'] as const).map((value) => (
+                <option key={value} value={value}>
+                  {t(`drawer.palette.${value}`)}
+                </option>
+              ))}
+            </select>
+          </label>
           <label class="neo-drawer-row" for="neo-theme-setting">
             <span>{t('drawer.theme')}</span>
             <select

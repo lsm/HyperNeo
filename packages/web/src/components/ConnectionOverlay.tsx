@@ -47,7 +47,7 @@ export function ConnectionOverlay() {
           onClick={handleReconnect}
           disabled={retrying}
           title="Retry now"
-          class="pointer-events-auto mt-2 px-4 py-2 rounded-lg bg-warning/90 text-black text-sm font-medium flex items-center gap-2 shadow-lg"
+          class="pointer-events-auto mt-2 px-4 py-2 rounded-lg bg-warning/90 text-on-warning text-sm font-medium flex items-center gap-2 shadow-lg"
         >
           <svg class="w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none">
             <circle

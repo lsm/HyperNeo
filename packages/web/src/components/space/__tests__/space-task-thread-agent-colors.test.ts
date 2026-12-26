@@ -1,6 +1,14 @@
-import { describe, expect, it, afterEach } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { getAgentColor, getAgentTextColor } from '../thread/space-task-thread-agent-colors';
-import { resolvedTheme } from '../../../lib/theme';
+import { palette, resolvedTheme } from '../../../lib/theme';
+
+beforeAll(() => {
+  palette.value = 'apricot';
+});
+
+afterAll(() => {
+  palette.value = 'mono';
+});
 
 describe('getAgentColor', () => {
   it('returns the correct color for Task Agent', () => {
@@ -138,5 +146,18 @@ describe('getAgentTextColor', () => {
   it('is case-insensitive and trims whitespace like getAgentColor', () => {
     resolvedTheme.value = 'light';
     expect(getAgentTextColor('  task agent  ')).toBe('#1d4ed8');
+  });
+});
+
+describe('in the black & white palette', () => {
+  afterEach(() => {
+    palette.value = 'apricot';
+  });
+
+  it('gives every agent the same grey', () => {
+    palette.value = 'mono';
+    expect(getAgentColor('Task Agent')).toBe('light-dark(#767676, #b3b3b3)');
+    expect(getAgentColor('Custom Agent')).toBe(getAgentColor('Task Agent'));
+    expect(getAgentTextColor('Task Agent')).toBe('var(--fg-muted)');
   });
 });

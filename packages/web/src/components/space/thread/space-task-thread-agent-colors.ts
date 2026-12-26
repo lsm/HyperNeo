@@ -1,4 +1,6 @@
-import { resolvedTheme } from '../../../lib/theme';
+import { palette, resolvedTheme } from '../../../lib/theme';
+
+const MONO_AGENT_COLOR = 'light-dark(#767676, #b3b3b3)';
 
 const KNOWN_AGENT_COLORS: Record<string, string> = {
   'task agent': '#66A7FF',
@@ -41,14 +43,16 @@ function fallbackTextColor(label: string): string {
 }
 
 export function getAgentColor(label: string): string {
+  if (palette.value === 'mono') return MONO_AGENT_COLOR;
   const normalized = normalizeAgentLabel(label ?? '');
   return KNOWN_AGENT_COLORS[normalized] ?? fallbackColor(normalized || 'agent');
 }
 
 export function getAgentTextColor(label: string): string {
+  if (palette.value === 'mono') return 'var(--fg-muted)';
   const normalized = normalizeAgentLabel(label ?? '');
   const light = resolvedTheme.value === 'light';
-  const palette = light ? KNOWN_AGENT_TEXT_COLORS : KNOWN_AGENT_COLORS;
+  const known = light ? KNOWN_AGENT_TEXT_COLORS : KNOWN_AGENT_COLORS;
   const fallback = light ? fallbackTextColor : fallbackColor;
-  return palette[normalized] ?? fallback(normalized || 'agent');
+  return known[normalized] ?? fallback(normalized || 'agent');
 }

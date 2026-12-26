@@ -15,6 +15,14 @@
 			// not load it, so the boot listener keeps handling changes here.
 			(function () {
 				var media = window.matchMedia("(prefers-color-scheme: dark)");
+				function applyPalette() {
+					var stored = null;
+					try {
+						stored = localStorage.getItem("palette");
+					} catch (e) {}
+					document.documentElement.dataset.palette = stored === "apricot" ? "apricot" : "mono";
+				}
+				applyPalette();
 				var explicit = null;
 				try {
 					var stored = localStorage.getItem("theme");
@@ -30,6 +38,7 @@
 				// Sync an explicit theme changed in another tab. This page never
 				// loads lib/theme.ts, so it owns storage handling here.
 				window.addEventListener("storage", function (e) {
+					if (e.key === "palette") applyPalette();
 					if (e.key !== "theme") return;
 					try {
 						var stored = localStorage.getItem("theme");

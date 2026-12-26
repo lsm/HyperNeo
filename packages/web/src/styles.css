@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./styles/settings-theme.css";
+@import "./styles/palette-mono.css";
 
 @theme {
   /* App shell surfaces — values overridden per theme in the Layer-1 blocks */
