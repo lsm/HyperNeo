@@ -111,7 +111,11 @@ const daemonSockets: WebSocket[] = [];
 let network = 'first';
 const marks: { message: unknown; metadata: Record<string, unknown> }[] = [];
 subscribeToStructuredLogs(({ module, message, metadata }) => {
-  if (module === 'hyperneo:daemon:relay-phone' && metadata) marks.push({ message, metadata });
+  if (
+    (module === 'hyperneo:daemon:relay-phone' || module === 'hyperneo:daemon:relay-pairs') &&
+    metadata
+  )
+    marks.push({ message, metadata });
 });
 function start(failReads = 0) {
   const gateway = new Proxy(db, {
@@ -373,7 +377,16 @@ session = openSession();
 while (streams < resumed + 2) await delay(20, undefined, { signal });
 await signIn(grant.credential);
 await echo(20);
-process.stdout.write('Restarted phone app: signed in without the message queued before it.\n');
+const restarted = marks.find(
+  ({ message, metadata }) =>
+    message === 'Relay phone detached' && metadata.reason === 'stream_restarted'
+);
+assert(restarted, 'Missing stream restart diagnostic');
+assert(
+  restarted.metadata.lastAcknowledgmentAgeMs === null ||
+    typeof restarted.metadata.lastAcknowledgmentAgeMs === 'number'
+);
+process.stdout.write(`Restarted phone app: ${JSON.stringify(restarted.metadata)}\n`);
 
 const refusals = streams;
 tell(1, { id: 'refused', method: 'GET', path: '/hello' });
