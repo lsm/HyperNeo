@@ -429,12 +429,7 @@ export class ProcessingStateManager {
       },
     };
 
-    this.persistToDatabase();
-    await this.internalEventBus.publish('session.updated', {
-      sessionId: this.sessionId,
-      source: 'processing-state',
-      processingState: this.processingState,
-    });
+    await this.persistAndPublish();
   }
 
   async setCompacting(isCompacting: boolean): Promise<void> {
@@ -446,12 +441,7 @@ export class ProcessingStateManager {
         isCompacting,
       };
 
-      this.persistToDatabase();
-      await this.internalEventBus.publish('session.updated', {
-        sessionId: this.sessionId,
-        source: 'processing-state',
-        processingState: this.processingState,
-      });
+      await this.persistAndPublish();
     }
   }
 
@@ -460,12 +450,7 @@ export class ProcessingStateManager {
     this.waiting = waiting;
     if (this.processingState.status !== 'processing') return;
     this.processingState = { ...this.processingState, waiting };
-    this.persistToDatabase();
-    await this.internalEventBus.publish('session.updated', {
-      sessionId: this.sessionId,
-      source: 'processing-state',
-      processingState: this.processingState,
-    });
+    await this.persistAndPublish();
   }
 
   getIsCompacting(): boolean {
@@ -495,13 +480,7 @@ export class ProcessingStateManager {
       waiting: this.waiting,
     };
 
-    this.persistToDatabase();
-
-    await this.internalEventBus.publish('session.updated', {
-      sessionId: this.sessionId,
-      source: 'processing-state',
-      processingState: this.processingState,
-    });
+    await this.persistAndPublish();
   }
 
   async detectPhaseFromMessage(message: SDKMessage): Promise<void> {
@@ -574,14 +553,17 @@ export class ProcessingStateManager {
     this.processingState = newState;
     if (newState.status !== 'rate_limit_cooldown') this.heldPrompt = null;
 
+    if (suppressPublish) return this.persistToDatabase();
+
+    await this.persistAndPublish();
+  }
+
+  private persistAndPublish() {
     this.persistToDatabase();
-
-    if (suppressPublish) return;
-
-    await this.internalEventBus.publish('session.updated', {
+    return this.internalEventBus.publish('session.updated', {
       sessionId: this.sessionId,
       source: 'processing-state',
-      processingState: newState,
+      processingState: this.processingState,
     });
   }
 }
