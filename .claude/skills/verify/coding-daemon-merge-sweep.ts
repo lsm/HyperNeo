@@ -404,12 +404,39 @@ try{
    await settleWithoutCheckerRound();
    assert.deepEqual(await send(first.id, 'pass'), rejected);
    assert.deepEqual(await recheck('Retry from someone else', checker), { accepted: false, reason: 'plan_check_unavailable' });
-   assert.deepEqual(await recheck('Lost dispatch'), { accepted: true });
+   const settings = process.argv.includes('plan-settings');
+   if (settings) {
+     const caller = { source: 'internal', role: 'neo', sessionId: root } as const;
+     const stalled = await invokeOperation(original, 'neo.question.ask', {
+       kind: 'choice', askId: 'check-ask', todoId: 'check-plan',
+       nonApprovalPurpose: 'Checker settings', text: 'The plan check stalled. Change settings?', options: ['Change settings'],
+     }, caller);
+     assert(stalled.kind === 'completed' && stalled.value.ok, JSON.stringify(stalled));
+     const proposal = {
+       askId: 'check-ask', requestId: 'retry-check',
+       values: [{ pack: 'model-routing', scope: { kind: 'global', key: '' }, key: 'effort',
+         value: { default: 'medium', raise: true, never: [] } }],
+     };
+     const proposed = await invokeOperation(original, 'pack.preferences.ask', proposal, caller);
+     assert(proposed.kind === 'completed' && proposed.value.ok, JSON.stringify(proposed));
+     const { questionId } = proposed.value;
+     const open = () => neo!.todos.openSessionQuestions(root).map(q => q.id);
+     const before = open();
+     const press = { questionId, answer: 'Apply these settings' };
+     assert((await rpc('neo.question.answer', press)).ok);
+     assert.equal((await rpc('neo.question.answer', press)).ok, false);
+     const after = open();
+     console.log(JSON.stringify({ before: before.length, after: after.length, retries: starts.length - 1 }));
+     assert.deepEqual(before, [questionId]);
+     assert.deepEqual(after, []);
+     assert.equal(starts.length, 2);
+     assert.equal(neo.todos.getQuestion(stalled.value.question.id)?.replacedBy, questionId);
+   } else assert.deepEqual(await recheck('Lost dispatch'), { accepted: true });
    const second = await attempt();
    assert.equal(second.n, 2);
    assert.equal(second.outcome, 'fail');
    assert.equal(second.notes, 'The steps omit expiry coverage.');
-   assert.equal(second.reason, 'Lost dispatch');
+   assert.equal(second.reason, settings ? 'Plan settings applied' : 'Lost dispatch');
    assert.deepEqual(await send(second.id, 'pass'), rejected);
    await refresh();
    assert.equal(starts.length, 2);
