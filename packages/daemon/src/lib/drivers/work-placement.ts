@@ -355,18 +355,22 @@ export async function withCodexArchiveWorktree<T>(
   if (!root) return archiveWithoutLock();
   const cwd = await realpath(directory).catch(absentPath);
   if (!cwd || !inside(root, cwd)) return archiveWithoutLock();
-  const git = cleanupGit(cwd, {}, AbortSignal.timeout(10_000));
-  const [checkout, own, common] = (
-    await git.raw([
+  const git = cleanupGit(cwd, { LC_ALL: 'C' }, AbortSignal.timeout(10_000));
+  const location = await git
+    .raw([
       'rev-parse',
       '--path-format=absolute',
       '--show-toplevel',
       '--git-dir',
       '--git-common-dir',
     ])
-  )
-    .trimEnd()
-    .split('\n');
+    .catch((error: unknown) => {
+      if (error instanceof Error && error.message.startsWith('fatal: not a git repository'))
+        return null;
+      throw error;
+    });
+  if (location === null) return archiveWithoutLock();
+  const [checkout, own, common] = location.trimEnd().split('\n');
   if (!checkout || !own || !common)
     throw new Error('Could not locate the worktree Git directories.');
   if (own === common || !inside(root, checkout)) return archiveWithoutLock();

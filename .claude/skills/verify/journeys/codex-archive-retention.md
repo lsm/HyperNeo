@@ -27,6 +27,11 @@ refusal. A lost reply keeps protection because Codex may have archived the
 thread. A related review's refusal keeps protection for the worker after its
 own archive succeeded.
 
+Moving the source repository leaves its linked checkout and draft in place.
+The thread still archives, as does a thread in a plain folder. A linked
+checkout whose lock cannot be verified refuses the archive before sending
+`thread/archive`.
+
 The fixture exercises Git and the daemon using disposable data. Its synthetic
 peer models the native cleanup request. No desktop app, agent process, provider
 credentials or real worktree participates.
