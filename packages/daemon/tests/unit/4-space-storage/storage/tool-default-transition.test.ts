@@ -102,7 +102,7 @@ describe('atomic tool default transition worker', () => {
     expect(
       (
         await apply({
-          spaceId: 'space',
+          extensionScopeId: 'space',
           mutations: [
             {
               repository: 'overrides',
@@ -144,7 +144,7 @@ describe('atomic tool default transition worker', () => {
       expect(registry.get('browser')!.enabled).toBe(false);
     }
     db.prepare('UPDATE global_settings SET settings=? WHERE id=1').run('{}');
-    expect(await apply({ ...update(), spaceId: 'missing' })).toMatchObject({
+    expect(await apply({ ...update(), extensionScopeId: 'missing' })).toMatchObject({
       ok: false,
       reason: 'default_target_not_found',
     });
@@ -217,7 +217,7 @@ describe('atomic tool default transition worker', () => {
     expect(notices).toEqual([]);
   });
   it('refuses a catalog mutation restricted to one Space so other defaults cannot become stale', async () => {
-    await expect(apply({ ...update(), spaceId: 'space' })).rejects.toThrow(
+    await expect(apply({ ...update(), extensionScopeId: 'space' })).rejects.toThrow(
       'Default mutation scope mismatch'
     );
     expect(registry.get('browser')!.enabled).toBe(false);
@@ -227,7 +227,7 @@ describe('atomic tool default transition worker', () => {
   it('rejects mismatched Space mutations without changing either scope', async () => {
     await expect(
       apply({
-        spaceId: 'space',
+        extensionScopeId: 'space',
         mutations: [
           {
             repository: 'overrides',
@@ -237,7 +237,7 @@ describe('atomic tool default transition worker', () => {
         ],
         edits: [{ key: 'mcp:browser', selected: true }],
       })
-    ).rejects.toThrow('Space override scope mismatch');
+    ).rejects.toThrow('Extension override scope mismatch');
     expect(overrides.listAll()).toEqual([]);
     expect(readSpace()).toEqual(selection());
   });
