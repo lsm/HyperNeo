@@ -287,7 +287,12 @@ class WorkCleanupRepository {
     if (path && this.referenced([path]).length) return [];
     const rows = this.db
       .prepare(`WITH local AS (
-      SELECT w.adapter,w.id,w.kind,w.folder,w.todo_id,w.archived_at,s.status FROM work_started_sessions w
+      SELECT w.adapter,w.id,w.kind,w.folder,w.todo_id,w.archived_at,
+        s.status = 'archived' AND CASE WHEN w.exclusive_workspace IS NOT NULL
+          THEN json_extract(s.metadata, '$.exclusiveWorkspaceReleased') = 1
+          ELSE json_extract(s.metadata, '$.workerResourcesReleasedAt') = s.archived_at
+        END AS released
+      FROM work_started_sessions w
       LEFT JOIN sessions s ON w.adapter = 'hyperneo' AND s.id = w.id
       WHERE w.machine = ?1 AND w.folder IS NOT NULL
     ), live AS (
@@ -309,7 +314,7 @@ class WorkCleanupRepository {
     GROUP BY w.folder HAVING MAX(?2 IS NULL OR (w.adapter = ?2 AND w.id = ?3))
       AND MIN(CASE WHEN w.kind = 'worker' AND l.id IS NULL
         AND (w.todo_id IS NULL OR t.state IN ('done', 'removed'))
-        AND CASE WHEN w.adapter = 'hyperneo' THEN w.status = 'archived'
+        AND CASE WHEN w.adapter = 'hyperneo' THEN w.released
           ELSE w.archived_at IS NOT NULL END THEN 1 ELSE 0 END)`)
       .all(hostname(), ref?.adapter ?? null, ref?.id ?? null, path ?? null) as { folder: string }[];
     return rows.map((row) => row.folder);

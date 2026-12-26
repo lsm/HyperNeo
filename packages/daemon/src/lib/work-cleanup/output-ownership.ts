@@ -14,13 +14,13 @@ export const outputs = (folder: string) => {
 
 export async function identity(folder: string, path: string) {
   const entry = await lstat(path, { bigint: true });
-  if (
-    !entry.isDirectory() ||
-    Number(entry.uid) !== process.getuid?.() ||
-    (await realpath(path)) !==
-      join(await realpath(workerRoot()), 'work', basename(dirname(path)), basename(path))
-  )
+  if (!entry.isDirectory() || Number(entry.uid) !== process.getuid?.())
     throw new Error('Worker runtime roots must be owned private directories');
+  if (
+    (await realpath(path)) !==
+    join(await realpath(workerRoot()), 'work', basename(dirname(path)), basename(path))
+  )
+    return null;
   return [folder, entry.dev, entry.ino, entry.birthtimeNs].join('\n');
 }
 
@@ -32,11 +32,6 @@ export const prepareWorkerOutputs = (superpipe({})('work.outputs.prepare') as Pi
       let createdScratch = false;
       for (const path of paths) {
         await mkdir(dirname(path), { recursive: true });
-        if (
-          (await realpath(dirname(path))) !==
-          join(await realpath(workerRoot()), 'work', basename(dirname(path)))
-        )
-          throw new Error('Unverified output parent');
         try {
           await mkdir(path, { mode: 0o700 });
         } catch (error) {
@@ -46,6 +41,7 @@ export const prepareWorkerOutputs = (superpipe({})('work.outputs.prepare') as Pi
         createdScratch ||= basename(dirname(path)) === 'scratch';
         if (!process.getuid) continue;
         const owner = await identity(folder, path);
+        if (!owner) continue;
         await mkdir(registry(), { recursive: true, mode: 0o700 });
         await unlink(receipt(path)).catch((error: NodeJS.ErrnoException) => {
           if (error.code !== 'ENOENT') throw error;

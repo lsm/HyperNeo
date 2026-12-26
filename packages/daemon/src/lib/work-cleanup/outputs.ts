@@ -15,7 +15,8 @@ async function disposable(
   if ((await realpath(path)) !== path) return false;
   for (const entry of await readdir(path, { withFileTypes: true })) {
     const child = join(path, entry.name);
-    if (/^(\.|.*(?:backup|draft|source|model|\.bak|\.keep))/i.test(entry.name)) return false;
+    const name = entry.isFile() ? entry.name.replace(/\.swiftsourceinfo$/, '') : entry.name;
+    if (/^(\.|.*(?:backup|draft|source|model|\.bak|\.keep))/i.test(name)) return false;
     if (entry.isDirectory()) {
       if (!(await disposable(child, files, directories))) return false;
     } else if (

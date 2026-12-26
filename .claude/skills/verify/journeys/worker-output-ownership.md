@@ -15,3 +15,8 @@ replaced directories retain their object files after archive and sweep.
 The sweep keeps the original receipt for a replaced directory and drops it
 when the path disappears. A missing session or unusable worker alone cannot
 prove completion. Without a confirmed archive, retain the output for recovery.
+
+Check that Swift module metadata is reclaimed alongside compiled output.
+An archive without completed resource cleanup must keep its object file across
+a sweep. A symlinked build parent must allow first and repeat sandbox starts
+without granting cleanup ownership of the redirected directory.

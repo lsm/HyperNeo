@@ -916,7 +916,7 @@ export class SessionLifecycle {
     const completedPhases: string[] = [];
     const archivedAt = new Date().toISOString();
     const exclusive = await this.exclusiveWorkspace(sessionId);
-    let releaseComplete = !!exclusive;
+    let releaseComplete = true;
     if (exclusive) await this.update(sessionId, { status: 'archived', archivedAt });
     const grantSession = await this.operationMcp.revoke(sessionId);
 
@@ -972,7 +972,7 @@ export class SessionLifecycle {
 
     let cleanup: WorktreeCleanup | undefined;
     try {
-      cleanup = await this.cleanupSessionWorktree(session, releaseComplete);
+      cleanup = await this.cleanupSessionWorktree(session, !!exclusive && releaseComplete);
       if (cleanup?.removed) completedPhases.push('worktree-remove');
     } catch (error) {
       this.logger.error('[SessionLifecycle] archiveResources: worktree removal failed:', error);
@@ -994,7 +994,8 @@ export class SessionLifecycle {
       const metadataUpdate = {
         ...archivedWorktreeMetadata,
         ...(cleanup ? { worktreeCleanup: cleanup } : {}),
-        ...(releaseComplete ? { exclusiveWorkspaceReleased: true as const } : {}),
+        ...(exclusive && releaseComplete ? { exclusiveWorkspaceReleased: true as const } : {}),
+        ...(!exclusive && releaseComplete ? { workerResourcesReleasedAt: archivedAt } : {}),
       };
 
       await this.update(sessionId, {
@@ -1010,9 +1011,10 @@ export class SessionLifecycle {
             }
           : {}),
       });
-      await releaseWorkerOutputs(this.db, { adapter: 'hyperneo', id: sessionId }).catch((error) =>
-        this.logger.warn('Worker outputs retained', error)
-      );
+      if (releaseComplete)
+        await releaseWorkerOutputs(this.db, { adapter: 'hyperneo', id: sessionId }).catch((error) =>
+          this.logger.warn('Worker outputs retained', error)
+        );
       completedPhases.push('db-finalize-archive');
     } catch (error) {
       this.logger.error(`[SessionLifecycle] archiveResources: status update failed:`, error);
