@@ -1,5 +1,5 @@
 import { RESTART_RECOVERY_PREFIX } from '../../lib/agent/restart-turn-recovery.ts';
-import { SDKMessageRepository } from './sdk-message-repository.ts';
+import { sdkMessageWrites } from './sdk-message-writes.ts';
 import { sdkMessageBodyAt } from './sdk-message-body-read.ts';
 import { toSqlStringList } from '../sql-string-list.ts';
 import type {
@@ -18,7 +18,7 @@ import {
   extensionSessionCondition,
 } from '../schema/extensions.ts';
 import type { SQLiteValue } from '../types.ts';
-import { defineRepositoryOp } from '../db-gateway/db-op.ts';
+import { ChangeRecorder, defineRepositoryOp } from '../db-gateway/db-op.ts';
 import { neoSessionStatus } from '../../lib/neo/session-status.ts';
 import { JobQueueRepository } from './job-queue-repository.ts';
 import type { ReactiveDatabase, TableChangeScope } from '../reactive-database.ts';
@@ -368,8 +368,15 @@ export class SessionRepository {
       ];
       if (pending.some((job) => job.status === 'processing')) return false;
       for (const job of pending) jobs.deleteJob(job.id);
-      const messages = new SDKMessageRepository(this.db);
-      for (const uuid of prompts) messages.markDeliveryFailedByUuid(sessionId, uuid);
+      const changes = new ChangeRecorder();
+      for (const uuid of prompts) {
+        sdkMessageWrites.run(
+          this.db,
+          { method: 'markDeliveryFailedByUuid', args: [sessionId, uuid] },
+          changes
+        );
+      }
+      for (const change of changes.changes) this.changes?.notifyChange(change.table, change.scope);
     }
     this.updateSession(sessionId, { processingState: JSON.stringify({ status: 'interrupted' }) });
     return true;
