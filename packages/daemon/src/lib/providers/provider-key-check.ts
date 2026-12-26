@@ -115,7 +115,7 @@ async function requestVerdict(probe: Probe | null): Promise<Verdict> {
         method: probe.method ?? 'GET',
         redirect: 'error',
         cache: 'no-store',
-        signal: AbortSignal.timeout(10_000),
+        signal: AbortSignal.timeout(8_000),
       });
     if (probe.challengeHeaders) {
       const anonymous = await request(probe.challengeHeaders);

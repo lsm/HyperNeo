@@ -11,3 +11,7 @@ Send `checkKey: true` alongside `params` and `credentials`. Each call must send 
 
 Between the two sets, full settings replaces the key without the option. Expect no probe and no
 `keyCheck` field in its reply. No reply may expose the candidate.
+
+Inspect `provider-key-timing.json`. Two synthetic requests stall until their abort signals fire.
+An ordinary update must succeed while both probes are pending. Both checked calls must return
+`unknown` within the standard 10-second RPC deadline and preserve the stored key.

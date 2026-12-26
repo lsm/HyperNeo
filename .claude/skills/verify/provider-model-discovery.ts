@@ -33,6 +33,8 @@ const statusForMode: Record<Mode, number> = {
   timeout: 0,
 };
 let mode: Mode = 'accepted';
+const stalled = Promise.withResolvers<void>();
+let stalledCount = 0;
 const typedKey = 'synthetic-typed-key';
 const observed: string[] = [];
 let successBody: unknown;
@@ -47,6 +49,14 @@ globalThis.fetch = Object.assign(
     const url = input instanceof Request ? input.url : String(input);
     if (['127.0.0.1', 'localhost'].includes(new URL(url).hostname)) return loopbackFetch(input, init);
     const headers = new Headers(init?.headers);
+    if (headers.get('authorization') === 'Bearer stalled') {
+      const signal = init?.signal;
+      assert(signal);
+      if (++stalledCount === 2) stalled.resolve();
+      return new Promise<Response>((_, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      });
+    }
     if (url === 'https://custom-proof.example/v1/models') {
       if (headers.get('x-tenant') !== 'proof') return new Response(null, { status: 403 });
       if (!headers.has('x-api-key')) {
@@ -95,7 +105,7 @@ try {
   const call = <T>(method: string, data: unknown): Promise<T> =>
     new Promise<T>((done, fail) => {
       const id = crypto.randomUUID();
-      const timer = setTimeout(() => fail(new Error(`${method} timed out`)), 15_000);
+      const timer = setTimeout(() => fail(new Error(`${method} timed out`)), 10_000);
       const onMessage = (event: MessageEvent) => {
         const reply = JSON.parse(String(event.data));
         if (reply.requestId !== id && reply.id !== id) return;
@@ -281,5 +291,23 @@ async function checkSaves(
       assert.deepEqual(await stored(), { type: 'api_key', apiKey: key });
     }
   }
+  const start = Date.now();
+  const candidate = { checkKey: true, credentials: { apiKey: 'stalled' } };
+  const probes = Promise.all([
+    call('providers.create', { ...candidate, params: { ...params, providerId: 'glm' } }),
+    call('providers.update', { ...candidate, id, params: {} }),
+  ]);
+  await Promise.race([stalled.promise, probes]);
+  assert.equal(stalledCount, 2);
+  const ordinary = call('providers.update', { id, params: { displayName: 'Ordinary' } });
+  const first = await Promise.race([ordinary, probes]) as { success?: boolean };
+  assert.equal(first.success, true);
+  const ordinaryMs = Date.now() - start;
+  const unknown = { success: false, keyCheck: 'unknown' };
+  assert.deepEqual(await probes, [unknown, unknown]);
+  const elapsedMs = Date.now() - start;
+  assert(elapsedMs < 10_000);
+  assert.deepEqual(await stored(), { type: 'api_key', apiKey: typedKey });
+  writeFileSync(join(run, 'evidence/provider-key-timing.json'), JSON.stringify({ ordinaryMs, elapsedMs }));
   writeFileSync(join(run, 'evidence/provider-key-save.json'), JSON.stringify(results, null, 2));
 }

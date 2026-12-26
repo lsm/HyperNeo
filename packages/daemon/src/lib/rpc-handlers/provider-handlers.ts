@@ -118,11 +118,14 @@ type RequestCredentials = {
 
 type SaveOptions = { credentials?: RequestCredentials; checkKey?: boolean };
 
+function needsKeyCheck({ checkKey }: SaveOptions) {
+  return checkKey !== undefined && checkKey !== false;
+}
+
 async function checkBeforeSave(
   { checkKey, credentials }: SaveOptions,
   { providerId, kind, configJson }: Pick<ProviderRecord, 'providerId' | 'kind' | 'configJson'>
 ) {
-  if (checkKey === undefined || checkKey === false) return;
   const apiKey = credentials?.apiKey;
   if (
     checkKey !== true ||
@@ -338,13 +341,14 @@ export function setupProviderHandlers(deps: ProviderHandlerDeps): void {
   messageHub.onRequest(
     'providers.create',
     async (data: SaveOptions & { params: CreateProviderParams }) => {
-      const lock =
-        data.params.kind === 'custom_endpoint' ? withCustomEndpointsLock : withProviderLock;
+      validateCreateParams(data.params);
+      const params = { ...data.params };
+      const keyCheck = needsKeyCheck(data) ? await checkBeforeSave(data, params) : undefined;
+      if (keyCheck && keyCheck !== 'accepted') return { success: false, keyCheck };
+      const lock = params.kind === 'custom_endpoint' ? withCustomEndpointsLock : withProviderLock;
       return lock(async () => {
-        validateCreateParams(data.params);
-        const params = { ...data.params };
-        const keyCheck = await checkBeforeSave(data, params);
-        if (keyCheck && keyCheck !== 'accepted') return { success: false, keyCheck };
+        if (keyCheck && providerRepo.isProviderIdTaken(params.providerId))
+          return { success: false, keyCheck: 'unknown' };
         if (keyCheck) params.authType = 'api_key';
         if (
           params.providerId === 'anthropic' &&
@@ -399,16 +403,25 @@ export function setupProviderHandlers(deps: ProviderHandlerDeps): void {
         params: Partial<UpdateProviderParams>;
       }
     ) => {
+      const updates = validateUpdateParams(data.params);
+      const before = needsKeyCheck(data) ? requireMutableProvider(data.id) : undefined;
+      const keyCheck = before ? await checkBeforeSave(data, { ...before, ...updates }) : undefined;
+      if (keyCheck && keyCheck !== 'accepted') return { success: false, keyCheck };
       return withProviderLock(async () => {
-        const updates = validateUpdateParams(data.params);
         const existing = requireMutableProvider(data.id);
+        if (
+          before &&
+          (existing.updatedAt !== before.updatedAt ||
+            existing.providerId !== before.providerId ||
+            existing.kind !== before.kind ||
+            existing.configJson !== before.configJson)
+        )
+          return { success: false, keyCheck: 'unknown' };
         const lock =
           existing.kind === 'custom_endpoint'
             ? withCustomEndpointsLock
             : (fn: () => Promise<unknown>) => fn();
         return lock(async () => {
-          const keyCheck = await checkBeforeSave(data, { ...existing, ...updates });
-          if (keyCheck && keyCheck !== 'accepted') return { success: false, keyCheck };
           if (data.credentials && existing.kind !== 'custom_endpoint') {
             try {
               if (data.credentials.apiKey) {
