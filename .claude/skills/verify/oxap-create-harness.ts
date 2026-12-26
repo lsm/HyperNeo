@@ -84,7 +84,7 @@ try {
     evidence.refusals.push(title);
   };
   await save(codex.provider, 'oxap-codex', { executable });
-  const oxap = await expectEngine('OXAP provider default', codex, 'oxap-codex');
+  await expectEngine('OXAP provider default', codex, 'oxap-codex');
   await expectEngine('Explicit SDK override', codex, undefined, 'sdk');
 
   await save(codex.provider, 'sdk');
