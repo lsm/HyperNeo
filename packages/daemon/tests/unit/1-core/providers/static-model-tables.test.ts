@@ -6,7 +6,6 @@ import { KimiProvider } from '../../../../src/lib/providers/kimi-provider';
 import { MinimaxProvider } from '../../../../src/lib/providers/minimax-provider';
 import { OpenRouterProvider } from '../../../../src/lib/providers/openrouter-provider';
 
-// Each model's entries in order, so a changed, added, missing or moved field fails.
 const expected = {
   copilot: [
     [

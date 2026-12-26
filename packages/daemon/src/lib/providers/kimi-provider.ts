@@ -17,6 +17,7 @@ import { buildModelListUrl } from './shared/model-list.js';
 import { providerDiscoveryFingerprint } from './shared/discovery-cache.js';
 import { PROVIDER_REQUEST_TIMEOUT_MS } from './shared/request-timeout.ts';
 import { anthropicSdkConfig } from './shared/sdk-config.js';
+import { staticModels } from './static-models.ts';
 
 function normalizeBaseUrl(url: string): string {
   return url.trim().replace(/\/+$/, '');
@@ -65,6 +66,8 @@ const K27_HIGHSPEED = {
 };
 const K27 = { id: 'kimi-k2.7-code', coding: 'kimi-for-coding', platform: 'kimi-k2.7-code' };
 const K28_PREVIEW = { ...K27, id: 'kimi-for-coding' };
+
+const KIMI_SHARED = { family: 'kimi', provider: 'kimi', contextWindow: 1_048_576 };
 
 const KIMI_ROUTES = new Map<string, KimiRoute>([
   ['k3.1-pro-highspeed', K31_PRO_HIGHSPEED],
@@ -224,28 +227,21 @@ export class KimiProvider extends CuratedModelsProvider implements Provider {
   static readonly DEFAULT_MODEL = KIMI_REGION_ENDPOINTS.china.modelId;
   static readonly GLOBAL_MODEL = KIMI_REGION_ENDPOINTS.global.modelId;
 
-  static readonly MODELS: ModelInfo[] = [
+  static readonly MODELS: ModelInfo[] = staticModels(KIMI_SHARED, [
     {
       id: 'kimi-k3[1m]',
       name: 'Kimi K3',
       alias: 'k3',
-      family: 'kimi',
-      provider: 'kimi',
-      contextWindow: 1_048_576,
       providerAliases: ['k3', 'kimi-k3', 'K3', 'Kimi-K3', 'k3[1m]', 'kimi-k3[1m]'],
       providerAliasPrefixes: ['moonshot-k3'],
       preferContextWindowMetadata: true,
       thinkingModes: 'granular',
       description: 'Kimi K3 · 1M context window reasoning model',
-      releaseDate: '',
-      available: true,
     },
     {
       id: 'k3-256k',
       name: 'Kimi K3 (256K)',
       alias: 'k3-256k',
-      family: 'kimi',
-      provider: 'kimi',
       contextWindow: 262_144,
       providerAliases: ['kimi-k3-256k'],
       providerAliasPrefixes: ['moonshot-k3-256k'],
@@ -253,39 +249,28 @@ export class KimiProvider extends CuratedModelsProvider implements Provider {
       preferContextWindowMetadata: true,
       thinkingModes: 'granular',
       description: 'Kimi K3 · 256K context (image only, no video)',
-      releaseDate: '',
-      available: true,
     },
     {
       id: 'kimi-k2.7-code-highspeed',
       name: 'Kimi K2.7 Code Highspeed',
       alias: 'kimi-k2.7-code-highspeed',
-      family: 'kimi',
-      provider: 'kimi',
       contextWindow: 262_144,
       providerAliases: ['kimi-k2.7-code-highspeed', 'kimi-for-coding-highspeed'],
       preferContextWindowMetadata: true,
       thinkingModes: 'on',
       description: 'Kimi K2.7 Code Highspeed · fast coding model',
-      releaseDate: '',
-      available: true,
     },
     {
       id: 'kimi-for-coding',
       name: 'Kimi K2.8 Preview',
       alias: 'kimi',
-      family: 'kimi',
-      provider: 'kimi',
-      contextWindow: 1_048_576,
       providerAliases: ['KIMI', 'Kimi', 'kimi-k2.7-code', 'Kimi-K2.7-Code'],
       preferContextWindowMetadata: true,
       thinkingModes: 'granular',
       effortLevels: ['low', 'high', 'max'],
       description: 'Kimi K2.8 Preview · 1M context coding model with reasoning effort',
-      releaseDate: '',
-      available: true,
     },
-  ];
+  ]);
 
   static readonly MODEL_EFFORT_LEVELS: Record<string, ThinkingEffort[]> = {
     'kimi-for-coding': ['low', 'high', 'max'],
@@ -295,14 +280,11 @@ export class KimiProvider extends CuratedModelsProvider implements Provider {
     'kimi-for-coding': 'high',
   };
 
-  static readonly K31_MODELS: ModelInfo[] = [
+  static readonly K31_MODELS: ModelInfo[] = staticModels(KIMI_SHARED, [
     {
       id: 'kimi-k3.1-pro',
       name: 'Kimi K3.1 Pro',
       alias: 'k3.1',
-      family: 'kimi',
-      provider: 'kimi',
-      contextWindow: 1_048_576,
       providerAliases: [
         'k3.1',
         'kimi-k3.1',
@@ -317,15 +299,11 @@ export class KimiProvider extends CuratedModelsProvider implements Provider {
       thinkingModes: 'granular',
       description: 'Kimi K3.1 Pro · 1M context flagship, always-on thinking with reasoning effort',
       releaseDate: '2026-10-24',
-      available: true,
     },
     {
       id: 'kimi-k3.1-pro-highspeed',
       name: 'Kimi K3.1 Pro Highspeed',
       alias: 'kimi-k3.1-pro-highspeed',
-      family: 'kimi',
-      provider: 'kimi',
-      contextWindow: 1_048_576,
       providerAliases: [
         'k3.1-pro-highspeed',
         'kimi-k3.1-highspeed',
@@ -337,9 +315,8 @@ export class KimiProvider extends CuratedModelsProvider implements Provider {
       thinkingModes: 'granular',
       description: 'Kimi K3.1 Pro Highspeed · 1M context, 2-3× faster variant',
       releaseDate: '2026-10-24',
-      available: true,
     },
-  ];
+  ]);
 
   private static readonly KNOWN_MODELS: ModelInfo[] = [
     ...KimiProvider.MODELS,
