@@ -38,7 +38,7 @@ import { createCodingPrStateReader } from './coding/pr-state-reader.ts';
 import { createLifeAdminPack } from './life-admin/pack.ts';
 import { createDelegationPack } from './delegation/pack.ts';
 import { createVoicePack } from './voice/pack.ts';
-import { createComputerUsePack } from './computer-use/pack.ts';
+import { createComputerUsePack, windowOrdering } from './computer-use/pack.ts';
 import { createModelRoutingPack } from './model-routing/pack.ts';
 import { judgeStart } from './model-routing/judge.ts';
 import type { OperationCaller } from '../../operations/registry.ts';
@@ -105,6 +105,7 @@ type NeoServiceArgs =
 
 export function createNeoService(...args: NeoServiceArgs) {
   const [db] = args;
+  const ordering = windowOrdering();
   const database = () => db.getDatabase();
   const readers = createNeoCodingReaders(database);
   const todoPrs = new CodingTodoPrRepository(db.getDatabase());
@@ -217,7 +218,10 @@ export function createNeoService(...args: NeoServiceArgs) {
             return outcome.kind === 'completed' ? outcome.value : null;
           },
         }),
-        createComputerUsePack(() => db.getGlobalSettings().desktopControlModels ?? []),
+        createComputerUsePack(
+          () => db.getGlobalSettings().desktopControlModels ?? [],
+          ordering.enabled
+        ),
       ];
       packs.push(
         createCoreTodoPack(
@@ -238,12 +242,14 @@ export function createNeoService(...args: NeoServiceArgs) {
     },
     ...args
   );
-  return Object.assign(service, readers, { todoPrs });
+  return Object.assign(service, readers, { todoPrs, ordering });
 }
 
-export function neoPacksExtension(service: NeoService): DaemonExtension {
+export function neoPacksExtension(service: ReturnType<typeof createNeoService>): DaemonExtension {
   return {
     id: 'neo-packs',
+    start: service.ordering.start,
+    stop: service.ordering.stop,
     schema: (db) => {
       for (const pack of service.builtinPacks) pack.todos?.schema(db);
     },

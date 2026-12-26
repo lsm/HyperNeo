@@ -1,11 +1,17 @@
 import { expect, test } from 'bun:test';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF,
   NEO_PACK_COMPUTER_USE_INSTRUCTIONS,
   NEO_PACK_COMPUTER_USE_WORKER_GUIDANCE,
 } from '@hyperneo/prompts';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
-import { createComputerUsePack } from '../../../../src/lib/neo/packs/computer-use/pack.ts';
+import {
+  createComputerUsePack,
+  windowOrdering,
+} from '../../../../src/lib/neo/packs/computer-use/pack.ts';
 
 const plainTodo = {} as NeoTodo;
 const desktopTodo = {
@@ -93,15 +99,22 @@ test('the internal helper brief uses the requested Remote Control state', () => 
   );
 });
 
-test('changes only the window ordering advice on the next briefing', () => {
-  let ordered = false;
-  const pack = createComputerUsePack(undefined, () => ordered);
-  const original = NEO_PACK_COMPUTER_USE_INSTRUCTIONS;
-  const advice = original.split('\n\n').find((part) => part.includes('Independent windows'));
-  expect(advice).toBeTruthy();
-  expect(pack.guidance).toBe(original.replace(`${advice}\n\n`, ''));
-  expect(pack.instructions()).not.toContain('same window or its dialogs');
-  ordered = true;
-  expect(pack.guidance).toBe(original);
-  expect(pack.instructions()).toContain(original);
+test('loads the ordering marker before the first briefing on each start', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'window-order-'));
+  const marker = join(dir, 'window-order.off');
+  const ordering = windowOrdering(marker);
+  try {
+    await writeFile(marker, '');
+    await ordering.start();
+    const pack = createComputerUsePack(undefined, ordering.enabled);
+    expect(pack.instructions()).not.toContain('same window or its dialogs');
+    expect(pack.guidance).toContain('four workers');
+    ordering.stop();
+    await rm(marker);
+    await ordering.start();
+    expect(pack.guidance).toBe(NEO_PACK_COMPUTER_USE_INSTRUCTIONS);
+  } finally {
+    ordering.stop();
+    await rm(dir, { recursive: true, force: true });
+  }
 });

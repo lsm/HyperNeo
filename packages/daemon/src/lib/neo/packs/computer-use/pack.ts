@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { access } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   NEO_PACK_COMPUTER_USE_INSTRUCTIONS,
@@ -9,8 +9,30 @@ import { getDataDir } from '../../../data-dir.ts';
 import { DESKTOP_WORKER_TEMPLATE_KEY } from '../../../desktop/worker-profile.ts';
 import type { NeoPack, NeoPackBrief } from '../../pack-contract.ts';
 
-function orderWindows(): boolean {
-  return !existsSync(join(getDataDir(), 'desktop', 'window-order.off'));
+export function windowOrdering(marker = join(getDataDir(), 'desktop', 'window-order.off')) {
+  let enabled = true;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let generation = 0;
+
+  async function refresh(id: number) {
+    const present = await access(marker).then(
+      () => true,
+      () => false
+    );
+    if (id !== generation) return;
+    enabled = !present;
+    timer = setTimeout(() => void refresh(id), 1000);
+    timer.unref();
+  }
+
+  return {
+    enabled: () => enabled,
+    start: () => refresh(++generation),
+    stop() {
+      generation++;
+      clearTimeout(timer);
+    },
+  };
 }
 
 function guidance(ordered: boolean): string {
@@ -23,9 +45,7 @@ function guidance(ordered: boolean): string {
 export const COMPUTER_USE_PACK_BRIEF: NeoPackBrief = {
   id: 'computer-use',
   describe: 'How Neo routes steps that need this computer to desktop control.',
-  get guidance() {
-    return guidance(orderWindows());
-  },
+  guidance: NEO_PACK_COMPUTER_USE_INSTRUCTIONS,
   alwaysEnabled: true,
 };
 
@@ -36,7 +56,7 @@ function briefing(entries: readonly FallbackModelEntry[], ordered: boolean): str
 
 export function createComputerUsePack(
   desktopModels: () => readonly FallbackModelEntry[] = () => [],
-  ordered: () => boolean = orderWindows
+  ordered: () => boolean = () => true
 ): NeoPack {
   return {
     ...COMPUTER_USE_PACK_BRIEF,
