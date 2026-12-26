@@ -21,7 +21,7 @@
     "packages/daemon/tests/online/sandbox/sandbox-restriction.test.ts": 19,
     "packages/daemon/tests/unit/1-core/agent/ack-selection.test.ts": 1,
     "packages/daemon/tests/unit/1-core/agent/agent-session-clear-context.test.ts": 15,
-    "packages/daemon/tests/unit/1-core/agent/agent-session.test.ts": 101,
+    "packages/daemon/tests/unit/1-core/agent/agent-session.test.ts": 100,
     "packages/daemon/tests/unit/1-core/agent/ask-user-question-handler.test.ts": 47,
     "packages/daemon/tests/unit/1-core/agent/bash-scope.test.ts": 4,
     "packages/daemon/tests/unit/1-core/agent/context-fetcher.test.ts": 118,

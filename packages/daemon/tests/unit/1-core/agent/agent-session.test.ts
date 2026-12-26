@@ -4354,7 +4354,6 @@ describe('AgentSession', () => {
           'lobby-agent-tools': mockMcpServer,
         },
         features: {
-          rewind: false,
           worktree: false,
           archive: false,
           sessionInfo: false,
@@ -4391,7 +4390,6 @@ describe('AgentSession', () => {
           },
         },
         features: {
-          rewind: false,
           worktree: false,
           archive: false,
           sessionInfo: false,
@@ -4420,7 +4418,6 @@ describe('AgentSession', () => {
         workspacePath: '/test/workspace',
         systemPrompt: 'Custom system prompt',
         features: {
-          rewind: true,
           worktree: true,
           archive: false,
           sessionInfo: true,
@@ -4433,7 +4430,6 @@ describe('AgentSession', () => {
 
       expect(session.config.systemPrompt).toBe('Custom system prompt');
       expect(session.config.features).toEqual({
-        rewind: true,
         worktree: true,
         archive: false,
         sessionInfo: true,
