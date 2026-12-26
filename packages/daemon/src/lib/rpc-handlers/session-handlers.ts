@@ -127,6 +127,7 @@ export interface SessionHandlerDeps {
   listClones?: (parentId: string) => Session[];
   permanentSessionOwner?: (sessionId: string) => { id: string; displayName: string } | null;
   stagedImages?: StagedImages;
+  isNeoRoot?: (sessionId: string) => boolean;
   adoptNeoPick?: (sessionId: string, pick?: { model: string; provider: string }) => Promise<void>;
 }
 
@@ -635,6 +636,7 @@ export function setupSessionHandlers(
     const modelInfo = await getSessionContextModelInfo(agentSession.getSessionData());
 
     return {
+      ...(deps?.isNeoRoot?.(targetSessionId) && { isNeoRoot: true }),
       currentModel: modelInfo?.id ?? rawModelId,
       currentProvider: sessionProvider,
       modelInfo,

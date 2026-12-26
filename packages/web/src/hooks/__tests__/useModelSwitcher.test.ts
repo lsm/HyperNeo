@@ -30,6 +30,11 @@ const { mockConnectionState } = vi.hoisted(() => {
 
 vi.mock('../../lib/state', () => ({
   connectionState: mockConnectionState,
+  globalSettings: {
+    value: {
+      neo: { preferences: { model: 'haiku', provider: 'anthropic', thinkingLevel: 'off' } },
+    },
+  },
 }));
 
 const mockToastSuccess = vi.fn();
@@ -928,6 +933,32 @@ describe('useModelSwitcher', () => {
       expect(result.current.currentModel).toBe('claude-sonnet-4-20250514');
       expect(mockToastInfo).toHaveBeenCalledWith('Opus: switches next turn');
       expect(mockToastSuccess).not.toHaveBeenCalled();
+    });
+
+    it('lets the root pick its running fallback and keeps the next session independent', async () => {
+      const request = vi.fn(async (method: string, input: { sessionId?: string }) => {
+        if (method === 'session.model.get')
+          return {
+            isNeoRoot: input.sessionId === 'root',
+            currentModel: 'sonnet',
+            modelInfo: { id: 'sonnet', provider: 'anthropic' },
+          };
+        if (method === 'session.model.switch') return { success: true, model: 'sonnet' };
+        return { models: [] };
+      });
+      mockGetHubIfConnected.mockReturnValue({ onEvent: vi.fn(() => () => {}), request });
+      const { result, rerender } = renderHook((id: string) => useModelSwitcher(id), {
+        initialProps: 'root',
+      });
+      await waitFor(() => expect(result.current.neoPreference?.model).toBe('haiku'));
+      await act(async () => result.current.switchModel({ id: 'sonnet', provider: 'anthropic' }));
+      expect(request).toHaveBeenCalledWith(
+        'session.model.switch',
+        { sessionId: 'root', model: 'sonnet', provider: 'anthropic' },
+        expect.anything()
+      );
+      rerender('worker');
+      expect(result.current.neoPreference).toBeUndefined();
     });
 
     it('reloads the shown model once a pending switch is applied', async () => {

@@ -8,6 +8,8 @@ import type {
   SessionType,
   Thinking,
 } from '@hyperneo/shared';
+import type { NeoModelPreference } from '@hyperneo/shared/types/settings';
+import { findDefaultModel } from '../hooks/useModelSwitcher.ts';
 import type { ComponentChildren } from 'preact';
 import MessageInput from './MessageInput.tsx';
 import SessionStatusBar from './SessionStatusBar.tsx';
@@ -32,6 +34,7 @@ export interface ChatComposerProps {
   streamingPhase?: 'initializing' | 'thinking' | 'streaming' | 'finalizing' | null;
   contextUsage?: ContextInfo;
   features: SessionFeatures;
+  neoPreference?: NeoModelPreference;
   currentModel: string;
   currentModelInfo: ModelInfo | null;
   availableModels: ModelInfo[];
@@ -81,6 +84,7 @@ export function ChatComposer({
   streamingPhase,
   contextUsage,
   features,
+  neoPreference,
   currentModel,
   currentModelInfo,
   availableModels,
@@ -132,16 +136,20 @@ export function ChatComposer({
           streamingPhase={streamingPhase}
           contextUsage={contextUsage}
           maxContextTokens={currentModelInfo?.contextWindow}
-          currentModel={currentModel}
-          currentModelInfo={currentModelInfo}
+          currentModel={neoPreference?.model ?? currentModel}
+          currentModelInfo={
+            neoPreference
+              ? findDefaultModel(availableModels, neoPreference.model, neoPreference.provider)
+              : currentModelInfo
+          }
           availableModels={availableModels}
           modelSwitching={modelSwitching}
           modelLocked={modelLocked}
           modelLoading={modelLoading}
           onModelSwitch={onModelSwitch}
           harness={harness}
-          provider={provider}
-          thinkingLevel={thinkingLevel}
+          provider={neoPreference?.provider ?? provider}
+          thinkingLevel={neoPreference?.thinkingLevel ?? thinkingLevel}
           onThinkingLevelChange={onThinkingLevelChange}
           isRecovering={isRecovering}
         />

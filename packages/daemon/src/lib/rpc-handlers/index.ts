@@ -370,6 +370,7 @@ export async function setupRPCHandlers(
     {
       writeToolPreferences,
       stagedImages,
+      isNeoRoot: (sessionId) => neoService.defaultSessionId() === sessionId,
       adoptNeoPick: (sessionId, pick) => neoService.adoptSessionPick(sessionId, pick),
       ensureSession: async (target) => {
         const ensure = deps.extensions.sessions.ensureSession;

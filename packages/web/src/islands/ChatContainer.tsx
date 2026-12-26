@@ -398,6 +398,7 @@ export default function ChatContainer({
   const pendingQuestion = isWaitingForInput ? agentState.pendingQuestion : null;
 
   const {
+    neoPreference,
     currentModel,
     currentModelInfo,
     availableModels,
@@ -1283,6 +1284,7 @@ export default function ChatContainer({
         streamingPhase={streamingPhase}
         contextUsage={contextUsage ?? undefined}
         features={features}
+        neoPreference={neoPreference}
         currentModel={currentModel}
         currentModelInfo={currentModelInfo}
         availableModels={availableModels}
