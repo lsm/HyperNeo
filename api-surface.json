@@ -4558,7 +4558,7 @@
                             "type": "string"
                           },
                           "repository": {
-                            "pattern": "^github\\.com\\/[a-z0-9_.-]+\\/[a-z0-9_.-]+$",
+                            "pattern": "^[a-z0-9.-]+(?::\\d+)?\\/[a-z0-9_.-]+\\/[a-z0-9_.-]+$",
                             "type": "string"
                           }
                         },
