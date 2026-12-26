@@ -18,3 +18,8 @@ a pass. The check reads regular UTF-8 files up to 1 MiB.
 
 Keep the RPC receipts and wrapper exit status. This proof covers daemon
 behavior through the card reader.
+
+For todo completion, run the wrapper with a separate evidence directory and
+`.claude/skills/verify/core-todo-checks.ts verify`. The todo without a repository
+stays blocked on a failed verdict and completes on a fresh pass. A repository
+todo refuses both forms of file evidence without adding a todo.
