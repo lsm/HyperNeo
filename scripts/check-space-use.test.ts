@@ -196,3 +196,12 @@ test('an allowed export whose file is gone must leave the list', () => {
   expect(result.output).toContain('asRecord is allowed but not Space-only');
   expect(result.code).toBe(1);
 });
+
+test.each(['packages/web/vite.config.ts', 'scripts/probe.ts'])('a use in %s counts', (path) => {
+  const f = fixture();
+  f.put(helper, daemonHelper);
+  f.put(spaceUser, usesBoth);
+  const from = path.startsWith('scripts') ? '../packages/daemon/src/' : '../daemon/src/';
+  f.put(path, usesBoth.replace('../../daemon/src/', from));
+  expect(f.run().code).toBe(0);
+});

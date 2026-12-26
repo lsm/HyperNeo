@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import ts from 'typescript';
 
-const sources = 'packages/{daemon,space,cli,shared,messaging,prompts}/**/*.ts';
+const sources = '{packages,scripts}/**/*.{ts,tsx}';
 const excluded = /(^|\/)(node_modules|dist|tests|__tests__)\/|\.test\.ts$/;
 const hidden = ts.ModifierFlags.Private | ts.ModifierFlags.Protected;
 
@@ -17,6 +17,7 @@ export function spaceOnlyExports(root: string): string[] {
     strict: true,
     skipLibCheck: true,
     noEmit: true,
+    jsx: ts.JsxEmit.Preserve,
     types: ['bun'],
     typeRoots: [join(root, 'node_modules/@types')],
   });

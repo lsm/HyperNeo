@@ -26,7 +26,7 @@ For the export proof, add `export function extensionOnlyProof() {}` to a new fil
 check must exit one and name the export. Delete both and rerun for exit zero.
 
 The export check resolves references with TypeScript, over exports and public class
-members; tests do not count as use. What an extension is meant to call is listed with
+members; a use anywhere else under `packages` or `scripts` counts, tests do not. What an extension is meant to call is listed with
 its reason in `sharedWithSpace` in `scripts/check-space-use.ts`, and an entry that
 the daemon starts using, or nobody uses, fails too.
 
