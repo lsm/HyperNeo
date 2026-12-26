@@ -54,6 +54,25 @@ export function startAsrCore(open: AsrRelayOpen, emit: (event: AsrRelayEvent) =>
   let partial = '';
 
   const text = () => joinFinals([...finals, partial]);
+  const diag = (
+    name: Extract<AsrRelayEvent, { type: 'diag' }>['name'],
+    metadata: Record<string, unknown>
+  ) => {
+    const ids = { streamId: open.streamId, clientId: open.clientId };
+    emit({ type: 'diag', name, metadata: { ...ids, ...metadata } });
+  };
+  const streamEnd = (closedBy: 'client' | 'relay' | 'server', code: number, reason: Buffer) =>
+    diag('voice.stream.end', {
+      closedBy,
+      code,
+      reason: voiceSocketReason(code),
+      peerReasonBytes: voicePeerReasonBytes(reason),
+      durationMs: Date.now() - startedAt,
+      sinceLastAudioMs: since(lastAudioSentAt),
+      sinceLastResultMs: since(lastResultAt),
+      sinceLastPingMs: since(lastPingAt),
+      sinceLastPongMs: since(lastPongAt),
+    });
   const openSocket = () => {
     socket = new WebSocket(open.url, open.wsOptions as WebSocket.ClientOptions);
     const owned = socket;
@@ -63,16 +82,7 @@ export function startAsrCore(open: AsrRelayOpen, emit: (event: AsrRelayEvent) =>
         emit({ type: 'dead' });
         return;
       }
-      emit({
-        type: 'diag',
-        name: 'voice.asr.error',
-        metadata: {
-          streamId: open.streamId,
-          clientId: open.clientId,
-          reason: 'socket_error',
-          code: voiceSocketErrorCode(error),
-        },
-      });
+      diag('voice.asr.error', { reason: 'socket_error', code: voiceSocketErrorCode(error) });
       emit({ type: 'open_failed', reason: error?.message || 'connection failed' });
     });
     owned.on('ping', () => {
@@ -82,36 +92,14 @@ export function startAsrCore(open: AsrRelayOpen, emit: (event: AsrRelayEvent) =>
       lastPongAt = Date.now();
     });
     owned.on('close', (code, reason) => {
-      emit({
-        type: 'diag',
-        name: 'voice.asr.close',
-        metadata: {
-          streamId: open.streamId,
-          clientId: open.clientId,
-          code,
-          reason: voiceSocketReason(code),
-          peerReasonBytes: voicePeerReasonBytes(reason),
-        },
+      diag('voice.asr.close', {
+        code,
+        reason: voiceSocketReason(code),
+        peerReasonBytes: voicePeerReasonBytes(reason),
       });
       if (!opened) return;
       if (socket === owned) socket = null;
-      emit({
-        type: 'diag',
-        name: 'voice.stream.end',
-        metadata: {
-          streamId: open.streamId,
-          clientId: open.clientId,
-          closedBy: closeInitiator ?? 'server',
-          code,
-          reason: voiceSocketReason(code),
-          peerReasonBytes: voicePeerReasonBytes(reason),
-          durationMs: Date.now() - startedAt,
-          sinceLastAudioMs: since(lastAudioSentAt),
-          sinceLastResultMs: since(lastResultAt),
-          sinceLastPingMs: since(lastPingAt),
-          sinceLastPongMs: since(lastPongAt),
-        },
-      });
+      streamEnd(closeInitiator ?? 'server', code, reason);
       finishWaiter?.(!protocol?.needsEndMessage);
       finishWaiter = null;
       emit({ type: 'dead' });
@@ -119,23 +107,7 @@ export function startAsrCore(open: AsrRelayOpen, emit: (event: AsrRelayEvent) =>
     owned.once('open', () => {
       if (lateAbort) {
         owned.once('close', (code, reason) => {
-          emit({
-            type: 'diag',
-            name: 'voice.stream.end',
-            metadata: {
-              streamId: open.streamId,
-              clientId: open.clientId,
-              closedBy: 'relay',
-              code,
-              reason: voiceSocketReason(code),
-              peerReasonBytes: voicePeerReasonBytes(reason),
-              durationMs: Date.now() - startedAt,
-              sinceLastAudioMs: since(lastAudioSentAt),
-              sinceLastResultMs: since(lastResultAt),
-              sinceLastPingMs: since(lastPingAt),
-              sinceLastPongMs: since(lastPongAt),
-            },
-          });
+          streamEnd('relay', code, reason);
           emit({ type: 'dead' });
         });
         owned.close(1000);

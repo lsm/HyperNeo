@@ -320,25 +320,25 @@ export class VoiceStream {
         isFinal: false,
       });
     else if (event.type === 'finished') {
-      const waiter = this.finishedWaiter;
-      this.finishedWaiter = null;
-      waiter?.({ ok: event.ok, text: event.text });
+      this.settleFinish({ ok: event.ok, text: event.text });
     } else if (event.type === 'dead') {
       this.relayAlive = false;
-      const waiter = this.finishedWaiter;
-      this.finishedWaiter = null;
-      waiter?.({ ok: false, text: '' });
+      this.settleFinish({ ok: false, text: '' });
       this.retireRelay();
     } else if (event.type === 'open_failed') this.retireRelay();
+  }
+
+  private settleFinish(result: { ok: boolean; text: string }): void {
+    const waiter = this.finishedWaiter;
+    this.finishedWaiter = null;
+    waiter?.(result);
   }
 
   private retireRelay(): void {
     if (this.retireTimer) return;
     this.retireTimer = setTimeout(() => {
       this.retireTimer = null;
-      const waiter = this.finishedWaiter;
-      this.finishedWaiter = null;
-      waiter?.({ ok: false, text: '' });
+      this.settleFinish({ ok: false, text: '' });
       this.relay?.close();
       this.relay = null;
     }, 1_000);
@@ -558,9 +558,7 @@ export class VoiceStream {
   cancel(): Promise<void> {
     this.cancelled = true;
     this.fallbackAbort.abort();
-    const waiter = this.finishedWaiter;
-    this.finishedWaiter = null;
-    waiter?.({ ok: false, text: '' });
+    this.settleFinish({ ok: false, text: '' });
     this.close('client_disconnected');
     this.chunks = [];
     this.bytes = 0;
