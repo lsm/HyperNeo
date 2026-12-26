@@ -26,9 +26,11 @@ const { loginProvider, createProvider, submitProviderCallback } = vi.hoisted(() 
   createProvider: vi.fn(),
   submitProviderCallback: vi.fn(),
 }));
+const updateProvider = vi.hoisted(() => vi.fn());
 const updateGlobalSettings = vi.hoisted(() => vi.fn());
 vi.mock('../../lib/api-helpers.ts', () => ({
   updateGlobalSettings,
+  updateProvider,
   loginProvider,
   createProvider,
   submitProviderCallback,
@@ -482,6 +484,51 @@ describe('NeoDrawer provider settings', () => {
     expect(loginProvider).toHaveBeenCalledWith(copilot.providerId);
     expect(createProvider).toHaveBeenCalledExactlyOnceWith(copilot);
   });
+  it.each([
+    ['anthropic-copilot', 'GitHub Copilot', 'GitHub'],
+    ['anthropic-codex', 'ChatGPT', 'ChatGPT'],
+  ])(
+    'enables an existing disabled %s only after successful sign-in',
+    async (providerId, displayName, label) => {
+      getKeyConnection.mockReturnValue({ hub, signal: new AbortController().signal, local: true });
+      listProviders.mockResolvedValue({
+        providers: [
+          {
+            id: 'existing',
+            providerId,
+            displayName,
+            authType: 'oauth',
+            state: 'off',
+            isEnabled: false,
+          },
+        ],
+      });
+      loginProvider.mockResolvedValue({ success: true, authUrl: 'https://example.com' });
+      updateProvider.mockResolvedValue({ success: true });
+      await open();
+      fireEvent.click(screen.getByText(displayName));
+      expect(screen.getByText('Off')).toBeTruthy();
+      vi.useFakeTimers();
+      try {
+        await act(async () => {
+          fireEvent.click(screen.getByText(`Sign in with ${label}`));
+        });
+        expect(screen.getByText('Cancel')).toBeTruthy();
+        expect(updateProvider).not.toHaveBeenCalled();
+        listProviderAuthStatus.mockResolvedValue({
+          providers: [{ id: providerId, signIn: 'done', isAuthenticated: true }],
+        });
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(2000);
+        });
+        expect(updateProvider).toHaveBeenCalledExactlyOnceWith('existing', { isEnabled: true });
+        expect(createProvider).not.toHaveBeenCalled();
+        expect(screen.getByText('Add a provider')).toBeTruthy();
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  );
   it('directs remote ChatGPT users to the daemon computer', async () => {
     await open();
     fireEvent.click(screen.getByText('ChatGPT'));
