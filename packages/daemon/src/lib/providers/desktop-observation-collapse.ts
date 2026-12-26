@@ -33,11 +33,7 @@ type DesktopCall = { name: string; input: Record<string, unknown>; batch: number
 
 function desktopCall(use: AnthropicContentBlockToolUse, batch: number): DesktopCall | undefined {
   if (typeof use.name !== 'string') return;
-  const prefix = use.name.startsWith(desktopPrefix)
-    ? desktopPrefix
-    : use.name.startsWith(legacyPrefix)
-      ? legacyPrefix
-      : undefined;
+  const prefix = [desktopPrefix, legacyPrefix].find((candidate) => use.name.startsWith(candidate));
   if (!prefix) return;
   const name = use.name.slice(prefix.length);
   if (prefix === desktopPrefix ? !otherTools.has(name) : desktopTools.has(name))
@@ -58,9 +54,7 @@ function desktopStatus(result: AnthropicContentBlockToolResult & { is_error?: bo
   if (text?.trimStart().startsWith('{')) {
     try {
       status = JSON.parse(text);
-    } catch {
-      status = undefined;
-    }
+    } catch {}
   }
   const outcome =
     result.is_error === true || status?.ok === false

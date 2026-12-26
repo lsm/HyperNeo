@@ -4,26 +4,19 @@ import { resolveQueryProvider, type ProviderRegistry } from './registry.js';
 import { providerSessionConfigForSession } from './session-config.js';
 
 class ContextImpl implements ProviderContext {
-  readonly sessionConfig;
-
   constructor(
     readonly provider: Provider,
     readonly sdkConfig: ProviderContext['sdkConfig'],
     readonly modelId: string,
-    sessionConfig?: Record<string, unknown>
-  ) {
-    this.sessionConfig = sessionConfig;
-  }
+    readonly sessionConfig?: Record<string, unknown>
+  ) {}
 
   getSdkModelId(): string {
     const providerModel = this.sdkConfig.envVars.ANTHROPIC_MODEL;
-    if (providerModel) {
-      return providerModel;
-    }
-    if (this.provider.translateModelIdForSdk) {
-      return this.provider.translateModelIdForSdk(this.modelId);
-    }
-    return this.modelId;
+    if (providerModel) return providerModel;
+    return this.provider.translateModelIdForSdk
+      ? this.provider.translateModelIdForSdk(this.modelId)
+      : this.modelId;
   }
 }
 

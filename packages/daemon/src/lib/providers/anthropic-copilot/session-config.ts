@@ -2,6 +2,8 @@ import { approveAll, type SessionConfig } from '@github/copilot-sdk';
 import type { Logger } from '../../logger.js';
 import type { ReasoningEffort } from './reasoning-effort.js';
 
+const QUOTA_ERROR_MARKERS = ['402', 'no quota', 'quota exceeded', 'insufficient_quota'];
+
 export function sharedSessionConfig(options: {
   model: string;
   systemMessage: string | undefined;
@@ -30,11 +32,8 @@ export function sharedSessionConfig(options: {
         logger.warn(
           `SDK error (${input.errorContext}, recoverable=${String(input.recoverable)}): ${errorMsg}`
         );
-        const isQuotaError =
-          errorMsg.includes('402') ||
-          errorMsg.toLowerCase().includes('no quota') ||
-          errorMsg.toLowerCase().includes('quota exceeded') ||
-          errorMsg.toLowerCase().includes('insufficient_quota');
+        const lowerMsg = errorMsg.toLowerCase();
+        const isQuotaError = QUOTA_ERROR_MARKERS.some((marker) => lowerMsg.includes(marker));
         if (
           !isQuotaError &&
           input.recoverable &&
