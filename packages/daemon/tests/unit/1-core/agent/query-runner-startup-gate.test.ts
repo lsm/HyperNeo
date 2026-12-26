@@ -212,7 +212,6 @@ describe('QueryRunner startup gate', () => {
         build: async () => ({ model: 'claude-sonnet-4-20250514' }),
         addSessionStateOptions: (options: unknown) => options,
         setCanUseTool: () => {},
-        setAskUserQuestionHook: () => {},
         getDeferredPermissionMode: () => undefined,
         getEffectiveMcpServers: () => ({}),
       } as unknown as QueryOptionsBuilder,
@@ -239,7 +238,6 @@ describe('QueryRunner startup gate', () => {
       attemptTokens: new QueryAttemptRegistry(),
 
       onSDKMessage: async () => {},
-      onSlashCommandsFetched: async () => {},
       onModelsFetched: async () => {},
       onMarkApiSuccess: async () => {},
     };
@@ -827,7 +825,6 @@ describe('QueryRunner startup gate', () => {
         },
         addSessionStateOptions: (options: unknown) => options,
         setCanUseTool: () => {},
-        setAskUserQuestionHook: () => {},
         getEffectiveMcpServers: () => ({}),
       } as unknown as QueryOptionsBuilder,
       askUserQuestionHandler: {

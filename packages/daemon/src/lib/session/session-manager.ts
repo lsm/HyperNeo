@@ -470,13 +470,6 @@ export class SessionManager {
     return this.sessionLifecycle.generateTitleAndRenameBranch(sessionId, userMessageText);
   }
 
-  async initializeSessionWorkspace(
-    sessionId: string,
-    userMessageText: string
-  ): Promise<{ title: string; isFallback: boolean }> {
-    return this.generateTitleAndRenameBranch(sessionId, userMessageText);
-  }
-
   getSession(sessionId: string): AgentSession | null {
     return this.sessionCache.get(sessionId);
   }
@@ -875,45 +868,8 @@ export class SessionManager {
     this.sessionCache.remove(sessionId);
   }
 
-  listCachedProviderSessionIds(providerId: string): string[] {
-    return Array.from(this.sessionCache.entries())
-      .filter(([, agentSession]) => agentSession.getSessionData().config.provider === providerId)
-      .map(([sessionId]) => sessionId);
-  }
-
-  async interruptCachedProviderSessions(providerId: string): Promise<void> {
-    const sessionIds = this.listCachedProviderSessionIds(providerId);
-    await Promise.all(sessionIds.map((sessionId) => this.interruptInMemorySession(sessionId)));
-  }
-
-  async interruptProviderSessions(providerId: string): Promise<void> {
-    const sessions = this.db
-      .listSessions({ includeArchived: true, includeSpaceSessions: true })
-      .filter((session) => session.config.provider === providerId);
-    const sessionIds = new Set(sessions.map((session) => session.id));
-    for (const [sessionId, agentSession] of this.sessionCache.entries()) {
-      const session = agentSession.getSessionData();
-      if (session.config.provider === providerId) {
-        sessionIds.add(sessionId);
-      }
-    }
-    await Promise.all(
-      Array.from(sessionIds, async (sessionId) => {
-        await this.interruptInMemorySession(sessionId);
-      })
-    );
-  }
-
-  async interruptProviderSessionsById(sessionIds: string[]): Promise<void> {
-    await Promise.all(sessionIds.map((sessionId) => this.interruptInMemorySession(sessionId)));
-  }
-
   getActiveSessions(): number {
     return this.sessionCache.getActiveCount();
-  }
-
-  getTotalSessions(): number {
-    return this.db.countHumanSessions();
   }
 
   private async preserveRootPids(agentSession: AgentSession): Promise<void> {

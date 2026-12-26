@@ -988,10 +988,6 @@ describe('AgentSession', () => {
       expect(info).toBeNull();
     });
 
-    it('getFirstMessageReceived should return firstMessageReceived flag', () => {
-      expect(agentSession.getFirstMessageReceived()).toBe(false);
-    });
-
     it('getSessionData should return session data', () => {
       const data = agentSession.getSessionData();
       expect(data.id).toBe('test-session-id');
@@ -3932,76 +3928,6 @@ describe('AgentSession', () => {
 
       await stateManager.setIdle({ owner: replacedOwner });
       expect(staleResolved).toBe(true);
-    });
-  });
-
-  describe('onSlashCommandsFetched', () => {
-    let mockSession: Session;
-    let mockDb: Database;
-    let mockMessageHub: MessageHub;
-    let mockInternalEventBus: InternalEventBus<any>;
-    let mockGetApiKey: () => Promise<string | null>;
-    let agentSession: AgentSession;
-
-    beforeEach(() => {
-      mockSession = {
-        id: 'test-session-id',
-        title: 'Test Session',
-        workspacePath: '/test/workspace',
-        createdAt: new Date().toISOString(),
-        lastActiveAt: new Date().toISOString(),
-        status: 'active',
-        config: {
-          model: 'claude-sonnet-4-20250514',
-          maxTokens: 8192,
-          temperature: 1.0,
-        },
-        metadata: {
-          messageCount: 0,
-          totalTokens: 0,
-          inputTokens: 0,
-          outputTokens: 0,
-          totalCost: 0,
-          toolCallCount: 0,
-        },
-      } as Session;
-
-      mockDb = {
-        writeSDKMessage: writeThroughRepo,
-        getSession: mock(() => mockSession),
-        updateSession: mock(() => {}),
-        getUserMessagesByStatus: mock(() => ({ messages: [], total: 0 })),
-      } as unknown as Database;
-
-      mockMessageHub = {} as unknown as MessageHub;
-
-      mockInternalEventBus = {
-        publish: mock(async () => {}),
-        publishAsync: mock(() => {}),
-        subscribe: mock((_: string, __: Function, ___: object) => () => {}),
-      } as unknown as InternalEventBus<any>;
-
-      mockGetApiKey = mock(async () => 'test-api-key');
-
-      agentSession = new AgentSession(
-        mockSession,
-        mockDb,
-        mockMessageHub,
-        mockInternalEventBus,
-        mockGetApiKey
-      );
-    });
-
-    it('should delegate to slashCommandManager.fetchAndCache', async () => {
-      const fetchAndCacheSpy = mock(async () => {});
-      // biome-ignore lint: test mock access
-      (agentSession as unknown as Record<string, unknown>).slashCommandManager = {
-        fetchAndCache: fetchAndCacheSpy,
-      };
-
-      await agentSession.onSlashCommandsFetched();
-
-      expect(fetchAndCacheSpy).toHaveBeenCalled();
     });
   });
 

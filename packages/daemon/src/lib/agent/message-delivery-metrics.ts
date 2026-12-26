@@ -81,12 +81,9 @@ export interface DeliveryMetricsSnapshot {
 }
 
 const RESIDUAL_WINDOW_SAMPLE_CAP = 1000;
-const DUPLICATE_UUID_CAP = 100;
-const RECENT_FEED_WINDOW = 1000;
 
 export class DeliveryMetrics {
   private feedsObserved = 0;
-  private recentFeeds = new Map<string, number>();
   private duplicateUuids: string[] = [];
   private reclaimSkips: Record<ReclaimSkipOutcome, number> = {
     alreadyConsumed: 0,
@@ -102,37 +99,8 @@ export class DeliveryMetrics {
   private initializationDurations: number[] = [];
   private initializationNeverProgressed = 0;
 
-  recordFeed(messageUuid: string): void {
-    this.feedsObserved++;
-    const prior = this.recentFeeds.get(messageUuid) ?? 0;
-    if (prior >= 1) {
-      if (!this.duplicateUuids.includes(messageUuid)) {
-        this.duplicateUuids.push(messageUuid);
-        if (this.duplicateUuids.length > DUPLICATE_UUID_CAP) this.duplicateUuids.shift();
-      }
-    }
-    this.recentFeeds.delete(messageUuid);
-    this.recentFeeds.set(messageUuid, prior + 1);
-    if (this.recentFeeds.size > RECENT_FEED_WINDOW) {
-      const oldest = this.recentFeeds.keys().next().value as string | undefined;
-      if (oldest !== undefined) this.recentFeeds.delete(oldest);
-    }
-  }
-
-  forgetFeed(messageUuid: string): void {
-    this.recentFeeds.delete(messageUuid);
-  }
-
   recordReclaimSkip(outcome: ReclaimSkipOutcome): void {
     this.reclaimSkips[outcome]++;
-  }
-
-  recordResidualWindow(ms: number): void {
-    if (!Number.isFinite(ms) || ms < 0) return;
-    this.residualWindows.push(ms);
-    if (this.residualWindows.length > RESIDUAL_WINDOW_SAMPLE_CAP) {
-      this.residualWindows.shift();
-    }
   }
 
   recordDeadLetter(): void {
