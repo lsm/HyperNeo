@@ -1,6 +1,6 @@
+import type { WorkflowDeliveryRecord } from '../external-events/delivery-types.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { PendingDigestOutcome } from '../../../daemon/src/lib/messaging/pending-digest.ts';
-import type { ExternalEventDeliveryRecord } from '../../../daemon/src/lib/external-events/types.ts';
 import {
   aggregateRender,
   buildMessage,
@@ -40,7 +40,7 @@ export async function persistAndAppend(
   }
   const target = ctx.target!;
   const renderedEventIds = new Set((ctx.essences ?? []).map((essence) => essence.eventId));
-  const survivingRows: ExternalEventDeliveryRecord[] = [];
+  const survivingRows: WorkflowDeliveryRecord[] = [];
   let droppedRendered = false;
   for (const row of ctx.pendingRows ?? []) {
     const reason = rowTerminalReason(ctx, target, row);

@@ -8,7 +8,7 @@ import {
   ensurePrompt,
   retryPrompt,
 } from '../../../daemon/src/lib/agent/message-delivery-outbox.ts';
-import { buildSyntheticExternalEventMessage } from '../../../daemon/src/lib/external-events/deferred-event-digest.ts';
+import { buildSyntheticExternalEventMessage } from './event-digest-message.ts';
 import { buildImmediateEventMessageUuid } from '../../../daemon/src/lib/external-events/event-delivery-rules.ts';
 import type { ExternalEventPublishedPayload } from '../../../daemon/src/lib/external-events/external-event-service.ts';
 import type { ExternalEventStore } from './external-event-store.ts';

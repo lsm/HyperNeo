@@ -1,6 +1,6 @@
 import { AGENT_TASK_NOTIFICATION_CONTINUE } from '@hyperneo/prompts';
 import { getSdkResultOriginKind, type SDKMessage } from '@hyperneo/shared/sdk';
-import { isHollowTaskNotificationResult } from '../session/last-message-classifier.ts';
+import { isRecord } from '../record.ts';
 
 export const TASK_NOTIFICATION_REQUERY_MAX_ATTEMPTS = 5;
 
@@ -127,6 +127,19 @@ export function advanceTaskNotificationRequeryEpisode(
     return { episode, decision: { action: 'hold' } };
   }
   return requeryOrEscalate(episode);
+}
+
+export function isHollowTaskNotificationResult(message: SDKMessage): boolean {
+  if ((message as { is_error?: unknown }).is_error === true) return false;
+  if (getSdkResultOriginKind(message) !== 'task-notification') return false;
+  const result = (message as { result?: unknown }).result;
+  if (typeof result === 'string' && result.trim().length > 0) return false;
+  const usage = (message as { usage?: unknown }).usage;
+  const inputTokens =
+    isRecord(usage) && typeof usage.input_tokens === 'number' ? usage.input_tokens : 0;
+  const outputTokens =
+    isRecord(usage) && typeof usage.output_tokens === 'number' ? usage.output_tokens : 0;
+  return inputTokens === 0 && outputTokens === 0;
 }
 
 export function isTopLevelHollowTaskNotificationResult(message: SDKMessage): boolean {

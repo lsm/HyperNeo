@@ -51,10 +51,6 @@ import {
   type QueueHealthSnapshot,
 } from '../external-events/queue-health-metrics.ts';
 import type {
-  DaemonCommandMap,
-  InternalCommandBus,
-} from '../../../daemon/src/lib/internal-command-bus.ts';
-import type {
   DaemonInternalEventMap,
   InternalEventBus,
 } from '../../../daemon/src/lib/internal-event-bus.ts';
@@ -77,10 +73,8 @@ import type { SessionResolutionDeps } from '../session-resolution/deps.ts';
 import { ensureSession } from '../session-resolution/ensure-session.ts';
 import { resolveAgentDeliverySession } from '../session-resolution/resolve-agent-delivery-session.ts';
 import type { ResolveAgentRecordDeps } from '../session-resolution/resolve-agent-record.ts';
-import type {
-  EnsureSessionOutcome,
-  SessionTarget,
-} from '../../../daemon/src/lib/session-resolution/target.ts';
+import type { EnsureSessionOutcome } from '../../../daemon/src/lib/session-resolution/target.ts';
+import type { SessionTarget } from '../session-resolution/target.ts';
 import { SpaceActorRegistryAdapter } from '../messaging/actor-registry.ts';
 import type { OwnedAgentLookup } from '../agents/unified-agent-events.ts';
 import { unifiedAgentRecordExists } from '../agents/worker-long-horizon-mapper.ts';
@@ -167,7 +161,6 @@ export interface SpaceRuntimeServiceConfig {
   selectWorkflowWithLlm?: SelectWorkflowWithLlm;
   scheduleService?: import('../schedule/schedule-service.ts').ScheduleService;
   internalEventBus?: InternalEventBus<DaemonInternalEventMap>;
-  commandBus?: InternalCommandBus<DaemonCommandMap>;
   externalEventStore?: ExternalEventStore;
   queueHealthMetrics?: ExternalEventQueueMetrics;
   externalEventService?: ExternalEventService;

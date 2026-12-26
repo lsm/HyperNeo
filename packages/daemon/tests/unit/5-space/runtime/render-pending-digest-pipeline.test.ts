@@ -1,11 +1,9 @@
+import type { WorkflowDeliveryRecord } from '../../../../../space/src/external-events/delivery-types.ts';
 import { Buffer } from 'node:buffer';
 import { describe, expect, it } from 'bun:test';
 import type { SDKUserMessage } from '@hyperneo/shared/sdk';
-import { buildSyntheticExternalEventMessage } from '../../../../src/lib/external-events/deferred-event-digest';
-import type {
-  ExternalEventDeliveryRecord,
-  ExternalEventRecord,
-} from '../../../../src/lib/external-events/types';
+import { buildSyntheticExternalEventMessage } from '../../../../../space/src/external-events/event-digest-message.ts';
+import type { ExternalEventRecord } from '../../../../src/lib/external-events/types';
 import { buildImmediateEventMessageUuid } from '../../../../src/lib/external-events/event-delivery-rules';
 import { PENDING_DIGEST_UUID_PREFIX } from '../../../../src/lib/messaging/pending-digest';
 import {
@@ -53,7 +51,7 @@ const CHECK_TOPIC = 'github/acme/widgets/pull_request/42.check_failed';
 
 interface Harness {
   deps: RenderPendingDigestDeps;
-  rows: ExternalEventDeliveryRecord[];
+  rows: WorkflowDeliveryRecord[];
   records: Map<string, ExternalEventRecord>;
   saved: SDKUserMessage[];
   reopened: Array<{ sessionId: string; uuid: string }>;
@@ -78,7 +76,7 @@ interface Harness {
 }
 
 function harness(overrides: Partial<RenderPendingDigestDeps> = {}): Harness {
-  const rows: ExternalEventDeliveryRecord[] = [];
+  const rows: WorkflowDeliveryRecord[] = [];
   const records = new Map<string, ExternalEventRecord>();
   const saved: SDKUserMessage[] = [];
   const reopened: Array<{ sessionId: string; uuid: string }> = [];
@@ -173,8 +171,8 @@ function harness(overrides: Partial<RenderPendingDigestDeps> = {}): Harness {
 
 function pendingRow(
   eventId: string,
-  overrides: Partial<ExternalEventDeliveryRecord> = {}
-): ExternalEventDeliveryRecord {
+  overrides: Partial<WorkflowDeliveryRecord> = {}
+): WorkflowDeliveryRecord {
   return {
     eventId,
     deliveryKey: `delivery-${eventId}`,

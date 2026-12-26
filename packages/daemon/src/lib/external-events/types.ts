@@ -32,9 +32,6 @@ export interface ExternalEventRecord {
 export interface ExternalEventDeliveryRecord {
   eventId: string;
   deliveryKey: string;
-  workflowRunId: string;
-  taskId: string;
-  nodeId: string;
   agentName: string;
   state: ExternalEventDeliveryState;
   failureReason: string | null;
@@ -48,8 +45,6 @@ export interface ExternalEventDeliveryLogFilters {
   source?: string;
   eventId?: string;
   agentName?: string;
-  workflowRunId?: string;
-  nodeId?: string;
   limit?: number;
   offset?: number;
 }

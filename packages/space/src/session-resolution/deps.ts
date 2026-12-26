@@ -1,5 +1,5 @@
 import type { SpaceTaskStatus } from '@hyperneo/shared';
-import type { SessionTargetWorker } from '../../../daemon/src/lib/session-resolution/target.ts';
+import type { SessionTargetWorker } from './target.ts';
 
 export interface WorkerExecutionSession {
   sessionId: string | null;

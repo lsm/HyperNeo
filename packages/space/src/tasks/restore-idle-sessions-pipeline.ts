@@ -1,8 +1,6 @@
+import type { WorkflowDeliveryRecord } from '../external-events/delivery-types.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import type {
-  ExternalEventDeliveryRecord,
-  ExternalEventRecord,
-} from '../../../daemon/src/lib/external-events/types.ts';
+import type { ExternalEventRecord } from '../../../daemon/src/lib/external-events/types.ts';
 
 export interface RestoreIdleSessionTarget {
   workflowRunId: string;
@@ -17,7 +15,7 @@ export interface RestoreIdleSessionExecution {
 }
 
 export interface RestoreIdleSessionsDeps {
-  listPendingDeliveries: (workflowRunId?: string) => ExternalEventDeliveryRecord[];
+  listPendingDeliveries: (workflowRunId?: string) => WorkflowDeliveryRecord[];
   getEventRecord: (eventId: string) => ExternalEventRecord | null | undefined;
   isDeliveryInFlight: (deliveryKey: string) => boolean;
   isDeliveryExpired: (createdAt: number, now: number) => boolean;

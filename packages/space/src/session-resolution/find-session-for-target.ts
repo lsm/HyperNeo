@@ -1,8 +1,6 @@
 import type { SessionResolutionDeps } from './deps.ts';
-import type {
-  EnsureSessionOutcome,
-  FindTarget,
-} from '../../../daemon/src/lib/session-resolution/target.ts';
+import type { EnsureSessionOutcome } from '../../../daemon/src/lib/session-resolution/target.ts';
+import type { FindTarget } from './target.ts';
 
 export async function findSessionForTarget(
   target: FindTarget,

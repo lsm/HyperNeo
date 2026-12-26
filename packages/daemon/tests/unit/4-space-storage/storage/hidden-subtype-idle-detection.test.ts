@@ -2,7 +2,7 @@ import { runMigration418 } from '../../../../src/storage/schema/m418-sdk-message
 import { describe, expect, it, beforeEach, afterEach } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository';
-import { classifyLastMessageForIdleAgent } from '../../../../src/lib/session/last-message-classifier';
+import { classifyLastMessageForIdleAgent } from '../../../../../space/src/runtime/last-message-classifier.ts';
 import type { SDKMessage } from '@hyperneo/shared/sdk';
 import { runMigration413 } from '../../../../src/storage/schema/m413-sdk-message-columns';
 
