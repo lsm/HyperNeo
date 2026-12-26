@@ -223,6 +223,10 @@ try {
   const paths = names.map((name) => join(workspace, name));
   if (process.argv.includes('--inline')) {
     paths.splice(1);
+    if (process.argv.includes('--renamed')) {
+      paths[0] = join(workspace, 'movie.m4a');
+      copyFileSync(mp4, paths[0]);
+    }
     for (const extension of ['wav', 'm4a']) {
       const path = join(workspace, 'sample.' + extension);
       execFileSync('ffmpeg', ['-loglevel', 'error', '-i', mp4, '-vn', path]);

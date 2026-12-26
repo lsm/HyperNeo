@@ -7,8 +7,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import {
   audioExtension,
-  matchingAudioType,
-  matchingVideoType,
+  matchingLiveMediaType,
   VIDEO_HEADER_BYTES,
   videoExtension,
 } from '@hyperneo/shared/types/video-container';
@@ -133,7 +132,7 @@ export function createLiveFileRead(
   async function media(fd: number, size: number, extension: string, input: Input) {
     const header = await range(fd, 0, Math.min(size, VIDEO_HEADER_BYTES));
     if (!header) return { reason: 'file_changed' };
-    const mediaType = matchingAudioType(header, extension) ?? matchingVideoType(header, extension);
+    const mediaType = matchingLiveMediaType(header, extension);
     if (!mediaType) return { reason: 'unsupported_type' };
     if (input.offset > size) return { reason: 'invalid_offset' };
     const chunk = await range(fd, input.offset, Math.min(input.maxBytes, size - input.offset));

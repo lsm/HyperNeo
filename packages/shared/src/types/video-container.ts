@@ -24,7 +24,7 @@ export function audioExtension(path: string) {
   return extension === 'wav' || extension === 'm4a' ? extension : null;
 }
 
-export function matchingAudioType(bytes: Uint8Array, path: string) {
+export function matchingLiveMediaType(bytes: Uint8Array, path: string) {
   switch (audioExtension(path)) {
     case 'wav':
       return bytes.length >= 20 &&
@@ -33,11 +33,10 @@ export function matchingAudioType(bytes: Uint8Array, path: string) {
         ? 'audio/wav'
         : null;
     case 'm4a':
-      return containerBrands(bytes)?.some((brand) => /^(?:M4A |isom|mp4[12])$/.test(brand))
-        ? 'audio/mp4'
-        : null;
+      if (containerBrands(bytes)?.includes('M4A ')) return 'audio/mp4';
+      return videoContainerType(bytes) === 'video/mp4' ? 'video/mp4' : null;
     default:
-      return null;
+      return matchingVideoType(bytes, path);
   }
 }
 

@@ -14,6 +14,9 @@ content reads before tapping. At 1280 and 390 pixels, load each WAV, M4A and MP4
 in the message, play and seek to two seconds. Inspect both inline screenshots.
 The original browser showed just one video preview row.
 
+Repeat the browser run with `--inline --renamed` and fresh evidence. The MP4
+now has a .m4a suffix and must still show video frames alongside genuine audio.
+
 The second run checks versioned byte ranges and rejects a disguised WAV,
 oversize audio, a sensitive filename, a symlink and an unmentioned file.
 No saved artifact rows or blobs should appear.

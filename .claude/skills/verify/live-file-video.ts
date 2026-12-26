@@ -33,7 +33,7 @@ function movie(brand: string, length = 600007) {
 }
 const original = movie('mp42');
 const paths = [
-  'voice.m4a', 'voice.wav', 'bad.wav', '.env.m4a', 'linked.wav', 'large.wav',
+  'renamed.m4a', 'voice.m4a', 'voice.wav', 'bad.wav', '.env.m4a', 'linked.wav', 'large.wav',
   'clip.mp4',
   'clip.mov',
   'bad.mp4',
@@ -47,6 +47,7 @@ const paths = [
   '../outside.mp4',
 ];
 for (const [name, bytes] of Object.entries({
+  'renamed.m4a': original,
   'voice.m4a': movie('M4A '),
   'voice.wav': Buffer.from('RIFF0000WAVEfmt  0000data0000'),
   'bad.wav': original,
@@ -165,6 +166,9 @@ try {
     const chunk = await call(input(name, { offset: 4, maxBytes: 4, version: meta.version }));
     assert.equal(Buffer.from(chunk.data!, 'base64').toString(), name.endsWith('wav') ? '0000' : 'ftyp');
   }
+  const renamed = await call(input('renamed.m4a', { maxBytes: 0 }));
+  assert.equal(renamed.kind, 'video');
+  assert.equal(renamed.mediaType, 'video/mp4');
   assert.equal((await call(input('bad.wav'))).reason, 'unsupported_type');
   assert.equal((await call(input('large.wav'))).reason, 'size_limit');
   assert.equal((await call(input('.env.m4a'))).reason, 'forbidden');

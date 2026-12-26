@@ -1,7 +1,8 @@
 import type { MessageHub } from '@hyperneo/shared';
 import { ARTIFACT_DEFAULT_LIMITS } from '@hyperneo/shared/types/artifact-file';
 import {
-  matchingAudioType,
+  audioExtension,
+  matchingLiveMediaType,
   VIDEO_HEADER_BYTES,
   VIDEO_MAX_BYTES,
 } from '@hyperneo/shared/types/video-container';
@@ -318,9 +319,9 @@ async function collect(
       throw new Error('file_changed');
     const bytes = Uint8Array.from(atob(chunk.data), (char) => char.charCodeAt(0));
     const limit =
-      chunk.kind === 'video'
+      chunk.kind === 'video' && !audioExtension(chunk.path ?? target.reference)
         ? VIDEO_MAX_BYTES
-        : chunk.kind === 'audio'
+        : chunk.kind === 'audio' || chunk.kind === 'video'
           ? ARTIFACT_DEFAULT_LIMITS.artifactBytes
           : chunk.kind === 'image'
             ? 32 * 1024 * 1024
@@ -356,15 +357,11 @@ async function collect(
 }
 
 async function present({ first, blob }: Awaited<ReturnType<typeof collect>>, target: Reference) {
-  if (first.kind === 'video') {
-    const prepared = await prepareVideoBlob(blob, first.path ?? target.reference);
-    if ('reason' in prepared) throw new Error(prepared.reason);
-    blob = prepared.value;
-  }
-  if (first.kind === 'audio') {
+  if (first.kind === 'audio' || first.kind === 'video') {
     const header = new Uint8Array(await blob.slice(0, VIDEO_HEADER_BYTES).arrayBuffer());
-    const type = matchingAudioType(header, first.path ?? target.reference);
-    if (!type || blob.type !== type) throw new Error('unsupported_type');
+    const type = matchingLiveMediaType(header, first.path ?? target.reference);
+    if (!type || !type.startsWith(first.kind + '/')) throw new Error('unsupported_type');
+    blob = blob.slice(0, blob.size, type);
   }
   const text = ['image', 'audio', 'video'].includes(first.kind) ? '' : await blob.text();
   return {
