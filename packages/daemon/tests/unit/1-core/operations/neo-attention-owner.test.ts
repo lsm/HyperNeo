@@ -123,6 +123,11 @@ describe('nextStepOwner', () => {
       { owner: 'pack' },
     ],
     ['a target with a queue hold', facts({ start: 'held' }), { owner: 'daemon' }],
+    [
+      'a claimed step whose worker is not recorded yet',
+      facts({ todo: doing }),
+      { owner: 'daemon' },
+    ],
     ['a target the queue would start now', facts({ start: 'ready' }), { owner: 'daemon' }],
     [
       'no start target after its prerequisite finished',

@@ -1,4 +1,4 @@
-import { isNeoDaemonTimedWait } from './todo-state.ts';
+import { isNeoDaemonWait } from './todo-state.ts';
 import { parseNeoWorkerBlocker } from './worker-blocker.ts';
 import { neoSafeSessionLink } from '../../storage/repositories/neo-todo-session-repository.ts';
 import {
@@ -144,6 +144,7 @@ export const deliverNeoTurnReport = (superpipe({})('neo.deliver-turn-report') as
       latestAt?: number
     ) => {
       if (quiet || observation.sent) return;
+      const blockedKind = parseNeoWorkerBlocker(turn.message)?.kind;
       await attend({
         kind: 'turn.report',
         subject: turn.notice ? { type: 'worker', id: fullRef(ref) } : { type: 'todo', id: todo.id },
@@ -154,8 +155,9 @@ export const deliverNeoTurnReport = (superpipe({})('neo.deliver-turn-report') as
           latestAt: latestAt !== undefined && latestAt > turn.at ? latestAt : undefined,
           status: live?.status,
           question: !!live?.turnQuestion,
+          blocked: !turn.notice && !!blockedKind && blockedKind !== 'waiting',
           todoState: turn.notice ? undefined : todo.state,
-          timedWait: !turn.notice && isNeoDaemonTimedWait(todo),
+          daemonWait: !turn.notice && isNeoDaemonWait(todo),
           focused: statusOnly,
         },
       });

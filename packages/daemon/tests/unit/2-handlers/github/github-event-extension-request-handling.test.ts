@@ -304,6 +304,37 @@ describe.each(SITES)('GitHub polling logs at %s', (site) => {
     expect(logs).toEqual([bucket({ status })]);
   });
 
+  const low = { 'X-RateLimit-Remaining': '5' };
+
+  test.each<[string, Reply]>([
+    ['a non-Error', { throws: 'down' }],
+    ['an empty HTTP error', { status: 500, text: '' }],
+    ['a 404', { status: 404, text: 'gone' }],
+    ['a 422', { status: 422, text: 'gone' }],
+    ['a 304', { status: 304 }],
+    ['an HTTP error with low quota', { status: 500, text: 'down', headers: low }],
+    ['a permission 403 with low quota', { status: 403, text: 'denied', headers: low }],
+    ['a 404 with low quota', { status: 404, text: 'gone', headers: low }],
+  ])('logs only the credential bucket on %s', async (_label, reply) => {
+    await poll({ [site]: reply });
+
+    const remaining = reply.headers ? 5 : 5000;
+    expect(logs).toEqual([
+      first && reply.status ? bucket({ status: reply.status, remaining }) : bucket(),
+    ]);
+  });
+
+  test('logs a deferral for a 304 with low quota only at reviews', async () => {
+    await poll({ [site]: { status: 304, headers: low } });
+
+    expect(logs.map((entry) => entry.slice(0, 2))).toEqual(
+      site === 'reviews7' ? [bucket().slice(0, 2), ['warn', DEFERRED]] : [bucket().slice(0, 2)]
+    );
+    if (site === 'reviews7') {
+      expect(logs[1][2]).toMatchObject({ status: 304, remaining: 5, retryAfter: false });
+    }
+  });
+
   test.each<[string, Reply, number, boolean, number | 'unknown']>([
     ['429 with quota left', { status: 429 }, 60, true, 500],
     ['429 without a quota header', { status: 429 }, 60, true, 'unknown'],
@@ -492,6 +523,16 @@ describe('GitHub polling differences between endpoints', () => {
     expect(result.asked).toEqual([...FEEDS, fork, ...ALL.slice(FEEDS.length)]);
     expect(result.partial).toBe('fork check-runs inaccessible (HTTP 403)');
     expect(result.cursor.checkRunEtags).not.toHaveProperty('acme/widgets@sha7:acme/widgets:page:9');
+  });
+
+  test('logs only the credential bucket on a fork check-runs 403', async () => {
+    const fork = `https://api.github.com/repos/fork/widgets/commits/sha7/check-runs?${CHECKS}1`;
+    await poll(
+      { [fork]: { status: 403, text: 'Resource not accessible' } },
+      { recentPullRequestHeadRepos: { 7: 'fork/widgets' } }
+    );
+
+    expect(logs).toEqual([bucket()]);
   });
 
   test.each([404, 422])('forgets a head whose check-runs answer %d', async (status) => {

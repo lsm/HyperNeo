@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+import contextlib
 import ctypes
 import json
 import os
@@ -13,6 +14,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 RUNNER = Path(sys.argv.pop(1)).resolve()
 LEGACY_HOST = '--legacy-host' in sys.argv
@@ -463,7 +465,9 @@ class WorkerDrivers(unittest.TestCase):
             client.settimeout(30)
             client.connect(str(self.root / 'desktop/control.sock'))
             request = dict(action=action, **({} if worker is None else {'worker': worker}), **params)
-            client.sendall((json.dumps(request) + '\n').encode())
+            # A refused peer gets a reply before the host reads any request.
+            with contextlib.suppress(BrokenPipeError):
+                client.sendall((json.dumps(request) + '\n').encode())
             with client.makefile('rb') as stream:
                 return json.loads(stream.readline())
 
@@ -518,6 +522,16 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertEqual(self.call('status'), {'ok': False, 'error': 'not_daemon'})
         self.daemon()
         self.assertTrue(self.call('status')['ok'])
+
+    def test_refusal_reaches_a_caller_that_sends_after_the_host_closed(self):
+        class Late(socket.socket):
+            def sendall(self, data):
+                time.sleep(0.5)
+                super().sendall(data)
+
+        self.daemon(started_at=int((time.time() + 120) * 1000))
+        with mock.patch.object(socket, 'socket', Late):
+            self.assertEqual(self.call('status'), {'ok': False, 'error': 'not_daemon'})
 
     def test_sidecar_child_is_accepted_while_registered(self):
         out = self.root / 'peer-accepted.json'
@@ -3381,6 +3395,7 @@ if CommandLine.arguments.count == 2 {
         focus({'role': 'AXGroup'})
         result = send('click', {'element_token': 's00000001:5'}, effect='payment')
         self.assertEqual((result['reason'], result['commitment']['card']), ('action_needs_card', 'payment'), result)
+        self.assertTrue(send('get_window_state', {}, effect='account')['dispatched'])
         ordinary = [
             ('click', {'x': 900, 'y': 520}),
             ('double_click', {'x': 900, 'y': 520, 'fixture_point': {'role': 'AXButton', 'title': 'Submit'}}),

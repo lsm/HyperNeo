@@ -47,7 +47,6 @@ import {
   headRepoFromPullRequest,
   headShaFromPullRequest,
   parseHeadRefKey,
-  pickPrNumbersByHeadSha,
   pullRequestNumberFrom,
 } from './github-pr-head-ref.ts';
 import {
@@ -63,16 +62,15 @@ import {
 } from './github-repository.ts';
 import { decideSelfEchoFilter, resolveFilteredLogins } from './github-self-echo.ts';
 import {
-  runGithubWebhookAdmission,
-  type WebhookAdmissionContext,
-  type WebhookAdmissionDeps,
-  type WebhookAdmissionInput,
-  type WebhookPrResolution,
-} from './webhook-admission-pipeline.ts';
+  GITHUB_API_BASE,
+  GITHUB_POLL_REQUEST_TIMEOUT_MS,
+  GitHubApiError,
+  gitHubPollingHeaders,
+} from './github-api.ts';
+import { GitHubWebhooks } from './github-webhooks.ts';
 
 const log = new Logger('github-event-extension');
 const DEFAULT_POLL_INTERVAL_MS = 120_000;
-const GITHUB_API_BASE = 'https://api.github.com';
 const REACTION_POLL_PR_LIMIT = 10;
 const REACTION_POLL_RATE_LIMIT_FLOOR = 100;
 const RATE_LIMIT_LOW_REMAINING_THRESHOLD = 10;
@@ -81,9 +79,7 @@ const HEALTH_RECENT_ERROR_WINDOW_MS = 24 * 60 * 60 * 1000;
 const TOKEN_VALIDATION_TIMEOUT_MS = 5_000;
 const TOKEN_STATUS_CACHE_TTL_MS = 5 * 60 * 1000;
 const SELF_ECHO_LOGIN_RETRY_MS = 30_000;
-const GITHUB_POLL_REQUEST_TIMEOUT_MS = 30_000;
 const GITHUB_WEBHOOK_REQUEST_TIMEOUT_MS = 30_000;
-const DEPLOYMENT_PR_RESOLUTION_TIMEOUT_MS = 5_000;
 const REACTION_STALE_INTERVALS = 3;
 const REACTION_STALE_MIN_MS = 5 * 60 * 1000;
 const COMMENT_ENDPOINT_INITIAL_LOOKBACK_MS = 24 * 60 * 60 * 1000;
@@ -92,27 +88,6 @@ export { parseRateLimitHeaders };
 export type { GitHubRateLimitInfo };
 export const GITHUB_CREDENTIAL_SERVICE = 'neokai.external-events.github';
 export const GITHUB_CREDENTIAL_ACCOUNT = 'default';
-const WEBHOOK_EVENTS = [
-  'push',
-  'pull_request',
-  'issue_comment',
-  'pull_request_review',
-  'pull_request_review_comment',
-  'pull_request_review_thread',
-  'check_run',
-  'status',
-  'check_suite',
-  'deployment',
-  'deployment_status',
-  'branch_protection_rule',
-  'merge_group',
-];
-const REQUIRED_WEBHOOK_EVENTS = WEBHOOK_EVENTS.filter(
-  (event) => event !== 'push' && event !== 'merge_group'
-);
-const REPO_HOOK_WEBHOOK_EVENTS = WEBHOOK_EVENTS.filter((event) => event !== 'merge_group');
-const WEBHOOK_PATH = '/webhook/github/space';
-
 type WatchedRepoName = { owner: string; repo: string };
 
 interface GitHubEventExtensionOptions {
@@ -143,16 +118,6 @@ interface GitHubTokenStatus {
   authRejected?: boolean;
   autoRegisteredHookCount?: number;
   validatedFingerprint?: string;
-}
-
-interface GitHubHookResponse {
-  id: number;
-  active: boolean;
-  events?: string[];
-  config?: {
-    url?: string;
-    content_type?: string;
-  };
 }
 
 export type GitHubHealthEventTypeKey =
@@ -270,23 +235,16 @@ export interface GitHubHealthSnapshot {
 
 export class GitHubEventExtension implements HttpExternalEventExtension {
   readonly sourceId = 'github';
-  readonly routes = [
-    {
-      method: 'POST',
-      path: '/webhook/github/space',
-      handle: (req: Request, _context: ExternalEventExtensionContext) => this.handleWebhook(req),
-    },
-  ] as const;
+  readonly routes: GitHubWebhooks['routes'];
+  readonly webhooks: GitHubWebhooks;
 
   readonly repo: GitHubEventExtensionRepository;
   private context?: ExternalEventExtensionContext;
   private pollingCapabilityTail: Promise<void> = Promise.resolve();
   private pollTimer: ReturnType<typeof setTimeout> | null = null;
   private activePollCycle?: Promise<void>;
-  private reconcileSweepPromise?: Promise<void>;
   private pollQueue: Promise<unknown> = Promise.resolve();
   private stopped = true;
-  private webhookConfigQueues = new Map<string, Promise<void>>();
   rateLimitedUntil = 0;
   private rateLimitedFromRetryAfter = false;
   private lastRateLimitInfo?: GitHubRateLimitInfo;
@@ -313,23 +271,30 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
     this.repo = new GitHubEventExtensionRepository(db);
     this.eventStore = options.spaceEvents ?? null;
     this.credentialStore = options.credentialStore;
+    this.webhooks = new GitHubWebhooks(
+      {
+        sourceId: this.sourceId,
+        repo: this.repo,
+        eventStore: this.eventStore,
+        context: () => this.context,
+        fetchImpl: () => this.options.fetchImpl ?? fetch,
+        githubFetch: (path, init) => this.githubFetch(path, init),
+        resolveToken: () => this.resolveToken(),
+        rateLimitedUntil: () => this.rateLimitedUntil,
+        loginSnapshot: () => this.loginSnapshot(),
+        publishEvent: (spaceId, event, context, tokenLogin) =>
+          this.publishEvent(spaceId, event, context, tokenLogin),
+      },
+      options.autoReconcileWebhooks
+    );
+    this.routes = this.webhooks.routes;
   }
 
   async start(context: ExternalEventExtensionContext): Promise<void> {
     this.context = context;
     this.stopped = false;
     await this.reconcileSessionWatches();
-    if (this.options.autoReconcileWebhooks) {
-      this.reconcileSweepPromise = this.reconcileManagedWebhooks()
-        .catch((error) => {
-          log.warn('GitHub webhook reconciliation sweep failed', {
-            error: error instanceof Error ? error.message : String(error),
-          });
-        })
-        .finally(() => {
-          this.reconcileSweepPromise = undefined;
-        });
-    }
+    this.webhooks.start();
     if (!(await this.isPollingGloballyEnabled()) || this.getPollIntervalMs() <= 0) return;
     this.scheduleNextPoll();
   }
@@ -338,147 +303,10 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
     this.stopped = true;
     if (this.pollTimer) clearTimeout(this.pollTimer);
     this.pollTimer = null;
+    const webhooksStopped = this.webhooks.stop();
     await this.activePollCycle;
-    if (this.reconcileSweepPromise) await this.reconcileSweepPromise;
+    await webhooksStopped;
     if (this.selfEchoLoginRefresh) await this.selfEchoLoginRefresh;
-  }
-
-  private async handleWebhook(req: Request): Promise<Response> {
-    const signature = req.headers.get('X-Hub-Signature-256');
-    const eventType = req.headers.get('X-GitHub-Event');
-    const deliveryId = req.headers.get('X-GitHub-Delivery');
-    let tokenLoginSnapshot: string | undefined;
-    let dropped = 0;
-
-    const deps: WebhookAdmissionDeps = {
-      getContext: async () => {
-        const context = this.context;
-        if (!context) return null;
-        return {
-          getGlobalConfig: () => context.config.getGlobalConfig(this.sourceId),
-          isScopeEnabled: (spaceId: string) => this.repo.isScopeEnabled(spaceId),
-          publishEvent: async (spaceId: string, event) => {
-            if (tokenLoginSnapshot === undefined) {
-              tokenLoginSnapshot = await this.loginSnapshot();
-            }
-            const ok = await this.publishEvent(spaceId, event, context, tokenLoginSnapshot);
-            if (!ok) dropped++;
-          },
-          storedEventPrNumber: (spaceId: string, dedupeKey: string) => {
-            const prNumber = this.eventStore?.getByDedupe(spaceId, this.sourceId, dedupeKey)?.event
-              .payload.prNumber;
-            return typeof prNumber === 'number' ? prNumber : undefined;
-          },
-        } as WebhookAdmissionContext;
-      },
-      listWebhookValidationRepos: () => this.repo.listWebhookValidationRepos(),
-      resolvePrNumbers: async (repo, sha) =>
-        this.resolveWebhookPrNumbers(eventType ?? '', repo, sha),
-      markWebhookReceived: (repoId: string) => this.repo.markWebhookReceived(repoId),
-    };
-
-    const input: WebhookAdmissionInput = {
-      signature,
-      eventType,
-      deliveryId,
-      readRaw: () => req.text(),
-    };
-
-    const result = await runGithubWebhookAdmission(deps, input);
-    const spaces = result.body.spaces;
-    if (typeof spaces === 'number' && dropped > 0) {
-      result.body.spaces = spaces - dropped;
-    }
-    return Response.json(result.body, { status: result.status });
-  }
-
-  private async resolveWebhookPrNumbers(
-    eventType: string,
-    repo: GitHubPollingRepo,
-    sha: string
-  ): Promise<WebhookPrResolution> {
-    if (eventType === 'status') {
-      const prNumbers = await this.resolvePullRequestNumbersForCommit(repo.owner, repo.repo, sha);
-      return { prNumbers, rateLimited: false, resolutionFailed: false };
-    }
-    if (Date.now() < this.rateLimitedUntil) {
-      return { prNumbers: [], rateLimited: true, resolutionFailed: false };
-    }
-    const { prNumbers, sawError } = await this.resolveDeploymentPrNumbers(repo, sha);
-    return { prNumbers, rateLimited: false, resolutionFailed: sawError };
-  }
-
-  private async resolveDeploymentPrNumbers(
-    repo: GitHubPollingRepo,
-    sha: string
-  ): Promise<{ prNumbers: number[]; sawError: boolean }> {
-    if (!sha) return { prNumbers: [], sawError: false };
-    const repoPath = gitHubRepoPath(repo.owner, repo.repo);
-    const result = await this.fetchDeploymentPrList(
-      `/repos/${repoPath}/commits/${encodeURIComponent(sha)}/pulls?per_page=100`
-    );
-    if (result.kind === 'error') return { prNumbers: [], sawError: true };
-    return { prNumbers: pickPrNumbersByHeadSha(result.pulls, sha), sawError: false };
-  }
-
-  private async fetchDeploymentPrList(
-    path: string
-  ): Promise<{ kind: 'ok'; pulls: unknown } | { kind: 'error' }> {
-    try {
-      const response = await this.githubFetch(path, {
-        signal: AbortSignal.timeout(DEPLOYMENT_PR_RESOLUTION_TIMEOUT_MS),
-      });
-      return { kind: 'ok', pulls: await response.json() };
-    } catch {
-      return { kind: 'error' };
-    }
-  }
-
-  private async resolvePullRequestNumbersForCommit(
-    owner: string,
-    repo: string,
-    sha: string
-  ): Promise<number[]> {
-    const fetchImpl = this.options.fetchImpl ?? fetch;
-    const token = await this.resolveToken();
-    const headers = gitHubPollingHeaders(token);
-    const numbers: number[] = [];
-    const seen = new Set<number>();
-    for (let page = 1; page <= 5; page++) {
-      let response: Response;
-      try {
-        response = await fetchImpl(
-          `${GITHUB_API_BASE}/repos/${gitHubRepoPath(owner, repo)}/commits/${encodeURIComponent(sha)}/pulls?per_page=100&page=${page}`,
-          { headers, signal: AbortSignal.timeout(GITHUB_POLL_REQUEST_TIMEOUT_MS) }
-        );
-      } catch {
-        break;
-      }
-      if (!response.ok) break;
-      let rows: unknown;
-      try {
-        rows = await response.json();
-      } catch {
-        break;
-      }
-      if (!Array.isArray(rows) || rows.length === 0) break;
-      for (const row of rows) {
-        const pr = row && typeof row === 'object' ? (row as Record<string, unknown>) : {};
-        const head =
-          pr.head && typeof pr.head === 'object' ? (pr.head as Record<string, unknown>) : {};
-        const headSha = typeof head.sha === 'string' ? head.sha : '';
-        const state = typeof pr.state === 'string' ? pr.state : '';
-        if (headSha && headSha === sha && state === 'open') {
-          const number = typeof pr.number === 'number' ? pr.number : 0;
-          if (number && !seen.has(number)) {
-            seen.add(number);
-            numbers.push(number);
-          }
-        }
-      }
-      if (rows.length < 100) break;
-    }
-    return numbers;
   }
 
   async pollOnce(fetchImpl: typeof fetch = this.options.fetchImpl ?? fetch): Promise<number> {
@@ -598,12 +426,6 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
     return global.globallyEnabled && global.capabilities.polling !== false;
   }
 
-  private async isWebhookDeliveryEnabled(): Promise<boolean> {
-    if (!this.context) return false;
-    const global = await this.context.config.getGlobalConfig(this.sourceId);
-    return global.globallyEnabled && global.capabilities.webhooks !== false;
-  }
-
   private reapUnreferencedSessionRepo(
     watched: GitHubWatchedRepo,
     referenced: WatchedRepoName[]
@@ -684,21 +506,6 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
     this.activePollCycle = tail;
     tail.finally(() => {
       if (this.activePollCycle === tail) this.activePollCycle = undefined;
-    });
-    return run;
-  }
-
-  runExclusiveWebhookConfig<T>(owner: string, repo: string, fn: () => Promise<T>): Promise<T> {
-    const key = `${owner.toLowerCase()}/${repo.toLowerCase()}`;
-    const prev = this.webhookConfigQueues.get(key) ?? Promise.resolve();
-    const run = prev.then(fn, fn);
-    const tail = run.then(
-      () => {},
-      () => {}
-    );
-    this.webhookConfigQueues.set(key, tail);
-    tail.finally(() => {
-      if (this.webhookConfigQueues.get(key) === tail) this.webhookConfigQueues.delete(key);
     });
     return run;
   }
@@ -1055,7 +862,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
     let currentCredentialFingerprint = credentialFingerprint(await this.resolveToken());
     const token = await this.resolveTokenStatus(options.lightweight === true);
     const globallyEnabled = await this.isPollingGloballyEnabled();
-    const webhookDeliveryEnabled = await this.isWebhookDeliveryEnabled();
+    const webhookDeliveryEnabled = await this.webhooks.isWebhookDeliveryEnabled();
     const intervalMs = this.getPollIntervalMs();
     for (
       let attempt = 0;
@@ -1458,395 +1265,6 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
     return true;
   }
 
-  async autoConfigureWebhook(params: {
-    spaceId: string;
-    owner: string;
-    repo: string;
-  }): Promise<GitHubWatchedRepo> {
-    if (!(await this.resolveToken())) {
-      throw new Error('GITHUB_TOKEN is required to configure GitHub webhooks');
-    }
-    const webhookUrl = getConfiguredWebhookUrl();
-    return this.runExclusiveWebhookConfig(
-      params.owner,
-      params.repo,
-      async (): Promise<GitHubWatchedRepo> => {
-        const existing = this.repo.getWatchedRepo(params.spaceId, params.owner, params.repo);
-        const reusable = this.repo.getAutoRegisteredRepo(params.owner, params.repo, webhookUrl);
-        const source = existing?.webhookAutoRegistered ? existing : reusable;
-        const secret = existing?.webhookAutoRegistered
-          ? generateWebhookSecret()
-          : (reusable?.webhookSecret ?? generateWebhookSecret());
-        try {
-          const hook = await this.configureRemoteWebhook(params, source, webhookUrl, secret);
-          const checkedAt = Date.now();
-          const configuredAt = Date.now();
-          const storedUrl = hook.config?.url ?? webhookUrl;
-          if (source?.webhookRemoteId) {
-            this.repo.updateSharedAutoHook({
-              owner: params.owner,
-              repo: params.repo,
-              previousWebhookRemoteId: source.webhookRemoteId,
-              webhookRemoteId: hook.id,
-              webhookSecret: secret,
-              webhookUrl: storedUrl,
-              webhookActive: hook.active,
-              webhookLastCheckedAt: checkedAt,
-              webhookConfiguredAt: configuredAt,
-            });
-          }
-          return this.repo.upsertWatchedRepo({
-            spaceId: params.spaceId,
-            owner: params.owner,
-            repo: params.repo,
-            webhookSecret: secret,
-            webhookEnabled: true,
-            webhookRemoteId: hook.id,
-            webhookUrl: storedUrl,
-            webhookAutoRegistered: true,
-            webhookActive: hook.active,
-            webhookLastCheckedAt: checkedAt,
-            webhookLastError: null,
-            webhookConfiguredAt: configuredAt,
-          });
-        } catch (error) {
-          const hookConfirmedGone = (error as Error & { hookConfirmedDeleted?: boolean })
-            .hookConfirmedDeleted;
-          if (hookConfirmedGone && source && source.webhookRemoteId) {
-            this.updateWebhookStatus(source, {
-              active: false,
-              lastCheckedAt: Date.now(),
-              lastError: error instanceof Error ? error.message : String(error),
-            });
-          } else if (!(error instanceof GitHubApiError) && source && source.webhookRemoteId) {
-            this.updateWebhookStatus(source, {
-              lastCheckedAt: Date.now(),
-              lastError: `webhook update uncertain: ${
-                error instanceof Error ? error.message : String(error)
-              }`,
-            });
-          }
-          throw error;
-        }
-      }
-    );
-  }
-
-  async checkWebhook(spaceId: string, owner: string, repo: string): Promise<GitHubWatchedRepo> {
-    if (!(await this.resolveToken())) {
-      throw new Error('GITHUB_TOKEN is required to check GitHub webhooks');
-    }
-    const watched = this.repo.getWatchedRepo(spaceId, owner, repo);
-    if (!watched) throw new Error(`Repository ${owner}/${repo} is not watched`);
-    if (!watched.webhookRemoteId)
-      throw new Error(`Repository ${owner}/${repo} has no auto-configured webhook`);
-    try {
-      let hook = await this.getRemoteWebhook(watched);
-      let error = validateRemoteHook(watched, hook);
-      let effective = watched;
-      let selfHealPatched = false;
-      if (
-        watched.webhookAutoRegistered &&
-        watched.webhookRemoteId &&
-        watched.webhookSecret &&
-        missingRequiredEvents(hook).length > 0
-      ) {
-        try {
-          const healed = await this.runExclusiveWebhookConfig(
-            watched.owner,
-            watched.repo,
-            async () => {
-              const current = this.repo.getWatchedRepo(
-                watched.spaceId,
-                watched.owner,
-                watched.repo
-              );
-              if (!current?.webhookSecret) return { hook, row: effective, patched: false };
-              if (!isOnlyMissingEvents(current, hook)) {
-                return { hook, row: current, patched: false };
-              }
-              const patchedHook = await this.updateRemoteWebhook(
-                current,
-                current.webhookUrl ?? getConfiguredWebhookUrl(),
-                current.webhookSecret
-              );
-              return { hook: patchedHook, row: current, patched: true };
-            }
-          );
-          hook = healed.hook;
-          effective = healed.row;
-          selfHealPatched = healed.patched;
-          error = validateRemoteHook(effective, hook);
-        } catch (healError) {
-          if (!(healError instanceof GitHubApiError)) {
-            this.updateWebhookStatus(effective, {
-              lastCheckedAt: Date.now(),
-              lastError: `webhook update uncertain: ${
-                healError instanceof Error ? healError.message : String(healError)
-              }`,
-            });
-            const result = this.repo.getWatchedRepoById(effective.id);
-            if (!result) throw new Error('Repository was removed during webhook check');
-            return result;
-          }
-        }
-      }
-      const currentError = this.repo.getWatchedRepoById(effective.id)?.webhookLastError ?? null;
-      const priorErrorIsUpdateUncertain = currentError?.includes('update uncertain') ?? false;
-      this.updateWebhookStatus(effective, {
-        active: !error,
-        lastCheckedAt: Date.now(),
-        lastError: priorErrorIsUpdateUncertain && !selfHealPatched ? currentError : error,
-      });
-    } catch (error) {
-      const currentError = this.repo.getWatchedRepoById(watched.id)?.webhookLastError ?? null;
-      const priorErrorIsUpdateUncertain = currentError?.includes('update uncertain') ?? false;
-      this.updateWebhookStatus(watched, {
-        active: error instanceof GitHubApiError && error.status === 404 ? false : undefined,
-        lastCheckedAt: Date.now(),
-        lastError: priorErrorIsUpdateUncertain
-          ? currentError
-          : error instanceof Error
-            ? error.message
-            : String(error),
-      });
-      throw error;
-    }
-    const result = this.repo.getWatchedRepoById(watched.id);
-    if (!result) throw new Error('Repository was removed during webhook check');
-    return result;
-  }
-
-  private updateWebhookStatus(
-    watched: GitHubWatchedRepo,
-    status: {
-      active?: boolean | null;
-      lastCheckedAt?: number | null;
-      lastError?: string | null;
-    }
-  ): void {
-    if (watched.webhookAutoRegistered && watched.webhookRemoteId) {
-      this.repo.updateSharedWebhookStatus(
-        watched.owner,
-        watched.repo,
-        watched.webhookRemoteId,
-        status
-      );
-      return;
-    }
-    this.repo.updateWebhookStatus(watched.id, status);
-  }
-
-  private async reconcileWebhookEvents(
-    watched: GitHubWatchedRepo
-  ): Promise<{ hook: GitHubHookResponse; patched: boolean } | null> {
-    if (!watched.webhookAutoRegistered || !watched.webhookRemoteId || !watched.webhookSecret) {
-      return null;
-    }
-    let hook: GitHubHookResponse;
-    try {
-      hook = await this.getRemoteWebhook(watched);
-    } catch (error) {
-      if (error instanceof GitHubApiError && error.status === 404) {
-        this.updateWebhookStatus(watched, {
-          active: false,
-          lastCheckedAt: Date.now(),
-          lastError: error.message,
-        });
-      }
-      throw error;
-    }
-    if (missingRequiredEvents(hook).length === 0) return { hook, patched: false };
-    if (!isOnlyMissingEvents(watched, hook)) return { hook, patched: false };
-    const webhookUrl = watched.webhookUrl ?? getConfiguredWebhookUrl();
-    try {
-      hook = await this.updateRemoteWebhook(watched, webhookUrl, watched.webhookSecret);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (error instanceof GitHubApiError) {
-        this.updateWebhookStatus(watched, {
-          active: false,
-          lastCheckedAt: Date.now(),
-          lastError: message,
-        });
-      } else {
-        this.updateWebhookStatus(watched, {
-          lastCheckedAt: Date.now(),
-          lastError: `webhook update uncertain: ${message}`,
-        });
-      }
-      throw error;
-    }
-    return { hook, patched: true };
-  }
-
-  async reconcileManagedWebhooks(): Promise<void> {
-    if (!(await this.resolveToken())) return;
-    if (!(await this.isWebhookDeliveryEnabled())) return;
-    if (Date.now() < this.rateLimitedUntil) return;
-    const seen = new Set<string>();
-    const hooks = this.repo
-      .listWebhookValidationRepos()
-      .filter((r) => r.webhookAutoRegistered && r.webhookRemoteId && r.webhookSecret)
-      .filter((r) => {
-        const key = `${r.owner.toLowerCase()}/${r.repo.toLowerCase()}:${r.webhookRemoteId}`;
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      });
-    for (const watched of hooks) {
-      if (this.stopped) return;
-      if (Date.now() < this.rateLimitedUntil) return;
-      try {
-        await this.reconcileSharedHook(watched.spaceId, watched.owner, watched.repo);
-      } catch (error) {
-        if (Date.now() < this.rateLimitedUntil) {
-          log.warn('GitHub webhook reconcile paused — API rate-limited', {
-            repo: `${watched.owner}/${watched.repo}`,
-            status: error instanceof GitHubApiError ? error.status : undefined,
-            retryAt: new Date(this.rateLimitedUntil).toISOString(),
-          });
-          return;
-        }
-        log.warn('GitHub webhook reconcile failed', {
-          repo: `${watched.owner}/${watched.repo}`,
-          status: error instanceof GitHubApiError ? error.status : undefined,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-    }
-  }
-
-  private async reconcileSharedHook(spaceId: string, owner: string, repo: string): Promise<void> {
-    await this.runExclusiveWebhookConfig(owner, repo, async () => {
-      const current = this.repo.getWatchedRepo(spaceId, owner, repo);
-      if (!current) return;
-      const result = await this.reconcileWebhookEvents(current);
-      if (!result) return;
-      const { hook, patched } = result;
-      const error = validateRemoteHook(current, hook);
-      const currentError = this.repo.getWatchedRepoById(current.id)?.webhookLastError ?? null;
-      const priorUncertain = currentError?.includes('update uncertain') ?? false;
-      this.updateWebhookStatus(current, {
-        active: !error,
-        lastCheckedAt: Date.now(),
-        lastError: patched || !priorUncertain ? error : currentError,
-      });
-    });
-  }
-
-  private async configureRemoteWebhook(
-    params: { owner: string; repo: string },
-    source: GitHubWatchedRepo | null,
-    webhookUrl: string,
-    secret: string
-  ): Promise<GitHubHookResponse> {
-    if (!source?.webhookRemoteId) {
-      return await this.createRemoteWebhook(params.owner, params.repo, webhookUrl, secret);
-    }
-    try {
-      return await this.updateRemoteWebhook(source, webhookUrl, secret);
-    } catch (error) {
-      if (error instanceof GitHubApiError && error.status === 404) {
-        try {
-          return await this.createRemoteWebhook(params.owner, params.repo, webhookUrl, secret);
-        } catch (createError) {
-          if (createError instanceof GitHubApiError) {
-            (createError as Error & { hookConfirmedDeleted?: boolean }).hookConfirmedDeleted = true;
-          }
-          throw createError;
-        }
-      }
-      throw error;
-    }
-  }
-
-  private async createRemoteWebhook(
-    owner: string,
-    repo: string,
-    webhookUrl: string,
-    secret: string
-  ): Promise<GitHubHookResponse> {
-    const repoPath = gitHubRepoPath(owner, repo);
-    const response = await this.githubFetch(`/repos/${repoPath}/hooks`, {
-      method: 'POST',
-      body: JSON.stringify({
-        name: 'web',
-        active: true,
-        events: REPO_HOOK_WEBHOOK_EVENTS,
-        config: {
-          url: webhookUrl,
-          content_type: 'json',
-          secret,
-          insecure_ssl: '0',
-        },
-      }),
-    });
-    return (await response.json()) as GitHubHookResponse;
-  }
-
-  private async updateRemoteWebhook(
-    watched: GitHubWatchedRepo,
-    webhookUrl: string,
-    secret: string
-  ): Promise<GitHubHookResponse> {
-    const repoPath = gitHubRepoPath(watched.owner, watched.repo);
-    const response = await this.githubFetch(`/repos/${repoPath}/hooks/${watched.webhookRemoteId}`, {
-      method: 'PATCH',
-      body: JSON.stringify({
-        active: true,
-        events: REPO_HOOK_WEBHOOK_EVENTS,
-        config: {
-          url: webhookUrl,
-          content_type: 'json',
-          secret,
-          insecure_ssl: '0',
-        },
-      }),
-    });
-    return (await response.json()) as GitHubHookResponse;
-  }
-
-  private async getRemoteWebhook(watched: GitHubWatchedRepo): Promise<GitHubHookResponse> {
-    const repoPath = gitHubRepoPath(watched.owner, watched.repo);
-    const response = await this.githubFetch(`/repos/${repoPath}/hooks/${watched.webhookRemoteId}`);
-    return (await response.json()) as GitHubHookResponse;
-  }
-
-  async deleteRemoteWebhookIfUnshared(watched: GitHubWatchedRepo): Promise<void> {
-    if (!watched.webhookRemoteId) return;
-    if (
-      this.repo.countAutoRegisteredHookRefs(watched.owner, watched.repo, watched.webhookRemoteId) >
-      1
-    ) {
-      return;
-    }
-    await this.deleteRemoteWebhook(watched);
-  }
-
-  private async deleteRemoteWebhook(watched: GitHubWatchedRepo): Promise<void> {
-    if (!(await this.resolveToken())) {
-      throw new Error('GITHUB_TOKEN is required to delete GitHub webhooks');
-    }
-    const repoPath = gitHubRepoPath(watched.owner, watched.repo);
-    try {
-      await this.githubFetch(`/repos/${repoPath}/hooks/${watched.webhookRemoteId}`, {
-        method: 'DELETE',
-      });
-    } catch (error) {
-      if (error instanceof GitHubApiError && error.status === 404) return;
-      if (!(error instanceof GitHubApiError)) {
-        this.updateWebhookStatus(watched, {
-          lastCheckedAt: Date.now(),
-          lastError: `webhook deletion uncertain: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        });
-      }
-      throw error;
-    }
-  }
-
   private async githubFetch(path: string, init: RequestInit = {}): Promise<Response> {
     const requestGeneration = this.credentialGeneration;
     const { token, readFailed } = await this.resolveTokenOrFail();
@@ -1919,6 +1337,60 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
     }
   }
 
+  private async pollRequest(
+    fetchPage: typeof fetch,
+    url: string,
+    headers: Record<string, string>,
+    observe: (rateLimit: GitHubRateLimitInfo) => void,
+    label: string,
+    unreadStatus?: number
+  ): Promise<GitHubPollReply> {
+    let response: Response;
+    try {
+      response = await fetchPage(url, {
+        headers,
+        signal: AbortSignal.timeout(GITHUB_POLL_REQUEST_TIMEOUT_MS),
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'network request failed';
+      return { kind: 'failed', status: null, message };
+    }
+    const rateLimit = parseRateLimitHeaders(response);
+    observe(rateLimit);
+    if (rateLimit.limited) {
+      if (response.status === 429 && rateLimit.remaining > 0 && !rateLimit.retryAfter) {
+        this.applyRateLimit({
+          ...rateLimit,
+          resetAt: Date.now() + RATE_LIMIT_MIN_BACKOFF_MS,
+          limited: true,
+          retryAfter: true,
+        });
+      } else {
+        this.applyRateLimit(rateLimit);
+      }
+      return { kind: 'limited' };
+    }
+    if (response.status === 304) return { kind: 'unchanged', response, rateLimit };
+    if (!response.ok) {
+      const errorText = response.status === unreadStatus ? '' : await response.text();
+      if ((response.status === 403 || response.status === 429) && isRateLimitError(errorText)) {
+        const secondaryDelayMs = rateLimit.retryAfter
+          ? rateLimit.resetAt - Date.now()
+          : RATE_LIMIT_MIN_BACKOFF_MS;
+        this.applyRateLimit({
+          ...rateLimit,
+          resetAt: Date.now() + secondaryDelayMs,
+          limited: true,
+          retryAfter: true,
+        });
+        return { kind: 'limited' };
+      }
+      const message = errorText.trim().slice(0, 160) || `${label}HTTP ${response.status}`;
+      return { kind: 'failed', status: response.status, message };
+    }
+    return { kind: 'ok', response, rateLimit };
+  }
+
   private async pollWatchedRepoCore(
     watched: GitHubWatchedRepo,
     fetchImpl: typeof fetch,
@@ -1988,6 +1460,9 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
     let reactionPolledAt: number | null = null;
     let reactionsFullyPolled = true;
     let pullsFetchedResumedPage = false;
+    const observeRateLimit = (rateLimit: GitHubRateLimitInfo): void => {
+      latestRateLimit = mergeRateLimitInfo(latestRateLimit, rateLimit);
+    };
 
     const credentials = await this.resolveTokenOrFail();
     const token = credentials.token;
@@ -2061,59 +1536,20 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
       if (page === 1 && etags[endpoint.key] && !pullsNeedsSeed) {
         headers['If-None-Match'] = etags[endpoint.key];
       }
-      let response: Response;
-      try {
-        response = await fetchPage(url, {
-          headers,
-          signal: AbortSignal.timeout(GITHUB_POLL_REQUEST_TIMEOUT_MS),
-        });
-      } catch (err) {
-        if (!pollErrorMessage) {
-          pollErrorMessage = err instanceof Error ? err.message : 'network request failed';
-        }
-        partialScan = true;
-        continue;
-      }
-      const rateLimit = parseRateLimitHeaders(response);
-      latestRateLimit = mergeRateLimitInfo(latestRateLimit, rateLimit);
-      if (rateLimit.limited) {
-        if (response.status === 429 && rateLimit.remaining > 0 && !rateLimit.retryAfter) {
-          this.applyRateLimit({
-            ...rateLimit,
-            resetAt: Date.now() + RATE_LIMIT_MIN_BACKOFF_MS,
-            limited: true,
-            retryAfter: true,
-          });
-        } else {
-          this.applyRateLimit(rateLimit);
-        }
+      const reply = await this.pollRequest(fetchPage, url, headers, observeRateLimit, '');
+      if (reply.kind === 'limited') {
         partialScan = true;
         break;
       }
-      if (response.status === 304) {
-        accessible = true;
-        this.pollCycleAccessible = true;
+      if (reply.kind === 'failed') {
+        pollErrorMessage ||= reply.message;
+        partialScan = true;
         continue;
       }
-      if (!response.ok) {
-        const errorText = await response.text();
-        if ((response.status === 403 || response.status === 429) && isRateLimitError(errorText)) {
-          const secondaryDelayMs = rateLimit.retryAfter
-            ? rateLimit.resetAt - Date.now()
-            : RATE_LIMIT_MIN_BACKOFF_MS;
-          this.applyRateLimit({
-            ...rateLimit,
-            resetAt: Date.now() + secondaryDelayMs,
-            limited: true,
-            retryAfter: true,
-          });
-          partialScan = true;
-          break;
-        }
-        if (!pollErrorMessage) {
-          pollErrorMessage = errorText.trim().slice(0, 160) || `HTTP ${response.status}`;
-        }
-        partialScan = true;
+      const { response, rateLimit } = reply;
+      if (reply.kind === 'unchanged') {
+        accessible = true;
+        this.pollCycleAccessible = true;
         continue;
       }
       accessible = true;
@@ -2319,84 +1755,33 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
             if (checkRunEtags[checkRunEtagKey]) {
               checkRunHeaders['If-None-Match'] = checkRunEtags[checkRunEtagKey];
             }
-            let response: Response;
-            try {
-              response = await fetchPage(
-                `${GITHUB_API_BASE}/repos/${checkRunRepoPath}/commits/${encodeURIComponent(headSha)}/check-runs?${query.toString()}`,
-                {
-                  headers: checkRunHeaders,
-                  signal: AbortSignal.timeout(GITHUB_POLL_REQUEST_TIMEOUT_MS),
-                }
-              );
-            } catch (err) {
-              if (!pollErrorMessage) {
-                pollErrorMessage = err instanceof Error ? err.message : 'network request failed';
-              }
-              partialScan = true;
-              headSucceeded = false;
-              break;
-            }
-            const rateLimit = parseRateLimitHeaders(response);
-            latestRateLimit = mergeRateLimitInfo(latestRateLimit, rateLimit);
-            if (rateLimit.limited) {
-              if (response.status === 429 && rateLimit.remaining > 0 && !rateLimit.retryAfter) {
-                this.applyRateLimit({
-                  ...rateLimit,
-                  resetAt: Date.now() + RATE_LIMIT_MIN_BACKOFF_MS,
-                  limited: true,
-                  retryAfter: true,
-                });
-              } else {
-                this.applyRateLimit(rateLimit);
-              }
+            const reply = await this.pollRequest(
+              fetchPage,
+              `${GITHUB_API_BASE}/repos/${checkRunRepoPath}/commits/${encodeURIComponent(headSha)}/check-runs?${query.toString()}`,
+              checkRunHeaders,
+              observeRateLimit,
+              'check-runs '
+            );
+            if (reply.kind === 'limited') {
               partialScan = true;
               checkRunRateLimited = true;
               headSucceeded = false;
               break;
             }
-            if (response.status === 304) {
-              const lastPage = Number(checkRunEtags[`${headRef}:${checkRunRepoPath}:last-page`]);
-              if (page >= lastPage) break;
-              page++;
-              continue;
-            }
-            if (!response.ok) {
-              const errorText = await response.text();
-              if (
-                (response.status === 403 || response.status === 429) &&
-                isRateLimitError(errorText)
-              ) {
-                const secondaryDelayMs = rateLimit.retryAfter
-                  ? rateLimit.resetAt - Date.now()
-                  : RATE_LIMIT_MIN_BACKOFF_MS;
-                this.applyRateLimit({
-                  ...rateLimit,
-                  resetAt: Date.now() + secondaryDelayMs,
-                  limited: true,
-                  retryAfter: true,
-                });
-                partialScan = true;
-                checkRunRateLimited = true;
-                headSucceeded = false;
-                break;
-              }
-              if (response.status === 403) {
+            if (reply.kind === 'failed') {
+              if (reply.status === 403) {
                 if (checkRunRepoPath !== watchedBaseRepoPath) {
                   clearCheckRunEtagsForHead(checkRunEtags, headRef);
-                  if (!pollErrorMessage) {
-                    pollErrorMessage = 'fork check-runs inaccessible (HTTP 403)';
-                  }
+                  pollErrorMessage ||= 'fork check-runs inaccessible (HTTP 403)';
                   headSucceeded = false;
                   break;
                 }
                 checkRunPermissionDenied = true;
-                if (!pollErrorMessage) {
-                  pollErrorMessage = 'check-runs permission denied (HTTP 403)';
-                }
+                pollErrorMessage ||= 'check-runs permission denied (HTTP 403)';
                 headSucceeded = false;
                 break;
               }
-              if (response.status === 404 || response.status === 422) {
+              if (reply.status === 404 || reply.status === 422) {
                 if (checkRunRepoPath === headRepoPath) {
                   for (const prNumber of prNumbers) {
                     delete recentPullRequestHeadShas[prNumber];
@@ -2408,12 +1793,17 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
                 }
                 break;
               }
-              if (!pollErrorMessage) {
-                pollErrorMessage =
-                  errorText.trim().slice(0, 160) || `check-runs HTTP ${response.status}`;
-              }
+              pollErrorMessage ||= reply.message;
+              if (reply.status === null) partialScan = true;
               headSucceeded = false;
               break;
+            }
+            const { response, rateLimit } = reply;
+            if (reply.kind === 'unchanged') {
+              const lastPage = Number(checkRunEtags[`${headRef}:${checkRunRepoPath}:last-page`]);
+              if (page >= lastPage) break;
+              page++;
+              continue;
             }
             const rows = rowsFromPollingPayload(await response.json(), checkRunEndpointKey);
             for (const row of rows) {
@@ -2551,69 +1941,29 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
       const mergeHeaders = gitHubPollingHeaders(token);
       if (!discoverClosure && mergeConflictEtags[prNumber])
         mergeHeaders['If-None-Match'] = mergeConflictEtags[prNumber];
-      let mergeResponse: Response;
-      try {
-        mergeResponse = await fetchPage(`${base}/pulls/${prNumber}`, {
-          headers: mergeHeaders,
-          signal: AbortSignal.timeout(GITHUB_POLL_REQUEST_TIMEOUT_MS),
-        });
-      } catch (err) {
-        if (!pollErrorMessage) {
-          pollErrorMessage = err instanceof Error ? err.message : 'network request failed';
-        }
-        partialScan = true;
-        continue;
-      }
-      const mergeRateLimit = parseRateLimitHeaders(mergeResponse);
-      latestRateLimit = mergeRateLimitInfo(latestRateLimit, mergeRateLimit);
-      if (mergeResponse.status === 304) continue;
-      if (mergeRateLimit.limited) {
-        if (
-          mergeResponse.status === 429 &&
-          mergeRateLimit.remaining > 0 &&
-          !mergeRateLimit.retryAfter
-        ) {
-          this.applyRateLimit({
-            ...mergeRateLimit,
-            resetAt: Date.now() + RATE_LIMIT_MIN_BACKOFF_MS,
-            limited: true,
-            retryAfter: true,
-          });
-        } else {
-          this.applyRateLimit(mergeRateLimit);
-        }
+      const reply = await this.pollRequest(
+        fetchPage,
+        `${base}/pulls/${prNumber}`,
+        mergeHeaders,
+        observeRateLimit,
+        'pull request detail ',
+        404
+      );
+      if (reply.kind === 'unchanged') continue;
+      if (reply.kind === 'limited') {
         partialScan = true;
         break;
       }
-      if (mergeResponse.status === 404) {
-        missingPullRequests.add(prNumber);
-        continue;
-      }
-      if (!mergeResponse.ok) {
-        const errorText = await mergeResponse.text();
-        if (
-          (mergeResponse.status === 403 || mergeResponse.status === 429) &&
-          isRateLimitError(errorText)
-        ) {
-          const secondaryDelayMs = mergeRateLimit.retryAfter
-            ? mergeRateLimit.resetAt - Date.now()
-            : RATE_LIMIT_MIN_BACKOFF_MS;
-          this.applyRateLimit({
-            ...mergeRateLimit,
-            resetAt: Date.now() + secondaryDelayMs,
-            limited: true,
-            retryAfter: true,
-          });
-          partialScan = true;
-          break;
+      if (reply.kind === 'failed') {
+        if (reply.status === 404) {
+          missingPullRequests.add(prNumber);
+          continue;
         }
-        if (!pollErrorMessage) {
-          pollErrorMessage =
-            errorText.trim().slice(0, 160) || `pull request detail HTTP ${mergeResponse.status}`;
-        }
+        pollErrorMessage ||= reply.message;
         partialScan = true;
         continue;
       }
+      const { response: mergeResponse, rateLimit: mergeRateLimit } = reply;
       const mergeEtag = mergeResponse.headers.get('ETag');
       if (mergeEtag) mergeConflictEtags[prNumber] = mergeEtag;
       const pullDetail = asPollingObject(await mergeResponse.json());
@@ -2691,71 +2041,27 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
           reviewHeaders['If-None-Match'] = reviewEtags[prNumber];
         }
         if (reviewPage > 1) reviewQuery.set('page', String(reviewPage));
-        let reviewResponse: Response;
-        try {
-          reviewResponse = await fetchPage(
-            `${base}/pulls/${prNumber}/reviews?${reviewQuery.toString()}`,
-            {
-              headers: reviewHeaders,
-              signal: AbortSignal.timeout(GITHUB_POLL_REQUEST_TIMEOUT_MS),
-            }
-          );
-        } catch (err) {
-          if (!pollErrorMessage) {
-            pollErrorMessage = err instanceof Error ? err.message : 'network request failed';
-          }
+        const reply = await this.pollRequest(
+          fetchPage,
+          `${base}/pulls/${prNumber}/reviews?${reviewQuery.toString()}`,
+          reviewHeaders,
+          observeRateLimit,
+          'reviews '
+        );
+        if (reply.kind === 'limited') {
           partialScan = true;
           break;
         }
-        const reviewRateLimit = parseRateLimitHeaders(reviewResponse);
-        latestRateLimit = mergeRateLimitInfo(latestRateLimit, reviewRateLimit);
-        if (reviewResponse.status === 304) {
+        if (reply.kind === 'failed') {
+          pollErrorMessage ||= reply.message;
+          partialScan = true;
+          break;
+        }
+        const { response: reviewResponse, rateLimit: reviewRateLimit } = reply;
+        if (reply.kind === 'unchanged') {
           reviewScanComplete = true;
           reviewScanSinglePage = true;
           reviewPendingEtag = reviewEtags[prNumber] ?? reviewResponse.headers.get('ETag');
-          break;
-        }
-        if (reviewRateLimit.limited) {
-          if (
-            reviewResponse.status === 429 &&
-            reviewRateLimit.remaining > 0 &&
-            !reviewRateLimit.retryAfter
-          ) {
-            this.applyRateLimit({
-              ...reviewRateLimit,
-              resetAt: Date.now() + RATE_LIMIT_MIN_BACKOFF_MS,
-              limited: true,
-              retryAfter: true,
-            });
-          } else {
-            this.applyRateLimit(reviewRateLimit);
-          }
-          partialScan = true;
-          break;
-        }
-        if (!reviewResponse.ok) {
-          const errorText = await reviewResponse.text();
-          if (
-            (reviewResponse.status === 403 || reviewResponse.status === 429) &&
-            isRateLimitError(errorText)
-          ) {
-            const secondaryDelayMs = reviewRateLimit.retryAfter
-              ? reviewRateLimit.resetAt - Date.now()
-              : RATE_LIMIT_MIN_BACKOFF_MS;
-            this.applyRateLimit({
-              ...reviewRateLimit,
-              resetAt: Date.now() + secondaryDelayMs,
-              limited: true,
-              retryAfter: true,
-            });
-            partialScan = true;
-            break;
-          }
-          if (!pollErrorMessage) {
-            pollErrorMessage =
-              errorText.trim().slice(0, 160) || `reviews HTTP ${reviewResponse.status}`;
-          }
-          partialScan = true;
           break;
         }
         if (reviewPage === 1) {
@@ -2825,68 +2131,29 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
       const query = new URLSearchParams({ per_page: '100' });
       const reactionHeaders = gitHubPollingHeaders(token);
       if (reactionEtags[prNumber]) reactionHeaders['If-None-Match'] = reactionEtags[prNumber];
-      let response: Response;
-      try {
-        response = await fetchPage(`${base}/issues/${prNumber}/reactions?${query.toString()}`, {
-          headers: reactionHeaders,
-          signal: AbortSignal.timeout(GITHUB_POLL_REQUEST_TIMEOUT_MS),
-        });
-      } catch (err) {
-        if (!pollErrorMessage) {
-          pollErrorMessage = err instanceof Error ? err.message : 'network request failed';
-        }
-        reactionsFullyPolled = false;
-        partialScan = true;
-        continue;
-      }
-      const reactionRateLimit = parseRateLimitHeaders(response);
-      latestRateLimit = mergeRateLimitInfo(latestRateLimit, reactionRateLimit);
-      if (response.status === 304) {
+      const reply = await this.pollRequest(
+        fetchPage,
+        `${base}/issues/${prNumber}/reactions?${query.toString()}`,
+        reactionHeaders,
+        observeRateLimit,
+        'reactions '
+      );
+      if (reply.kind === 'unchanged') {
         reactionPolledAt = Date.now();
         continue;
       }
-      if (reactionRateLimit.limited) {
-        if (
-          response.status === 429 &&
-          reactionRateLimit.remaining > 0 &&
-          !reactionRateLimit.retryAfter
-        ) {
-          this.applyRateLimit({
-            ...reactionRateLimit,
-            resetAt: Date.now() + RATE_LIMIT_MIN_BACKOFF_MS,
-            limited: true,
-            retryAfter: true,
-          });
-        } else {
-          this.applyRateLimit(reactionRateLimit);
-        }
+      if (reply.kind === 'limited') {
         reactionsFullyPolled = false;
         partialScan = true;
         break;
       }
-      if (!response.ok) {
-        const errorText = await response.text();
-        if ((response.status === 403 || response.status === 429) && isRateLimitError(errorText)) {
-          const secondaryDelayMs = reactionRateLimit.retryAfter
-            ? reactionRateLimit.resetAt - Date.now()
-            : RATE_LIMIT_MIN_BACKOFF_MS;
-          this.applyRateLimit({
-            ...reactionRateLimit,
-            resetAt: Date.now() + secondaryDelayMs,
-            limited: true,
-            retryAfter: true,
-          });
-          reactionsFullyPolled = false;
-          partialScan = true;
-          break;
-        }
-        if (!pollErrorMessage) {
-          pollErrorMessage = errorText.trim().slice(0, 160) || `reactions HTTP ${response.status}`;
-        }
+      if (reply.kind === 'failed') {
+        pollErrorMessage ||= reply.message;
         reactionsFullyPolled = false;
         partialScan = true;
         continue;
       }
+      const { response, rateLimit: reactionRateLimit } = reply;
       reactionPolledAt = Date.now();
       const reactions = (await response.json()) as unknown[];
       const reactionEtag = response.headers.get('ETag');
@@ -3045,6 +2312,11 @@ export class GitHubEventExtension implements HttpExternalEventExtension {
   }
 }
 
+type GitHubPollReply =
+  | { kind: 'ok' | 'unchanged'; response: Response; rateLimit: GitHubRateLimitInfo }
+  | { kind: 'limited' }
+  | { kind: 'failed'; status: number | null; message: string };
+
 function sessionRepoWatchFailure(owner: string, repo: string, error: unknown): string {
   const status = error instanceof GitHubApiError ? error.status : null;
   return status === 401 || status === 404
@@ -3052,72 +2324,9 @@ function sessionRepoWatchFailure(owner: string, repo: string, error: unknown): s
     : `The daemon could not start watching ${owner}/${repo}: ${error instanceof Error ? error.message : String(error)}`;
 }
 
-class GitHubApiError extends Error {
-  constructor(
-    readonly status: number,
-    message: string
-  ) {
-    super(message);
-  }
-}
-
-function missingRequiredEvents(hook: GitHubHookResponse): string[] {
-  const events = new Set(hook.events ?? []);
-  if (events.has('*')) return [];
-  return REQUIRED_WEBHOOK_EVENTS.filter((event) => !events.has(event));
-}
-
-function validateRemoteHook(watched: GitHubWatchedRepo, hook: GitHubHookResponse): string | null {
-  if (!hook.active) return 'GitHub webhook is disabled';
-  if (watched.webhookUrl && hook.config?.url !== watched.webhookUrl) {
-    return 'GitHub webhook URL does not match this HyperNeo endpoint';
-  }
-  if (hook.config?.content_type !== 'json') {
-    return 'GitHub webhook content type must be JSON';
-  }
-  const missingEvents = missingRequiredEvents(hook);
-  if (missingEvents.length > 0) {
-    return `GitHub webhook is missing events: ${missingEvents.join(', ')}`;
-  }
-  return null;
-}
-
-function isOnlyMissingEvents(watched: GitHubWatchedRepo, hook: GitHubHookResponse): boolean {
-  if (!hook.active) return false;
-  if (watched.webhookUrl && hook.config?.url !== watched.webhookUrl) return false;
-  if (hook.config?.content_type !== 'json') return false;
-  return missingRequiredEvents(hook).length > 0;
-}
-
-function generateWebhookSecret(): string {
-  const bytes = new Uint8Array(32);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
-}
-
-export function statusCommitSha(root: Record<string, unknown>): string {
-  if (typeof root.sha === 'string' && root.sha) return root.sha;
-  const commit = root.commit;
-  if (commit && typeof commit === 'object') {
-    const sha = (commit as Record<string, unknown>).sha;
-    if (typeof sha === 'string' && sha) return sha;
-  }
-  return '';
-}
-
 export function credentialFingerprint(token: string | null | undefined): string {
   if (!token) return 'none';
   return `sha256:${createHash('sha256').update(token).digest('hex').slice(0, 16)}`;
-}
-
-function gitHubPollingHeaders(token: string | undefined): Record<string, string> {
-  const headers: Record<string, string> = {
-    Accept: 'application/vnd.github+json',
-    'User-Agent': 'HyperNeo-GitHub/1.0',
-    'X-GitHub-Api-Version': '2022-11-28',
-  };
-  if (token) headers.Authorization = `Bearer ${token}`;
-  return headers;
 }
 
 function canPollPullRequests(remaining: number | undefined): boolean {
@@ -3178,24 +2387,6 @@ function pullRequestNumbersFromCheckRun(
     }
   }
   return numbers.length > 0 ? numbers : fallbackPrNumbers;
-}
-
-function getConfiguredWebhookUrl(): string {
-  const baseUrl = process.env.HYPERNEO_PUBLIC_URL ?? process.env.PUBLIC_URL;
-  if (!baseUrl) {
-    throw new Error('HYPERNEO_PUBLIC_URL is required to configure GitHub webhooks');
-  }
-
-  let url: URL;
-  try {
-    url = new URL(WEBHOOK_PATH, baseUrl);
-  } catch {
-    throw new Error('HYPERNEO_PUBLIC_URL must be a valid URL');
-  }
-  if (url.protocol !== 'https:' && url.hostname !== 'localhost' && url.hostname !== '127.0.0.1') {
-    throw new Error('HYPERNEO_PUBLIC_URL must use HTTPS unless it points to localhost');
-  }
-  return url.toString();
 }
 
 async function formatGitHubApiError(response: Response): Promise<string> {

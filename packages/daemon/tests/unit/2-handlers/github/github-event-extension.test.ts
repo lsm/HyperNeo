@@ -2291,7 +2291,7 @@ describe('GitHubEventExtension', () => {
     };
     try {
       await extension.start(context);
-      await extension.reconcileManagedWebhooks();
+      await extension.webhooks.reconcileManagedWebhooks();
       expect(patches).toBe(1);
     } finally {
       await extension.stop();
@@ -2366,7 +2366,7 @@ describe('GitHubEventExtension', () => {
     };
     try {
       await extension.start(context);
-      await extension.reconcileManagedWebhooks();
+      await extension.webhooks.reconcileManagedWebhooks();
       const after = extension.repo.getWatchedRepo('space-1', 'acme', 'widgets')!;
       expect(after.webhookActive).toBe(true);
       expect(after.webhookLastError).toBeNull();
@@ -2408,7 +2408,7 @@ describe('GitHubEventExtension', () => {
     };
     try {
       await extension.start(context);
-      await extension.reconcileManagedWebhooks();
+      await extension.webhooks.reconcileManagedWebhooks();
       expect(gets).toBe(1);
     } finally {
       await extension.stop();
@@ -2449,10 +2449,10 @@ describe('GitHubEventExtension', () => {
     };
     try {
       await extension.start(context);
-      await extension.reconcileManagedWebhooks();
+      await extension.webhooks.reconcileManagedWebhooks();
       expect(fetched.some((u) => /gadgets/.test(u))).toBe(false);
       const widgetsFetchesAfterFirst = fetched.filter((u) => /widgets/.test(u)).length;
-      await extension.reconcileManagedWebhooks();
+      await extension.webhooks.reconcileManagedWebhooks();
       expect(fetched.filter((u) => /widgets/.test(u)).length).toBe(widgetsFetchesAfterFirst);
     } finally {
       await extension.stop();
@@ -2569,7 +2569,7 @@ describe('GitHubEventExtension', () => {
     };
     try {
       await extension.start(context);
-      await extension.reconcileManagedWebhooks();
+      await extension.webhooks.reconcileManagedWebhooks();
       expect(fetched.some((u) => /gadgets/.test(u))).toBe(true);
       const gadgets = extension.repo.getWatchedRepo('space-1', 'acme', 'gadgets')!;
       expect(gadgets.webhookActive).toBe(true);
@@ -2617,7 +2617,7 @@ describe('GitHubEventExtension', () => {
     };
     try {
       await extension.start(context);
-      await extension.reconcileManagedWebhooks();
+      await extension.webhooks.reconcileManagedWebhooks();
       const widgets = extension.repo.getWatchedRepo('space-1', 'acme', 'widgets')!;
       expect(widgets.webhookLastError).toBeNull();
       const gadgets = extension.repo.getWatchedRepo('space-1', 'acme', 'gadgets')!;
@@ -2775,7 +2775,7 @@ describe('GitHubEventExtension', () => {
     };
     try {
       await extension.start(context);
-      await extension.reconcileManagedWebhooks();
+      await extension.webhooks.reconcileManagedWebhooks();
       expect(fetched.some((u) => /gadgets/.test(u))).toBe(false);
     } finally {
       await extension.stop();
@@ -2867,7 +2867,7 @@ describe('GitHubEventExtension', () => {
     };
     try {
       await extension.start(context);
-      await extension.reconcileManagedWebhooks();
+      await extension.webhooks.reconcileManagedWebhooks();
       const after = extension.repo.getWatchedRepo('space-1', 'acme', 'widgets')!;
       expect(after.webhookActive).toBe(false);
       expect(after.webhookLastError).not.toBeNull();
@@ -2908,7 +2908,7 @@ describe('GitHubEventExtension', () => {
     };
     try {
       await extension.start(context);
-      await extension.reconcileManagedWebhooks();
+      await extension.webhooks.reconcileManagedWebhooks();
       expect((extension as unknown as { rateLimitedUntil: number }).rateLimitedUntil).toBe(0);
     } finally {
       await extension.stop();
@@ -2955,7 +2955,7 @@ describe('GitHubEventExtension', () => {
     };
     try {
       await extension.start(context);
-      await extension.reconcileManagedWebhooks();
+      await extension.webhooks.reconcileManagedWebhooks();
       expect(fetched.some((u) => /gadgets/.test(u))).toBe(false);
       expect(
         (extension as unknown as { rateLimitedUntil: number }).rateLimitedUntil
@@ -2994,7 +2994,7 @@ describe('GitHubEventExtension', () => {
     };
     try {
       await extension.start(context);
-      await extension.reconcileManagedWebhooks();
+      await extension.webhooks.reconcileManagedWebhooks();
       const after = extension.repo.getWatchedRepo('space-1', 'acme', 'widgets')!;
       expect(after.webhookActive).toBe(false);
       expect(after.webhookLastError).not.toBeNull();
@@ -3062,7 +3062,7 @@ describe('GitHubEventExtension', () => {
     };
     try {
       await extension.start(context);
-      await extension.reconcileManagedWebhooks();
+      await extension.webhooks.reconcileManagedWebhooks();
       expect(patches).toBe(0);
       const widgets = extension.repo.getWatchedRepo('space-1', 'acme', 'widgets')!;
       expect(widgets.webhookActive).toBe(false);
@@ -3102,7 +3102,7 @@ describe('GitHubEventExtension', () => {
     };
     try {
       await extension.start(context);
-      await extension.reconcileManagedWebhooks();
+      await extension.webhooks.reconcileManagedWebhooks();
       const after = extension.repo.getWatchedRepo('space-1', 'acme', 'widgets')!;
       expect(after.webhookActive).toBe(true);
       expect(after.webhookLastError).toContain('update uncertain');
