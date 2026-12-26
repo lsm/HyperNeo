@@ -1,3 +1,4 @@
+import type { ModelInfo } from '@hyperneo/shared';
 import type {
   ProviderAuthStatusInfo,
   ProviderCredentials,
@@ -9,12 +10,24 @@ import {
   CredentialProbeCache,
   probeAnthropicCompatCredentials,
 } from './credential-probe.js';
+import { providerDiscoveryFingerprint, ProviderDiscoveryCache } from './discovery-cache.js';
+import { fetchRemoteModelList, type RemoteModel } from './model-list.js';
 import { fetchUsageJson } from './usage-request.ts';
 
 type UsageReading = Omit<
   Extract<ProviderUsageResult, { supported: true }>,
   'supported' | 'provider'
 >;
+
+interface ModelDiscovery {
+  url: string;
+  headers?: Record<string, string>;
+  force?: boolean;
+  skipCache?: boolean;
+  rejectStale?: boolean;
+  toModels: (remote: RemoteModel[]) => ModelInfo[];
+  finishFresh?: (models: ModelInfo[]) => ModelInfo[];
+}
 
 export abstract class ApiKeyProvider {
   abstract readonly id: string;
@@ -25,6 +38,8 @@ export abstract class ApiKeyProvider {
   protected credentialsVersion = 0;
   private credentialSignature: string | undefined;
   private readonly probes = new CredentialProbeCache();
+  protected readonly discoveryCache = new ProviderDiscoveryCache();
+  protected readonly modelListUrl?: string;
 
   constructor(
     protected readonly env: NodeJS.ProcessEnv = process.env,
@@ -32,7 +47,44 @@ export abstract class ApiKeyProvider {
   ) {}
 
   protected abstract envApiKey(): string | undefined;
-  abstract clearModelCache(): void;
+
+  clearModelCache(): void {
+    this.discoveryCache.clear();
+  }
+
+  protected discoveryFingerprint(): string {
+    return providerDiscoveryFingerprint({
+      baseUrl: this.modelListUrl,
+      credentialKey: this.getApiKey(),
+    });
+  }
+
+  protected requireApiKey(message = `${this.displayName} API key not configured`): string {
+    const apiKey = this.getApiKey();
+    if (!apiKey) throw new Error(message);
+    return apiKey;
+  }
+
+  protected async discoverModels(apiKey: string, request: ModelDiscovery): Promise<ModelInfo[]> {
+    const credentialsVersion = this.credentialsVersion;
+    const fingerprint = this.discoveryFingerprint();
+    if (!request.force && !request.skipCache) {
+      const cached = this.discoveryCache.get(fingerprint);
+      if (cached) return cached;
+    }
+    const remote = await fetchRemoteModelList({
+      url: request.url,
+      headers: { Authorization: `Bearer ${apiKey}`, ...request.headers },
+      fetchImpl: this.fetchImpl,
+    });
+    if (request.rejectStale && credentialsVersion !== this.credentialsVersion) {
+      this.clearModelCache();
+      throw new Error(`${this.displayName} credentials changed during model discovery`);
+    }
+    const models = request.toModels(remote);
+    if (!request.skipCache) this.discoveryCache.set(fingerprint, models);
+    return request.finishFresh?.(models) ?? models;
+  }
 
   protected credentialsChanged(): void {
     this.probes.clear();

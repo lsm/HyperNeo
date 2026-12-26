@@ -1,19 +1,12 @@
 import type { ModelInfo } from '@hyperneo/shared';
 import type { CuratedModel } from '@hyperneo/shared/provider';
 import { ApiKeyProvider } from './api-key-provider.ts';
-import { ProviderDiscoveryCache } from './discovery-cache.js';
 
 export abstract class CuratedModelsProvider extends ApiKeyProvider {
-  protected readonly discoveryCache = new ProviderDiscoveryCache();
   private curatedModels: CuratedModel[] | undefined;
 
-  protected abstract discoveryFingerprint(): string;
   protected abstract toRemoteModelInfo(model: { id: string; name?: string }): ModelInfo | null;
   abstract ownsModel(modelId: string): boolean;
-
-  clearModelCache(): void {
-    this.discoveryCache.clear();
-  }
 
   setCuratedModels(models: CuratedModel[] | undefined): void {
     this.curatedModels = models;

@@ -10,8 +10,8 @@ import type {
   ProviderUsageResult,
 } from '@hyperneo/shared/provider';
 import { CuratedModelsProvider } from './shared/curated-models-provider.ts';
-import { fetchRemoteModelList, type RemoteModel } from './shared/model-list.js';
-import { mergeDiscoveredModels, providerDiscoveryFingerprint } from './shared/discovery-cache.js';
+import type { RemoteModel } from './shared/model-list.js';
+import { mergeDiscoveredModels } from './shared/discovery-cache.js';
 import { deepseekBalances } from './deepseek-balance.ts';
 import { PROVIDER_REQUEST_TIMEOUT_MS } from './shared/request-timeout.ts';
 
@@ -100,59 +100,47 @@ export class DeepSeekProvider extends CuratedModelsProvider implements Provider 
     return this.cachedModels(DeepSeekProvider.MODELS);
   }
 
-  protected discoveryFingerprint(): string {
-    return providerDiscoveryFingerprint({
-      baseUrl: DeepSeekProvider.MODEL_LIST_URL,
-      credentialKey: this.getApiKey(),
-    });
-  }
+  protected readonly modelListUrl = DeepSeekProvider.MODEL_LIST_URL;
 
   async listRemoteModels(options: ListRemoteModelsOptions = {}): Promise<ModelInfo[]> {
-    const apiKey = this.getApiKey();
-    if (!apiKey) throw new Error('DeepSeek API key not configured');
-    const credentialsVersion = this.credentialsVersion;
-    const fingerprint = this.discoveryFingerprint();
-    if (!options.force) {
-      const cached = this.discoveryCache.get(fingerprint);
-      if (cached) return cached;
-    }
-    const models = await fetchRemoteModelList({
+    return this.discoverModels(this.requireApiKey(), {
       url: DeepSeekProvider.MODEL_LIST_URL,
-      headers: { Authorization: `Bearer ${apiKey}` },
-      fetchImpl: this.fetchImpl,
+      force: options.force,
+      rejectStale: true,
+      toModels: (models) => {
+        const contextByModel = new Map<string, number>();
+        for (const model of models) {
+          const resolved = DeepSeekProvider.resolveModelId(model.id);
+          if (!resolved || model.contextWindow === undefined) continue;
+          if (!contextByModel.has(resolved) || model.id.toLowerCase() === resolved.toLowerCase()) {
+            contextByModel.set(resolved, model.contextWindow);
+          }
+        }
+        const remoteIds = new Set(models.map((model) => model.id.toLowerCase()));
+        const discovered = mergeDiscoveredModels(
+          [],
+          models
+            .filter((model) => this.ownsModel(model.id))
+            .filter((model) => {
+              const resolved = DeepSeekProvider.resolveModelId(model.id)!.toLowerCase();
+              return model.id.toLowerCase() === resolved || !remoteIds.has(resolved);
+            })
+            .map((model) =>
+              this.toRemoteModelInfo({
+                ...model,
+                contextWindow:
+                  model.contextWindow ??
+                  contextByModel.get(DeepSeekProvider.resolveModelId(model.id)!),
+              })
+            )
+        );
+        return discovered;
+      },
+      finishFresh: (discovered) =>
+        options.discoveryOnly || discovered.length
+          ? discovered
+          : this.mergeCuratedModels(discovered),
     });
-    if (credentialsVersion !== this.credentialsVersion) {
-      this.clearModelCache();
-      throw new Error('DeepSeek credentials changed during model discovery');
-    }
-    const contextByModel = new Map<string, number>();
-    for (const model of models) {
-      const resolved = DeepSeekProvider.resolveModelId(model.id);
-      if (!resolved || model.contextWindow === undefined) continue;
-      if (!contextByModel.has(resolved) || model.id.toLowerCase() === resolved.toLowerCase()) {
-        contextByModel.set(resolved, model.contextWindow);
-      }
-    }
-    const remoteIds = new Set(models.map((model) => model.id.toLowerCase()));
-    const discovered = mergeDiscoveredModels(
-      [],
-      models
-        .filter((model) => this.ownsModel(model.id))
-        .filter((model) => {
-          const resolved = DeepSeekProvider.resolveModelId(model.id)!.toLowerCase();
-          return model.id.toLowerCase() === resolved || !remoteIds.has(resolved);
-        })
-        .map((model) =>
-          this.toRemoteModelInfo({
-            ...model,
-            contextWindow:
-              model.contextWindow ?? contextByModel.get(DeepSeekProvider.resolveModelId(model.id)!),
-          })
-        )
-    );
-    this.discoveryCache.set(fingerprint, discovered);
-    if (options.discoveryOnly || discovered.length) return discovered;
-    return this.mergeCuratedModels(discovered);
   }
 
   protected toRemoteModelInfo(model: RemoteModel): ModelInfo {

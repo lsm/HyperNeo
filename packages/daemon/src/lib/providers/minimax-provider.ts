@@ -11,12 +11,8 @@ import type {
 } from '@hyperneo/shared/provider';
 import { applyRecordedFailureToAuthStatus } from './provider-failure-store.js';
 import { ApiKeyProvider } from './shared/api-key-provider.ts';
-import { buildModelListUrl, fetchRemoteModelList } from './shared/model-list.js';
-import {
-  mergeDiscoveredModels,
-  ProviderDiscoveryCache,
-  providerDiscoveryFingerprint,
-} from './shared/discovery-cache.js';
+import { buildModelListUrl } from './shared/model-list.js';
+import { mergeDiscoveredModels } from './shared/discovery-cache.js';
 import { PROVIDER_REQUEST_TIMEOUT_MS } from './shared/request-timeout.ts';
 
 export class MinimaxProvider extends ApiKeyProvider implements Provider {
@@ -83,15 +79,9 @@ export class MinimaxProvider extends ApiKeyProvider implements Provider {
     },
   ];
 
-  private readonly discoveryCache = new ProviderDiscoveryCache();
-
   setCredentials(credentials: ProviderCredentials): void {
     super.setCredentials(credentials);
     this.credentialsChanged();
-  }
-
-  clearModelCache(): void {
-    this.discoveryCache.clear();
   }
 
   protected envApiKey(): string | undefined {
@@ -123,39 +113,24 @@ export class MinimaxProvider extends ApiKeyProvider implements Provider {
     }
   }
 
-  private discoveryFingerprint(): string {
-    return providerDiscoveryFingerprint({
-      baseUrl: MinimaxProvider.MODEL_LIST_BASE_URL,
-      credentialKey: this.getApiKey(),
-    });
-  }
+  protected readonly modelListUrl = MinimaxProvider.MODEL_LIST_BASE_URL;
 
   async listRemoteModels(options: ListRemoteModelsOptions = {}): Promise<ModelInfo[]> {
-    const apiKey = this.getApiKey();
-    if (!apiKey) throw new Error('MiniMax API key not configured');
-    const cacheable = options.baseUrl === undefined;
-    const fingerprint = this.discoveryFingerprint();
-    if (!options.force && cacheable) {
-      const cached = this.discoveryCache.get(fingerprint);
-      if (cached) return cached;
-    }
+    const apiKey = this.requireApiKey();
     const configuredBaseUrl = options.baseUrl?.trim().replace(/\/+$/, '');
     const baseUrl =
       configuredBaseUrl?.toLowerCase() === MinimaxProvider.BASE_URL.toLowerCase()
         ? MinimaxProvider.MODEL_LIST_BASE_URL
         : (configuredBaseUrl ?? MinimaxProvider.MODEL_LIST_BASE_URL);
-    const models = await fetchRemoteModelList({
+    return this.discoverModels(apiKey, {
       url: buildModelListUrl(baseUrl, 'openai-chat'),
-      headers: { Authorization: `Bearer ${apiKey}` },
-      fetchImpl: this.fetchImpl,
+      force: options.force,
+      skipCache: options.baseUrl !== undefined,
+      toModels: (models) =>
+        models
+          .filter((model) => this.ownsModel(model.id))
+          .map((model) => this.toRemoteModelInfo(model)),
     });
-    const discovered = models
-      .filter((model) => this.ownsModel(model.id))
-      .map((model) => this.toRemoteModelInfo(model));
-    if (cacheable) {
-      this.discoveryCache.set(fingerprint, discovered);
-    }
-    return discovered;
   }
 
   ownsModel(modelId: string): boolean {

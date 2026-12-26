@@ -10,12 +10,7 @@ import type {
 import type { ModelInfo, ThinkingEffort } from '@hyperneo/shared';
 import { THINKING_EFFORTS } from '@hyperneo/shared';
 import { ApiKeyProvider } from './shared/api-key-provider.ts';
-import { fetchRemoteModelList } from './shared/model-list.js';
-import {
-  mergeDiscoveredModels,
-  ProviderDiscoveryCache,
-  providerDiscoveryFingerprint,
-} from './shared/discovery-cache.js';
+import { mergeDiscoveredModels } from './shared/discovery-cache.js';
 import { glmUsageWindows } from './glm-usage.ts';
 import { PROVIDER_REQUEST_TIMEOUT_MS } from './shared/request-timeout.ts';
 
@@ -159,12 +154,7 @@ export class GlmProvider extends ApiKeyProvider implements Provider {
     'glm-5.3-flashx': 1_000_000,
   };
 
-  private readonly discoveryCache = new ProviderDiscoveryCache();
   private static readonly DISCOVERED_MODEL_CONTEXT_WINDOW = 128_000;
-
-  clearModelCache(): void {
-    this.discoveryCache.clear();
-  }
 
   protected envApiKey(): string | undefined {
     return this.env.GLM_API_KEY || this.env.ZHIPU_API_KEY;
@@ -197,36 +187,18 @@ export class GlmProvider extends ApiKeyProvider implements Provider {
     }
   }
 
-  private discoveryFingerprint(): string {
-    return providerDiscoveryFingerprint({
-      baseUrl: GlmProvider.MODEL_LIST_URL,
-      credentialKey: this.getApiKey(),
-    });
-  }
+  protected readonly modelListUrl = GlmProvider.MODEL_LIST_URL;
 
   async listRemoteModels(options: ListRemoteModelsOptions = {}): Promise<ModelInfo[]> {
-    const apiKey = this.getApiKey();
-    if (!apiKey) throw new Error('Z.ai API key not configured');
-    const credentialsVersion = this.credentialsVersion;
-    const fingerprint = this.discoveryFingerprint();
-    if (!options.force) {
-      const cached = this.discoveryCache.get(fingerprint);
-      if (cached) return cached;
-    }
-    const models = await fetchRemoteModelList({
+    return this.discoverModels(this.requireApiKey(), {
       url: GlmProvider.MODEL_LIST_URL,
-      headers: { Authorization: `Bearer ${apiKey}` },
-      fetchImpl: this.fetchImpl,
+      force: options.force,
+      rejectStale: true,
+      toModels: (models) =>
+        models
+          .filter((model) => this.ownsModel(model.id))
+          .map((model) => this.toRemoteModelInfo(model)),
     });
-    if (credentialsVersion !== this.credentialsVersion) {
-      this.clearModelCache();
-      throw new Error('Z.ai credentials changed during model discovery');
-    }
-    const discovered = models
-      .filter((model) => this.ownsModel(model.id))
-      .map((model) => this.toRemoteModelInfo(model));
-    this.discoveryCache.set(fingerprint, discovered);
-    return discovered;
   }
 
   private static baseModelId(id: string): string {
