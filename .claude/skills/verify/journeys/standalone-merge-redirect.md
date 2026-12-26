@@ -11,6 +11,8 @@ head and sweeping retires the old card without a press. On a new card, the
 human replies through RPC asking to change the icon first. The fixture marks
 the reply consumed and supplies its ID to the Neo MCP turn.
 
+Check that a status question, praise and a request to leave the icon alone
+keep the card open even when Neo claims a change was requested.
 Check that an uncited withdrawal, a reply outside the turn, a false quote and
 a reply to another card fail. The cited request retires only its own card.
 The public reader shows no answer and no human approval. A fresh card still

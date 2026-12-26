@@ -92,6 +92,16 @@ const PullRequestHead = codingMergeGithubSchemas.Head.extend({
   state: z.enum(['OPEN', 'CLOSED', 'MERGED']),
 });
 
+function requestsRevision(reply: string) {
+  const words = reply.trim();
+  if (/[?\uff1f]/u.test(words)) return false;
+  const english =
+    /^(?:please\s+)?(?:first[,\s]+)?(?:change|fix|revise|update|replace|remove|add|adjust|rename|redesign|rework|correct)\s+(?:(?:the|this|that|these|those|a|an|our|your)\s+\S|it\b)/iu;
+  const chinese =
+    /^(?:(?:\u8bf7|\u8acb)\s*(?:\u5148)?|\u5148|(?=\u628a)|(?=(?:\u6539|\u6362|\u63db)\u4e00\u4e0b))\s*(?:\u628a[^,\uff0c\u3002\n]+)?(?:\u6539|\u6362|\u63db|\u4fee|\u8c03\u6574|\u8abf\u6574|\u66f4\u65b0|\u5220\u9664|\u522a\u9664|\u6dfb\u52a0)\s*\S/u;
+  return english.test(words) || chinese.test(words);
+}
+
 function matchApproval(identity: MergeConfirmation, question: NeoQuestion) {
   if (question.cause !== NEO_BUTTON_ONLY && question.cause !== NEO_CARD_BUTTON_ONLY) return null;
   const check = mergeCardCheck(question);
@@ -295,7 +305,8 @@ export function codingMergeCardPolicy(
       question.cause === NEO_CARD_BUTTON_ONLY &&
       question.sessionId &&
       !question.askId &&
-      request.messageId
+      request.reply &&
+      requestsRevision(request.reply)
       ? { kind: 'withdraw' }
       : null;
   }

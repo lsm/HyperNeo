@@ -796,13 +796,20 @@ test('standalone approvals follow one current revision per session and PR withou
     const question = store.getQuestion(first)!;
     const withdraw = { kind: 'withdraw', question } as const;
     expect(codingMergeCardPolicy(tracking, withdraw)).toBeNull();
-    expect(codingMergeCardPolicy(tracking, { ...withdraw, messageId: 'reply' })).toEqual({
-      kind: 'withdraw',
-    });
+    for (const reply of [
+      'Is CI green?',
+      'Looks good',
+      'Change looks good',
+      'Do not change the icon',
+      'Change it?',
+    ])
+      expect(codingMergeCardPolicy(tracking, { ...withdraw, reply })).toBeNull();
+    for (const reply of ['Change the icon first', '\u5148\u6539\u56fe\u6807'])
+      expect(codingMergeCardPolicy(tracking, { ...withdraw, reply })).toEqual({ kind: 'withdraw' });
     expect(
       codingMergeCardPolicy(tracking, {
         ...withdraw,
-        messageId: 'reply',
+        reply: 'Change the icon first',
         question: { ...question, sessionId: undefined, askId: 'matter' },
       })
     ).toBeNull();
