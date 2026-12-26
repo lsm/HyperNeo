@@ -1359,6 +1359,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     after: number,
     cursor?: WorkTurnPage['nextCursor']
   ) => {
+    await saved.check();
     for (const adapter of [...adapters, ...copilot(), ...desktopHistory()]) {
       const page = await adapter.readTurns?.(sessionId, around, before, after, cursor);
       if (page) return page;
@@ -1401,17 +1402,23 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     ...createWorkerOwnershipBackfillOperations(context.deps.db),
     createReadWorkOperation({
       readTurns,
-      readInput: async (sessionId, input) =>
-        input.adapter === 'codex-desktop' ||
-        input.adapter === 'claude-code' ||
-        input.adapter === 'hyperneo'
-          ? context.deps.db.gateway.call(readWorkInput, 'find', sessionId, {
-              adapter: input.adapter,
-              marker: input.marker,
-            })
-          : ([...adapters, ...copilot()]
-              .find((adapter) => adapter.id === input.adapter)
-              ?.readInput?.(sessionId, input.marker) ?? null),
+      readInput: async (sessionId, input) => {
+        if (
+          input.adapter === 'codex-desktop' ||
+          input.adapter === 'claude-code' ||
+          input.adapter === 'hyperneo'
+        )
+          return context.deps.db.gateway.call(readWorkInput, 'find', sessionId, {
+            adapter: input.adapter,
+            marker: input.marker,
+          });
+        await saved.check();
+        return (
+          [...adapters, ...copilot()]
+            .find((adapter) => adapter.id === input.adapter)
+            ?.readInput?.(sessionId, input.marker) ?? null
+        );
+      },
       remote: remoteDaemons,
       daemonName: machine,
     }),

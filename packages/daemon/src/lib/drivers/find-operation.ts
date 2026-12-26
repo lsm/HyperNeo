@@ -101,6 +101,7 @@ export interface NamedFolderDeps {
 
 export interface FindWorkDeps {
   adapters(): readonly WorkAdapter[];
+  refreshAdapters?: () => Promise<void>;
   remote: RemoteDaemons;
   mirrorProjects?(groups: readonly PlaceGroup[]): void | Promise<void>;
   namedFolder?: NamedFolderDeps;
@@ -111,7 +112,11 @@ function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function selectFindAdapters(input: FindInput, deps: FindWorkDeps): WorkAdapter[] {
+export async function selectFindAdapters(
+  input: FindInput,
+  deps: FindWorkDeps
+): Promise<WorkAdapter[]> {
+  await deps.refreshAdapters?.();
   return deps
     .adapters()
     .filter(
