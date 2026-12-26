@@ -185,12 +185,13 @@ html[data-palette="plum"] {
 
 html:not([data-palette="apricot"]) :is(button, a):is(.bg-accent, .bg-accent-hover),
 html:not([data-palette="apricot"]) .neo-work-badge.bg-accent {
-  background-color: var(--mono-action);
-  color: var(--accent-fg);
+  --accent: var(--mono-action);
+  --accent-hover: var(--accent);
 }
 
-html:not([data-palette="apricot"]) :is(button, a):is(.bg-accent, .bg-accent-hover):hover {
-  background-color: var(--mono-hover);
+html:not([data-palette="apricot"])
+  :is(button, a):is(.bg-accent, .bg-accent-hover):not(:disabled):hover {
+  --accent: var(--mono-hover);
 }
 
 html:not([data-palette="apricot"]) :is(.neo-waiting, [data-queue-state="you"], .neo-recommended) {
