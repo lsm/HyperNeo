@@ -73,6 +73,13 @@ export function syncOnCodexTurns(server: CodexAppServer, sync: () => void): Code
   return server;
 }
 
+export function resumeCodexThread(
+  server: CodexAppServer,
+  params: { threadId: string } & Record<string, unknown>
+): Promise<unknown> {
+  return server.call('thread/resume', { ...params, excludeTurns: true });
+}
+
 export async function compactCodexThread(
   server: CodexAppServer,
   threadId: string,
@@ -80,7 +87,7 @@ export async function compactCodexThread(
   finished?: (turnId?: string) => Promise<boolean>
 ): Promise<string | null> {
   if (!server.onNotification) return null;
-  await server.call('thread/resume', { threadId });
+  await resumeCodexThread(server, { threadId });
   if (idle && !(await idle())) return null;
   let complete!: (turnId: string | null) => void;
   const completed = new Promise<string | null>((resolve) => {

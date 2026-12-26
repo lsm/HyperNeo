@@ -1480,7 +1480,10 @@ describe('codex-desktop adapter status and send', () => {
         value: { compacted: true, turnId: 'compact' },
       });
       expect(call).toHaveBeenCalledTimes(2);
-      expect(call).toHaveBeenNthCalledWith(1, 'thread/resume', { threadId: 'idle', excludeTurns: true });
+      expect(call).toHaveBeenNthCalledWith(1, 'thread/resume', {
+        threadId: 'idle',
+        excludeTurns: true,
+      });
       expect(call).toHaveBeenNthCalledWith(2, 'thread/compact/start', { threadId: 'idle' });
       expect(unsubscribe).toHaveBeenCalledTimes(1);
     }

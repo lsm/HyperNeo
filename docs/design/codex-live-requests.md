@@ -100,9 +100,10 @@ The other `work.status` callers already treat a refusal as no reading:
   `waitingOnApproval` and `waitingOnUserInput`. Every prompt raises one,
   including prompts this observer cannot receive and non-blocking questions.
 - `thread/resume` subscribes the caller. Its response holds a status sampled
-  before it is sent, and the thread's turns with their status. When the thread
-  is not active, Codex marks in-progress turns there as interrupted. Pending
-  prompts are replayed after the response.
+  before it is sent, and the thread's latest 50 turns with their status. The
+  whole history is left out: a very long chat cannot send it in time. When the
+  thread is not active, Codex marks in-progress turns there as interrupted.
+  Pending prompts are replayed after the response.
 - `turn/started` and `turn/completed` carry the turn and go to subscribers. A
   disconnect drops every subscription of that connection.
 

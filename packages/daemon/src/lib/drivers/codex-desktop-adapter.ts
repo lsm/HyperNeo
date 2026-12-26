@@ -39,7 +39,12 @@ export {
 
 import type { WorkChatMatch } from '../../storage/work-chat-search.ts';
 import type { SpawnFn } from '../runtime-spawn/index.ts';
-import { type CodexAppServer, CodexRequestError, compactCodexThread } from './codex-app-server.ts';
+import {
+  type CodexAppServer,
+  CodexRequestError,
+  compactCodexThread,
+  resumeCodexThread,
+} from './codex-app-server.ts';
 import {
   type CodexSendGate,
   codexDesktopIpcAbsent,
@@ -1310,7 +1315,7 @@ async function queueOnCodexServer(
       } while (!loaded && cursor);
       if (!loaded) {
         step = 'thread/resume';
-        await server.call(step, {
+        await resumeCodexThread(server, {
           threadId: detail.thread.id,
           ...(sandbox
             ? { permissions: sandbox.permissions }
@@ -1918,7 +1923,7 @@ export async function startCodexThread(
           if (codexApprovalsNeedDesktop(request))
             throw new Error(codexDesktopApprovalsDetail(request));
           const shared = await withCodexAppServer(deps, async (server) => {
-            await server.call('thread/resume', {
+            await resumeCodexThread(server, {
               threadId: createdThreadId,
               ...(sandbox ? { permissions: sandbox.permissions } : { sandbox: access.sandbox }),
             });
