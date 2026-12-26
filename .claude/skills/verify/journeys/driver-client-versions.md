@@ -10,7 +10,7 @@ journey passes (`work.health` with `action: verified`).
 | --- | --- | --- |
 | hyperneo | `driver-health.md` | none; isolated daemon |
 | claude-code | `claude-code-background.md`, attended live check | the check starts and removes its own `haiku` session |
-| claude-desktop | `claude-desktop-mods-engine.md` with Desktop's newest bundled engine | the check starts its own engine session |
+| claude-desktop | none | no live journey exists |
 | codex-desktop | `codex-new-thread-reaches-app-sidebar.md` with the app's bundled `codex` | temporary `CODEX_HOME`; sidebar rendering stays a human GUI check (`codex-desktop-work-send-journey.md`) |
 | copilot-cli | `copilot-owned-live.md` | temporary folder and SDK state directory |
 | copilot-desktop | `copilot-desktop-and-cli.md`, attended live check | needs separate approval to use the App's local credential |
@@ -18,17 +18,12 @@ journey passes (`work.health` with `action: verified`).
 | antigravity-cli | `antigravity-cli-turns.md`, attended live check | create one first: `agy -p "Reply with OK." --output-format json` in an empty folder; pass its `conversation_id`, then delete that conversation's step store |
 | cursor-cli | `cursor-cli-turns.md`, attended live check | create one first with `cursor-steer-live.ts` in an empty folder (`cursor-cli-steer.md`); pass its session id, then delete its `acp-sessions` folder |
 
-The bundled Desktop engine lives under Claude's application support folder as
-`claude-code/<version>/<build>/claude.app`. Use the newest version there; the
-mods bridge accepts only the engines in `CLAUDE_DESKTOP_MODS_ENGINES`.
-
 ## Results, 2026-11-29
 
 | Driver | Client version | Journey | Result |
 | --- | --- | --- | --- |
 | hyperneo | daemon 0.64.0 | driver-health | pass |
 | claude-code | CLI 2.1.332 | claude-code-background live | pass: listed `working`, then `stopped`, then removed; second archive `unsupported` |
-| claude-desktop | Desktop 19.9903.0, engine 2.1.341 | claude-desktop-mods-engine live | pass on 2026-12-11: registration, queued reply in transcript, stop ended `aborted` |
 | codex-desktop | Desktop 26.1120.50957, bundled CLI 0.171.0-alpha.13.2 | codex-new-thread-reaches-app-sidebar | pass, `failed=0`; sidebar GUI not checked |
 | copilot-cli | SDK 1.0.28 with its bundled runtime 1.0.105; installed CLI 1.0.114 | copilot-owned-live | pass on the runtime the daemon resolves: turn `done`, reply `pong`. CLI 1.0.114 is not reachable through the SDK: it speaks protocol 4, and SDK 1.0.28 through 1.0.34 accept only 3 |
 | copilot-desktop | App 1.5.0 | copilot-desktop-and-cli live | not run: needs approval to use the App credential |
