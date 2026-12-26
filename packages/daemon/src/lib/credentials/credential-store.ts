@@ -122,29 +122,25 @@ export class KeychainCredentialStore implements CredentialStore {
         );
       }, CHILD_PROCESS_TIMEOUT_MS);
 
-      child.on('error', (err) => {
-        if (settled) return;
+      const finish = () => {
+        if (settled) return false;
         settled = true;
         clearTimeout(timer);
-        reject(err);
+        return true;
+      };
+      child.on('error', (error) => {
+        if (finish()) reject(error);
       });
       child.on('close', (code) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        if (code === 0) {
-          resolve();
-        } else if (code === 36 || stderr.includes('User interaction is not allowed')) {
-          reject(
-            new KeychainUnavailableError(
-              `security add-generic-password failed (exit ${code}): ${stderr.trim()}`
-            )
-          );
-        } else {
-          reject(
-            new Error(`security add-generic-password failed (exit ${code}): ${stderr.trim()}`)
-          );
-        }
+        if (!finish()) return;
+        if (code === 0) return resolve();
+        const Failure =
+          code === 36 || stderr.includes('User interaction is not allowed')
+            ? KeychainUnavailableError
+            : Error;
+        reject(
+          new Failure(`security add-generic-password failed (exit ${code}): ${stderr.trim()}`)
+        );
       });
     });
   }
@@ -364,7 +360,7 @@ export class KeychainStatusCredentialStore implements CredentialStore {
       throw new KeychainUnavailableError(`${KEYCHAIN_UNAVAILABLE_MESSAGE} (blocked: ${label})`);
     }
     await op();
-    this.markUsingFallback();
+    this.markKeychainUnavailable(true);
   }
 
   private currentBackend(): CredentialStoreStatus['backend'] {
@@ -373,23 +369,14 @@ export class KeychainStatusCredentialStore implements CredentialStore {
     return 'keychain-unavailable';
   }
 
-  private markKeychainUnavailable(): void {
+  private markKeychainUnavailable(usingFallback = false): void {
     const previousBackend = this.currentBackend();
+    if (usingFallback) this.usingFallback = true;
     this.keychainAvailable = false;
     if (previousBackend !== this.currentBackend()) this.statusChangeCallback?.();
     if (this.keychainWarned) return;
     this.keychainWarned = true;
-    this.logger.warn(KEYCHAIN_UNAVAILABLE_MESSAGE);
-  }
-
-  private markUsingFallback(): void {
-    const previousBackend = this.currentBackend();
-    this.usingFallback = true;
-    this.keychainAvailable = false;
-    if (previousBackend !== this.currentBackend()) this.statusChangeCallback?.();
-    if (this.keychainWarned) return;
-    this.keychainWarned = true;
-    this.logger.warn(KEYCHAIN_FALLBACK_MESSAGE);
+    this.logger.warn(usingFallback ? KEYCHAIN_FALLBACK_MESSAGE : KEYCHAIN_UNAVAILABLE_MESSAGE);
   }
 
   private markKeychainAvailable(): void {

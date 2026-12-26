@@ -122,7 +122,14 @@ async function regularFile(dataDir: string, path: string) {
       realpathSync(path) !== path
     )
       throw new Error('file_changed');
-    return { file, initial: actual };
+    const readChunk = (buffer: Buffer, position: number) =>
+      file.read(buffer, 0, Math.min(buffer.length, actual.size - position), position);
+    const changed = (after: typeof actual) =>
+      after.size !== actual.size ||
+      after.mtimeMs !== actual.mtimeMs ||
+      after.ctimeMs !== actual.ctimeMs ||
+      after.nlink !== 1;
+    return { file, initial: actual, readChunk, changed };
   } catch (error) {
     await file.close();
     throw error;
@@ -166,19 +173,14 @@ export async function readHandoff(
     !publishedHandoffPath(dataDir, ref.path)
   )
     return { kind: 'rejected' as const, reason: 'invalid_reference' };
-  const { file, initial } = await regularFile(dataDir, ref.path);
+  const { file, initial, readChunk, changed } = await regularFile(dataDir, ref.path);
   const hash = createHash('sha256');
   const buffer = Buffer.alloc(HANDOFF_CHUNK_BYTES);
   const selected: Buffer[] = [];
   let position = 0;
   try {
     while (position < initial.size) {
-      const { bytesRead } = await file.read(
-        buffer,
-        0,
-        Math.min(buffer.length, initial.size - position),
-        position
-      );
+      const { bytesRead } = await readChunk(buffer, position);
       if (!bytesRead) break;
       hash.update(buffer.subarray(0, bytesRead));
       const from = Math.max(offset - position, 0);
@@ -186,14 +188,7 @@ export async function readHandoff(
       if (to > from) selected.push(Buffer.from(buffer.subarray(from, to)));
       position += bytesRead;
     }
-    const after = await file.stat();
-    if (
-      after.size !== initial.size ||
-      after.mtimeMs !== initial.mtimeMs ||
-      after.ctimeMs !== initial.ctimeMs ||
-      after.nlink !== 1
-    )
-      return { kind: 'tampered' as const };
+    if (changed(await file.stat())) return { kind: 'tampered' as const };
   } finally {
     await file.close();
   }
@@ -234,7 +229,7 @@ export async function publishHandoff(dataDir: string, sessionId: string, name: s
     directory(dataDir, ['handoffs', encodeURIComponent(sessionId), '.staging']),
     randomUUID()
   );
-  const { file, initial } = await regularFile(drafts, draft);
+  const { file, initial, readChunk, changed } = await regularFile(drafts, draft);
   let created = false;
   try {
     const snapshot = await fs.open(staged, 'wx', 0o600);
@@ -244,25 +239,13 @@ export async function publishHandoff(dataDir: string, sessionId: string, name: s
     let position = 0;
     try {
       while (position < initial.size) {
-        const { bytesRead } = await file.read(
-          buffer,
-          0,
-          Math.min(buffer.length, initial.size - position),
-          position
-        );
+        const { bytesRead } = await readChunk(buffer, position);
         if (!bytesRead) throw new Error('file_changed');
         hash.update(buffer.subarray(0, bytesRead));
         await snapshot.writeFile(buffer.subarray(0, bytesRead));
         position += bytesRead;
       }
-      const after = await file.stat();
-      if (
-        after.size !== initial.size ||
-        after.mtimeMs !== initial.mtimeMs ||
-        after.ctimeMs !== initial.ctimeMs ||
-        after.nlink !== 1
-      )
-        throw new Error('file_changed');
+      if (changed(await file.stat())) throw new Error('file_changed');
       await snapshot.chmod(0o444);
       await snapshot.sync();
     } finally {

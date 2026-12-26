@@ -258,6 +258,14 @@ const success = (extra: z.ZodRawShape = {}) =>
     }),
   ]);
 
+export async function outlookRead<T>(run: () => Promise<T>) {
+  try {
+    return await run();
+  } catch {
+    return denied('invalid_response');
+  }
+}
+
 export function createOutlookMailOperations(db: () => Database, service: () => Promise<Service>) {
   const accounts = (superpipe({})('microsoft.accounts') as PipelineAPI)
     .input('caller')
@@ -368,13 +376,7 @@ export function createOutlookMailOperations(db: () => Database, service: () => P
       policy,
       inputSchema: searchInput,
       resultSchema: success(),
-      execute: async (input, caller) => {
-        try {
-          return await search(input, caller);
-        } catch {
-          return denied('invalid_response');
-        }
-      },
+      execute: (input, caller) => outlookRead(() => search(input, caller)),
     }),
     defineOperation({
       name: 'outlook.read_thread',
@@ -383,13 +385,7 @@ export function createOutlookMailOperations(db: () => Database, service: () => P
       policy,
       inputSchema: threadInput,
       resultSchema: success({ conversationId }),
-      execute: async (input, caller) => {
-        try {
-          return await read(input, caller);
-        } catch {
-          return denied('invalid_response');
-        }
-      },
+      execute: (input, caller) => outlookRead(() => read(input, caller)),
     }),
   ];
 }

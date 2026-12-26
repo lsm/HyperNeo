@@ -55,7 +55,7 @@ export async function readBoundedText(
   }
 }
 
-const parseJson = (text: string): unknown => {
+export const parseJson = (text: string): unknown => {
   try {
     return JSON.parse(text);
   } catch {
@@ -63,7 +63,7 @@ const parseJson = (text: string): unknown => {
   }
 };
 
-const answer = (status: number, body: unknown) =>
+export const answer = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), {
     status,
     headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },

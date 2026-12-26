@@ -48,7 +48,10 @@ export function essenceEntryFromExternalEvent(
       'requiredConversationResolutionLevel',
       'strictRequiredStatusChecksPolicy',
     ]);
-    copyEssenceStructuredFields(essence, payload, ['requiredStatusChecks', 'changedFields']);
+    for (const key of ['requiredStatusChecks', 'changedFields']) {
+      const value = payload[key];
+      if (value !== null && typeof value === 'object') essence[key] = value;
+    }
   }
   for (const [field, value] of Object.entries(essenceScopeFromTopic(event.topic))) {
     if (essence[field] === undefined) essence[field] = value;
@@ -83,21 +86,7 @@ function copyEssenceFields(
   payload: Record<string, unknown>,
   keys: string[]
 ): void {
-  for (const key of keys) {
-    const value = essenceScalar(payload[key]);
-    if (value !== undefined) essence[key] = value;
-  }
-}
-
-function copyEssenceStructuredFields(
-  essence: Record<string, unknown>,
-  payload: Record<string, unknown>,
-  keys: string[]
-): void {
-  for (const key of keys) {
-    const value = payload[key];
-    if (value !== null && typeof value === 'object') essence[key] = value;
-  }
+  for (const key of keys) setEssenceField(essence, key, essenceScalar(payload[key]));
 }
 
 function essenceScopeFromTopic(topic: string): {

@@ -133,6 +133,15 @@ describe('/join routes', () => {
     writer.close();
   });
 
+  test('malformed requests return only a non-cacheable JSON error', async () => {
+    const reply = await post('/join/request', {});
+    expect(reply.status).toBe(400);
+    expect(reply.headers.get('cache-control')).toBe('no-store');
+    expect(reply.headers.get('content-type')).toBe('application/json');
+    expect(reply.headers.has('set-cookie')).toBe(false);
+    expect(await reply.json()).toEqual({ error: 'invalid_request' });
+  });
+
   test('a local browser asks, a paired human types its code, and completion signs it in', async () => {
     const { browser, made } = await create();
     expect(made.matchCode).toMatch(/^[A-Z]{4}$/);
