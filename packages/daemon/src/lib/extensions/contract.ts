@@ -73,7 +73,6 @@ export interface SessionHooks {
     access: 'read' | 'write'
   ): boolean;
   ensureSession?: SessionHandlerDeps['ensureSession'];
-  resolveClones?: SessionHandlerDeps['resolveClones'];
   primaryAgentFor?: SessionHandlerDeps['primaryAgentFor'];
   indexedSession?(sessionId: string): AgentSession | undefined;
   isHeldByLimit?(sessionId: string): boolean;
