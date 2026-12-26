@@ -5,12 +5,14 @@ import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { createNeoService } from '../../../packages/daemon/src/lib/neo/packs/runtime.ts';
+import { gatewayFor } from '../../../packages/daemon/src/storage/db-gateway/db-gateway.ts';
 import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
 import { registerOperationMcpTools } from '../../../packages/daemon/src/lib/operations/mcp-server.ts';
 import { todoWorkerReportTarget } from '../../../packages/daemon/src/lib/desktop/opt-in.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
+import { workerInputWrites } from '../../../packages/daemon/src/storage/repositories/worker-input-worker.ts';
 
 const run = resolve(process.argv.at(-1)!);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -95,19 +97,31 @@ try {
   const waiting = await sweep('no reply yet');
   assert.equal(waiting.inputs.length, 1);
 
-  await invokeOperation(app.sessionManager.getOperationRegistry(), 'message.send', { to: owner, kind: 'done', text: 'Unrelated' }, { source: 'mcp', sessionId: 'stranger', role: 'direct_task_worker' });
+  const gateway = gatewayFor(db);
+  const call = gateway.call.bind(gateway) as (...args: unknown[]) => Promise<unknown>;
+  let duringDelivery: (() => Promise<void>) | null = null;
+  gateway.call = (async (...args: unknown[]) => {
+    const value = await call(...args);
+    if (args[0] === workerInputWrites && duringDelivery) {
+      const reply = duringDelivery;
+      duringDelivery = null;
+      await reply();
+    }
+    return value;
+  }) as typeof gateway.call;
+  const unrelated = await invokeOperation(app.sessionManager.getOperationRegistry(), 'message.send', { to: owner, kind: 'done', text: 'Unrelated' }, { source: 'mcp', sessionId: 'stranger', role: 'direct_task_worker' });
+  assert.equal(unrelated.kind, 'completed', JSON.stringify(unrelated));
   assert.equal((await sweep('another session replies done')).inputs.length, 1);
 
   await answer('All of it is done.');
-  const again = await sweep('done reply without remaining');
+  duringDelivery = () => answer('Done, as I said.');
+  const again = await sweep('done reply without remaining; the next one arrives while the question is sent');
   assert.equal(again.inputs.length, 2, 'the doer is asked again');
   assert.match(again.inputs[1].message, /had no remaining/);
-  assert.equal(again.todo.state, 'doing');
-  assert.equal((await sweep('the second question is open')).inputs.length, 2);
+  assert.equal(duringDelivery, null);
 
-  await answer('Done, as I said.');
   const stuck = await sweep('second done reply without remaining');
-  assert.equal(stuck.todo.state, 'blocked');
+  assert.equal(stuck.todo.state, 'blocked', 'a reply that arrived during delivery counts');
   assert.match(stuck.todo.blockedReason ?? '', /^remaining_unanswered:/);
   assert.equal(stuck.inputs.length, 2);
   assert(stuck.told > 0, 'Neo is told');
@@ -115,11 +129,16 @@ try {
   assert.equal(later.told, stuck.told, 'Neo is told once');
   assert.equal(later.inputs.length, 2);
 
-  await answer('Merged 2 PRs.', []);
-  const done = await sweep('the doer answers with remaining');
+  await answer('One PR is left.', ['next PR']);
+  duringDelivery = () => answer('Merged 2 PRs.', []);
+  const more = await sweep('work remains; the final answer arrives while the follow-up is sent');
+  assert.equal(more.inputs.length, 3);
+  assert.match(more.inputs[2].message, /Continue with: next PR/);
+  assert.equal(duringDelivery, null);
+  const done = await sweep('the answer sent during delivery closes the todo');
   assert.equal(done.todo.state, 'done');
   assert.equal(done.todo.report, 'Merged 2 PRs.');
-  console.log('PASS: bare done reply asked again, second one blocked and told Neo once, remaining answer closed it; questions=2');
+  console.log('PASS: another session ignored; replies sent during delivery counted; blocked and told Neo once; questions=3');
 } catch (error) {
   observed.push({ error: String(error) });
   throw error;
