@@ -3395,6 +3395,7 @@ if CommandLine.arguments.count == 2 {
         focus({'role': 'AXGroup'})
         result = send('click', {'element_token': 's00000001:5'}, effect='payment')
         self.assertEqual((result['reason'], result['commitment']['card']), ('action_needs_card', 'payment'), result)
+        self.assertTrue(send('get_window_state', {}, effect='account')['dispatched'])
         ordinary = [
             ('click', {'x': 900, 'y': 520}),
             ('double_click', {'x': 900, 'y': 520, 'fixture_point': {'role': 'AXButton', 'title': 'Submit'}}),
