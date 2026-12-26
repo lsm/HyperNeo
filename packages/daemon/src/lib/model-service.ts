@@ -386,23 +386,25 @@ export { bumpProviderCatalogEpoch, getProviderCatalogEpoch } from './providers/c
 
 import { bumpProviderCatalogEpoch, getProviderCatalogEpoch } from './providers/catalog-epoch.js';
 
-export function peekProviderCatalogModels(
-  providerId: string,
-  provider: Provider
-): ModelInfo[] | null {
+function readProviderCatalogCache(providerId: string, provider: Provider) {
   const curatedNow = getProviderRegistry().getCuratedModels(providerId);
-  const curatedStamp =
-    curatedNow === undefined ? undefined : curatedNow.map((model) => model.id).join(',');
+  const curatedStamp = curatedNow?.map((model) => model.id).join(',');
   const cached = providerCatalogCache.get(provider);
-  if (
+  const fresh =
     cached &&
     cached.curatedStamp === curatedStamp &&
     cached.epoch === getProviderCatalogEpoch() &&
     Date.now() - cached.at < PROVIDER_CATALOG_CACHE_TTL_MS
-  ) {
-    return cached.models;
-  }
-  return null;
+      ? cached
+      : undefined;
+  return { curatedNow, curatedStamp, fresh };
+}
+
+export function peekProviderCatalogModels(
+  providerId: string,
+  provider: Provider
+): ModelInfo[] | null {
+  return readProviderCatalogCache(providerId, provider).fresh?.models ?? null;
 }
 
 const scopedCatalogStamps = new Map<string, string>();
@@ -515,18 +517,8 @@ export function getProviderCatalogModels(
   providerId: string,
   provider: Provider
 ): Promise<ModelInfo[]> {
-  const curatedNow = getProviderRegistry().getCuratedModels(providerId);
-  const curatedStamp =
-    curatedNow === undefined ? undefined : curatedNow.map((model) => model.id).join(',');
-  const cached = providerCatalogCache.get(provider);
-  if (
-    cached &&
-    cached.curatedStamp === curatedStamp &&
-    cached.epoch === getProviderCatalogEpoch() &&
-    Date.now() - cached.at < PROVIDER_CATALOG_CACHE_TTL_MS
-  ) {
-    return Promise.resolve(cached.models);
-  }
+  const { curatedStamp, fresh } = readProviderCatalogCache(providerId, provider);
+  if (fresh) return Promise.resolve(fresh.models);
   const inflightKey = `${curatedStamp ?? ''}|${getProviderCatalogEpoch()}`;
   const existing = providerCatalogInFlight.get(provider);
   if (existing && existing.key === inflightKey) {
@@ -548,18 +540,8 @@ async function loadProviderCatalogModels(
   let models: ModelInfo[] = [];
   let discovered = false;
   for (let attempt = 0; ; attempt += 1) {
-    const curatedNow = getProviderRegistry().getCuratedModels(providerId);
-    const curatedStamp =
-      curatedNow === undefined ? undefined : curatedNow.map((model) => model.id).join(',');
-    const cached = providerCatalogCache.get(provider);
-    if (
-      cached &&
-      cached.curatedStamp === curatedStamp &&
-      cached.epoch === getProviderCatalogEpoch() &&
-      Date.now() - cached.at < PROVIDER_CATALOG_CACHE_TTL_MS
-    ) {
-      return cached.models;
-    }
+    const { curatedNow, curatedStamp, fresh } = readProviderCatalogCache(providerId, provider);
+    if (fresh) return fresh.models;
     const epochAtFetch = getProviderCatalogEpoch();
     try {
       provider.clearModelCache?.();
@@ -618,17 +600,7 @@ async function loadProviderCatalogModels(
 }
 
 function isProviderCatalogDiscovered(providerId: string, provider: Provider): boolean {
-  const curatedNow = getProviderRegistry().getCuratedModels(providerId);
-  const curatedStamp =
-    curatedNow === undefined ? undefined : curatedNow.map((model) => model.id).join(',');
-  const cached = providerCatalogCache.get(provider);
-  return Boolean(
-    cached &&
-      cached.discovered &&
-      cached.curatedStamp === curatedStamp &&
-      cached.epoch === getProviderCatalogEpoch() &&
-      Date.now() - cached.at < PROVIDER_CATALOG_CACHE_TTL_MS
-  );
+  return Boolean(readProviderCatalogCache(providerId, provider).fresh?.discovered);
 }
 
 function withCuratedEntries(providerId: string, models: ModelInfo[]): ModelInfo[] {
@@ -941,6 +913,19 @@ function raceProviderProbe<T>(promise: Promise<T>, ms: number): Promise<T | 'tim
 
 const providerProbesInFlight = new Map<string, Promise<ProviderModelLoadResult>>();
 
+function settleFailedProbe(providerId: string, error: unknown, loadSeq: number): void {
+  applyProviderLoadOutcome({
+    models: [],
+    succeededProviderIds: [],
+    loadedProviderIds: [],
+    supersededProviderIds: [],
+    unavailableProviderIds: [],
+    failures: [{ providerId, ...classifyProviderFailure(error) }],
+    loadSeq,
+    providerIds: [providerId],
+  });
+}
+
 async function runScheduledProviderRetry(providerId: string): Promise<void> {
   const generationAtStart = providerRetryGeneration;
   const probeSeq = ++modelLoadSequence;
@@ -975,16 +960,7 @@ async function runScheduledProviderRetry(providerId: string): Promise<void> {
   }
   const error = result.status === 'failed' ? result.error : undefined;
   if (error !== undefined) {
-    applyProviderLoadOutcome({
-      models: [],
-      succeededProviderIds: [],
-      loadedProviderIds: [],
-      supersededProviderIds: [],
-      unavailableProviderIds: [],
-      failures: [{ providerId, ...classifyProviderFailure(error) }],
-      loadSeq: probeSeq,
-      providerIds: [providerId],
-    });
+    settleFailedProbe(providerId, error, probeSeq);
     return;
   }
   providerAppliedSeq.set(providerId, probeSeq);
@@ -1025,16 +1001,7 @@ export async function recoverDormantProvider(providerId: string): Promise<Provid
     if (providerRetryGeneration !== generationAtStart) {
       return getProviderFailure(providerId) ? 'failed' : 'no-op';
     }
-    applyProviderLoadOutcome({
-      models: [],
-      succeededProviderIds: [],
-      loadedProviderIds: [],
-      supersededProviderIds: [],
-      unavailableProviderIds: [],
-      failures: [{ providerId, ...classifyProviderFailure(error) }],
-      loadSeq: probeSeq,
-      providerIds: [providerId],
-    });
+    settleFailedProbe(providerId, error, probeSeq);
     return 'failed';
   }
   const currentFailure = getProviderFailure(providerId);
@@ -1560,6 +1527,27 @@ export async function isValidModel(
   }
 }
 
+function findCachedOrStaticModel(
+  idOrAlias: string,
+  providerId: string,
+  cacheKey: string
+): ModelInfo | undefined {
+  const ofProvider = (models: ModelInfo[]) =>
+    findInModels(
+      models.filter((model) => model.provider === providerId),
+      idOrAlias
+    );
+  return ofProvider(readCachedModels(cacheKey) ?? []) ?? ofProvider(STATIC_MODEL_METADATA);
+}
+
+function resolveCuratedCanonicalModelId(
+  idOrAlias: string,
+  providerId: string,
+  cacheKey: string = 'global'
+): string | null {
+  return findCachedOrStaticModel(idOrAlias, providerId, cacheKey)?.id ?? null;
+}
+
 export function isCuratedOutModel(
   idOrAlias: string,
   providerId: string,
@@ -1570,43 +1558,12 @@ export function isCuratedOutModel(
     return false;
   }
 
-  const rawModels = readCachedModels(cacheKey);
-  const knownModel =
-    (rawModels &&
-      findInModels(
-        rawModels.filter((model) => model.provider === providerId),
-        idOrAlias
-      )) ??
-    findInModels(
-      STATIC_MODEL_METADATA.filter((model) => model.provider === providerId),
-      idOrAlias
-    );
-
+  const knownModel = findCachedOrStaticModel(idOrAlias, providerId, cacheKey);
   if (knownModel) {
     return !curatedIds.has(knownModel.id);
   }
 
   return !curatedIds.has(idOrAlias);
-}
-
-function resolveCuratedCanonicalModelId(
-  idOrAlias: string,
-  providerId: string,
-  cacheKey: string = 'global'
-): string | null {
-  const rawModels = readCachedModels(cacheKey);
-  const knownModel =
-    (rawModels
-      ? findInModels(
-          rawModels.filter((model) => model.provider === providerId),
-          idOrAlias
-        )
-      : undefined) ??
-    findInModels(
-      STATIC_MODEL_METADATA.filter((model) => model.provider === providerId),
-      idOrAlias
-    );
-  return knownModel?.id ?? null;
 }
 
 export async function resolveVisibleCanonicalModelId(

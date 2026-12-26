@@ -300,12 +300,7 @@ export class ProviderService {
 
     await this.ensureProviderBridges(provider, modelId);
     const sdkConfig = await buildSdkConfigWithDiscovery(provider, modelId);
-    if (provider.id === 'anthropic' && isDevProxyActive()) {
-      sdkConfig.envVars = {
-        ...sdkConfig.envVars,
-        ANTHROPIC_BASE_URL: devProxyBaseUrl(),
-      };
-    }
+    routeThroughDevProxy(provider.id, sdkConfig);
     const envVars = sdkConfigToEnvVars(sdkConfig);
     await startProviderKeyBridge(provider.id, envVars);
     return shieldProviderKey(provider.id, envVars);
@@ -342,12 +337,7 @@ export class ProviderService {
     sessionConfig: ProviderSessionConfig
   ): ProviderEnvVars {
     const sdkConfig = provider.buildSdkConfig(modelId, sessionConfig);
-    if (provider.id === 'anthropic' && isDevProxyActive()) {
-      sdkConfig.envVars = {
-        ...sdkConfig.envVars,
-        ANTHROPIC_BASE_URL: devProxyBaseUrl(),
-      };
-    }
+    routeThroughDevProxy(provider.id, sdkConfig);
     return shieldProviderKey(provider.id, sdkConfigToEnvVars(sdkConfig), sessionConfig.sessionId);
   }
 
@@ -376,6 +366,15 @@ export class ProviderService {
 }
 
 const PROVIDER_SERVICE_KEY = Symbol.for('hyperneo:providerServiceInstance');
+
+function routeThroughDevProxy(
+  providerId: string,
+  sdkConfig: ReturnType<SdkProvider['buildSdkConfig']>
+): void {
+  if (providerId === 'anthropic' && isDevProxyActive()) {
+    sdkConfig.envVars = { ...sdkConfig.envVars, ANTHROPIC_BASE_URL: devProxyBaseUrl() };
+  }
+}
 
 function isDevProxyActive(): boolean {
   return readConfigFamily('flags').useDevProxy;

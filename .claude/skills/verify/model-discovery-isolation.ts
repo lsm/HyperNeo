@@ -29,10 +29,11 @@ try {
     ['cold-fixture', async () => { starts['cold-fixture'] = performance.now(); await Bun.sleep(15000); return [model]; }],
     ['dead-fixture', () => { starts['dead-fixture'] = performance.now(); return new Promise<never>(() => {}); }],
   ] as const) {
-    getProviderRegistry().register({ id, displayName: id, isAvailable: () => true, getModels: discover, listRemoteModels: discover, ownsModel: () => false, getModelForTier: () => undefined, buildSdkConfig: () => ({ envVars: {} }) } as unknown as Provider);
+    getProviderRegistry().register({ id, displayName: id, capabilities: {}, isAvailable: () => true, getModels: discover, listRemoteModels: discover, ownsModel: () => false, getModelForTier: () => undefined, buildSdkConfig: () => ({ envVars: {} }) } as unknown as Provider);
   }
   clearModelsCache();
-  ws = new WebSocket(`ws://127.0.0.1:${app.server.port}/ws`);
+  const { readLocalCredential } = await import('../../../packages/daemon/src/lib/pairing/local-credential.ts');
+  ws = new WebSocket(`ws://127.0.0.1:${app.server.port}/ws`, { headers: { authorization: `Bearer ${await readLocalCredential()}` } } as never);
   await new Promise<void>((done, fail) => { ws!.onopen = () => done(); ws!.onerror = () => fail(new Error('WS failed')); });
   const id = crypto.randomUUID();
   const startedAt = performance.now();
