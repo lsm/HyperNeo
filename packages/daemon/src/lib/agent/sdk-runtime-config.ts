@@ -40,37 +40,52 @@ export class SDKRuntimeConfig {
     return error ? { success: false, error } : undefined;
   }
 
-  async setMaxThinkingTokens(tokens: number | null): Promise<ConfigUpdateResult> {
+  private async updateSetting(
+    change: Partial<Session['config']>,
+    source: 'thinking-tokens' | 'permission-mode',
+    failure: string,
+    applyLive: (query: QueryLike, save: () => Promise<void>) => Promise<void>
+  ): Promise<ConfigUpdateResult> {
     const { session, db, internalEventBus, logger, queryObject, firstMessageReceived } = this.ctx;
-    const refused = this.unenforced({ maxThinkingTokens: tokens });
+    const refused = this.unenforced(change);
     if (refused) return refused;
+    const save = async () => {
+      Object.assign(session.config, change);
+      await db.updateSession(session.id, { config: session.config });
+    };
 
     try {
       if (!queryObject || !firstMessageReceived) {
-        session.config.maxThinkingTokens = tokens;
-        await db.updateSession(session.id, { config: session.config });
+        await save();
         return { success: true };
       }
 
-      if (queryObject.setMaxThinkingTokens) {
-        await queryObject.setMaxThinkingTokens(tokens);
-      }
-
-      session.config.maxThinkingTokens = tokens;
-      await db.updateSession(session.id, { config: session.config });
+      await applyLive(queryObject, save);
 
       await internalEventBus.publish('session.updated', {
         sessionId: session.id,
-        source: 'thinking-tokens',
+        source,
         session: { config: session.config },
       });
 
       return { success: true };
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
-      logger.error('Failed to set max thinking tokens:', error);
+      logger.error(failure, error);
       return { success: false, error: errorMessage };
     }
+  }
+
+  async setMaxThinkingTokens(tokens: number | null): Promise<ConfigUpdateResult> {
+    return this.updateSetting(
+      { maxThinkingTokens: tokens },
+      'thinking-tokens',
+      'Failed to set max thinking tokens:',
+      async (query, save) => {
+        if (query.setMaxThinkingTokens) await query.setMaxThinkingTokens(tokens);
+        await save();
+      }
+    );
   }
 
   async applyThinking(update: {
@@ -92,38 +107,15 @@ export class SDKRuntimeConfig {
   }
 
   async setPermissionMode(mode: string): Promise<ConfigUpdateResult> {
-    const { session, db, internalEventBus, logger, queryObject, firstMessageReceived } = this.ctx;
-    const refused = this.unenforced({
-      permissionMode: mode as Session['config']['permissionMode'],
-    });
-    if (refused) return refused;
-
-    try {
-      if (!queryObject || !firstMessageReceived) {
-        session.config.permissionMode = mode as Session['config']['permissionMode'];
-        await db.updateSession(session.id, { config: session.config });
-        return { success: true };
+    return this.updateSetting(
+      { permissionMode: mode as Session['config']['permissionMode'] },
+      'permission-mode',
+      'Failed to set permission mode:',
+      async (query, save) => {
+        await save();
+        if (query.setPermissionMode) await query.setPermissionMode(mode);
       }
-
-      session.config.permissionMode = mode as Session['config']['permissionMode'];
-      await db.updateSession(session.id, { config: session.config });
-
-      if (queryObject.setPermissionMode) {
-        await queryObject.setPermissionMode(mode);
-      }
-
-      await internalEventBus.publish('session.updated', {
-        sessionId: session.id,
-        source: 'permission-mode',
-        session: { config: session.config },
-      });
-
-      return { success: true };
-    } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : String(error);
-      logger.error('Failed to set permission mode:', error);
-      return { success: false, error: errorMessage };
-    }
+    );
   }
 
   async refreshContextUsage(): Promise<void> {

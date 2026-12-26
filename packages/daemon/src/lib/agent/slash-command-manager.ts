@@ -55,37 +55,24 @@ export class SlashCommandManager {
     if (this.ctx.session.config.toolProfile === 'desktop') return;
     if (this.commandsFetchedFromSDK && !this.commandsChangedSinceInit) return;
 
-    const { session, db, internalEventBus } = this.ctx;
-
-    const kaiBuiltInCommands = getBuiltInCommandNames();
-    const allCommands = [...new Set([...sdkCommands, ...kaiBuiltInCommands])];
-
-    this.slashCommands = allCommands;
-    this.commandsFetchedFromSDK = true;
-    this.commandsRestoredFromDb = false;
-    this.commandsChangedSinceInit = false;
-
-    session.availableCommands = this.slashCommands;
-    await db.updateSession(session.id, { availableCommands: this.slashCommands });
-
-    await internalEventBus.publish('commands.updated', {
-      sessionId: session.id,
-      commands: this.slashCommands,
-    });
+    await this.replaceFromSdk(sdkCommands, false);
   }
 
   async updateFromCommandsChanged(sdkCommands: string[]): Promise<void> {
-    const { session, db, internalEventBus } = this.ctx;
-    if (session.config.toolProfile === 'desktop') return;
+    if (this.ctx.session.config.toolProfile === 'desktop') return;
+    await this.replaceFromSdk(sdkCommands, true);
+  }
 
-    const kaiBuiltInCommands = getBuiltInCommandNames();
-    const allCommands = [...new Set([...sdkCommands, ...kaiBuiltInCommands])];
-
-    this.slashCommands = allCommands;
+  private async replaceFromSdk(sdkCommands: string[], changedSinceInit: boolean): Promise<void> {
+    this.slashCommands = [...new Set([...sdkCommands, ...getBuiltInCommandNames()])];
     this.commandsFetchedFromSDK = true;
     this.commandsRestoredFromDb = false;
-    this.commandsChangedSinceInit = true;
+    this.commandsChangedSinceInit = changedSinceInit;
+    await this.persistAndPublish();
+  }
 
+  private async persistAndPublish(): Promise<void> {
+    const { session, db, internalEventBus } = this.ctx;
     session.availableCommands = this.slashCommands;
     await db.updateSession(session.id, { availableCommands: this.slashCommands });
 
@@ -96,7 +83,7 @@ export class SlashCommandManager {
   }
 
   async fetchAndCache(): Promise<void> {
-    const { session, db, internalEventBus, logger, queryObject } = this.ctx;
+    const { session, logger, queryObject } = this.ctx;
     if (session.config.toolProfile === 'desktop') return;
 
     if (!queryObject || typeof queryObject.supportedCommands !== 'function') {
@@ -120,13 +107,7 @@ export class SlashCommandManager {
       this.slashCommands = allCommands;
       this.commandsFetchedFromSDK = true;
 
-      session.availableCommands = this.slashCommands;
-      await db.updateSession(session.id, { availableCommands: this.slashCommands });
-
-      await internalEventBus.publish('commands.updated', {
-        sessionId: session.id,
-        commands: this.slashCommands,
-      });
+      await this.persistAndPublish();
     } catch (error) {
       logger.warn('Failed to fetch slash commands:', error);
     }
