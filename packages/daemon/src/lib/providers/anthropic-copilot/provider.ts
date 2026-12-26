@@ -26,6 +26,7 @@ import * as os from 'node:os';
 import { Logger } from '../../logger.js';
 import { COPILOT_ANTHROPIC_MODELS } from './models.js';
 import { copilotQuotaWindows } from './quota-usage.ts';
+import { anthropicSdkConfig } from '../shared/sdk-config.js';
 
 const execFileAsync = promisify(execFile);
 const logger = new Logger('anthropic-copilot-provider');
@@ -391,23 +392,19 @@ export class AnthropicToCopilotBridgeProvider implements Provider {
     const resolvedId = entry?.id ?? modelId;
     const workspacePath = (sessionConfig?.workspacePath as string | undefined) ?? this.cwd;
 
-    return {
-      envVars: {
-        ANTHROPIC_BASE_URL: this.serverCache.url,
-        ANTHROPIC_AUTH_TOKEN: `anthropic-copilot-proxy:${workspacePath}`,
-        ANTHROPIC_API_KEY: '',
-        ...(sessionConfig?.sessionId
-          ? { ANTHROPIC_CUSTOM_HEADERS: `${SESSION_HEADER}: ${sessionConfig.sessionId}` }
-          : {}),
-        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-        API_TIMEOUT_MS: '300000',
-        ANTHROPIC_DEFAULT_OPUS_MODEL: resolvedId,
-        ANTHROPIC_DEFAULT_SONNET_MODEL: resolvedId,
-        ANTHROPIC_DEFAULT_HAIKU_MODEL: resolvedId,
-      },
-      isAnthropicCompatible: true,
-      apiVersion: 'v1',
-    };
+    return anthropicSdkConfig({
+      ANTHROPIC_BASE_URL: this.serverCache.url,
+      ANTHROPIC_AUTH_TOKEN: `anthropic-copilot-proxy:${workspacePath}`,
+      ANTHROPIC_API_KEY: '',
+      ...(sessionConfig?.sessionId
+        ? { ANTHROPIC_CUSTOM_HEADERS: `${SESSION_HEADER}: ${sessionConfig.sessionId}` }
+        : {}),
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+      API_TIMEOUT_MS: '300000',
+      ANTHROPIC_DEFAULT_OPUS_MODEL: resolvedId,
+      ANTHROPIC_DEFAULT_SONNET_MODEL: resolvedId,
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: resolvedId,
+    });
   }
 
   async getAuthStatus(): Promise<ProviderAuthStatusInfo> {

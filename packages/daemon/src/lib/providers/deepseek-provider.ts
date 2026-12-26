@@ -13,7 +13,7 @@ import { CuratedModelsProvider } from './shared/curated-models-provider.ts';
 import type { RemoteModel } from './shared/model-list.js';
 import { mergeDiscoveredModels } from './shared/discovery-cache.js';
 import { deepseekBalances } from './deepseek-balance.ts';
-import { PROVIDER_REQUEST_TIMEOUT_MS } from './shared/request-timeout.ts';
+import { anthropicSdkConfig, singleModelEnv } from './shared/sdk-config.js';
 
 export class DeepSeekProvider extends CuratedModelsProvider implements Provider {
   readonly id = 'deepseek';
@@ -206,21 +206,12 @@ export class DeepSeekProvider extends CuratedModelsProvider implements Provider 
       discoveredModel?.contextWindow ??
       staticModel?.contextWindow ??
       DeepSeekProvider.DISCOVERED_MODEL_CONTEXT_WINDOW;
-    return {
-      envVars: {
-        ANTHROPIC_BASE_URL: sessionConfig?.baseUrl || DeepSeekProvider.BASE_URL,
-        ANTHROPIC_AUTH_TOKEN: apiKey,
-        ANTHROPIC_API_KEY: '',
-        API_TIMEOUT_MS: PROVIDER_REQUEST_TIMEOUT_MS,
-        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-        CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(contextWindow),
-        ANTHROPIC_DEFAULT_HAIKU_MODEL: routingModelId,
-        ANTHROPIC_DEFAULT_SONNET_MODEL: routingModelId,
-        ANTHROPIC_DEFAULT_OPUS_MODEL: routingModelId,
-      },
-      isAnthropicCompatible: true,
-      apiVersion: 'v1',
-    };
+    return anthropicSdkConfig({
+      ANTHROPIC_BASE_URL: sessionConfig?.baseUrl || DeepSeekProvider.BASE_URL,
+      ANTHROPIC_AUTH_TOKEN: apiKey,
+      ANTHROPIC_API_KEY: '',
+      ...singleModelEnv(routingModelId, contextWindow),
+    });
   }
 
   translateModelIdForSdk(modelId: string): string {

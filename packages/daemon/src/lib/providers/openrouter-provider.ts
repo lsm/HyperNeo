@@ -10,8 +10,8 @@ import type {
 } from '@hyperneo/shared/provider';
 import type { ModelInfo } from '@hyperneo/shared';
 import { ApiKeyProvider } from './shared/api-key-provider.ts';
-import { PROVIDER_REQUEST_TIMEOUT_MS } from './shared/request-timeout.ts';
 import { openrouterBalances, openrouterUsageWindows } from './openrouter-usage.ts';
+import { anthropicSdkConfig, singleModelEnv } from './shared/sdk-config.js';
 
 interface OpenRouterModel {
   id: string;
@@ -244,20 +244,12 @@ export class OpenRouterProvider extends ApiKeyProvider implements Provider {
     const baseUrl = sessionConfig?.baseUrl || OpenRouterProvider.BASE_URL;
     const routingModelId = this.ownsModel(modelId) ? modelId : OpenRouterProvider.DEFAULT_MODEL;
 
-    return {
-      envVars: {
-        ANTHROPIC_BASE_URL: baseUrl,
-        ANTHROPIC_AUTH_TOKEN: apiKey,
-        ANTHROPIC_API_KEY: '',
-        API_TIMEOUT_MS: PROVIDER_REQUEST_TIMEOUT_MS,
-        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-        ANTHROPIC_DEFAULT_HAIKU_MODEL: routingModelId,
-        ANTHROPIC_DEFAULT_SONNET_MODEL: routingModelId,
-        ANTHROPIC_DEFAULT_OPUS_MODEL: routingModelId,
-      },
-      isAnthropicCompatible: true,
-      apiVersion: 'v1',
-    };
+    return anthropicSdkConfig({
+      ANTHROPIC_BASE_URL: baseUrl,
+      ANTHROPIC_AUTH_TOKEN: apiKey,
+      ANTHROPIC_API_KEY: '',
+      ...singleModelEnv(routingModelId),
+    });
   }
 
   translateModelIdForSdk(_modelId: string): string {
