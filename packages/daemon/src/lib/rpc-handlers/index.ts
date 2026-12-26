@@ -519,7 +519,15 @@ export async function setupRPCHandlers(
       readCodingTodoWorker,
       stagedImages,
       stagedDirectory,
-      (handler) => deps.jobProcessor.register(NEO_ANSWER_JOB, handler)
+      (handler) =>
+        deps.jobProcessor.register(NEO_ANSWER_JOB, handler, {
+          onDead: (job) =>
+            log.warn('Card answer follow-up failed', {
+              questionId: job.payload.questionId,
+              jobId: job.id,
+              error: job.error,
+            }),
+        })
     ),
     ...createVoiceTestOperations(deps.settingsManager, providerCredentialManager),
     createVoicePresetOperation(deps.db.gateway, (settings) =>

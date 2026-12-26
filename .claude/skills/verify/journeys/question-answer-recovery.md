@@ -19,7 +19,8 @@ Have the refusing GitHub stub delay a matching open pull request head by another
    jobs and seven answers after recovery, unchanged on another restart.
    With a different head, expect a retired card with no approval and an owner notice.
 4. Return an unreadable head for all four attempts. Confirm the job fails and
-   the card stays open with no answer. Restore the matching head and press
+   the card stays open with no answer. Check for one final warning with the
+   question ID, job ID and failure reason. Restore the matching head and press
    again. The new receipt must arrive within 200 ms and lead to one answer.
 5. Run [proposal answers in chat](standalone-proposal-answer-records.md). Check
    that each pressed button becomes a single read-only answer and only the
