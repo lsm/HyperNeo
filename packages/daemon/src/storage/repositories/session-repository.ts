@@ -539,7 +539,7 @@ export class SessionRepository {
     );
   }
 
-  captureSessionInputDraft(id: string): SessionInputDraftSnapshot | null {
+  captureSessionInputDraft(id: string, forClear = false): SessionInputDraftSnapshot | null {
     const row = this.db
       .prepare(
         `SELECT s.id, s.metadata, i.incarnation FROM sessions s
@@ -547,7 +547,7 @@ export class SessionRepository {
          WHERE s.id = ? AND s.status NOT IN ('archived', 'ended') AND s.archived_at IS NULL`
       )
       .get(id) as Record<string, unknown> | undefined;
-    return row ? sessionInputDraftSnapshotFromRow(row) : null;
+    return row ? sessionInputDraftSnapshotFromRow(row, forClear) : null;
   }
 
   casSessionInputDraft(

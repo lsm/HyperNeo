@@ -9,7 +9,7 @@ export interface SessionInputDraftSnapshot {
   readonly voicePending: string | null;
 }
 
-export type SessionInputDraftVoiceClear = 'only' | 'also';
+export type SessionInputDraftVoiceClear = 'keep' | 'only' | 'also';
 
 type DraftWrite = {
   snapshot: SessionInputDraftSnapshot;
@@ -19,12 +19,15 @@ type DraftWrite = {
 type Refusal = { kind: 'invalid_input_draft_write' };
 type SqlWrite = { sql: string; values: readonly SQLiteValue[] };
 
-function isDraftValue(value: unknown): value is string | null {
-  return value === null || typeof value === 'string';
+function validDraftValue(value: unknown, bounded: boolean): value is string | null {
+  return (
+    value === null || (typeof value === 'string' && (!bounded || value.length <= DRAFT_CHAR_LIMIT))
+  );
 }
 
 export function sessionInputDraftSnapshotFromRow(
-  row: Record<string, unknown>
+  row: Record<string, unknown>,
+  forClear = false
 ): SessionInputDraftSnapshot | null {
   if (typeof row.metadata !== 'string') return null;
   try {
@@ -39,7 +42,7 @@ export function sessionInputDraftSnapshotFromRow(
       draft,
       voicePending,
     } as SessionInputDraftSnapshot;
-    const admitted = admitSessionInputDraftWrite(snapshot, null);
+    const admitted = admitSessionInputDraftWrite(snapshot, null, forClear ? 'keep' : undefined);
     return 'value' in admitted ? admitted.value.snapshot : null;
   } catch {
     return null;
@@ -51,15 +54,17 @@ export function admitSessionInputDraftWrite(
   text: string | null,
   clearVoice?: SessionInputDraftVoiceClear
 ): { value: DraftWrite } | { reason: Refusal } {
+  const bounded = clearVoice === undefined;
   return snapshot &&
     typeof snapshot.id === 'string' &&
     snapshot.id.length > 0 &&
+    (!bounded || snapshot.id.length <= 200) &&
     Number.isSafeInteger(snapshot.incarnation) &&
     snapshot.incarnation > 0 &&
-    isDraftValue(snapshot.draft) &&
-    isDraftValue(snapshot.voicePending) &&
-    (text === null || (typeof text === 'string' && text.length <= DRAFT_CHAR_LIMIT && !clearVoice))
-    ? { value: { snapshot, text, clearVoice } }
+    validDraftValue(snapshot.draft, bounded) &&
+    validDraftValue(snapshot.voicePending, bounded) &&
+    (bounded ? validDraftValue(text, true) : text === null)
+    ? { value: { snapshot, text, ...(clearVoice ? { clearVoice } : {}) } }
     : { reason: { kind: 'invalid_input_draft_write' } };
 }
 
@@ -69,9 +74,10 @@ function buildSessionInputDraftSql({ snapshot, text, clearVoice }: DraftWrite): 
     text === null
       ? "json_remove(metadata, '$.inputDraft')"
       : "json_set(metadata, '$.inputDraft', ?)";
-  const update = clearVoice
-    ? `json_remove(${clearVoice === 'only' ? 'metadata' : updateDraft}, '$.inputDraftVoicePending')`
-    : updateDraft;
+  const update =
+    clearVoice && clearVoice !== 'keep'
+      ? `json_remove(${clearVoice === 'only' ? 'metadata' : updateDraft}, '$.inputDraftVoicePending')`
+      : updateDraft;
   return {
     sql: `UPDATE sessions SET metadata = ${update}
           WHERE id = ? AND status NOT IN ('archived', 'ended') AND archived_at IS NULL AND json_valid(metadata)

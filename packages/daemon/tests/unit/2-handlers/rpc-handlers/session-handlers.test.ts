@@ -2684,7 +2684,7 @@ describe('Session RPC Handlers — session.clearInputDraftIf', () => {
       cleared: boolean;
     };
     expect(result.cleared).toBe(true);
-    expect(updateInputDraftIf).toHaveBeenCalledWith(snapshot(), null, undefined);
+    expect(updateInputDraftIf).toHaveBeenCalledWith(snapshot(), null, 'keep');
   });
 
   it('keeps the staged transcript on a direct (typing-only) match', async () => {
@@ -2695,7 +2695,7 @@ describe('Session RPC Handlers — session.clearInputDraftIf', () => {
       cleared: boolean;
     };
     expect(result.cleared).toBe(true);
-    expect(updateInputDraftIf).toHaveBeenCalledWith(snapshot(), null, undefined);
+    expect(updateInputDraftIf).toHaveBeenCalledWith(snapshot(), null, 'keep');
   });
 
   it('clears the staged transcript too on a composition match', async () => {

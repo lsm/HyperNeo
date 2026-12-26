@@ -82,7 +82,7 @@ export class SessionConfigHandler {
       if (text === null) delete metadata.inputDraft;
       else metadata.inputDraft = text;
     }
-    if (clearVoice) delete metadata.inputDraftVoicePending;
+    if (clearVoice && clearVoice !== 'keep') delete metadata.inputDraftVoicePending;
     this.ctx.session.metadata = metadata;
   }
 

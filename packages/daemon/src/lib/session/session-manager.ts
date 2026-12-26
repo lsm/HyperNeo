@@ -632,8 +632,8 @@ export class SessionManager {
     return this.sessionLifecycle.update(sessionId, updates);
   }
 
-  captureInputDraft(sessionId: string): SessionInputDraftSnapshot | null {
-    return this.db.captureSessionInputDraft(sessionId);
+  captureInputDraft(sessionId: string, forClear = false): SessionInputDraftSnapshot | null {
+    return this.db.captureSessionInputDraft(sessionId, forClear);
   }
 
   async clearInputDraftIf(
@@ -641,12 +641,12 @@ export class SessionManager {
     expected: string,
     voicePendingSent?: string
   ): Promise<boolean | null> {
-    const snapshot = this.captureInputDraft(sessionId);
+    const snapshot = this.captureInputDraft(sessionId, true);
     if (!snapshot) return this.getSessionFromDB(sessionId) ? false : null;
 
     const pending = snapshot.voicePending ?? '';
     const match = matchesDraftOrComposition(snapshot.draft ?? '', pending, expected);
-    let clearVoice: SessionInputDraftVoiceClear | undefined;
+    let clearVoice: SessionInputDraftVoiceClear = 'keep';
     if (match === 'composition') clearVoice = 'also';
     if (!match) {
       if (!pending.trim() || pending.trim() !== voicePendingSent?.trim()) return false;

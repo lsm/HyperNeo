@@ -288,8 +288,8 @@ export class Database {
     return outcome;
   }
 
-  captureSessionInputDraft(id: string): SessionInputDraftSnapshot | null {
-    return this.sessionRepo.captureSessionInputDraft(id);
+  captureSessionInputDraft(id: string, forClear = false): SessionInputDraftSnapshot | null {
+    return this.sessionRepo.captureSessionInputDraft(id, forClear);
   }
   async casSessionInputDraft(
     snapshot: SessionInputDraftSnapshot,

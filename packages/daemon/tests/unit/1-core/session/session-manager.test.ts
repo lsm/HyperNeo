@@ -2318,7 +2318,7 @@ describe('SessionManager', () => {
           release();
         }
         await result;
-        expect(mockDb.casSessionInputDraft).toHaveBeenCalledWith(snapshot, null, undefined);
+        expect(mockDb.casSessionInputDraft).toHaveBeenCalledWith(snapshot, null, 'keep');
       });
 
       for (const failure of ['unavailable', 'rejected', 'receipt-loading', 'lost-after-commit']) {
@@ -2382,7 +2382,7 @@ describe('SessionManager', () => {
           hasDraftToClear: true,
         });
 
-        expect(mockDb.casSessionInputDraft).toHaveBeenCalledWith(snapshot, null, undefined);
+        expect(mockDb.casSessionInputDraft).toHaveBeenCalledWith(snapshot, null, 'keep');
       });
 
       it('clears the draft and the staged transcript on a composition match', async () => {

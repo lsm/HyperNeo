@@ -15,5 +15,6 @@ with a later edit must acknowledge the message and also preserve the edit.
 
 A matching typed clear must preserve staged dictation. A matching composed
 clear removes both parts, and sending the composition with extra text consumes
-only its staged dictation. Read the visible drafts and replies in
+only its staged dictation. A matching clear also works on a saved draft that
+exceeds the recovery text limit. Read the visible drafts and replies in
 `draft-clears.json`. The job processor stays stopped, so no model runs.

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { Session } from '../../../packages/shared/src/mod.ts';
+import { DRAFT_CHAR_LIMIT } from '../../../packages/shared/src/utils.ts';
 
 const run = resolve(process.argv[2]);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -131,7 +132,12 @@ try {
   assert(voiceMessage);
   const sentVoice = await read();
 
-  const receipts = { typedRace, voiceRace, directClear, composedClear, sentRace, sentVoice };
+  const legacyDraft = 'x'.repeat(DRAFT_CHAR_LIMIT + 1);
+  await type(legacyDraft);
+  assert.equal((await read()).visible, legacyDraft);
+  const legacyClear = { ...(await clear(legacyDraft)), ...(await read()) };
+
+  const receipts = { typedRace, voiceRace, directClear, composedClear, sentRace, sentVoice, legacyClear };
   writeFileSync(join(run, 'evidence/draft-clears.json'), JSON.stringify(receipts, null, 2));
   assert.deepEqual(receipts, {
     typedRace: { cleared: false, visible: 'New draft', pending: null },
@@ -148,8 +154,9 @@ try {
     composedClear: { cleared: true, visible: null, pending: null },
     sentRace: { visible: 'After send', pending: null },
     sentVoice: { visible: 'Keep this', pending: null },
+    legacyClear: { cleared: true, visible: null, pending: null },
   });
-  console.log('PASS: 3 newer drafts preserved and 3 matching clears applied');
+  console.log('PASS: 3 newer drafts preserved and 4 matching clears applied');
 } finally {
   await Promise.all(transports.map((transport) => transport.close()));
   await app.cleanup();
