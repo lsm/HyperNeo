@@ -1,14 +1,18 @@
-const USER_INTERACTIVE = 0x21;
+const SCHED_RR = 2;
 
 export async function raiseMainThreadPriority(): Promise<boolean> {
   if (process.platform !== 'darwin') return false;
   try {
     const { dlopen } = await import('bun:ffi');
     const library = dlopen('/usr/lib/libSystem.B.dylib', {
-      pthread_set_qos_class_self_np: { args: ['u32', 'i32'], returns: 'i32' },
+      pthread_self: { args: [], returns: 'ptr' },
+      sched_get_priority_max: { args: ['i32'], returns: 'i32' },
+      pthread_setschedparam: { args: ['ptr', 'i32', 'ptr'], returns: 'i32' },
     });
     try {
-      return library.symbols.pthread_set_qos_class_self_np(USER_INTERACTIVE, 0) === 0;
+      const { pthread_self, sched_get_priority_max, pthread_setschedparam } = library.symbols;
+      const highest = new Int32Array([sched_get_priority_max(SCHED_RR), 0]);
+      return pthread_setschedparam(pthread_self(), SCHED_RR, highest) === 0;
     } finally {
       library.close();
     }
