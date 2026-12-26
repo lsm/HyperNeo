@@ -453,7 +453,7 @@
     "db": 6
   },
   "packages/daemon/src/storage/repositories/job-queue-repository.ts": {
-    "db": 118
+    "db": 106
   },
   "packages/daemon/src/storage/repositories/mcp-audit-log-repository.ts": {
     "db": 2
