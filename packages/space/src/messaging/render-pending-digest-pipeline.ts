@@ -1,5 +1,6 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
-import type { ExternalEventDeliveryRecord } from '../external-events/types.ts';
+import type { PendingDigestOutcome } from '../../../daemon/src/lib/messaging/pending-digest.ts';
+import type { ExternalEventDeliveryRecord } from '../../../daemon/src/lib/external-events/types.ts';
 import {
   aggregateRender,
   buildMessage,
@@ -18,14 +19,7 @@ import type {
   RenderPendingDigestCtx,
   RenderPendingDigestDeps,
   RenderPendingDigestInput,
-  RenderPendingDigestOutcome,
   RenderPendingDigestSavedDigest,
-} from './render-pending-digest-types.ts';
-
-export { DETERMINISTIC_DIGEST_UUID_PREFIX } from './render-pending-digest-rendering.ts';
-export type {
-  RenderPendingDigestDeps,
-  RenderPendingDigestOutcome,
 } from './render-pending-digest-types.ts';
 
 export async function persistAndAppend(
@@ -154,7 +148,7 @@ const run = (
 export function runRenderPendingDigest(
   deps: RenderPendingDigestDeps,
   input: RenderPendingDigestInput
-): Promise<RenderPendingDigestOutcome> {
+): Promise<PendingDigestOutcome> {
   const claimedDeliveryKeys: string[] = [];
   const claimingDeps: RenderPendingDigestDeps = {
     ...deps,

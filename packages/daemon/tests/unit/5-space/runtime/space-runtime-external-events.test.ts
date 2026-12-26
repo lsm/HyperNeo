@@ -1523,7 +1523,7 @@ describe('SpaceRuntime external event subscriptions', () => {
     test('a session with no node execution is not a digest target', async () => {
       expect(await runtime.renderPendingDigestForSession('session-unknown')).toEqual({
         action: 'skip',
-        reason: 'no_execution',
+        reason: 'no_target',
       });
     });
 
@@ -2877,7 +2877,7 @@ describe('SpaceRuntime external event subscriptions', () => {
       await runtime.executeTick();
       expect(await runtime.renderPendingDigestForSession('session-rehydrate-recovered')).toEqual({
         action: 'skip',
-        reason: 'no_execution',
+        reason: 'no_target',
       });
       await runtime.stop();
     });
@@ -3173,7 +3173,7 @@ describe('SpaceRuntime external event subscriptions', () => {
       await runtime.executeTick();
       expect(await runtime.renderPendingDigestForSession('session-warm-recovered')).toEqual({
         action: 'skip',
-        reason: 'no_execution',
+        reason: 'no_target',
       });
       eventStore.listPendingDeliveries = originalListPendingDeliveries;
       await runtime.stop();
@@ -3548,7 +3548,7 @@ describe('SpaceRuntime external event subscriptions', () => {
       await runtime.executeTick();
       expect(await runtime.renderPendingDigestForSession('session-restore-recovered')).toEqual({
         action: 'skip',
-        reason: 'no_execution',
+        reason: 'no_target',
       });
       await runtime.stop();
     });
@@ -3748,7 +3748,7 @@ describe('SpaceRuntime external event subscriptions', () => {
       expect(await runtime.renderPendingDigestForSession('session-cold-restore-recovered')).toEqual(
         {
           action: 'skip',
-          reason: 'no_execution',
+          reason: 'no_target',
         }
       );
       await runtime.stop();

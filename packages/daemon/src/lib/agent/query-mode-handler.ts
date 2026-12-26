@@ -6,9 +6,9 @@ import type { DaemonInternalEventMap, InternalEventBus } from '../internal-event
 import type { Logger } from '../logger.ts';
 import { emitStructuredLogEvent } from '../logger.ts';
 import {
-  DETERMINISTIC_DIGEST_UUID_PREFIX,
-  type RenderPendingDigestOutcome,
-} from '../messaging/render-pending-digest-pipeline.ts';
+  PENDING_DIGEST_UUID_PREFIX,
+  type PendingDigestOutcome,
+} from '../messaging/pending-digest.ts';
 import {
   ClearConversationCancelledError,
   ClearConversationUnsupportedError,
@@ -38,10 +38,7 @@ export interface QueryModeHandlerContext {
   };
   slotResetsContext?(): boolean;
   clearConversationContext?(boundaryOwner?: ContextClearBoundaryOwner): Promise<void>;
-  renderPendingDigest?(
-    sessionId: string,
-    taskId?: string
-  ): Promise<RenderPendingDigestOutcome | null>;
+  renderPendingDigest?(sessionId: string, taskId?: string): Promise<PendingDigestOutcome | null>;
 
   ensureQueryStarted(): Promise<void>;
 }
@@ -92,8 +89,8 @@ export class QueryModeHandler {
             outcome.reason === 'session_interrupted' ||
             outcome.reason === 'session_not_current' ||
             outcome.reason === 'task_not_admissible' ||
-            outcome.reason === 'space_paused' ||
-            outcome.reason === 'no_execution'
+            outcome.reason === 'paused' ||
+            outcome.reason === 'no_target'
           ) {
             logger.warn(
               `turn-end digest pull for session ${session.id} skipped ` +
@@ -124,7 +121,7 @@ export class QueryModeHandler {
         : allDeferred;
       const backlog = backlogBase.filter((m) => {
         const uuid = String(m.uuid);
-        if (!uuid.startsWith(DETERMINISTIC_DIGEST_UUID_PREFIX)) return true;
+        if (!uuid.startsWith(PENDING_DIGEST_UUID_PREFIX)) return true;
         const rowTaskId = (m as { externalEventTaskId?: unknown }).externalEventTaskId;
         return (
           digestRowFilter !== null &&
