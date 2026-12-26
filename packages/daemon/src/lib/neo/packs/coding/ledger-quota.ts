@@ -1,6 +1,5 @@
 import { homedir } from 'node:os';
 import { z } from 'zod';
-import superpipe, { type PipelineAPI } from 'superpipe';
 import { runGhJson, type GhResponseQuota } from '../../../github/gh-lookup-helpers.ts';
 import type { ConnectorOutcome } from '../../../github/connectors/connector.ts';
 import { spawnInWorker } from '../../../runtime-spawn/index.ts';
@@ -31,32 +30,25 @@ export async function runCodingGh(
   return { ...result, quota };
 }
 const Account = z.object({ id: z.number(), url: z.string().url() });
-const projectQuota = (superpipe({})('coding-ledger-credential-quota') as PipelineAPI)
-  .input(['result', 'bucket', 'now'])
-  .pipe(
-    (result: Awaited<ReturnType<LedgerQuotaRun>>, bucket: string | null, now: number) => {
-      if (!result.quota) return undefined;
-      const quota: LedgerQuota = { ...result.quota, credentialBucket: bucket };
-      const limited = !result.ok && isRateLimitError(result.error);
-      const delay = quota.retryAfterMs ?? (limited && !result.ok ? result.retryAfterMs : undefined);
-      const retryAt =
-        delay !== undefined
-          ? now + delay
-          : quota.remaining !== null &&
-              quota.remaining < (quota.resource === 'graphql' ? CODING_LEDGER_MIN_RATE : 1)
-            ? quota.resetAt
-            : null;
-      if (retryAt && retryAt > now) quota.retryAt = retryAt;
-      return quota;
-    },
-    ['result', 'bucket', 'now'],
-    'quota'
-  )
-  .end('quota') as (
+function projectQuota(
   result: Awaited<ReturnType<LedgerQuotaRun>>,
   bucket: string | null,
   now: number
-) => LedgerQuota | undefined;
+): LedgerQuota | undefined {
+  if (!result.quota) return undefined;
+  const quota: LedgerQuota = { ...result.quota, credentialBucket: bucket };
+  const limited = !result.ok && isRateLimitError(result.error);
+  const delay = quota.retryAfterMs ?? (limited && !result.ok ? result.retryAfterMs : undefined);
+  const retryAt =
+    delay !== undefined
+      ? now + delay
+      : quota.remaining !== null &&
+          quota.remaining < (quota.resource === 'graphql' ? CODING_LEDGER_MIN_RATE : 1)
+        ? quota.resetAt
+        : null;
+  if (retryAt && retryAt > now) quota.retryAt = retryAt;
+  return quota;
+}
 
 type ScopedQuotaRead = (
   args: string[] | undefined,
