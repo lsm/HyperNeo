@@ -296,7 +296,7 @@
     "io": 3
   },
   "packages/daemon/src/lib/rpc-handlers/family-operations/drivers.ts": {
-    "io": 17
+    "io": 11
   },
   "packages/daemon/src/lib/rpc-handlers/live-query-handlers.ts": {
     "db": 6

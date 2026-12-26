@@ -31,7 +31,10 @@ const IMAGE_SIGNATURES = new Map<string, (head: Buffer) => boolean>([
 
 const response = (body: string | null, status: number) =>
   new Response(body, { status, headers: { 'Cache-Control': 'no-store' } });
-const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
+const nullIfMissing = (error: unknown) => {
+  if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  return null;
+};
 const MAX_UPLOAD_MESSAGE_IMAGES = 6;
 export const AttachmentVideoType = z.enum(['video/mp4', 'video/quicktime']);
 
@@ -118,10 +121,7 @@ export function createStagedImages(directory: string): StagedImages {
         inlineImage(block, storedBytes(stored?.[index])) ??
         inlineImage(
           block,
-          await readFile(join(directory, block.source.sha256)).catch((error: unknown) => {
-            if (!missing(error)) throw error;
-            return null;
-          })
+          await readFile(join(directory, block.source.sha256)).catch(nullIfMissing)
         );
       if (!image) return { reason: 'An attached image is missing or invalid. Upload it again.' };
       resolved.push(image);
@@ -212,10 +212,7 @@ export function createAttachmentUpload(
 
   async function sweep() {
     const cutoff = Date.now() - RETENTION_MS;
-    const entries = await opendir(directory).catch((error: unknown) => {
-      if (!missing(error)) throw error;
-      return null;
-    });
+    const entries = await opendir(directory).catch(nullIfMissing);
     if (!entries) return;
     for await (const { name } of entries) {
       if (!STAGED_NAME.test(name) || active.has(name)) continue;
@@ -224,7 +221,7 @@ export function createAttachmentUpload(
         const entry = lstatSync(path);
         if (entry.isFile() && entry.mtimeMs <= cutoff) unlinkSync(path);
       } catch (error) {
-        if (!missing(error)) throw error;
+        nullIfMissing(error);
       }
     }
   }

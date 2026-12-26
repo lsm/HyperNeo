@@ -66,6 +66,12 @@ export interface SessionCreationOptions {
   exclusiveWorkspace?: { folder: string; identity: string };
 }
 
+export type ListSessionsOptions = {
+  status?: string;
+  includeArchived?: boolean;
+  includeSpaceSessions?: boolean;
+};
+
 export class ExclusiveWorkspaceCreationRejected extends Error {}
 
 export class SessionRepository {
@@ -230,11 +236,7 @@ export class SessionRepository {
   listSessions(options: {
     workspacePaths: true;
   }): { workspace: string | null; main: string | null; execution: string | null }[];
-  listSessions(options?: {
-    status?: string;
-    includeArchived?: boolean;
-    includeSpaceSessions?: boolean;
-  }): Session[];
+  listSessions(options?: ListSessionsOptions): Session[];
   listSessions(options?: {
     status?: string;
     includeArchived?: boolean;
