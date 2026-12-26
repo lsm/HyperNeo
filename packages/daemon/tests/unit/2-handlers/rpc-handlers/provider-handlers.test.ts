@@ -47,8 +47,6 @@ function createMockInternalEventBus(): InternalEventBus<DaemonInternalEventMap> 
     off: mock(() => {}),
     clear: mock(() => {}),
     getHandlerCount: mock(() => 0),
-    getHandlerCountForSession: mock(() => 0),
-    getHandlerCountForNamespace: mock(() => 0),
   } as unknown as InternalEventBus<DaemonInternalEventMap>;
 }
 
