@@ -10,5 +10,9 @@ per call with ids and times masked.
   .claude/skills/verify/session-provider-rpc.sh 9311 /absolute/evidence/after.txt
 ```
 
-The script serves its own model list, and fails unless the connection test\nsucceeds, the first listing reaches that server, the second is answered from the\ncache and a forced one reaches it again.\n\nRequire `PASS`. For a change that must not alter behaviour, run it on the old
+The script serves its own model list, and fails unless the connection test
+succeeds, the first listing reaches that server, the second is answered from the
+cache and a forced one reaches it again.
+
+Require `PASS`. For a change that must not alter behaviour, run it on the old
 and the new handlers and `diff` the two files.
