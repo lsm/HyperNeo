@@ -183,7 +183,6 @@ import { sdkMessageWrites } from '../repositories/sdk-message-writes.ts';
 import { workSessionWrites } from '../repositories/work-session-repository.ts';
 import { readWorkActivityRows } from '../repositories/work-activity-read.ts';
 import { markDesktopWorkers } from '../repositories/activity-marks-worker.ts';
-import { claudeDesktopOutboxWrites } from '../repositories/claude-desktop-outbox-repository.ts';
 import { codingLedgerReads, codingLedgerWrites } from '../../lib/neo/packs/coding/pr-ledger.ts';
 import {
   codingPrMeasurementReads,
@@ -207,6 +206,7 @@ import {
   workStartedSessionReads,
   workStartedSessionWrites,
 } from '../repositories/work-started-sessions-worker.ts';
+import { retireClaudeDesktopOutbox } from '../repositories/claude-desktop-outbox-retirement.ts';
 import { codingTodoStorageWrites } from '../../lib/neo/packs/coding/todo-storage.ts';
 import { codingDeliveryWrites } from '../../lib/neo/packs/coding/delivery-facts.ts';
 import {
@@ -508,10 +508,10 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     codingSweepWrites,
     codingReviewAfterReads,
     codingReviewAfterWrites,
-    claudeDesktopOutboxWrites,
     messageStatusRead,
     recordOperationRefusal,
     recordClaudeInboxRoute,
+    retireClaudeDesktopOutbox,
     updateNeoSessionSeen,
     saveRemoteDaemonSecret,
     removeRemoteDaemonSecret,

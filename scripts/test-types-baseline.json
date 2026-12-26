@@ -210,7 +210,7 @@
     "packages/daemon/tests/unit/1-core/providers/anthropic-provider.test.ts": 9,
     "packages/daemon/tests/unit/1-core/providers/anthropic-subscription-oauth.test.ts": 20,
     "packages/daemon/tests/unit/1-core/providers/anthropic-to-codex-bridge-provider.test.ts": 6,
-    "packages/daemon/tests/unit/1-core/providers/context-manager.test.ts": 20,
+    "packages/daemon/tests/unit/1-core/providers/context-manager.test.ts": 13,
     "packages/daemon/tests/unit/1-core/providers/custom-endpoint-provider.test.ts": 5,
     "packages/daemon/tests/unit/1-core/providers/deepseek-provider.test.ts": 1,
     "packages/daemon/tests/unit/1-core/providers/glm-provider.test.ts": 2,

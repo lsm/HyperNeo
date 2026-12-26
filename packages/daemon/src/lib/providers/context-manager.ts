@@ -25,27 +25,6 @@ class ContextImpl implements ProviderContext {
     }
     return this.modelId;
   }
-
-  async buildSdkOptions<T extends Record<string, unknown>>(baseOptions: T): Promise<T> {
-    const sdkModelId = this.getSdkModelId();
-
-    const mergedEnv: Record<string, string> = {
-      ...(baseOptions.env as Record<string, string> | undefined),
-      ...this.sdkConfig.envVars,
-    };
-
-    const mergedOptions: T = {
-      ...baseOptions,
-      model: sdkModelId,
-      env: Object.keys(mergedEnv).length > 0 ? mergedEnv : undefined,
-    };
-
-    if (this.sdkConfig.sdkOptions) {
-      Object.assign(mergedOptions, this.sdkConfig.sdkOptions);
-    }
-
-    return mergedOptions;
-  }
 }
 
 export class ProviderContextManager {

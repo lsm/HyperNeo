@@ -398,11 +398,8 @@
   "packages/daemon/src/storage/repositories/card-handoff-source.ts": {
     "db": 4
   },
-  "packages/daemon/src/storage/repositories/claude-desktop-bridge-repository.ts": {
-    "db": 18
-  },
-  "packages/daemon/src/storage/repositories/claude-desktop-outbox-repository.ts": {
-    "db": 12
+  "packages/daemon/src/storage/repositories/claude-desktop-outbox-retirement.ts": {
+    "db": 4
   },
   "packages/daemon/src/storage/repositories/claude-inbox-route-repository.ts": {
     "db": 6
