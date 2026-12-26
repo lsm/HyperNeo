@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
+import { afterAll, afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -402,6 +402,60 @@ describe('Provider RPC handlers', () => {
       authType: 'none',
     } as const;
     const credentials = { apiKey: 'candidate' };
+
+    it('reserves time for the unknown reply before the default RPC timeout', async () => {
+      const handlers = setup();
+      const deadline = spyOn(AbortSignal, 'timeout');
+      const request = spyOn(globalThis, 'fetch').mockRejectedValue(
+        new DOMException('timeout', 'TimeoutError')
+      );
+      try {
+        const reply = await handlers.get('providers.create')!(
+          { params, credentials, checkKey: true },
+          {}
+        );
+        expect(reply).toEqual({ success: false, keyCheck: 'unknown' });
+        expect(request).toHaveBeenCalledTimes(1);
+        expect(deadline.mock.calls[0][0]).toBeLessThanOrEqual(8000);
+      } finally {
+        request.mockRestore();
+        deadline.mockRestore();
+      }
+    });
+
+    it('lets ordinary saves finish during probes and rejects a stale Kimi check', async () => {
+      const handlers = setup();
+      const { id } = repo.createProvider({
+        ...params,
+        providerId: 'kimi',
+        configJson: '{"region":"china"}',
+      });
+      let release!: () => void;
+      const pending = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const check = mock(async () => {
+        await pending;
+        return 'accepted' as const;
+      });
+      getProviderRegistry().checkKey = check;
+      const create = handlers.get('providers.create')!;
+      const update = handlers.get('providers.update')!;
+      const creating = create({ params, credentials, checkKey: true }, {});
+      const replacing = update({ id, params: {}, credentials, checkKey: true }, {});
+      const ordinary = update({ id, params: { configJson: '{"region":"global"}' } }, {});
+      const first = await Promise.race([
+        ordinary,
+        new Promise((resolve) => setImmediate(() => resolve('blocked'))),
+      ]);
+      release();
+      const [created, replaced] = await Promise.all([creating, replacing, ordinary]);
+      expect(first).toMatchObject({ success: true });
+      expect(created).toMatchObject({ success: true });
+      expect(replaced).toEqual({ success: false, keyCheck: 'unknown' });
+      expect(creds.storeApiKey).toHaveBeenCalledTimes(1);
+      expect(creds.storeApiKey).toHaveBeenCalledWith('anthropic', 'candidate');
+    });
 
     for (const keyCheck of ['refused', 'unknown'] as const) {
       it(`leaves no provider or credential when creation returns ${keyCheck}`, async () => {
