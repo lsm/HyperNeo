@@ -49,6 +49,15 @@ describe('the coding merge sign-off card', () => {
     expect(held('App/Views/Home.swift')).toBe(true);
     expect(held('App/SettingsView.swift')).toBe(true);
     expect(held('App/Store/Settings.swift')).toBe(false);
+    for (const file of [
+      'Review.swift',
+      'Overview.swift',
+      'Preview.swift',
+      'Review.kt',
+      'Overview.java',
+      'Fullscreen.kt',
+    ])
+      expect(held('Models/' + file)).toBe(false);
     expect(held('AppTests/Views/Home.swift')).toBe(false);
   });
 
@@ -96,6 +105,13 @@ describe('the coding merge sign-off card', () => {
         '7.png',
       ]);
     }
+  });
+
+  test('accepts only the PR repository on an enterprise host', () => {
+    const enterprise = url.replace('github.com', 'git.example.org');
+    const body = `[Before](https://git.example.org/o/r/blob/${head}/old.png) [After](https://git.example.org/o/r/raw/${head}/new.png)`;
+    expect(signoffImages(enterprise, body)).toHaveLength(2);
+    expect(signoffImages(url, body)).toHaveLength(0);
   });
 
   test('plain comparison links become preview inputs in table order', () => {

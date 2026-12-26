@@ -14,7 +14,10 @@ assert(log.includes('HyperNeo Test Server') && log.includes(`Database: ${run}/da
 const db = new Database(`${run}/data/daemon.db`);
 db.exec('PRAGMA busy_timeout = 10000');
 const head = 'a'.repeat(40);
-const url = 'https://github.com/synthetic/merge/pull/7';
+const host = process.argv[4] === 'enterprise' ? 'git.example.org' : 'github.com';
+process.env.GH_HOST = host;
+const api = host === 'github.com' ? 'https://api.github.com/' : 'https://' + host + '/api/v3/';
+const url = 'https://' + host + '/synthetic/merge/pull/7';
 assert.equal(process.env.HOME, run + '/home');
 assert.equal(process.env.NODE_ENV, 'test');
 const gateway = new DbGateway(run + '/data/daemon.db', null);
@@ -34,7 +37,7 @@ try {
   const sha = 'b'.repeat(40);
   function stub(endpoint: string, value: object) {
     writeFileSync(run + '/' + endpoint.split('/').at(-1), JSON.stringify({
-      url: 'https://api.github.com/' + base + '/' + endpoint, ...value,
+      url: api + base + '/' + endpoint, ...value,
     }));
   }
   const entries = ['old.png', 'new.png'].map(path => {
@@ -50,11 +53,12 @@ try {
   writeFileSync(run + '/bin/gh', [
     '#!/bin/bash', 'cd "$(dirname "$0")/.."',
     'echo "$*" >> evidence/gh.log',
+    '[[ "$3" == "' + host + '" ]] || exit 1',
     '[[ "$4" =~ ^repos/synthetic/merge/git/(trees|commits|blobs)/[a-f0-9]{40}$ ]] || exit 1',
     'if [[ "$4" == */blobs/' + entries[1].sha + ' && ! -f recovered ]]; then exit 1; fi',
     'cat "${4##*/}"', '',
   ].join('\n'));
-  const root = 'https://github.com/synthetic/merge/raw/' + sha;
+  const root = 'https://' + host + '/synthetic/merge/raw/' + sha;
   const body = [
     'Improve contrast on the [Save button](https://example.org/change).', 'Verified: Checked [both layouts](https://example.org/run).',
     '| Before | After |', '|---|---|',
@@ -67,10 +71,12 @@ try {
     requiredCi: { head, green: true, count: 3 }, threads: { head, unresolved: 0 },
     reviews: [], files: [path], labels: ['human-merge'],
   }, { mergePolicy: 'review_bot' });
-  for (const description of ['', '![Before](' + root + '/old.png)', body]) {
+  for (const description of ['', '![Before](' + root + '/old.png)']) {
     assert.equal(await request(description), 'screenshots');
     assert.equal(store.listQuestions(ask.id).length, 0);
   }
+  assert.equal(await request(body), 'capture_failed');
+  assert.equal(store.listQuestions(ask.id).length, 0);
   for (const path of ['app/src/main/java/app/ui/Home.kt', 'app/src/main/res/layout/home.xml']) {
     assert.equal(await request('', path), 'screenshots');
     assert.equal(store.listQuestions(ask.id).length, 0);
