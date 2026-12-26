@@ -13,6 +13,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 RUNNER = Path(sys.argv.pop(1)).resolve()
 LEGACY_HOST = '--legacy-host' in sys.argv
@@ -518,6 +519,16 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertEqual(self.call('status'), {'ok': False, 'error': 'not_daemon'})
         self.daemon()
         self.assertTrue(self.call('status')['ok'])
+
+    def test_refusal_reaches_a_caller_that_sends_after_the_host_closed(self):
+        class Late(socket.socket):
+            def sendall(self, data):
+                time.sleep(0.5)
+                super().sendall(data)
+
+        self.daemon(started_at=int((time.time() + 120) * 1000))
+        with mock.patch.object(socket, 'socket', Late):
+            self.assertEqual(self.call('status'), {'ok': False, 'error': 'not_daemon'})
 
     def test_sidecar_child_is_accepted_while_registered(self):
         out = self.root / 'peer-accepted.json'
