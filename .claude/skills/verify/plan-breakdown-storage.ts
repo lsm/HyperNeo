@@ -173,6 +173,19 @@ const observed = await withDaemon(async (store, database, read, versions, invoke
   assert.equal(final.find(({ id }) => id === jobId)?.state, 'done');
   assert.deepEqual(final.find(({ id }) => id === build.id)?.dependsOn, [planId]);
   assert.deepEqual(final.find(({ id }) => id === verify.id)?.dependsOn, [planId, build.id]);
+  const target = { verb: 'start', adapter: 'codex-desktop', provider: 'openai', model: 'gpt-5.4', effort: 'high' };
+  const edited = await invoke('neo.todo.edit', { todoId: verify.id, target });
+  assert.equal((edited as { ok: boolean }).ok, true, JSON.stringify(edited));
+  assert.deepEqual(sessions.get(verify.id), { ...target, place });
+  const detail = await invoke('neo.todo.read', { todoId: verify.id }) as {
+    todo: NeoTodo;
+    startConfiguration: { requestedModel: string; requestedEffort: string };
+  };
+  assert.equal(detail.startConfiguration.requestedModel, target.model);
+  assert.equal(detail.startConfiguration.requestedEffort, target.effort);
+  assert.equal(detail.todo.instruction, draft.instruction);
+  assert.deepEqual(detail.todo.dependsOn, [planId, build.id]);
+  assert.equal(detail.todo.startedAt, null);
   const removed = await invoke('neo.todo.remove', { todoId: verify.id, reason: 'Placeless.' });
   assert.equal((removed as { ok: boolean }).ok, true, JSON.stringify(removed));
   const restoreInput = {
@@ -229,6 +242,7 @@ const observed = await withDaemon(async (store, database, read, versions, invoke
     jobsAfterRestart: 1,
     jobsAfterRecording: liveJobs.length,
     stepsRecorded: 2,
+    queuedEdit: detail,
     stepPlace: place.folder,
     removedStepRestored: back.state,
     rollbackObserved: true,
