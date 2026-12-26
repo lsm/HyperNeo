@@ -142,13 +142,14 @@ export class WorkDeliveryInputRepository {
     const attributedNotice = includeNotices
       ? " OR (todo_id IS NULL AND json_extract(target, '$.noticeTodoId') = ?1)"
       : '';
-    const where =
+    const sql =
       typeof scope === 'string'
-        ? `todo_id = ?1${attributedNotice}`
-        : `(${matchesWorker('outcome')}) OR (${matchesWorker('target')})`;
+        ? `${select} WHERE todo_id = ?1${attributedNotice} ORDER BY accepted_at, rowid`
+        : `${select} WHERE ${matchesWorker('outcome')}
+          UNION ${select} WHERE ${matchesWorker('target')} ORDER BY acceptedAt, seq`;
     const params =
       typeof scope === 'string' ? [scope] : [scope.adapter, scope.id, scope.daemon ?? null];
-    return this.db.prepare(`${select} WHERE ${where} ORDER BY accepted_at, rowid`).all(...params);
+    return this.db.prepare(sql).all(...params);
   }
 
   workerRefs(todoId: string): WorkRef[] {
@@ -165,8 +166,8 @@ export class WorkDeliveryInputRepository {
     const rows = this.deliveryRows(
       ref,
       `SELECT todo_id AS todoId, target, json_remove(outcome, '$.reopen') AS outcome,
-      rowid AS seq FROM work_delivery_inputs`
-    ) as (Pick<InputRow, 'todoId' | 'target' | 'outcome'> & { seq: number })[];
+      accepted_at AS acceptedAt, rowid AS seq FROM work_delivery_inputs`
+    ) as (Pick<InputRow, 'todoId' | 'target' | 'outcome' | 'acceptedAt'> & { seq: number })[];
     return rows.map(readInput);
   }
 
