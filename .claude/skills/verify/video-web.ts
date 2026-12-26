@@ -220,7 +220,17 @@ try {
     refs[name] = captured.artifact;
   }
   const paths = names.map((name) => join(workspace, name));
-  const text = 'Video samples: ' + paths.map((path) => `\`${path}\``).join(', ') + '.';
+  if (process.argv.includes('--inline')) {
+    paths.splice(1);
+    for (const extension of ['wav', 'm4a']) {
+      const path = join(workspace, 'sample.' + extension);
+      execFileSync('ffmpeg', ['-loglevel', 'error', '-i', mp4, '-vn', path]);
+      paths.push(path);
+    }
+  }
+  const text = process.argv.includes('--inline')
+    ? 'Media samples: ' + paths.map((path) => '[' + path.split('/').at(-1) + '](' + path + ')').join(', ')
+    : 'Video samples: ' + paths.map((path) => `\`${path}\``).join(', ') + '.';
   const publicationId = randomUUID();
   assert(
     new NeoPublicationRepository(db).append({
@@ -288,6 +298,7 @@ try {
       'node',
       fileURLToPath(new URL('./video-web-browser.mjs', import.meta.url)),
       run,
+      ...(process.argv.includes('--inline') ? ['--inline'] : []),
       ...(process.argv.includes('--red') ? ['--red'] : []),
     ],
     { env: process.env, stdout: 'pipe', stderr: 'inherit' }

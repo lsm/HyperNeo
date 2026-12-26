@@ -77,6 +77,34 @@ try {
         path: join(run, 'evidence', `${name}-${width}.png`),
       });
     };
+    if (process.argv.includes('--inline')) {
+      await page.goto(base + '/neo');
+      await page.getByText('Media samples:', { exact: false }).first().waitFor();
+      const cards = page.locator('li button').filter({ hasText: /sample[.]/ });
+      await cards.first().waitFor();
+      await page.getByText('Open preview', { exact: true }).first().waitFor();
+      await shot('chat');
+      assert.equal(await cards.count(), 3);
+      for (const ext of ['wav', 'm4a', 'mp4']) {
+        const card = cards.filter({ hasText: 'sample.' + ext }).first();
+        await card.click();
+        const player = page.locator('li ' + (ext === 'mp4' ? 'video' : 'audio')).last();
+        await player.waitFor();
+        assert(await player.evaluate(async (el) => {
+          if (!el.controls || !el.paused || !el.src.startsWith('blob:')) return false;
+          el.muted = true;
+          await el.play();
+          el.currentTime = 2;
+          await new Promise(resolve => el.addEventListener('seeked', resolve, { once: true }));
+          el.pause();
+          return el.currentTime >= 2;
+        }));
+        evidence.states.push({ width, ext, played: true });
+      }
+      await shot('inline');
+      await context.close();
+      continue;
+    }
     const play = async () => {
       const video = page.locator('video');
       await video.waitFor();
