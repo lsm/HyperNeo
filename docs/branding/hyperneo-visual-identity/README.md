@@ -36,6 +36,10 @@ Below 48 CSS pixels, use mark 06S ([`assets/logo-mark-06s-white.svg`](assets/log
 
 In a square or circular container, set padding optically, not equally: a tall mark takes less room above and below than at the sides. In the 32-unit favicon tile ([`assets/favicon-06s.svg`](assets/favicon-06s.svg)) 06S stands 22 units tall and 12.75 wide, centered.
 
+### Web and desktop app icon
+
+The web favicon and the desktop app icon are the favicon tile in black on white: mark 06S in `#141414` on a `#FFFFFF` tile with a corner radius of 8 of 32 units. The white tile keeps the icon visible on dark backgrounds. The source is [`packages/web/public/favicon.svg`](../../../packages/web/public/favicon.svg); regenerate the desktop set from it with `cargo tauri icon`, keeping only the files already in `packages/desktop/src-tauri/icons`.
+
 ## Color management
 
 The hex and RGB values in `brand-tokens.json` are the digital source values in **sRGB IEC61966-2.1**. The listed CMYK numbers are a color-managed conversion using the **CGATS21_CRPC6.icc profile** for the **CGATS21-2-CRPC6 printing condition**, with relative-colorimetric intent. They are a reference starting point, not a guarantee of an exact printed match. Ask the printer for the intended press condition and use its ICC profile; approve a hard proof on the actual stock before production. The [official ICC registry entry](https://registry.color.org/profile-registry/CGATS21_CRPC6) identifies this profile, its provider, and its printing condition.
@@ -57,7 +61,7 @@ Each surface allows only the mark colors listed; the first is the default. The m
 
 ### The mark in product chrome
 
-Inside product UI, where the mark is a control rather than a signature, use 06S in Paper on dark surfaces and Ink on light surfaces, one flat fill. Never tint it with a product accent or change its color on hover; hover changes the control, not the mark. Jade stays reserved for brand surfaces: splash, app icon, marketing and the favicon tile.
+Inside product UI, where the mark is a control rather than a signature, use 06S in Paper on dark surfaces and Ink on light surfaces, one flat fill. Never tint it with a product accent or change its color on hover; hover changes the control, not the mark. Jade stays reserved for brand surfaces: splash, the iOS and Android app icons and marketing. The web and desktop icon is black on white (above).
 
 Open question: Neo uses a warm conversation palette while the identity is jade on night. Whether Neo adopts the brand palette or the guide defines Neo as a sub-palette is undecided; until then product chrome stays neutral.
 
