@@ -1371,7 +1371,7 @@ export const neoTodoSessionReads = defineRepositoryOp(
     'startedIdentity',
     'workerMatter',
   ],
-  ['finishedWorkers']
+  ['finishedWorkers', 'neoStepFacts', 'queueFacts']
 );
 export const neoTodoSessionWrites = defineRepositoryOp(
   'neo.todoSessionWrites',
