@@ -846,6 +846,7 @@ For compaction before a new todo, check [paired worker compaction](journeys/pair
 For a todo using a Git place from work.find, check [paired repository dispatch](journeys/paired-repository-place.md).
 
 For starts in the same matter, check [paired worker selection](journeys/paired-matter-reuse.md).
+For failed identity reads during worker reuse, check [retrying an assigned worker](journeys/worker-reuse-recovery.md).
 
 For GitHub token status and removal, check [webhook registration counts](journeys/github-hook-count.md).
 
