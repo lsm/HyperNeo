@@ -321,10 +321,17 @@ describe('NeoDrawer', () => {
     expect(document.documentElement.dataset.theme).toBe('dark');
   });
 
-  it('switches between the two palettes', () => {
+  it('switches accent colors', () => {
     drawer('disconnected');
-    const select = screen.getByRole('combobox', { name: 'Colors' }) as HTMLSelectElement;
+    const select = screen.getByRole('combobox', { name: 'Accent Color' }) as HTMLSelectElement;
     expect(select.value).toBe('mono');
+    expect(Array.from(select.options, (option) => option.value)).toEqual([
+      'mono',
+      'apricot',
+      'teal',
+      'iris',
+      'plum',
+    ]);
     changeTheme(select, 'apricot');
     expect(palette.value).toBe('apricot');
     expect(document.documentElement.dataset.palette).toBe('apricot');

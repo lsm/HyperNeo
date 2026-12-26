@@ -65,7 +65,7 @@ import { NeoPublicationSession } from './NeoPublicationSession.tsx';
 import { archiveChat } from './archive-chat.ts';
 
 const states = {
-  waiting: ['ask.state.waiting', 'text-warning', 'font-semibold'],
+  waiting: ['ask.state.waiting', 'text-warning neo-waiting', 'font-semibold'],
   doing: ['ask.state.doing', 'text-[var(--neo-teal)]', ''],
   done: ['ask.state.done', 'text-success', ''],
   dropped: ['ask.state.dropped', 'text-fg-faint', ''],
@@ -116,7 +116,7 @@ function ChoiceOptionText({
       <span class="min-w-0">
         {neoQuestionOption(question, option)}
         {question.recommended === option && (
-          <span class="ml-1.5 whitespace-nowrap rounded-full bg-accent/15 px-1.5 py-px align-middle text-[11px] font-semibold text-accent">
+          <span class="neo-recommended ml-1.5 whitespace-nowrap rounded-full bg-accent/15 px-1.5 py-px align-middle text-[11px] font-semibold text-accent">
             {t('question.recommended')}
           </span>
         )}
@@ -828,6 +828,7 @@ export function QuestionBox({
         {neoQuestionAnswerLabel({ ...question, answer, answeredBy: 'button' }, [])}
       </p>
     );
+  const held = hold ? hold.held : question.heldAt;
   const desktop = desktopProposal(stored);
   const toggle = (value: string, on: boolean) =>
     setPicked((current) => (on ? [...current, value] : current.filter((item) => item !== value)));
@@ -839,7 +840,9 @@ export function QuestionBox({
       class="mt-3 rounded-[10px] bg-warning/10 px-2.5 py-2"
     >
       <div class="neo-time-line neo-question-time">
-        <span>{t((hold ? hold.held : question.heldAt) ? 'queue.onHold' : 'time.waiting')}</span>
+        <span class={held ? undefined : 'neo-waiting'}>
+          {t(held ? 'queue.onHold' : 'time.waiting')}
+        </span>
         <NeoTime at={question.createdAt} />
         {question.sourceSession?.attach && !question.sourceSession.link && (
           <span class="ml-auto flex" data-question-source>

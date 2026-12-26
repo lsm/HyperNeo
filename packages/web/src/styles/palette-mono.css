@@ -1,8 +1,10 @@
 /*
- * Black & white palette: greys only, in light and dark. It is the default;
+ * Black & white is the default base for optional action colors.
  * data-palette="apricot" keeps the colours in styles.css and neo.css.
  */
-html[data-palette="mono"] {
+html:not([data-palette="apricot"]) {
+  --mono-action: var(--mono-ink);
+  --mono-hover: var(--mono-action);
   --mono-ink: light-dark(#1a1a1a, #ededed);
   --mono-mid: light-dark(#595959, #b3b3b3);
   --mono-soft: light-dark(#666666, #989898);
@@ -11,9 +13,9 @@ html[data-palette="mono"] {
   --live-dot: var(--mono-mid);
 }
 
-html[data-palette="mono"],
-html[data-palette="mono"] .neo-shell,
-html[data-palette="mono"] .settings-theme {
+html:not([data-palette="apricot"]),
+html:not([data-palette="apricot"]) .neo-shell,
+html:not([data-palette="apricot"]) .settings-theme {
   --neo-shell-bg: light-dark(#f3f3f3, #141414);
   --bg: light-dark(#f3f3f3, #141414);
   --surface: light-dark(#ffffff, #1e1e1e);
@@ -33,7 +35,7 @@ html[data-palette="mono"] .settings-theme {
   --accent-hover: var(--mono-ink);
   --accent-soft: var(--mono-ink);
   --accent-fg: light-dark(#ffffff, #141414);
-  --neo-send: var(--mono-ink);
+  --neo-send: var(--mono-action);
   --neo-send-fg: light-dark(#ffffff, #141414);
   --recording-waveform: var(--mono-ink);
   --danger: var(--mono-ink);
@@ -103,8 +105,8 @@ html[data-palette="mono"] .settings-theme {
   --glass-gradient-3: none;
   --glass-vignette: none;
   --glass-modal-gradient: none;
-  --glass-accent: var(--mono-ink);
-  --glass-accent-hover: var(--mono-ink);
+  --glass-accent: var(--mono-action);
+  --glass-accent-hover: var(--mono-hover);
   --glass-accent-fg: light-dark(#ffffff, #141414);
   --glass-accent-shadow: none;
   --glass-accent-ring: var(--mono-ink);
@@ -138,52 +140,84 @@ html[data-palette="mono"] .settings-theme {
   --hljs-addition-bg: light-dark(#f3f3f3, #242424);
 }
 
-html[data-palette="mono"] .hljs-keyword,
-html[data-palette="mono"] .text-danger {
+html:not([data-palette="apricot"]) .hljs-keyword,
+html:not([data-palette="apricot"]) .text-danger {
   font-weight: 600;
 }
 
-html[data-palette="mono"] :is(.prose, .neo-markdown) a {
+html:not([data-palette="apricot"]) :is(.prose, .neo-markdown) a {
   text-decoration: underline;
   text-decoration-color: var(--mono-rule);
   text-underline-offset: 3px;
 }
 
-html[data-palette="mono"] [data-choice-option] {
+html:not([data-palette="apricot"]) [data-choice-option] {
   border-color: var(--mono-rule);
 }
 
-html[data-palette="mono"] [data-choice-number].rounded-full {
+html:not([data-palette="apricot"]) [data-choice-number].rounded-full {
   background: var(--control-fill);
   color: var(--mono-ink);
 }
 
-html[data-palette="mono"] [data-ask-question] {
+html:not([data-palette="apricot"]) [data-ask-question] {
   background: color-mix(in srgb, var(--mono-ink) 5%, transparent);
 }
 
-html[data-palette="mono"] [data-ask-question] .neo-question-time > span:first-child {
-  color: var(--mono-ink);
+html:not([data-palette="apricot"]) [data-ask-question] .neo-question-time > span:first-child {
   font-weight: 600;
 }
 
+html[data-palette="teal"] {
+  --mono-action: light-dark(#0b6b74, #6cc5cc);
+  --mono-hover: light-dark(#085861, #8bd6dc);
+}
+
+html[data-palette="iris"] {
+  --mono-action: light-dark(#5b50c8, #aba4f5);
+  --mono-hover: light-dark(#4a40ad, #c2bdf9);
+}
+
+html[data-palette="plum"] {
+  --mono-action: light-dark(#9c2f66, #ee9bc0);
+  --mono-hover: light-dark(#832554, #f4b5d1);
+}
+
+html:not([data-palette="apricot"]) :is(button, a):is(.bg-accent, .bg-accent-hover),
+html:not([data-palette="apricot"]) .neo-work-badge.bg-accent {
+  background-color: var(--mono-action);
+  color: var(--accent-fg);
+}
+
+html:not([data-palette="apricot"]) :is(button, a):is(.bg-accent, .bg-accent-hover):hover {
+  background-color: var(--mono-hover);
+}
+
+html:not([data-palette="apricot"]) :is(.neo-waiting, [data-queue-state="you"], .neo-recommended) {
+  color: var(--mono-action);
+}
+
+html:not([data-palette="apricot"]) .neo-recommended {
+  background-color: color-mix(in srgb, var(--mono-action) 12%, transparent);
+}
+
 /* Topic colours are inline styles. */
-html[data-palette="mono"] [data-topic-swatch] {
+html:not([data-palette="apricot"]) [data-topic-swatch] {
   color: var(--mono-mid) !important;
   border-color: var(--mono-rule) !important;
 }
 
 /* Your message in a workspace chat: grey, so black stays for the main action. */
-html[data-palette="mono"] div.bg-accent.rounded-\[20px\] {
+html:not([data-palette="apricot"]) div.bg-accent.rounded-\[20px\] {
   --accent-fg: var(--mono-ink);
   background: light-dark(#e4e4e4, #2f2f2f);
 }
 
-html[data-palette="mono"] .settings-theme .st-tab-on:is(:hover, :not(:hover)) {
+html:not([data-palette="apricot"]) .settings-theme .st-tab-on:is(:hover, :not(:hover)) {
   background: var(--control-fill);
 }
 
-html[data-palette="mono"]
+html:not([data-palette="apricot"])
   .settings-theme
   :is(.st-chip-accent, .st-chip-ok, .st-chip-warn, .st-group-danger) {
   border-color: var(--mono-rule);
@@ -191,12 +225,13 @@ html[data-palette="mono"]
 }
 
 /* The thinking bulb and diagrams draw their own colours. */
-html[data-palette="mono"] :is([data-thinking-level], .mermaid, iframe[title="Mermaid diagram"]) {
+html:not([data-palette="apricot"])
+  :is([data-thinking-level], .mermaid, iframe[title="Mermaid diagram"]) {
   filter: grayscale(1);
 }
 
 /* Raw palette classes that no token covers: same lightness, no hue. */
-html[data-palette="mono"] {
+html:not([data-palette="apricot"]) {
   --color-amber-300: oklch(87.9% 0 0);
   --color-amber-400: oklch(82.8% 0 0);
   --color-amber-800: oklch(47.3% 0 0);

@@ -89,17 +89,20 @@ describe('theme', () => {
     expect(document.documentElement.dataset.theme).toBe('light');
   });
 
-  it('defaults to black & white and keeps a stored apricot palette', async () => {
-    stubMatchMedia(true);
-    const first = await importTheme();
-    expect(first.palette.value).toBe('mono');
-    expect(document.documentElement.dataset.palette).toBe('mono');
-    first.setPalette('apricot');
-    expect(document.documentElement.dataset.palette).toBe('apricot');
-    expect(document.documentElement.dataset.theme).toBe('dark');
-    const reloaded = await importTheme();
-    expect(reloaded.palette.value).toBe('apricot');
-  });
+  it.each(['apricot', 'teal', 'iris', 'plum'] as const)(
+    'defaults to black & white and restores %s',
+    async (value) => {
+      stubMatchMedia(true);
+      const first = await importTheme();
+      expect(first.palette.value).toBe('mono');
+      expect(document.documentElement.dataset.palette).toBe('mono');
+      first.setPalette(value);
+      expect(document.documentElement.dataset.palette).toBe(value);
+      expect(document.documentElement.dataset.theme).toBe('dark');
+      const reloaded = await importTheme();
+      expect(reloaded.palette.value).toBe(value);
+    }
+  );
 
   it('follows a palette chosen in another tab', async () => {
     stubMatchMedia(true);

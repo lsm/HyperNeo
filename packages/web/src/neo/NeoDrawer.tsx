@@ -11,6 +11,7 @@ import { invokeOperation } from '../lib/operations.ts';
 import { createSettingsPath } from '../lib/router.ts';
 import {
   palette,
+  palettes,
   setPalette,
   setTheme,
   themeSetting,
@@ -199,7 +200,7 @@ export function NeoDrawer({
               onChange={(event) => setPalette(event.currentTarget.value as Palette)}
               class="neo-drawer-select"
             >
-              {(['mono', 'apricot'] as const).map((value) => (
+              {palettes.map((value) => (
                 <option key={value} value={value}>
                   {t(`drawer.palette.${value}`)}
                 </option>
