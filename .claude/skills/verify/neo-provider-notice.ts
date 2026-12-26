@@ -63,6 +63,15 @@ try {
   const open = await invoke<{ sessionId: string }>('neo.open');
   const root = open.sessionId;
   assert(root?.startsWith('neo:'), 'neo.open did not return the Neo session');
+  const updateSession = app.db.updateSession.bind(app.db);
+  let noticeWrites = 0;
+  app.db.updateSession = async (id, updates) => {
+    if (id === root && updates.processingState?.includes(NO_PROVIDER_NOTICE)) {
+      noticeWrites++;
+      if (noticeWrites === 1) throw new Error('Synthetic first notice write failure');
+    }
+    return updateSession(id, updates);
+  };
   const sent = await invoke<{ ok: boolean; reason?: string }>('neo.message.send', {
     sessionId: root,
     requestId: crypto.randomUUID(),
@@ -77,6 +86,7 @@ try {
     }
   };
   await until(() => events.some(event => event.providerNotice === NO_PROVIDER_NOTICE), 'missing notice event');
+  assert.equal(noticeWrites, 2);
   assert.equal((await snapshot()).providerNotice, NO_PROVIDER_NOTICE);
   const db = app.db.getDatabase();
   const messageCount = (sessionId: string, pattern: string) =>
@@ -96,7 +106,7 @@ try {
   await hub.request('message.send', { sessionId: regularId, content: 'Hello regular chat' });
   await until(() => messageCount(regularId, 'logged in yet') === 1, 'missing regular chat notice');
   const before = events.length;
-  evidence.waiting = { notice: (await snapshot()).providerNotice, events: structuredClone(events) };
+  evidence.waiting = { noticeWrites, notice: (await snapshot()).providerNotice, events: structuredClone(events) };
 
   await hub.request('providers.create', {
     params: {

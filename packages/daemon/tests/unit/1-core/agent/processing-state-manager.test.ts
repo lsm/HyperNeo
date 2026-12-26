@@ -1097,6 +1097,18 @@ describe('ProcessingStateManager', () => {
   });
 
   describe('setProviderNotice', () => {
+    test('retries the same notice after a failed write without publishing stale state', async () => {
+      updateSessionMock
+        .mockRejectedValueOnce(new Error('write failed'))
+        .mockResolvedValueOnce('written');
+      await manager.setProviderNotice('Waiting for a provider');
+      expect(manager.getState()).toEqual({ status: 'idle' });
+      expect(emitMock).not.toHaveBeenCalled();
+      await manager.setProviderNotice('Waiting for a provider');
+      expect(updateSessionMock).toHaveBeenCalledTimes(2);
+      expect(emitMock).toHaveBeenCalledTimes(1);
+    });
+
     test('publishes an idle notice only after readers can see the saved state', async () => {
       const write = Promise.withResolvers<void>();
       updateSessionMock.mockImplementationOnce(() => write.promise);
