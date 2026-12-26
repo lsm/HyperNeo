@@ -481,7 +481,7 @@ describe('Neo preferences', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Model and thinking' }));
     expect(screen.getByText('Neo switches after this reply')).toBeTruthy();
   });
-  it('shows the model Neo’s session runs, not a differing saved preference', () => {
+  it('shows the saved Neo pick while another model runs', () => {
     render(
       <NeoPreferences
         sessionId="neo:root"
@@ -491,7 +491,7 @@ describe('Neo preferences', () => {
       />
     );
     expect(screen.getByRole('button', { name: 'Model and thinking' }).textContent).toContain(
-      'Sonnet'
+      'Haiku'
     );
   });
   it('keeps every thinking level and keeps failed updates out of the label', async () => {

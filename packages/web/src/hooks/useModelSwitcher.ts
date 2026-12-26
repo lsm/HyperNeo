@@ -4,10 +4,12 @@ import type { ModelInfo, PendingModelSwitch } from '@hyperneo/shared';
 import type { ProviderAuthStatus } from '@hyperneo/shared/provider';
 import { t } from '../lib/i18n/index.ts';
 import { connectionManager } from '../lib/connection-manager';
-import { connectionState } from '../lib/state';
+import type { NeoModelPreference } from '@hyperneo/shared/types/settings';
+import { connectionState, globalSettings } from '../lib/state';
 import { toast } from '../lib/toast';
 
 export interface UseModelSwitcherResult {
+  neoPreference?: NeoModelPreference;
   currentModel: string;
   currentModelInfo: ModelInfo | null;
   availableModels: ModelInfo[];
@@ -240,6 +242,9 @@ export function useModelSwitcher(
   pendingSwitch: PendingModelSwitch | null = null,
   live: { model?: string; provider?: string } | null = null
 ): UseModelSwitcherResult {
+  const [neoRoot, setNeoRoot] = useState<string | null>(null);
+  const neoPreference =
+    sessionId && sessionId === neoRoot ? globalSettings.value?.neo?.preferences : undefined;
   const [currentModel, setCurrentModel] = useState<string>('');
   const [currentModelInfo, setCurrentModelInfo] = useState<ModelInfo | null>(null);
   const [availableModels, setAvailableModels] = useState<ModelInfo[]>([]);
@@ -260,10 +265,12 @@ export function useModelSwitcher(
       if (sessionId) {
         try {
           const {
+            isNeoRoot,
             currentModel: modelId,
             currentProvider,
             modelInfo,
           } = (await hub.request('session.model.get', { sessionId })) as {
+            isNeoRoot?: boolean;
             currentModel: string;
             currentProvider: string;
             modelInfo: ModelInfo | null;
@@ -272,6 +279,7 @@ export function useModelSwitcher(
           fetchedProvider = currentProvider;
           fetchedModelInfo = modelInfo;
           if (requestId === requestIdRef.current) {
+            setNeoRoot(isNeoRoot ? sessionId : null);
             setCurrentModel(modelId);
             setCurrentModelInfo(modelInfo);
           }
@@ -336,10 +344,14 @@ export function useModelSwitcher(
 
       if (
         !pendingSwitch &&
-        model.id === currentModel &&
-        model.provider === currentModelInfo?.provider
+        model.id === (neoPreference?.model ?? currentModel) &&
+        model.provider === (neoPreference?.provider ?? currentModelInfo?.provider)
       ) {
-        toast.info(`Already using ${currentModelInfo?.name || currentModel}`);
+        toast.info(
+          neoPreference
+            ? `Already selected ${model.name || model.id}`
+            : `Already using ${currentModelInfo?.name || currentModel}`
+        );
         return;
       }
 
@@ -381,10 +393,11 @@ export function useModelSwitcher(
         setSwitching(false);
       }
     },
-    [sessionId, currentModel, currentModelInfo, availableModels, pendingSwitch]
+    [sessionId, currentModel, currentModelInfo, availableModels, pendingSwitch, neoPreference]
   );
 
   return {
+    neoPreference,
     currentModel,
     currentModelInfo,
     availableModels,

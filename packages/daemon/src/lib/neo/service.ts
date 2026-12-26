@@ -870,6 +870,7 @@ export class NeoService {
     );
     const saved = updated.neo!.preferences!;
     this.publishSettings?.(updated);
+    this.notifyChanged();
     const root = this.repo.defaultBinding();
     if (!root) return { preferences: saved, liveSwitch: 'not-running' };
     const session = this.db.getSession(root.sessionId);

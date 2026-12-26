@@ -60,7 +60,9 @@ export function NeoPreferences({
     : undefined;
   const info = model.currentModelInfo;
   const currentId = model.currentModel;
-  const level = readThinkingLevel(pending?.thinkingLevel ?? config?.thinkingLevel);
+  const level = readThinkingLevel(
+    neo?.thinkingLevel ?? pending?.thinkingLevel ?? config?.thinkingLevel
+  );
   const busy = saving || model.loading || !connected;
   useClickOutside(ref, () => setOpen(false), open);
   useEffect(() => {
@@ -82,16 +84,15 @@ export function NeoPreferences({
     ...new Map(available.map((item) => [JSON.stringify([item.provider, item.id]), item])).values(),
   ];
   const chain = forSession ? null : neoChain(neo, info, model.availableModels, models);
-  const running = chain && pending ? pending : { model: currentId, provider: info?.provider ?? '' };
-  const current = (chain?.models ?? models).find(
-    (item) =>
-      (item.id === running.model || item.alias === running.model) &&
-      item.provider === running.provider
-  );
-  const held = chain && heldSwitch && chain.models[0] !== current ? heldSwitch : null;
-  const name = pending
-    ? shortenModelName(pendingInfo?.name || pending.model)
-    : shortenModelName(info?.name || currentId || 'Model');
+  const current =
+    chain?.models[0] ??
+    models.find(
+      (item) =>
+        (item.id === currentId || item.alias === currentId) && item.provider === info?.provider
+    );
+  const held = neo && heldSwitch && (!info || !isEntry(info, neo)) ? heldSwitch : null;
+  const selected = neo ? current : pending ? pendingInfo : info;
+  const name = shortenModelName(selected?.name || pending?.model || currentId || 'Model');
   const thinking = THINKING_LABELS[parseThinking(level) ?? 'off'];
 
   async function save(next: NeoModelPreference, picked = false) {
@@ -169,9 +170,7 @@ export function NeoPreferences({
       );
       return;
     }
-    const kept = forSession
-      ? null
-      : neoThinkingTarget(pending, neo, store.sessionInfo.value?.metadata?.modelLimits);
+    const kept = neo ?? (forSession ? null : pending);
     await save({
       model: kept?.model ?? currentId,
       provider: kept?.provider ?? info.provider,
@@ -191,17 +190,11 @@ export function NeoPreferences({
         title={`${name} · Thinking: ${thinking}`}
         class="flex max-w-full min-w-0 items-center gap-1 rounded-full bg-control-fill px-2.5 min-h-8 py-0.5 text-sm text-fg-muted transition-colors hover:text-fg sm:gap-2"
       >
-        <span class="flex shrink-0" style={{ color: providerLogoColor(info?.provider) }}>
-          <ProviderLogo provider={info?.provider ?? 'anthropic'} class="h-3.5 w-3.5" />
+        <span class="flex shrink-0" style={{ color: providerLogoColor(selected?.provider) }}>
+          <ProviderLogo provider={selected?.provider ?? 'anthropic'} class="h-3.5 w-3.5" />
         </span>
         <span class="flex min-w-0 flex-col items-start leading-tight">
-          <span class="max-w-32 truncate">
-            {saving
-              ? 'Switching…'
-              : pending
-                ? shortenModelName(pendingInfo?.name || pending.model)
-                : name}
-          </span>
+          <span class="max-w-32 truncate">{saving ? 'Switching…' : name}</span>
           {pending && !saving && (
             <span data-pending-model-switch class="max-w-full truncate text-2xs text-accent">
               {t('composer.switchesNextTurn')}
@@ -269,16 +262,6 @@ export function NeoPreferences({
 
 const isEntry = (item: ModelInfo, entry: { model: string; provider: string }) =>
   (item.id === entry.model || item.alias === entry.model) && item.provider === entry.provider;
-
-function neoThinkingTarget(
-  pending: { model: string; provider: string } | null,
-  preference: NeoModelPreference | null | undefined,
-  limits: Record<string, unknown> | undefined
-): { model: string; provider: string } | null {
-  if (pending) return pending;
-  if (preference && limits?.[`${preference.provider}/${preference.model}`]) return preference;
-  return null;
-}
 
 function neoChain(
   neo: (NeoModelPreference & { saved?: boolean }) | null | undefined,

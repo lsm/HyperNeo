@@ -93,15 +93,13 @@ export function preferenceFromSession(
     config: RuntimeConfig;
     metadata: {
       pendingModelSwitch?: { model: string; provider: string; thinkingLevel?: string } | null;
-      modelLimits?: Readonly<Record<string, unknown>>;
     };
   },
   saved: NeoModelPreference | undefined,
   pick?: { model: string; provider: string }
 ): z.infer<typeof PreferenceInput> | null {
   const pending = session.metadata.pendingModelSwitch;
-  const limited = saved && session.metadata.modelLimits?.[`${saved.provider}/${saved.model}`];
-  const target = pick ?? pending ?? (limited ? saved : session.config);
+  const target = pick ?? saved ?? pending ?? session.config;
   if (!target.model || !target.provider) return null;
   const at = { model: target.model, provider: target.provider };
   return {

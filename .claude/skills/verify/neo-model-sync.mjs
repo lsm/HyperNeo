@@ -25,7 +25,10 @@ const find = (family) => {
   return model;
 };
 const sonnet = find('sonnet'), haiku = find('haiku');
-assert.equal(rpc('neo.preferences.set', { model: sonnet.id, provider: 'anthropic', thinkingLevel: 'off' }).ok, true);
+assert.equal(rpc('neo.preferences.set', {
+  model: sonnet.id, provider: 'anthropic', thinkingLevel: 'off',
+  fallbacks: [{ model: haiku.id, provider: 'anthropic', thinkingLevel: 'off' }],
+}).ok, true);
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const browser = await chromium.launch({ headless: true, ...(process.env.VERIFY_BROWSER ? { executablePath: process.env.VERIFY_BROWSER } : {}) });
@@ -55,16 +58,28 @@ try {
   await legacyPill.waitFor();
   await eventually(async () => (await legacyPill.isEnabled()) && (await legacyPill.getAttribute('title'))?.toLowerCase().includes('sonnet'));
 
+  const settings = await context.newPage();
+  await settings.goto(`${base}/settings?tab=neo`);
+  const section = settings.getByRole('region', { name: 'Neo models' });
+  const primary = section.getByRole('button', { name: 'Change Neo primary' });
+  await primary.waitFor();
+  const primaryText = () => section.locator('[data-model-row] [title]').first().getAttribute('title');
   const titles = async () => ({ neo: await neoPill.getAttribute('title'), legacy: await legacyPill.getAttribute('title') });
   const record = async (step, want) => {
+    await neo.getByRole("textbox", { name: 'Message Neo', exact: true }).focus();
     const ok = await eventually(async () => {
       const now = await titles();
       return want.every((text) => [now.neo, now.legacy].every((title) => title?.toLowerCase().includes(text.toLowerCase())));
     }, false);
-    const seen = await titles();
+    await eventually(async () => (await primaryText())?.toLowerCase().includes(want[0]));
+    const seen = { ...(await titles()), settings: await primaryText() };
     evidence.steps.push({ step, want, seen, ok });
     await neo.screenshot({ path: `${run}/evidence/${step}-neo.png`, animations: 'disabled' });
     await legacy.screenshot({ path: `${run}/evidence/${step}-legacy.png`, animations: 'disabled' });
+    if (step === 'deferred') {
+      await neoPill.screenshot({ path: `${run}/evidence/${step}-neo-pill.png` });
+      await legacyPill.screenshot({ path: `${run}/evidence/${step}-legacy-pill.png` });
+    }
     assert(ok, `${step}: both views should show ${want.join(' and ')}, saw ${JSON.stringify(seen)}`);
   };
   await record('start', [short(sonnet), 'Thinking: Off']);
@@ -90,7 +105,25 @@ try {
   await neoMenu.getByRole('button', { name: `${sonnet.display_name} · Anthropic`, exact: true }).click();
   await eventually(async () => await neoMenu.count() === 0 || (await neoPill.getAttribute('title'))?.toLowerCase().includes('sonnet'));
   if (await neoMenu.count()) await neo.keyboard.press('Escape');
-  await record('neo-change', [short(sonnet), 'Thinking: Medium']);
+  await record('neo-change', [short(sonnet), 'Thinking: Off']);
+
+  assert(/^neo:[a-f0-9-]+$/.test(root));
+  assert(/^[a-z0-9.-]+$/.test(haiku.id) && /^[a-z0-9.-]+$/.test(sonnet.id));
+  const limits = JSON.stringify({
+    ['anthropic/' + haiku.id]: { until: Date.now() + 3600000, fallback: 'anthropic/' + sonnet.id },
+  });
+  execFileSync('sqlite3', [run + '/data/daemon.db',
+    `UPDATE sessions SET metadata=json_set(coalesce(metadata,'{}'),'$.modelLimits',json('${limits}')) WHERE id='${root}'`]);
+  const promote = section.getByRole('button', { name: 'Make Neo model 2 primary' });
+  await section.locator('details').filter({ has: settings.getByLabel('Make Neo model 2 primary') }).locator('summary').click();
+  await promote.click();
+  await settings.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await eventually(() => rpc('neo.snapshot').preferences?.model === haiku.id);
+  assert.equal(rpc('rpc:session.model.get', { sessionId: root }).currentModel, sonnet.id);
+  await record('deferred', [short(haiku)]);
+  await legacyPill.click();
+  await legacyMenu.getByRole('button', { name: `${sonnet.display_name} · Anthropic`, exact: true }).click();
+  await record('restore', [short(sonnet)]);
   console.log('PASS: a model or thinking change in either view shows in the other without a reload.');
 } catch (error) {
   failure = error;
