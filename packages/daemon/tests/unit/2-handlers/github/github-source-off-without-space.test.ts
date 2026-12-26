@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import type { GitHubEventExtension } from '../../../../src/lib/external-events/github/github-event-extension.ts';
+import type { GitHubEventExtension } from '../../helpers/github-webhooks-extension.ts';
 import type {
   ExternalEvent,
   ExternalEventExtensionContext,
@@ -24,9 +24,7 @@ describe('GitHub source settings with Space off', () => {
     const { ExternalEventExtensionConfigStore } = await import(
       '../../../../src/lib/external-events/extension-config-store.ts'
     );
-    const github = await import(
-      '../../../../src/lib/external-events/github/github-event-extension.ts'
-    );
+    const github = await import('../../helpers/github-webhooks-extension.ts');
     db = new sqlite.Database(':memory:');
     runMigrations(db, () => {});
     createTables(db);

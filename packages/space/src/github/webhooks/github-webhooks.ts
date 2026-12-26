@@ -1,14 +1,21 @@
-import { Logger } from '../../logger.ts';
-import type { ExternalEventExtensionContext, ExternalEventReads } from '../types.ts';
 import {
   GITHUB_API_BASE,
   GITHUB_POLL_REQUEST_TIMEOUT_MS,
   GitHubApiError,
   gitHubPollingHeaders,
-} from './github-api.ts';
-import type { GitHubPollingRepo, NormalizedGitHubEvent } from './github-normalizer.ts';
-import { gitHubRepoPath, pickPrNumbersByHeadSha } from './github-pr-head-ref.ts';
-import type { GitHubEventExtensionRepository, GitHubWatchedRepo } from './github-repository.ts';
+} from '../../../../daemon/src/lib/external-events/github/github-api.ts';
+import type {
+  GitHubDelivery,
+  GitHubDeliveryHost,
+} from '../../../../daemon/src/lib/external-events/github/github-delivery.ts';
+import type { GitHubPollingRepo } from '../../../../daemon/src/lib/external-events/github/github-normalizer.ts';
+import {
+  gitHubRepoPath,
+  pickPrNumbersByHeadSha,
+} from '../../../../daemon/src/lib/external-events/github/github-pr-head-ref.ts';
+import type { GitHubWatchedRepo } from '../../../../daemon/src/lib/external-events/github/github-repository.ts';
+import type { ExternalEventExtensionContext } from '../../../../daemon/src/lib/external-events/types.ts';
+import { Logger } from '../../../../daemon/src/lib/logger.ts';
 import {
   runGithubWebhookAdmission,
   type WebhookAdmissionContext,
@@ -50,25 +57,7 @@ interface GitHubHookResponse {
   };
 }
 
-export interface GitHubWebhookHost {
-  sourceId: string;
-  repo: GitHubEventExtensionRepository;
-  eventStore: ExternalEventReads | null;
-  context(): ExternalEventExtensionContext | undefined;
-  fetchImpl(): typeof fetch;
-  githubFetch(path: string, init?: RequestInit): Promise<Response>;
-  resolveToken(): Promise<string | undefined>;
-  rateLimitedUntil(): number;
-  loginSnapshot(): Promise<string>;
-  publishEvent(
-    spaceId: string,
-    event: NormalizedGitHubEvent,
-    context: ExternalEventExtensionContext,
-    tokenLoginSnapshot: string
-  ): Promise<boolean>;
-}
-
-export class GitHubWebhooks {
+export class GitHubWebhooks implements GitHubDelivery {
   readonly routes = [
     {
       method: 'POST',
@@ -82,7 +71,7 @@ export class GitHubWebhooks {
   private webhookConfigQueues = new Map<string, Promise<void>>();
 
   constructor(
-    private readonly host: GitHubWebhookHost,
+    private readonly host: GitHubDeliveryHost,
     private readonly autoReconcile = false
   ) {}
 
@@ -245,13 +234,6 @@ export class GitHubWebhooks {
       if (rows.length < 100) break;
     }
     return numbers;
-  }
-
-  async isWebhookDeliveryEnabled(): Promise<boolean> {
-    const context = this.host.context();
-    if (!context) return false;
-    const global = await context.config.getGlobalConfig(this.host.sourceId);
-    return global.globallyEnabled && global.capabilities.webhooks !== false;
   }
 
   runExclusiveWebhookConfig<T>(owner: string, repo: string, fn: () => Promise<T>): Promise<T> {
@@ -498,7 +480,7 @@ export class GitHubWebhooks {
 
   async reconcileManagedWebhooks(): Promise<void> {
     if (!(await this.host.resolveToken())) return;
-    if (!(await this.isWebhookDeliveryEnabled())) return;
+    if (!(await this.host.deliveryEnabled())) return;
     if (Date.now() < this.host.rateLimitedUntil()) return;
     const seen = new Set<string>();
     const hooks = this.host.repo
