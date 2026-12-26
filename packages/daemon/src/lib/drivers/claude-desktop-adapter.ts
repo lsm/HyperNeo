@@ -84,6 +84,7 @@ import {
 } from './work-messages.ts';
 import { matchChatsBy } from './match-chats.ts';
 import {
+  autoModeRefusal,
   claudeModelArgs,
   claudeResumeChoice,
   observeClaudeIdentity,
@@ -1919,6 +1920,11 @@ export function selectClaudeStartFolder(
 ): Gate<string> {
   const admitted = workStartPreparation.admit(request.preparation, !!deps.prepareExecution);
   if ('reason' in admitted) return admitted;
+  const refusal = autoModeRefusal(
+    request.model,
+    request.permissionMode ?? deps.permissionMode?.() ?? 'auto'
+  );
+  if (refusal) return { reason: { ...reject('unsupported_model', refusal), notSent: true } };
   return selectLocalStartFolder(request, deps, 'A Claude Code session needs a folder to work in.');
 }
 
