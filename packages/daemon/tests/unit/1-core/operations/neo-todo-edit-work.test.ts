@@ -160,7 +160,7 @@ describe('todos given work later', () => {
       const original = { verb: 'start', adapter: 'hyperneo', sandbox: true } as const;
       sessions.create(second.id, original);
       const target = {
-        verb: 'start',
+        verb: 'start' as const,
         adapter: 'codex-desktop',
         provider: 'openai',
         model: 'gpt-5.4',

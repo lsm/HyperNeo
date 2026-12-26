@@ -224,12 +224,12 @@ class NeoTodoMutationPlanner {
       )
       .pipe(
         (plan: Plan, input: Input) => {
-          const sessions = new NeoTodoSessionRepository(this.db);
-          const worked =
-            plan.todo.state === 'removed'
-              ? sessions.readRef(plan.todo.id)
-              : sessions.get(plan.todo.id);
-          return input.kind === 'edit' && input.target && !plan.desktopTarget && worked
+          if (input.kind !== 'edit' || !input.target || plan.desktopTarget) return { value: plan };
+          const session = new NeoTodoSessionRepository(this.db)
+            .readMany([plan.todo.id])
+            .get(plan.todo.id);
+          const replaceStart = session?.target?.verb === 'start' && input.target.verb === 'start';
+          return session?.ref || (plan.todo.state !== 'removed' && session?.target && !replaceStart)
             ? {
                 reason: {
                   ok: false as const,
