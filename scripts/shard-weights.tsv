@@ -41,7 +41,6 @@
 6058	packages/daemon/tests/unit/1-core/agent/context-fetcher.test.ts
 7	packages/daemon/tests/unit/1-core/agent/context-reset-planner.test.ts
 12	packages/daemon/tests/unit/1-core/agent/context-tracker.test.ts
-8	packages/daemon/tests/unit/1-core/agent/coordinator-agents.test.ts
 1964	packages/daemon/tests/unit/1-core/agent/delivery-admission-boundary.test.ts
 182	packages/daemon/tests/unit/1-core/agent/delivery-coordination.test.ts
 5	packages/daemon/tests/unit/1-core/agent/drive-turn-outcome-gates.test.ts

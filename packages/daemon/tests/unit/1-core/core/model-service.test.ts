@@ -2909,7 +2909,7 @@ describe('Model Service', () => {
       const provider = registry.get('ollama')!;
 
       const firstFetch = getProviderCatalogModels('ollama', provider);
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(fetchCount).toBe(1);
       bumpProviderCatalogEpoch();
       const models = await firstFetch;
 

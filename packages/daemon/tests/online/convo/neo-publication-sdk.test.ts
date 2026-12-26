@@ -527,7 +527,6 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
           'mcp__hyperneo-operations__invoke',
         ],
         permissionMode: 'acceptEdits',
-        coordinatorMode: true,
         sandbox: {
           enabled: false,
           allowUnsandboxedCommands: true,

@@ -37,15 +37,12 @@ export interface ChatComposerProps {
   availableModels: ModelInfo[];
   modelSwitching: boolean;
   modelLoading: boolean;
-  coordinatorMode: boolean;
-  coordinatorSwitching: boolean;
   sandboxEnabled: boolean;
   sandboxSwitching: boolean;
   isWaitingForInput: boolean;
   isConnected: boolean;
   isRecovering?: boolean;
   onModelSwitch: (model: ModelInfo) => void;
-  onCoordinatorModeChange: (enabled: boolean) => void;
   onSandboxModeChange: (enabled: boolean) => void;
   onSend: (
     content: string,
@@ -89,15 +86,12 @@ export function ChatComposer({
   availableModels,
   modelSwitching,
   modelLoading,
-  coordinatorMode,
-  coordinatorSwitching,
   sandboxEnabled,
   sandboxSwitching,
   isWaitingForInput,
   isConnected,
   isRecovering,
   onModelSwitch,
-  onCoordinatorModeChange,
   onSandboxModeChange,
   onSend,
   onOpenTools,
@@ -149,7 +143,6 @@ export function ChatComposer({
           provider={provider}
           thinkingLevel={thinkingLevel}
           onThinkingLevelChange={onThinkingLevelChange}
-          coordinatorSwitching={coordinatorSwitching}
           isRecovering={isRecovering}
         />
 
@@ -191,12 +184,9 @@ export function ChatComposer({
                 !isConnected ||
                 isRecovering ||
                 modelSwitching ||
-                coordinatorSwitching ||
                 sandboxSwitching
               }
-              voiceCaptureDisabled={
-                isWaitingForInput || modelSwitching || coordinatorSwitching || sandboxSwitching
-              }
+              voiceCaptureDisabled={isWaitingForInput || modelSwitching || sandboxSwitching}
               onOpenTools={onOpenTools}
               agentMentionCandidates={agentMentionCandidates}
               placeholder={inputPlaceholder}
@@ -206,9 +196,6 @@ export function ChatComposer({
               isProcessing={isProcessing}
               supportsQueueDelivery={supportsQueueDelivery}
               registerDropTarget={registerDropTarget}
-              coordinatorMode={coordinatorMode}
-              coordinatorSwitching={coordinatorSwitching}
-              onCoordinatorModeChange={onCoordinatorModeChange}
               sandboxEnabled={sandboxEnabled}
               sandboxSwitching={sandboxSwitching}
               onSandboxModeChange={onSandboxModeChange}

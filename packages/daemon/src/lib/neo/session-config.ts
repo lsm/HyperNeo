@@ -19,7 +19,6 @@ export function neoReadTools(clone = false) {
       'mcp__exa',
     ],
     permissionMode: 'dontAsk' as const,
-    coordinatorMode: false,
     settingSources: [],
     agent: undefined,
     agents: undefined,

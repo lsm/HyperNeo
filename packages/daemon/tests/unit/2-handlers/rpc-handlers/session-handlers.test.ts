@@ -3595,20 +3595,6 @@ describe('Session RPC Handlers — session.sandbox.switch', () => {
       expect(config).toEqual(stored());
     });
 
-    it('refuses coordinator mode before it saves', async () => {
-      const result = await messageHubData.handlers.get('session.coordinator.switch')!(
-        { sessionId: 's1', coordinatorMode: true },
-        {}
-      );
-      expect(result).toEqual({
-        success: false,
-        coordinatorMode: false,
-        error: expect.stringContaining('this restriction is not supported'),
-      });
-      expect(updateSession).not.toHaveBeenCalled();
-      expect(config).toEqual(stored());
-    });
-
     it('refuses a thinking level before it saves', async () => {
       await expect(
         messageHubData.handlers.get('session.thinking.set')!(

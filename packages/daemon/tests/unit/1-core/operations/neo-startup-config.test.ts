@@ -252,14 +252,12 @@ describe('Neo startup configuration', () => {
   test('a recovered root runs without its own OS sandbox and cannot approve native writes', async () => {
     const session = createTestSession(root);
     session.config.allowedTools = ['Write', 'Edit', 'NotebookEdit'];
-    session.config.coordinatorMode = true;
     await db.createSession(session);
     service.repo.reserveBinding({ sessionId: root, projectId: null, kind: 'neo' });
     await service.recover();
     const config = db.getSession(root)!.config;
     expect(config.allowedTools).toEqual(allowed);
     expect(config.permissionMode).toBe('dontAsk');
-    expect(config.coordinatorMode).toBe(false);
     expect(config.sandbox).toBeUndefined();
   });
 });
