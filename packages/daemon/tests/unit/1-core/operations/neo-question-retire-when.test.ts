@@ -802,6 +802,10 @@ test('standalone approvals follow one current revision per session and PR withou
       'Change looks good',
       'Do not change the icon',
       'Change it?',
+      '\u6539\u597d\u4e86\uff0c\u5408\u5e76\u5427',
+      '\u66f4\u65b0\u4e86\u6587\u6863\uff0c\u53ef\u4ee5\u5408\u5e76\u4e86',
+      '\u628a\u56fe\u6807\u6539\u597d\u4e86\uff0c\u5408\u5e76\u5427',
+      '\u5148\u66f4\u65b0\u4e86\u6587\u6863\uff0c\u53ef\u4ee5\u5408\u5e76\u4e86',
     ])
       expect(codingMergeCardPolicy(tracking, { ...withdraw, reply })).toBeNull();
     for (const reply of [
