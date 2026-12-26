@@ -410,10 +410,7 @@
   "packages/daemon/src/storage/repositories/github-cursor-persist.ts": {
     "db": 2
   },
-  "packages/daemon/src/storage/repositories/github-filter-persist.ts": {
-    "db": 2
-  },
-  "packages/daemon/src/storage/repositories/github-polling-intent-persist.ts": {
+  "packages/daemon/src/storage/repositories/github-scope-flag-persist.ts": {
     "db": 2
   },
   "packages/daemon/src/storage/repositories/github-scope.ts": {
