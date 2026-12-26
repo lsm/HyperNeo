@@ -29,9 +29,10 @@ function curatedModels(models: unknown): CuratedModel[] | undefined {
   return models.length === 0 || valid.length > 0 ? valid : undefined;
 }
 
-function kimiRegion(configJson: string | undefined): unknown {
+export function kimiRegion(configJson: string | undefined): string | undefined {
   try {
-    return configJson ? JSON.parse(configJson).region : undefined;
+    const region: unknown = configJson ? JSON.parse(configJson).region : undefined;
+    return typeof region === 'string' ? region : undefined;
   } catch {
     return undefined;
   }

@@ -20,8 +20,13 @@ import {
   KEYCHAIN_UNAVAILABLE_MESSAGE,
   KeychainUnavailableError,
 } from '../credentials/credential-store.js';
-import { syncProviderToRegistry, removeProviderFromRegistry } from '../providers/provider-sync.js';
+import {
+  kimiRegion,
+  syncProviderToRegistry,
+  removeProviderFromRegistry,
+} from '../providers/provider-sync.js';
 import { getProviderRegistry } from '../providers/registry.js';
+import { isCustomEndpointProviderId } from '../providers/custom-endpoint-provider.ts';
 import { markBuiltInProviderDisabled } from '../providers/factory.js';
 import { withCustomEndpointsLock } from './custom-endpoint-handlers.js';
 import type { DaemonInternalEventMap, InternalEventBus } from '../internal-event-bus.ts';
@@ -144,6 +149,32 @@ type RequestCredentials = {
   oauthRefreshToken?: string;
   oauthExpiresAt?: number;
 };
+
+type SaveOptions = { credentials?: RequestCredentials; checkKey?: boolean };
+
+function needsKeyCheck({ checkKey }: SaveOptions) {
+  return checkKey !== undefined && checkKey !== false;
+}
+
+async function checkBeforeSave(
+  { checkKey, credentials }: SaveOptions,
+  { providerId, kind, configJson }: Pick<ProviderRecord, 'providerId' | 'kind' | 'configJson'>
+) {
+  const apiKey = credentials?.apiKey;
+  if (
+    checkKey !== true ||
+    kind !== 'built_in' ||
+    isCustomEndpointProviderId(providerId) ||
+    typeof apiKey !== 'string' ||
+    !apiKey.trim()
+  )
+    return 'unknown';
+  return getProviderRegistry().checkKey({
+    providerId,
+    apiKey,
+    region: providerId === 'kimi' ? kimiRegion(configJson) : undefined,
+  });
+}
 
 async function storeRequestedOAuth(
   manager: ProviderCredentialManager,
@@ -361,12 +392,16 @@ export function setupProviderHandlers(deps: ProviderHandlerDeps): void {
 
   messageHub.onRequest(
     'providers.create',
-    async (data: { params: CreateProviderParams; credentials?: RequestCredentials }) => {
-      const lock =
-        data.params.kind === 'custom_endpoint' ? withCustomEndpointsLock : withProviderLock;
+    async (data: SaveOptions & { params: CreateProviderParams }) => {
+      validateCreateParams(data.params);
+      const params = { ...data.params };
+      const keyCheck = needsKeyCheck(data) ? await checkBeforeSave(data, params) : undefined;
+      if (keyCheck && keyCheck !== 'accepted') return { success: false, keyCheck };
+      const lock = params.kind === 'custom_endpoint' ? withCustomEndpointsLock : withProviderLock;
       return lock(async () => {
-        validateCreateParams(data.params);
-        const params = { ...data.params };
+        if (keyCheck && providerRepo.isProviderIdTaken(params.providerId))
+          return { success: false, keyCheck: 'unknown' };
+        if (keyCheck) params.authType = 'api_key';
         if (
           params.providerId === 'anthropic' &&
           params.authType === 'oauth' &&
@@ -407,21 +442,32 @@ export function setupProviderHandlers(deps: ProviderHandlerDeps): void {
 
         await clearCacheAndNotifyProvidersChanged(internalEventBus);
 
-        return { success: true, provider: record };
+        return { success: true, provider: record, ...(keyCheck && { keyCheck }) };
       });
     }
   );
 
   messageHub.onRequest(
     'providers.update',
-    async (data: {
-      id: string;
-      params: Partial<UpdateProviderParams>;
-      credentials?: RequestCredentials;
-    }) => {
+    async (
+      data: SaveOptions & {
+        id: string;
+        params: Partial<UpdateProviderParams>;
+      }
+    ) => {
+      const updates = validateUpdateParams(data.params);
+      const before = needsKeyCheck(data) ? requireMutableProvider(data.id) : undefined;
+      const keyCheck = before ? await checkBeforeSave(data, { ...before, ...updates }) : undefined;
+      if (keyCheck && keyCheck !== 'accepted') return { success: false, keyCheck };
       return withProviderLock(async () => {
-        const updates = validateUpdateParams(data.params);
         const existing = requireMutableProvider(data.id);
+        if (
+          before &&
+          (existing.providerId !== before.providerId ||
+            existing.kind !== before.kind ||
+            existing.configJson !== before.configJson)
+        )
+          return { success: false, keyCheck: 'unknown' };
         const lock =
           existing.kind === 'custom_endpoint'
             ? withCustomEndpointsLock
@@ -499,7 +545,7 @@ export function setupProviderHandlers(deps: ProviderHandlerDeps): void {
 
           const finalRecord = providerRepo.getProvider(record.id);
           if (!finalRecord) throw new Error(`Provider ${data.id} not found`);
-          return { success: true, provider: finalRecord };
+          return { success: true, provider: finalRecord, ...(keyCheck && { keyCheck }) };
         });
       });
     }

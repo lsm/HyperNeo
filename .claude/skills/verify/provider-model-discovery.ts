@@ -6,6 +6,9 @@ import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { getProviderRegistry } from '../../../packages/daemon/src/lib/providers/registry.ts';
 
+import { ProviderCredentialManager } from '../../../packages/daemon/src/lib/credentials/provider-credential-manager.ts';
+import { getProviderFailure, recordClassifiedProviderFailure } from '../../../packages/daemon/src/lib/providers/provider-failure-store.ts';
+
 const run = resolve(process.argv.at(-1)!);
 const key = 'synthetic-list-key';
 const proxy = 'https://proxy.test/v1';
@@ -30,9 +33,12 @@ const statusForMode: Record<Mode, number> = {
   timeout: 0,
 };
 let mode: Mode = 'accepted';
+const stalled = Promise.withResolvers<void>();
+let stalledCount = 0;
 const typedKey = 'synthetic-typed-key';
 const observed: string[] = [];
 let successBody: unknown;
+let duringAcceptance: (() => Promise<unknown>) | undefined;
 let tenantChallenges = 0;
 let challengeSignal: AbortSignal | undefined;
 let independentTimeouts = 0;
@@ -44,6 +50,14 @@ globalThis.fetch = Object.assign(
     const url = input instanceof Request ? input.url : String(input);
     if (['127.0.0.1', 'localhost'].includes(new URL(url).hostname)) return loopbackFetch(input, init);
     const headers = new Headers(init?.headers);
+    if (headers.get('authorization') === 'Bearer stalled') {
+      const signal = init?.signal;
+      assert(signal);
+      if (++stalledCount === 2) stalled.resolve();
+      return new Promise<Response>((_, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      });
+    }
     if (url === 'https://custom-proof.example/v1/models') {
       if (headers.get('x-tenant') !== 'proof') return new Response(null, { status: 403 });
       if (!headers.has('x-api-key')) {
@@ -58,6 +72,7 @@ globalThis.fetch = Object.assign(
     if (headers.get('x-api-key') === typedKey || headers.get('authorization') === `Bearer ${typedKey}`) {
       observed.push(url);
       if (mode === 'timeout') throw new DOMException('probe timeout', 'TimeoutError');
+      if (mode === 'accepted') await duringAcceptance?.();
       return Response.json(successBody, { status: statusForMode[mode] });
     }
     if (headers.get('authorization') === 'Bearer replacement') {
@@ -92,7 +107,7 @@ try {
   const call = <T>(method: string, data: unknown): Promise<T> =>
     new Promise<T>((done, fail) => {
       const id = crypto.randomUUID();
-      const timer = setTimeout(() => fail(new Error(`${method} timed out`)), 15_000);
+      const timer = setTimeout(() => fail(new Error(`${method} timed out`)), 10_000);
       const onMessage = (event: MessageEvent) => {
         const reply = JSON.parse(String(event.data));
         if (reply.requestId !== id && reply.id !== id) return;
@@ -109,6 +124,7 @@ try {
 
   const results: Record<string, unknown> = {};
   await checkTypedKeys(call);
+  await checkSaves(call, ProviderCredentialManager.create(app.db.getDatabase(), {}));
   for (const [sortOrder, { providerId, url, model }] of providers.entries()) {
     listedModel = model;
     requests = [];
@@ -225,4 +241,77 @@ async function checkTypedKeys(call: (method: string, data: unknown) => Promise<u
     JSON.stringify({ results, observed }, null, 2)
   );
   console.log(JSON.stringify({ passed: true, providers: Object.keys(results), requests: observed.length }));
+}
+
+async function checkSaves(
+  call: (method: string, data: unknown) => Promise<unknown>,
+  manager: ProviderCredentialManager
+) {
+  const providerId = 'openrouter';
+  const params = { providerId, displayName: 'OpenRouter', kind: 'built_in', authType: 'api_key' };
+  const list = () => call('providers.list', {});
+  const stored = () => manager.getCredentials(providerId);
+  const results = [];
+  successBody = { data: { limit: null } };
+  let id: string | undefined;
+  for (const method of ['providers.create', 'providers.update']) {
+    if (id) {
+      recordClassifiedProviderFailure(providerId, { errorKind: 'credential', message: 'fixture refusal' });
+    }
+    const before = await list();
+    const failure = getProviderFailure(providerId);
+    const original = await stored();
+    assert.equal(original?.type, id ? 'api_key' : undefined);
+    for (const scenario of ['refused401', 'refused403', 'timeout', 'error500', 'accepted'] as const) {
+      mode = scenario;
+      const count = observed.length;
+      if (id && scenario === 'accepted') duringAcceptance = () => call('providers.test', { id });
+      const reply = await call(method, {
+        id, params: id ? { displayName: 'Replacement' } : params,
+        checkKey: true, credentials: { apiKey: typedKey },
+      }) as { success: boolean; keyCheck: string; provider?: { id: string } };
+      duringAcceptance = undefined;
+      assert.deepEqual(observed.slice(count), ['https://openrouter.ai/api/v1/key']);
+      assert(!JSON.stringify(reply).includes(typedKey));
+      if (scenario === 'accepted') {
+        assert.equal(reply.keyCheck, 'accepted');
+        assert(reply.success && reply.provider);
+        id = reply.provider.id;
+        assert.deepEqual(await stored(), { type: 'api_key', apiKey: typedKey });
+        assert.equal(getProviderFailure(providerId), undefined);
+      } else {
+        assert.deepEqual(reply, { success: false, keyCheck: scenario.startsWith('refused') ? 'refused' : 'unknown' });
+        assert.deepEqual(await list(), before);
+        assert.deepEqual(await stored(), original);
+        assert.deepEqual(getProviderFailure(providerId), failure);
+      }
+      results.push({ method, scenario, keyCheck: reply.keyCheck });
+    }
+    if (method === 'providers.create') {
+      const count = observed.length;
+      const saved = await call('providers.update', { id, params: {}, credentials: { apiKey: key } });
+      assert.equal(observed.length, count);
+      assert.equal('keyCheck' in (saved as object), false);
+      assert.deepEqual(await stored(), { type: 'api_key', apiKey: key });
+    }
+  }
+  const start = Date.now();
+  const candidate = { checkKey: true, credentials: { apiKey: 'stalled' } };
+  const probes = Promise.all([
+    call('providers.create', { ...candidate, params: { ...params, providerId: 'glm' } }),
+    call('providers.update', { ...candidate, id, params: {} }),
+  ]);
+  await Promise.race([stalled.promise, probes]);
+  assert.equal(stalledCount, 2);
+  const ordinary = call('providers.update', { id, params: { displayName: 'Ordinary' } });
+  const first = await Promise.race([ordinary, probes]) as { success?: boolean };
+  assert.equal(first.success, true);
+  const ordinaryMs = Date.now() - start;
+  const unknown = { success: false, keyCheck: 'unknown' };
+  assert.deepEqual(await probes, [unknown, unknown]);
+  const elapsedMs = Date.now() - start;
+  assert(elapsedMs < 10_000);
+  assert.deepEqual(await stored(), { type: 'api_key', apiKey: typedKey });
+  writeFileSync(join(run, 'evidence/provider-key-timing.json'), JSON.stringify({ ordinaryMs, elapsedMs }));
+  writeFileSync(join(run, 'evidence/provider-key-save.json'), JSON.stringify(results, null, 2));
 }

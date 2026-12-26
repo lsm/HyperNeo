@@ -149,6 +149,8 @@ For opening a workflow worker's session, check [Space on and off](journeys/workf
 
 For the task message table and its triggers, check [task rows](journeys/task-rows-space-owned.md).
 
+For checked provider saves, verify [both save calls](journeys/provider-key-save.md).
+
 For a typed provider key, check [a replacement against a warm cache](journeys/provider-key-check.md).
 
 ## Rules
