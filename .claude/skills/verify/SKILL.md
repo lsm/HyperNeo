@@ -81,6 +81,7 @@ todo](journeys/desktop-end-todos.md).
 For Codex opening turn ownership, check [start delivery keys](journeys/codex-start-turn-id.md).
 
 For concurrent Codex status reads, check [project roots per batch](journeys/codex-batch-roots.md).
+For long Codex turns, check [transcript read volume](journeys/codex-large-turn.md).
 
 For multi-day block counts, check [the lag event archive](journeys/lag-event-archive.md).
 
