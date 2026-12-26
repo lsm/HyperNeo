@@ -1,11 +1,12 @@
 import type { JsonRpcNotification, JsonRpcRequest } from '@hyperneo/shared';
 import { Logger } from '../logger.ts';
-import { CodexRequestError, type CodexAppServer } from './codex-app-server.ts';
+import { CodexRequestError, resumeCodexThread, type CodexAppServer } from './codex-app-server.ts';
 import { readOpenCodexTurn } from './codex-desktop-adapter.ts';
 
 const log = new Logger('codex-live-requests');
 const FIRST_RETRY_MS = 1_000;
 const MAX_RETRY_MS = 60_000;
+const LATEST_TURNS = { limit: 50, itemsView: 'notLoaded' };
 const TERMINAL_TURNS = new Set(['completed', 'interrupted', 'failed']);
 
 export interface CodexLiveFact {
@@ -91,6 +92,11 @@ interface WireTurn {
   status?: unknown;
 }
 
+interface WireResume {
+  thread?: { status?: WireStatus; turns?: unknown };
+  initialTurnsPage?: { data?: unknown } | null;
+}
+
 function liveStatus(status: WireStatus | undefined) {
   const active = status?.type === 'active';
   const flags = Array.isArray(status?.activeFlags) ? status.activeFlags : [];
@@ -166,12 +172,11 @@ function applyEdge(state: ThreadState, status: WireStatus | undefined) {
   };
 }
 
-function applyResume(
-  state: ThreadState,
-  sentAt: number,
-  thread: { status?: WireStatus; turns?: unknown }
-) {
-  const turns = Array.isArray(thread.turns) ? (thread.turns as WireTurn[]) : [];
+function applyResume(state: ThreadState, sentAt: number, response: WireResume | null) {
+  const thread = response?.thread ?? {};
+  const newestFirst = response?.initialTurnsPage?.data;
+  const listed = Array.isArray(newestFirst) ? newestFirst.toReversed() : thread.turns;
+  const turns = Array.isArray(listed) ? (listed as WireTurn[]) : [];
   for (const id of terminalTurns(turns)) state.terminal.add(id);
   if (state.edges !== sentAt) return;
   const turnId = openTurn(turns);
@@ -291,12 +296,13 @@ export function createCodexLiveRequests(deps: CodexLiveRequestsDeps): CodexLiveR
     state.recording = true;
     connection.pendingResumes += 1;
     try {
-      const response = (await server.call('thread/resume', { threadId })) as {
-        thread?: { status?: WireStatus; turns?: unknown };
-      } | null;
+      const response = (await resumeCodexThread(server, {
+        threadId,
+        initialTurnsPage: LATEST_TURNS,
+      })) as WireResume | null;
       if (current !== connection) return false;
       state.subscribed = true;
-      applyResume(state, sentAt, response?.thread ?? {});
+      applyResume(state, sentAt, response);
     } catch (error) {
       if (ambiguous(server, 'thread/resume', threadId, error)) return false;
     }

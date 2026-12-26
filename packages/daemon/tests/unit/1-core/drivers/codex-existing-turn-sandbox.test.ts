@@ -81,6 +81,7 @@ describe('existing Codex queued turn sandbox preference', () => {
         if (!loaded)
           expect(f.calls.find((call) => call.method === 'thread/resume')?.params).toEqual({
             threadId: 'old-thread',
+            excludeTurns: true,
             sandbox: 'danger-full-access',
           });
         expect(f.calls.find((call) => call.method === 'thread/settings/update')?.params).toEqual({
@@ -108,6 +109,7 @@ describe('existing Codex queued turn sandbox preference', () => {
       ]);
       expect(f.calls.find((call) => call.method === 'thread/resume')?.params).toEqual({
         threadId: 'old-thread',
+        excludeTurns: true,
       });
     }
   );
@@ -146,6 +148,7 @@ describe('existing Codex queued turn sandbox preference', () => {
       expect(await queueCodexMessage(detail, 'continue', f.deps)).toMatchObject({ ok: true });
       expect(f.calls.find((call) => call.method === 'thread/resume')?.params).toEqual({
         threadId: 'old-thread',
+        excludeTurns: true,
         sandbox: 'workspace-write',
       });
       expect(f.calls.find((call) => call.method === 'thread/settings/update')?.params).toEqual({
@@ -220,6 +223,7 @@ describe('existing Codex queued turn sandbox preference', () => {
       expect(await queueCodexMessage(detail, 'continue', f.deps)).toMatchObject({ ok: true });
       expect(f.calls.find((call) => call.method === 'thread/resume')?.params).toEqual({
         threadId: 'old-thread',
+        excludeTurns: true,
         sandbox: 'read-only',
       });
       expect(f.calls.find((call) => call.method === 'thread/settings/update')?.params).toEqual({

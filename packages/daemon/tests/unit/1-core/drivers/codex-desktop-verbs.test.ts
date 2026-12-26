@@ -1480,7 +1480,10 @@ describe('codex-desktop adapter status and send', () => {
         value: { compacted: true, turnId: 'compact' },
       });
       expect(call).toHaveBeenCalledTimes(2);
-      expect(call).toHaveBeenNthCalledWith(1, 'thread/resume', { threadId: 'idle' });
+      expect(call).toHaveBeenNthCalledWith(1, 'thread/resume', {
+        threadId: 'idle',
+        excludeTurns: true,
+      });
       expect(call).toHaveBeenNthCalledWith(2, 'thread/compact/start', { threadId: 'idle' });
       expect(unsubscribe).toHaveBeenCalledTimes(1);
     }
@@ -2360,7 +2363,7 @@ describe('codex-desktop adapter status and send', () => {
       detail: expect.stringContaining('The Codex app has this thread open'),
     });
     expect(call).toHaveBeenCalledTimes(1);
-    expect(call).toHaveBeenCalledWith('thread/resume', { threadId: 'idle' });
+    expect(call).toHaveBeenCalledWith('thread/resume', { threadId: 'idle', excludeTurns: true });
   });
 
   test.each([0, 1])(

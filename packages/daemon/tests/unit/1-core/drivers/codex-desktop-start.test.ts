@@ -1088,7 +1088,7 @@ describe('codex-desktop start', () => {
         value: { ref: { adapter: 'codex-desktop', id: 'th1' }, status: 'running' },
       });
       expect(shared).toEqual([
-        ['thread/resume', { threadId: 'th1', sandbox: 'danger-full-access' }],
+        ['thread/resume', { threadId: 'th1', excludeTurns: true, sandbox: 'danger-full-access' }],
         [
           'turn/start',
           {
