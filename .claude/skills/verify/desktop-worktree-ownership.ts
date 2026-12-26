@@ -18,7 +18,7 @@ import {
 } from '../../../packages/daemon/src/lib/drivers/types.ts';
 import { createWorkVerbOperations } from '../../../packages/daemon/src/lib/drivers/work-operations.ts';
 import { configureLogger, getLoggerConfig, LogLevel, subscribeToStructuredLogs } from '../../../packages/daemon/src/lib/logger.ts';
-import { createNeoSessionArchiveOperation } from '../../../packages/daemon/src/lib/neo/session-archive-operation.ts';
+import { createNeoSessionArchiveOperation, NEO_TODO_RELEASE_PRINCIPAL } from '../../../packages/daemon/src/lib/neo/session-archive-operation.ts';
 import { createOperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import type { FamilyOperationContext } from '../../../packages/daemon/src/lib/rpc-handlers/family-operations/context.ts';
@@ -66,6 +66,7 @@ const retentionCases = ['dirty', 'unpushed', 'locked'] as const;
 const archiveFolders = new Map<string, string>();
 const lockedAtArchive = new Map<string, boolean>();
 const archiveFailures = new Map<string, Error>();
+const approvalReviews: Array<{ id: string; rolloutPath: string }> = [];
 const worktreeEntry = (folder: string) => git(source, 'worktree', 'list', '--porcelain').toString()
   .split('\n\n').find((entry) => entry.startsWith(`worktree ${folder}\n`)) ?? '';
 const codexServer = async () => ({
@@ -121,6 +122,7 @@ const codex = createCodexDesktopAdapter({
   spawn: spawnProcess,
   appServer: codexServer,
   bootstrapServer: codexServer,
+  readApprovalReviews: async () => approvalReviews,
   prepareDesktopProject: async () => 'project-proof',
   startDesktopTurn: async () => 'turn-proof',
 });
@@ -494,12 +496,56 @@ try {
     { id: 'lost-reply', rejection: 'unreachable', lockedAtArchive: true,
       lock: 'HyperNeo retained this worktree during Codex archive', active: true },
   ]);
+  const releaseSince = Date.now() - 1_000;
+  const releaseCaller = { source: 'internal', principal: NEO_TODO_RELEASE_PRINCIPAL, releaseSince } as const;
+  const releases = [];
+  for (const id of ['late-input', 'related-refusal']) {
+    const directory = join(run, 'codex-worktrees', id);
+    const rollout = join(run, `${id}.jsonl`);
+    git(source, 'worktree', 'add', '--quiet', '--detach', directory, 'HEAD');
+    writeFileSync(rollout, id === 'late-input' ? `${JSON.stringify({
+      type: 'response_item', timestamp: new Date().toISOString(),
+      payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Keep working' }] },
+    })}\n` : `${JSON.stringify({ type: 'session_meta', timestamp: new Date(releaseSince - 1).toISOString() })}\n`);
+    codexDb.prepare("INSERT INTO threads VALUES (?, '', '', '', ?, 'vscode', 0, ?, ?)")
+      .run(id, directory, Date.now(), rollout);
+    archiveFolders.set(id, directory);
+    const ref = { adapter: codex.id, id };
+    await app.db.gateway.call(workStartedSessionWrites, 'recordStarted', ref, directory, {
+      startedBy: 'proof', machine, folder: source, checkout: directory, harness: codex.id,
+    });
+    if (id === 'related-refusal') {
+      const reviewId = 'guardian-review';
+      const rolloutPath = join(run, `${reviewId}.jsonl`);
+      writeFileSync(rolloutPath, [
+        { type: 'session_meta', payload: { thread_source: 'guardian_review', parent_thread_id: id } },
+        { type: 'event_msg', payload: { type: 'task_complete' } },
+      ].map((entry) => JSON.stringify(entry)).join('\n') + '\n');
+      approvalReviews.push({ id: reviewId, rolloutPath });
+      archiveFolders.set(reviewId, directory);
+      archiveFailures.set(reviewId, new CodexRequestError('Native archive error', {
+        code: -32600, message: `thread ${reviewId} already has an active writer`,
+      }));
+    }
+    const result = await archive.execute({ ref }, releaseCaller) as Result<WorkArchived>;
+    releases.push({
+      id, rejection: result.ok ? null : result.reason, sent: lockedAtArchive.has(id),
+      locked: /^locked\b/m.test(worktreeEntry(directory)),
+      archived: codexDb.prepare('SELECT archived FROM threads WHERE id = ?').get(id)?.archived === 1,
+    });
+  }
+  sweepEvidence.codexReleaseFailures = releases;
+  assert.deepEqual(releases, [
+    { id: 'late-input', rejection: 'human_input', sent: false, locked: false, archived: false },
+    { id: 'related-refusal', rejection: 'busy', sent: true, locked: true, archived: true },
+  ]);
+  assert.equal(lockedAtArchive.get('guardian-review'), true);
   sweepEvidence.loggedRemovals = removals;
   assert.equal(removals.length, 2);
   for (const { directory } of evidence)
     assert(removals.some((message) => message.includes(directory) && message.includes('verified published Desktop worktree')));
   console.log(
-    'PASS: logged 2 released Desktop worktrees, pruned 2 published pins, and kept 3 Codex worktrees through simulated native cleanup.'
+    'PASS: logged 2 released Desktop worktrees, kept 3 Codex worktrees, and checked 6 archive failures.'
   );
 } finally {
   mkdirSync(join(run, 'evidence'), { recursive: true });

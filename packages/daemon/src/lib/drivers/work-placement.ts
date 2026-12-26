@@ -27,6 +27,7 @@ const execFileAsync = promisify(execFile);
 const REMOTE_VERIFICATION_TIMEOUT_MS = 10_000;
 const KEPT_REF_PREFIX = 'refs/hyperneo/kept/';
 const CODEX_ARCHIVE_LOCK = 'HyperNeo retained this worktree during Codex archive';
+const codexArchiveAttempts = new Map<string, Promise<unknown>>();
 
 async function releaseRemovedWorkerFolders(directory: string) {
   await releaseWorkerWorkFolders(directory).catch((error) =>
@@ -343,15 +344,17 @@ async function readWorktreeLock(file: string) {
   return { identity: `${stat.dev}:${stat.ino}`, ours };
 }
 
-export async function lockCodexArchiveWorktree(
+export async function withCodexArchiveWorktree<T>(
   directory: string,
-  worktreesDir: string
-): Promise<WorktreeArchiveLock | undefined> {
-  if (!isAbsolute(directory)) return undefined;
+  worktreesDir: string,
+  archive: (lock: WorktreeArchiveLock | undefined, retain: () => void) => Promise<T>
+): Promise<T> {
+  const archiveWithoutLock = () => archive(undefined, () => {});
+  if (!isAbsolute(directory)) return archiveWithoutLock();
   const root = await realpath(worktreesDir).catch(absentPath);
-  if (!root) return undefined;
+  if (!root) return archiveWithoutLock();
   const cwd = await realpath(directory).catch(absentPath);
-  if (!cwd || !inside(root, cwd)) return undefined;
+  if (!cwd || !inside(root, cwd)) return archiveWithoutLock();
   const git = cleanupGit(cwd, {}, AbortSignal.timeout(10_000));
   const [checkout, own, common] = (
     await git.raw([
@@ -366,20 +369,48 @@ export async function lockCodexArchiveWorktree(
     .split('\n');
   if (!checkout || !own || !common)
     throw new Error('Could not locate the worktree Git directories.');
-  if (own === common || !inside(root, checkout)) return undefined;
+  if (own === common || !inside(root, checkout)) return archiveWithoutLock();
   const file = join(own, 'locked');
-  let lock = await readWorktreeLock(file);
-  if (!lock) {
-    const error = await git
-      .raw(['worktree', 'lock', '--reason', CODEX_ARCHIVE_LOCK, '--', checkout])
-      .then(
-        () => undefined,
-        (error: unknown) => error
+  const changeLock = (...args: string[]) =>
+    cleanupGit(checkout, {}, AbortSignal.timeout(10_000)).raw([
+      'worktree',
+      ...args,
+      '--',
+      checkout,
+    ]);
+  const attempt = async () => {
+    let lock = await readWorktreeLock(file);
+    let created = false;
+    if (!lock) {
+      const acquired = await changeLock('lock', '--reason', CODEX_ARCHIVE_LOCK).then(
+        () => ({ ok: true as const }),
+        (error: unknown) => ({ ok: false as const, error })
       );
-    lock = await readWorktreeLock(file);
-    if (!lock) throw error ?? new Error('Could not verify the worktree lock.');
+      lock = await readWorktreeLock(file);
+      if (!lock)
+        throw acquired.ok ? new Error('Could not verify the worktree lock.') : acquired.error;
+      created = acquired.ok && lock.ours;
+    }
+    let retained = false;
+    try {
+      return await archive(lock.ours ? { file, identity: lock.identity } : undefined, () => {
+        retained = true;
+      });
+    } finally {
+      if (created && !retained) {
+        const current = await readWorktreeLock(file);
+        if (current?.ours && current.identity === lock.identity) await changeLock('unlock');
+      }
+    }
+  };
+  const previous = codexArchiveAttempts.get(file);
+  const pending = previous ? previous.then(attempt, attempt) : attempt();
+  codexArchiveAttempts.set(file, pending);
+  try {
+    return await pending;
+  } finally {
+    if (codexArchiveAttempts.get(file) === pending) codexArchiveAttempts.delete(file);
   }
-  if (lock.ours) return { file, identity: lock.identity };
 }
 
 async function remoteContainsHead(git: GitReader, remote: string, head: string): Promise<boolean> {

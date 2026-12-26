@@ -20,6 +20,13 @@ checkout retains the original lock. All three cleanup attempts must fail because
 of the lock. The same run must still reclaim the two eligible published Desktop
 worktrees and log the directory and reason for each removal.
 
+The helper also checks archive refusals. A late human-input refusal sends no
+native archive request. That refusal and both explicit native rejections leave
+the checkout unlocked if the attempt added the lock. A manual lock survives a
+refusal. A lost reply keeps protection because Codex may have archived the
+thread. A related review's refusal keeps protection for the worker after its
+own archive succeeded.
+
 The fixture exercises Git and the daemon using disposable data. Its synthetic
 peer models the native cleanup request. No desktop app, agent process, provider
 credentials or real worktree participates.

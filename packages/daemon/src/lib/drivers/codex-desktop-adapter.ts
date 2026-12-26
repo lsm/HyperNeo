@@ -114,8 +114,8 @@ import { reject } from './work-operations.ts';
 import {
   cleanupOwnedWorktree,
   type GitCheckout,
-  lockCodexArchiveWorktree,
   prepareWorkerFolder,
+  withCodexArchiveWorktree,
   type WorktreeArchiveLock,
   type WorktreeProtection,
 } from './work-placement.ts';
@@ -2258,11 +2258,26 @@ async function archiveCodexThread(
   const archive = async (
     server?: CodexAppServer
   ): Promise<Result<WorktreeArchiveLock | undefined>> => {
-    const lock = await lockCodexArchiveWorktree(folder, deps.worktreesDir);
-    if (server && !archived) {
-      const refused = (await checkInput?.()) ?? (await requestCodexThreadArchive(server, id));
-      if (refused) return refused;
-    }
+    const primary = await withCodexArchiveWorktree<Result<WorktreeArchiveLock | undefined>>(
+      folder,
+      deps.worktreesDir,
+      async (lock, retain) => {
+        if (server && !archived) {
+          const inputRefusal = await checkInput?.();
+          if (inputRefusal) return inputRefusal;
+          try {
+            const refused = await requestCodexThreadArchive(server, id);
+            if (refused) return refused;
+          } catch (error) {
+            if (!(error instanceof CodexRequestError)) retain();
+            throw error;
+          }
+        }
+        retain();
+        return { ok: true, value: lock };
+      }
+    );
+    if (!primary.ok) return primary;
     if (server && admitRelated && readReviews) {
       const refused = await archiveCodexApprovalReviews(
         server,
@@ -2272,7 +2287,7 @@ async function archiveCodexThread(
       );
       if (refused) return refused;
     }
-    return { ok: true, value: lock };
+    return primary;
   };
   const appServer = () => deps.appServer().catch(() => deps.bootstrapServer());
   const nativeArchive =
