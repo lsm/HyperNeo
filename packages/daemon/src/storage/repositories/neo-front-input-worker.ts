@@ -224,35 +224,26 @@ export class NeoFrontInputRepository {
     })();
   }
 
-  claim(
-    conversationId: string,
-    messageIds: readonly string[],
-    owner: 'front' | 'neo'
-  ): 'claimed' | 'ineligible' {
-    const ids = [...new Set(messageIds)];
-    if (!ids.length) return 'ineligible';
-    return this.db.transaction(() => {
-      const rows = ids.map((id) => this.get(conversationId, id));
-      if (rows.some((row) => !row?.eligible)) return 'ineligible';
-      for (const id of ids)
-        this.db
-          .prepare(`UPDATE neo_front_inputs SET owner = ?
-          WHERE conversation_id = ? AND message_id = ? AND owner IS NULL`)
-          .run(owner, conversationId, id);
-      return 'claimed' as const;
-    })();
+  claim(conversationId: string, messageIds: readonly string[], owner: 'front' | 'neo') {
+    return this.claimInputs(conversationId, messageIds, owner, 'eligible');
   }
 
-  claimUnowned(
+  claimUnowned(conversationId: string, messageIds: readonly string[], owner: 'front' | 'neo') {
+    return this.claimInputs(conversationId, messageIds, owner, 'unowned');
+  }
+
+  private claimInputs(
     conversationId: string,
     messageIds: readonly string[],
-    owner: 'front' | 'neo'
+    owner: 'front' | 'neo',
+    policy: 'eligible' | 'unowned'
   ): 'claimed' | 'ineligible' {
     const ids = [...new Set(messageIds)];
     if (!ids.length) return 'ineligible';
     return this.db.transaction(() => {
       const rows = ids.map((id) => this.get(conversationId, id));
-      if (rows.some((row) => !row?.eligible || row.owner !== null)) return 'ineligible';
+      if (rows.some((row) => !row?.eligible || (policy === 'unowned' && row.owner !== null)))
+        return 'ineligible';
       for (const id of ids)
         this.db
           .prepare(`UPDATE neo_front_inputs SET owner = ?
