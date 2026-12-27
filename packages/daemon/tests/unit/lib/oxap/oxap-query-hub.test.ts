@@ -22,7 +22,7 @@ const prompt = {
 } as SDKUserMessage;
 
 function fixture(
-  mode: 'text' | 'failed-stream' | 'refused-submit' | 'session-state' = 'text',
+  mode: 'text' | 'open' | 'failed-stream' | 'refused-submit' | 'session-state' = 'text',
   announce?: string
 ) {
   const operations: string[] = [];
@@ -66,6 +66,7 @@ function fixture(
             },
             { type: 'run.completed', id: 'end-1', run_id: 'run-1', payload: {} },
           ]) {
+            if (mode === 'open' && envelope.type === 'run.completed') break;
             listener({
               kind: 'event',
               id: 3,
@@ -544,6 +545,36 @@ describe('OAP query hub transport', () => {
     }
     expect(events.map(({ type }) => type)).toEqual(['content.delta', 'run.completed']);
     expect(host.unsubscribe).toHaveBeenCalledTimes(1);
+  });
+
+  test('disconnect during cancellation flushes partial text and unsubscribes once', async () => {
+    const host = fixture('open');
+    const cancellation = Promise.withResolvers<never>();
+    const disconnected = new Error('hub disconnected');
+    const query = queryModule.createOxapQuery({
+      sessionId: 'synthetic-session',
+      prompt: (async function* () {
+        yield prompt;
+      })(),
+      hub: createOxapQueryHub(host.client),
+    });
+    const stream = query[Symbol.asyncIterator]();
+    expect((await stream.next()).value).toMatchObject({ type: 'stream_event' });
+    host.request.mockImplementationOnce(() => cancellation.promise);
+    const interrupted = query.interrupt();
+    expect(host.request.mock.calls.map(([op]) => op)).toEqual(['submit', 'cancel']);
+    host.subscribe.mock.calls[0][1](disconnected);
+    expect((await stream.next()).value).toMatchObject({
+      type: 'assistant',
+      message: { content: [{ type: 'text', text: 'synthetic reply' }] },
+    });
+    expect(host.unsubscribe).toHaveBeenCalledTimes(1);
+    await expect(stream.next()).rejects.toBe(disconnected);
+    query.close();
+    cancellation.reject(disconnected);
+    await expect(interrupted).rejects.toBe(disconnected);
+    expect(host.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(host.request).toHaveBeenCalledTimes(2);
   });
 
   test('reports a stream failure without automatically resubmitting', async () => {
