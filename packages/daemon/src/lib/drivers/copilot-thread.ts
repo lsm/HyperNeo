@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import { dirname, join } from 'node:path';
-import { startRuntimeWorker } from '../runtime-worker-url.ts';
+import { Worker } from 'node:worker_threads';
+import { runtimeWorkerUrl } from '../runtime-worker-url.ts';
 import { buildSafeProcessEnv } from '../safe-process-env.ts';
 import type { listInCopilotThread } from './copilot-discovery.ts';
 import {
@@ -36,7 +37,13 @@ export const failures = [
 ];
 
 function connect(onStatus?: CopilotWorkerConfig['onStatus']) {
-  const worker = startRuntimeWorker('lib/drivers/copilot-sdk-worker.ts', import.meta.url);
+  const worker = new Worker(
+    runtimeWorkerUrl(
+      './copilot-sdk-worker.ts',
+      './daemon/src/lib/drivers/copilot-sdk-worker.ts',
+      import.meta.url
+    )
+  );
   const terminal = Promise.withResolvers<void>();
   const pending = new Map<number, PromiseWithResolvers<unknown>>();
   let next = 0;
@@ -46,14 +53,14 @@ function connect(onStatus?: CopilotWorkerConfig['onStatus']) {
     if (stopped) return;
     stopped = true;
     status = 'unreachable';
-    worker.terminate();
+    void worker.terminate();
     for (const call of pending.values()) call.reject(new Error('Copilot worker disconnected'));
     pending.clear();
     terminal.resolve();
   };
-  worker.onerror = stop;
-  worker.addEventListener('close', stop);
-  worker.onmessage = ({ data }) => {
+  worker.on('error', stop);
+  worker.on('exit', stop);
+  worker.on('message', (data) => {
     if (data.status) status = data.status;
     if (data.changed) return onStatus?.(status);
     if (data.terminal) return terminal.resolve();
@@ -62,7 +69,7 @@ function connect(onStatus?: CopilotWorkerConfig['onStatus']) {
       const Failure = failures[data.kind] ?? Error;
       call?.reject(new Failure(data.error));
     } else call?.resolve(data.result);
-  };
+  });
   async function call<K extends keyof Actions>(
     method: K,
     ...args: Parameters<Actions[K]>

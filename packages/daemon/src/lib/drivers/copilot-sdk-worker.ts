@@ -1,11 +1,9 @@
+import { parentPort } from 'node:worker_threads';
 import { listInCopilotThread } from './copilot-discovery.ts';
 import { openCopilotWorker } from './copilot-worker.ts';
 import { failures, inputPathFor, write, type Request } from './copilot-thread.ts';
 
-const port = globalThis as unknown as {
-  onmessage: (event: MessageEvent<Request>) => Promise<void>;
-  postMessage: (message: unknown) => void;
-};
+const port = parentPort!;
 let session: Awaited<ReturnType<typeof openCopilotWorker>>;
 
 async function run({ method, args }: Request) {
@@ -33,7 +31,7 @@ async function run({ method, args }: Request) {
   }
 }
 
-port.onmessage = async ({ data }) => {
+port.on('message', async (data: Request) => {
   const { id } = data;
   try {
     const result = await run(data);
@@ -49,4 +47,4 @@ port.onmessage = async ({ data }) => {
       status: session?.peekStatus(),
     });
   }
-};
+});

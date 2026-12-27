@@ -5,8 +5,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import type { CopilotClient, SessionMetadata } from '@github/copilot-sdk';
 import { buildSafeProcessEnv } from '../safe-process-env.ts';
 import { copilotCliVersion, copilotRuntimeClient } from './copilot-runtime-client.ts';
-import { isTempCwd } from './claude-feed.ts';
-import { skipLocatedQuery } from './hyperneo-adapter.ts';
+import { isTempCwd, skipLocatedQuery } from './discovery-filters.ts';
 import { COPILOT_ADAPTER_ID } from './types.ts';
 import type { FindQuery, PlaceGroup, WorkAdapter, WorkStatus, WorkSummary } from './types.ts';
 

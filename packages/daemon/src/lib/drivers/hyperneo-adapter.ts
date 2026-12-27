@@ -1,3 +1,4 @@
+import { skipLocatedQuery } from './discovery-filters.ts';
 import { parseThinking } from '@hyperneo/shared/thinking';
 import { COMPACT_SUMMARY_COMMAND } from '../agent/message-queue.ts';
 import { WORKER_COMPACTION_TIMEOUT_MS } from './worker-compaction.ts';
@@ -295,11 +296,7 @@ export function matchHyperneoSessions(
   return matchChatsBy(chats, (chat) => (chat.taskId === null ? chat.sessionId : null));
 }
 
-export function skipLocatedQuery(
-  query: FindQuery
-): { value: FindQuery } | { reason: PlaceGroup[] } {
-  return query.location ? { reason: [] } : { value: query };
-}
+export { skipLocatedQuery };
 
 function insideNeo(folder: string | null, root: string): boolean {
   return !!folder && folder.startsWith(`${root}${sep}`);
