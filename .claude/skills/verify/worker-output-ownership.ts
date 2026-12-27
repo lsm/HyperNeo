@@ -380,6 +380,10 @@ try {
     bytes: skippedRemoved.reduce((sum, name) => sum + Buffer.byteLength(name), 0),
   });
   evidence.skippedSweep = skippedSweep;
+  const laterCandidates = ['partial-one/file.o', 'partial-two/file.o'];
+  populate(nativeBuilds, laterCandidates);
+  populate(active.paths[0], laterCandidates);
+  generated.push(...laterCandidates);
   let openedDuringSweep: number | undefined;
   const folderCheck = spyOn(workPlacement, 'folderInUse').mockImplementation(async (path, includeOpenFiles) => {
     const remaining = generated.find(name => existsSync(join(nativeBuilds, name)));

@@ -149,9 +149,10 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       const files = (previous?.files ?? 0) + result.files;
       let reason = result.reason;
       if (
-        previous?.files &&
+        previous &&
         !result.files &&
-        ['missing', 'no_receipt', 'no_disposable_files'].includes(reason)
+        ((previous.files && ['missing', 'no_receipt', 'no_disposable_files'].includes(reason)) ||
+          (previous.reason === 'removed' && reason === 'error'))
       )
         reason = previous.reason;
       else if (

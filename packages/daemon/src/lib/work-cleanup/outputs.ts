@@ -313,7 +313,8 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
                 }
                 for (const directory of dirs) await rmdir(directory);
                 if (root === canonical) await unlink(receipt(path));
-                observation.reason = root === canonical ? 'removed' : 'retained_contents';
+                if (['no_disposable_files', 'retained_contents'].includes(observation.reason))
+                  observation.reason = root === canonical ? 'removed' : 'retained_contents';
               } finally {
                 if ((await missing(canonical)) && !(await missing(isolated)))
                   await rename(isolated, canonical);
