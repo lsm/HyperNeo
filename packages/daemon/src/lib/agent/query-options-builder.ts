@@ -496,7 +496,9 @@ export class QueryOptionsBuilder {
 
     const workerSandbox = await readClaudeWorkerSandbox(this.getCwd(), true, owner);
     this.outputJob = workerSandbox?.job ?? owner;
-    this.skipped = session.worktree ? await skippedDirectories(session.worktree.worktreePath) : [];
+    this.skipped = session.worktree
+      ? await skippedDirectories(session.worktree.worktreePath, true)
+      : [];
     await this.ctx.settingsManager.prepareSDKOptions();
 
     initializeProviders();

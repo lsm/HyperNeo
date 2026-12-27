@@ -10,7 +10,7 @@ export function registerMcpHandlers(
   messageHub.onRequest('tools.save', async (data: { sessionId: string; tools: ToolsConfig }) => {
     const { sessionId, tools } = data;
 
-    const agentSession = sessionManager.getSession(sessionId);
+    const agentSession = await sessionManager.getSessionForControl(sessionId);
     if (!agentSession) {
       throw new Error(`Session not found: ${sessionId}`);
     }

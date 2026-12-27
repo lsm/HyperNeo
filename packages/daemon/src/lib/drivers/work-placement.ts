@@ -20,6 +20,7 @@ import { type GitReader, gitReader, readGit } from '../read-git.ts';
 import type { SpawnFn } from '../runtime-spawn/index.ts';
 import {
   parseSkippedDirectories,
+  pendingSparseRecord,
   sparseCheckoutId,
   sparseRecord,
   workerWorkKey,
@@ -46,9 +47,11 @@ const CODEX_ARCHIVE_LOCK = 'HyperNeo retained this worktree during Codex archive
 const codexArchiveAttempts = new Map<string, Promise<unknown>>();
 
 async function releaseRemovedWorkerFolders(directory: string) {
-  await unlink(sparseRecord(directory))
-    .catch(absentPath)
-    .catch((error) => log.warn('Kept sparse record', error));
+  await Promise.all(
+    [sparseRecord(directory), pendingSparseRecord(directory)].map((file) =>
+      unlink(file).catch(absentPath)
+    )
+  ).catch((error) => log.warn('Kept sparse record', error));
   await releaseWorkerWorkFolders(directory).catch((error) =>
     log.warn(`Kept work folders of ${directory}:`, error)
   );
@@ -84,6 +87,13 @@ async function populateWorkerCheckout(worktree: string, paths: string[], existin
   const file = sparseRecord(worktree);
   await mkdir(dirname(file), { recursive: true });
   const identity = await sparseCheckoutId(checkout);
+  if (existing) {
+    const pending = pendingSparseRecord(worktree);
+    const contents = `${identity}\n${paths.join(',')}`;
+    const prior = await readFile(pending, 'utf8').catch(absentPath);
+    if (prior === undefined) await writeFile(pending, contents, { flag: 'wx' });
+    else if (prior !== contents) throw new Error('Worker exclusions changed during checkout.');
+  }
   await readGit(
     checkout,
     [
@@ -109,9 +119,8 @@ async function recordWorkerExclusions(
   const record = sparseRecord(worktree);
   const contents = `${identity}\n${paths.join(',')}`;
   if (!existing) return writeFile(record, contents, { flag: 'wx' });
-  const pending = record + '.' + crypto.randomUUID();
+  const pending = pendingSparseRecord(worktree);
   try {
-    await writeFile(pending, contents, { flag: 'wx' });
     await link(pending, record);
   } catch (error) {
     if ((await sparseCheckoutId(existing)) === identity) {
@@ -131,9 +140,8 @@ async function recordWorkerExclusions(
       }
     }
     throw error;
-  } finally {
-    await unlink(pending).catch(absentPath);
   }
+  await unlink(pending).catch(absentPath);
   log.info('Narrowed idle worker worktree', { directory: worktree, paths });
 }
 

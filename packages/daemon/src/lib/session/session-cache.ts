@@ -39,7 +39,8 @@ export class SessionCache {
       return this.sessions.get(sessionId)!;
     }
 
-    if (this.isLoading(sessionId)) {
+    if (this.workspaceUpdates.has(sessionId)) return null;
+    if (this.sessionLoadLocks.has(sessionId)) {
       throw new Error(
         `Session ${sessionId} is being loaded. Use getAsync() for concurrent access.`
       );
