@@ -189,8 +189,10 @@ async function disposable(
   return true;
 }
 
-async function* candidates(root: string, device: bigint, perJob: boolean) {
-  const pending = [{ path: root, ordinary: true }];
+async function* candidates(root: string, device: bigint, perJob: boolean, cargoOnly: boolean) {
+  const start = cargoOnly ? join(root, cargoBuildDirectory) : root;
+  if (cargoOnly && (await missing(start))) return;
+  const pending = [{ path: start, ordinary: !cargoOnly }];
   for (const { path, ordinary } of pending) {
     const { dev, ino, uid } = await lstat(path, { bigint: true });
     if (dev !== device || Number(uid) !== process.getuid?.() || (await realpath(path)) !== path)
@@ -231,13 +233,15 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
       const context = outputObservation.getStore();
       observe ??= context?.db.gateway === db.gateway ? context.observe : undefined;
       const occupied = sessionChecks.get(db.gateway);
-      if (!names.size || !occupied) return;
+      if (!occupied) return;
       const finished = (path?: string, workspace?: string) =>
         db.gateway.call(workCleanupReads, 'finishedOutputs', ref, path, workspace);
       for (const { folder, job, owners } of await finished()) {
         const key = outputOwner(folder, job);
         for (const path of outputs(folder, job)) {
-          if (!names.has(basename(receipt(path)))) {
+          const claim = receipt(path);
+          const cargoOnly = !names.has(basename(claim));
+          if (cargoOnly && (job || basename(dirname(path)) !== 'builds')) {
             observe?.({ directory: path, files: 0, bytes: 0, reason: 'no_receipt' });
             continue;
           }
@@ -249,8 +253,10 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
             reason: 'no_disposable_files',
           };
           try {
-            const owner = await readFile(receipt(path), 'utf8');
-            if (!owner.startsWith(key + '\n')) {
+            const owner = cargoOnly ? null : await readFile(claim, 'utf8');
+            const claimMatches = async () =>
+              owner === null ? missing(claim) : owner === (await readFile(claim, 'utf8'));
+            if (owner !== null && !owner.startsWith(key + '\n')) {
               observation.reason = 'receipt_owner_mismatch';
               continue;
             }
@@ -262,12 +268,14 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
             );
             if (!present) {
               observation.reason = 'missing';
+              if (cargoOnly) continue;
               release = tryOutputRemoval();
               if (!release) continue;
-              if (owner === (await readFile(receipt(path), 'utf8'))) await unlink(receipt(path));
+              if (await claimMatches()) await unlink(claim);
               continue;
             }
-            if (owner !== (await identity(key, path))) {
+            const rootIdentity = await identity(key, path);
+            if (!rootIdentity || (owner !== null && owner !== rootIdentity)) {
               observation.reason = 'identity_mismatch';
               continue;
             }
@@ -281,7 +289,7 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
               );
             const inSession = (candidate: string, original?: string) =>
               occupied(candidate, job ? undefined : folder, original, job ? owners : undefined);
-            const jobs = candidates(root, present.dev, Boolean(job));
+            const jobs = candidates(root, present.dev, Boolean(job), cargoOnly);
             for await (const { canonical, files, directories, ino, generated, whole } of jobs) {
               if ((await folderInUse(root, true)) || (await inSession(root))) {
                 observation.reason = 'in_use';
@@ -294,8 +302,8 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
               }
               if (
                 !(await stillFinished()) ||
-                owner !== (await identity(key, path)) ||
-                owner !== (await readFile(receipt(path), 'utf8')) ||
+                rootIdentity !== (await identity(key, path)) ||
+                !(await claimMatches()) ||
                 (await realpath(canonical)) !== canonical ||
                 !(await outsideCheckout(root, canonical))
               ) {
@@ -343,7 +351,7 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
                   observation.bytes += Number(stamp.split(':')[2]);
                 }
                 for (const directory of dirs) await rmdir(directory);
-                if (root === canonical) await unlink(receipt(path));
+                if (root === canonical) await unlink(claim);
                 if (['no_disposable_files', 'retained_contents'].includes(observation.reason))
                   observation.reason = root === canonical ? 'removed' : 'retained_contents';
               } finally {
