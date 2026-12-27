@@ -1057,7 +1057,13 @@ export class SessionLifecycle {
       }
 
       if (session) {
-        await releaseWorkerSandbox(sessionSdkPath(session));
+        await releaseWorkerSandbox(
+          sessionSdkPath(session),
+          await this.db.gateway.call(workStartedSessionReads, 'outputJob', {
+            adapter: 'hyperneo',
+            id: sessionId,
+          })
+        );
         if (session.status !== 'archived') {
           await this.update(sessionId, {
             status: 'archived',

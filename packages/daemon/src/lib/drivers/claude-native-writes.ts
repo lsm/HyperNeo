@@ -26,7 +26,10 @@ import {
 } from './worker-sandbox.ts';
 
 const WorkSettings = z.object({ env: z.record(z.string(), z.unknown()).optional() }).loose();
-const Marker = z.object({ roots: z.array(z.string().refine(isAbsolute)).min(1) });
+const Marker = z.object({
+  job: z.string().optional(),
+  roots: z.array(z.string().refine(isAbsolute)).min(1),
+});
 
 type SettingsTracking = 'tracked' | 'untracked' | 'unverified';
 
@@ -59,9 +62,9 @@ const editRule = (path: string, tree = false) =>
   `Edit(/${path.replace(/([*?[\]\\])/g, '\\$1')}${tree ? '/**' : ''})`;
 let pending: Promise<void> = Promise.resolve();
 
-function policy(root: string, roots: string[], siblings: string[]) {
+function policy(root: string, roots: string[], siblings: string[], job?: string) {
   return {
-    env: workerSandboxPaths(root),
+    env: workerSandboxPaths(root, job),
     sandbox: {
       enabled: true,
       failIfUnavailable: true,
@@ -70,13 +73,13 @@ function policy(root: string, roots: string[], siblings: string[]) {
       excludedCommands: [],
       filesystem: {
         denyRead: [...workerSecretPaths(), ...secretNamePatterns(homedir())],
-        allowWrite: [root, join(root, '.git'), ...workerWritableRoots(root)],
+        allowWrite: [root, join(root, '.git'), ...workerWritableRoots(root, job)],
         denyWrite: [
           ...roots,
           ...siblings.filter((sibling) => sibling !== root),
           markerPath(root),
           settingsPath(root),
-          workerSandboxPaths(root).GH_CONFIG_DIR,
+          workerSandboxPaths(root, job).GH_CONFIG_DIR,
           join(root, '.git/hyperneo-worker-sandbox'),
         ],
       },
@@ -153,11 +156,11 @@ async function requireUntrackedPolicy(root: string) {
   return path;
 }
 
-async function install(root: string, roots: string[], daemonOwned = false) {
+async function install(root: string, roots: string[], daemonOwned = false, job?: string) {
   const siblings = (await readdir(dirname(root), { withFileTypes: true }))
     .filter((entry) => entry.isDirectory())
     .map((entry) => join(dirname(root), entry.name));
-  const workers: { root: string; roots: string[] }[] = [];
+  const workers: { root: string; roots: string[]; job?: string }[] = [];
   for (const sibling of siblings) {
     if (sibling === root) continue;
     try {
@@ -174,12 +177,12 @@ async function install(root: string, roots: string[], daemonOwned = false) {
   const refreshes = await Promise.all(
     workers.map(async (worker) => ({ worker, path: await requireUntrackedPolicy(worker.root) }))
   );
-  await (daemonOwned ? prepareDaemonWorkerSandbox : prepareWorkerSandbox)(root);
-  await writeAtomic(path, policy(root, roots, siblings));
+  await (daemonOwned ? prepareDaemonWorkerSandbox : prepareWorkerSandbox)(root, job);
+  await writeAtomic(path, policy(root, roots, siblings, job));
   await excludeWorkerConfig(root, '/.claude/settings.local.json');
-  await writeAtomic(markerPath(root), { roots });
+  await writeAtomic(markerPath(root), { roots, job });
   for (const { worker, path } of refreshes) {
-    const computed = policy(worker.root, worker.roots, siblings);
+    const computed = policy(worker.root, worker.roots, siblings, worker.job);
     const existing = await readFile(path, 'utf8')
       .then(JSON.parse)
       .catch(() => computed);
@@ -190,12 +193,18 @@ async function install(root: string, roots: string[], daemonOwned = false) {
 export function installClaudeNativeWrites(
   directory: string,
   roots: string[],
-  daemonOwned = false
+  daemonOwned = false,
+  job?: string
 ): Promise<void> {
   const next = pending
     .catch(() => {})
     .then(() =>
-      install(resolve(directory), [...new Set(roots.map((root) => resolve(root)))], daemonOwned)
+      install(
+        resolve(directory),
+        [...new Set(roots.map((root) => resolve(root)))],
+        daemonOwned,
+        job
+      )
     );
   pending = next;
   return next;
@@ -238,7 +247,11 @@ function withSecretDenials(
   };
 }
 
-export async function readClaudeWorkerSandbox(directory: string | undefined, daemonOwned = false) {
+export async function readClaudeWorkerSandbox(
+  directory: string | undefined,
+  daemonOwned = false,
+  owner?: string
+) {
   if (!directory) return null;
   const marker = await readFile(markerPath(directory), 'utf8').catch((error) => {
     if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
@@ -247,17 +260,18 @@ export async function readClaudeWorkerSandbox(directory: string | undefined, dae
   if (marker === null) {
     const settings = await readClaudeWorkSettings(directory).catch(() => null);
     if (settings?.existing.env?.HYPERNEO_EVIDENCE !== undefined)
-      await (await prepareClaudeWorkEnvironment(directory))();
+      await (await prepareClaudeWorkEnvironment(directory, owner))();
     return null;
   }
-  const { roots } = Marker.parse(JSON.parse(marker));
+  const { roots, job: recordedJob } = Marker.parse(JSON.parse(marker));
+  const job = owner ?? recordedJob;
   const path = await requireUntrackedPolicy(directory);
   const existing = await readFile(path, 'utf8')
     .then(JSON.parse)
     .catch(() => ({}));
   if (existing?.sandbox?.enabled !== false)
-    await (daemonOwned ? prepareDaemonWorkerSandbox : prepareWorkerSandbox)(directory);
-  const computed = policy(directory, roots, []);
+    await (daemonOwned ? prepareDaemonWorkerSandbox : prepareWorkerSandbox)(directory, job);
+  const computed = policy(directory, roots, [], job);
   const before = JSON.stringify(existing);
   const upgraded = withSecretDenials(computed, existing, true);
   const env: Record<string, string> = { ...upgraded.env };
@@ -268,7 +282,7 @@ export async function readClaudeWorkerSandbox(directory: string | undefined, dae
   }
   const normalized = { ...upgraded, env };
   if (before !== JSON.stringify(normalized)) await writeAtomic(path, normalized);
-  return normalized;
+  return { ...normalized, ...(job && { job }) };
 }
 
 async function readClaudeWorkSettings(directory: string) {
@@ -295,7 +309,7 @@ async function readClaudeWorkSettings(directory: string) {
   };
 }
 
-export async function prepareClaudeWorkEnvironment(directory: string) {
+export async function prepareClaudeWorkEnvironment(directory: string, job?: string) {
   await readClaudeWorkSettings(directory);
   return async () => {
     const { path } = await readClaudeWorkSettings(directory);
@@ -309,7 +323,10 @@ export async function prepareClaudeWorkEnvironment(directory: string) {
       if (currentPath !== path) throw new Error('Claude settings target changed before writing');
       if ((await settingsTracking(path, gitCwd)) !== 'untracked') return;
       await mkdir(folder, { recursive: true });
-      const env: Record<string, unknown> = { ...existing.env, ...workerWorkEnvironment(directory) };
+      const env: Record<string, unknown> = {
+        ...existing.env,
+        ...workerWorkEnvironment(directory, job),
+      };
       delete env.HYPERNEO_EVIDENCE;
       await writeAtomic(path, {
         ...existing,

@@ -2,13 +2,13 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { lstat, mkdir, realpath, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { getDataDir, workerRoot } from '../data-dir.ts';
-import { workerWorkLocations } from '../work-locations.ts';
+import { outputOwner, workerWorkLocations } from '../work-locations.ts';
 
 export const registry = () => join(getDataDir(), 'work', 'output-owners');
 export const receipt = (path: string) =>
   join(registry(), basename(path) + '.' + basename(dirname(path)));
-export const outputs = (folder: string) => {
-  const { builds, scratch } = workerWorkLocations(folder);
+export const outputs = (folder: string, job?: string) => {
+  const { builds, scratch } = workerWorkLocations(folder, job);
   return [builds, scratch];
 };
 
@@ -25,10 +25,14 @@ export async function identity(folder: string, path: string) {
 }
 
 export const prepareWorkerOutputs = (superpipe({})('work.outputs.prepare') as PipelineAPI)
-  .input('folder')
-  .pipe((folder: string) => (isAbsolute(folder) ? outputs(folder) : []), 'folder', 'paths')
+  .input(['folder', 'job'])
   .pipe(
-    async (folder: string, paths: string[]) => {
+    (folder: string, job?: string) => (isAbsolute(folder) ? outputs(folder, job) : []),
+    ['folder', 'job'],
+    'paths'
+  )
+  .pipe(
+    async (folder: string, paths: string[], job?: string) => {
       let createdScratch = false;
       for (const path of paths) {
         await mkdir(dirname(path), { recursive: true });
@@ -40,7 +44,7 @@ export const prepareWorkerOutputs = (superpipe({})('work.outputs.prepare') as Pi
         }
         createdScratch ||= basename(dirname(path)) === 'scratch';
         if (!process.getuid) continue;
-        const owner = await identity(folder, path);
+        const owner = await identity(outputOwner(folder, job), path);
         if (!owner) continue;
         await mkdir(registry(), { recursive: true, mode: 0o700 });
         await unlink(receipt(path)).catch((error: NodeJS.ErrnoException) => {
@@ -50,7 +54,7 @@ export const prepareWorkerOutputs = (superpipe({})('work.outputs.prepare') as Pi
       }
       return createdScratch;
     },
-    ['folder', 'paths'],
+    ['folder', 'paths', 'job'],
     'createdScratch'
   )
-  .endAsync('createdScratch') as (folder: string) => Promise<boolean>;
+  .endAsync('createdScratch') as (folder: string, job?: string) => Promise<boolean>;

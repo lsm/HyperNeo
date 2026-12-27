@@ -466,6 +466,7 @@ describe('neo todo runner refresh releases finished workers', () => {
   test('archives the probe sessions a finished worker opened in its scratch folder', async () => {
     const h = setup();
     try {
+      const todo = h.add(started);
       const probe = { adapter: 'claude-desktop', id: 'local_probe' };
       const elsewhere = { adapter: 'claude-desktop', id: 'local_elsewhere' };
       const at = (folder: string, ref: WorkRef) => ({
@@ -481,7 +482,7 @@ describe('neo todo runner refresh releases finished workers', () => {
             openCount: 2,
             archivedCount: 0,
             work: [
-              at(join(workerWorkLocations(h.folder()).scratch, 'rcprobe'), probe),
+              at(join(workerWorkLocations(h.folder(), todo.id).scratch, 'rcprobe'), probe),
               at('/elsewhere', elsewhere),
             ],
           },
@@ -496,7 +497,7 @@ describe('neo todo runner refresh releases finished workers', () => {
         if (refusal) refused.push(refusal);
         return refusal ?? { ok: true, value: { archived: true } };
       });
-      await h.finishTodo(h.add(started));
+      await h.finishTodo(todo);
       await h.refresh();
       expect(h.archived).toEqual([probe, worker]);
       expect(refused).toEqual([]);
@@ -511,8 +512,9 @@ describe('neo todo runner refresh releases finished workers', () => {
     const finishedAt = Date.now();
     const now = spyOn(Date, 'now').mockReturnValue(finishedAt);
     try {
+      const todo = h.add(started);
       const probe = { adapter: 'claude-desktop', id: 'local_probe' };
-      const folder = join(workerWorkLocations(h.folder()).scratch, 'rcprobe');
+      const folder = join(workerWorkLocations(h.folder(), todo.id).scratch, 'rcprobe');
       h.setFound({
         places: [
           {
@@ -527,7 +529,7 @@ describe('neo todo runner refresh releases finished workers', () => {
         ],
         unreachable: [],
       });
-      await h.finishTodo(h.add(started));
+      await h.finishTodo(todo);
       now.mockReturnValue(finishedAt + 1000);
       recordWorkArchived(h.db, worker, 'todo release');
       h.archiveInApp(worker);
@@ -543,6 +545,7 @@ describe('neo todo runner refresh releases finished workers', () => {
   test('still archives the worker when a scratch-folder probe cannot be archived', async () => {
     const h = setup();
     try {
+      const todo = h.add(started);
       const probe = { adapter: 'claude-code', id: 'plain-probe' };
       h.setFound({
         places: [
@@ -557,7 +560,7 @@ describe('neo todo runner refresh releases finished workers', () => {
                 title: 'probe',
                 place: {
                   machine: 'laptop',
-                  folder: join(workerWorkLocations(h.folder()).scratch, 'probe'),
+                  folder: join(workerWorkLocations(h.folder(), todo.id).scratch, 'probe'),
                   name: 'probe',
                 },
               },
@@ -571,7 +574,7 @@ describe('neo todo runner refresh releases finished workers', () => {
           ? { ok: false, reason: 'unsupported', detail: 'Not a background session.' }
           : { ok: true, value: { archived: true } }
       );
-      await h.finishTodo(h.add(started));
+      await h.finishTodo(todo);
       await h.refresh();
       expect(h.archived).toEqual([probe, worker]);
       expect(h.released()).toHaveLength(1);
@@ -849,12 +852,12 @@ describe('neo todo runner refresh releases finished workers', () => {
   });
 
   test.each([
-    { name: 'a search that found none', found: { places: [], unreachable: [] }, searches: 1 },
-    { name: 'a search that gave no answer', found: null, searches: 3 },
+    { name: 'a search that found none', found: { places: [], unreachable: [] }, searches: 2 },
+    { name: 'a search that gave no answer', found: null, searches: 6 },
     {
       name: 'a search one app did not answer',
       found: { places: [], unreachable: [{ source: 'codex-desktop', reason: 'closed' }] },
-      searches: 1,
+      searches: 2,
     },
   ])(
     'retrying an archive after $name looks for probe sessions $searches time(s)',
@@ -894,7 +897,7 @@ describe('neo todo runner refresh releases finished workers', () => {
         await h.refresh();
       }
       expect(h.archived).toEqual([worker, worker]);
-      expect(h.searches).toHaveLength(1);
+      expect(h.searches).toHaveLength(2);
     } finally {
       clock.mockRestore();
       h.db.close();
@@ -915,7 +918,7 @@ describe('neo todo runner refresh releases finished workers', () => {
         await h.refresh();
         counts.push(h.searches.length);
       }
-      expect(counts).toEqual([1, 1, 2]);
+      expect(counts).toEqual([2, 2, 4]);
     } finally {
       clock.mockRestore();
       h.db.close();
@@ -934,7 +937,7 @@ describe('neo todo runner refresh releases finished workers', () => {
       clock.mockReturnValue(now + 10 * 60_000);
       h.db.prepare('UPDATE neo_todos SET finished_at = ? WHERE id = ?').run(now + 1, todo.id);
       await h.refresh();
-      expect(h.searches).toHaveLength(2);
+      expect(h.searches).toHaveLength(4);
     } finally {
       clock.mockRestore();
       h.db.close();

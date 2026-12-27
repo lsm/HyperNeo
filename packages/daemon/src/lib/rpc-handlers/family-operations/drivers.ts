@@ -581,6 +581,11 @@ function claudeDesktopAdapters(
     now: Date.now,
     searchChats: (text) => searchChats(text, ['claude']),
     permissionMode: () => neoWorkerPermissionMode(context.deps.db.getGlobalSettings().neo),
+    outputJob: (id) =>
+      context.deps.db.gateway.call(workStartedSessionReads, 'outputJob', {
+        adapter: 'claude-desktop',
+        id,
+      }),
     trustedWorker: (id) =>
       context.deps.db.gateway.call(workStartedSessionReads, 'trustedWorker', {
         adapter: 'claude-desktop',
@@ -683,6 +688,11 @@ function codexDesktopAdapters(
   if (!statePath) return [];
   return [
     createCodexDesktopAdapter({
+      outputJob: (id) =>
+        context.deps.db.gateway.call(workStartedSessionReads, 'outputJob', {
+          adapter: 'codex-desktop',
+          id,
+        }),
       statePath,
       liveRequests: startLiveRequests(statePath),
       readSnapshot: (path, includeClosed, idPrefix, fullTitles, reconcileIndexed) =>
@@ -1018,14 +1028,15 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     await Promise.all([codexState.refresh(), saved.refresh()]);
     return currentAdapters();
   };
-  setOutputSessionCheck(context.deps.db, async (path, workspace, originalRoot) =>
+  setOutputSessionCheck(context.deps.db, async (path, workspace, originalRoot, owners) =>
     Boolean(
       await checkOpenWorktreeSessions(
         path,
         undefined,
         await freshAdapters(),
         workspace,
-        originalRoot
+        originalRoot,
+        owners
       )
     )
   );
@@ -1195,7 +1206,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     ) => {
       await gatewayFor(db()).call(workStartedSessionWrites, 'recordStarted', ref, directory, facts);
       if (facts?.todoId && facts.folder && facts.machine === hostname())
-        await prepareWorkerOutputs(facts.folder).catch((error) =>
+        await prepareWorkerOutputs(facts.folder, facts.todoId).catch((error) =>
           log.warn('Worker outputs unclaimed', error)
         );
     },

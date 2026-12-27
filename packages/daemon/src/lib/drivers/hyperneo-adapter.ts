@@ -566,7 +566,7 @@ export async function createHyperneoSession(
   let exposedWorkFolder = false;
   try {
     if (prepared && workerSandboxOn(request.preparation?.sandbox))
-      await installClaudeNativeWrites(prepared.value.directory, [folder], true);
+      await installClaudeNativeWrites(prepared.value.directory, [folder], true, request.todoId);
     exposedWorkFolder = true;
     sessionId = await deps.sessions.create(
       prepared?.value.directory ?? folder,
@@ -596,7 +596,7 @@ export async function createHyperneoSession(
   } finally {
     if (!exposedWorkFolder && prepared) {
       await prepared.value.release();
-      await releaseWorkerSandbox(prepared.value.directory);
+      await releaseWorkerSandbox(prepared.value.directory, request.todoId);
     }
   }
   if (readHyperneoSession(deps.db(), sessionId)?.status === 'pending_worktree_choice') {
@@ -677,6 +677,23 @@ export async function openHyperneoWork(
         })
       : request.message;
   const inputId = crypto.randomUUID();
+  const row = readHyperneoSession(deps.db(), sessionId);
+  if (!row) return reject('not_found', `Session ${sessionId} is gone.`);
+  const work = toWork(row, deps.machine);
+  const started: WorkStarted = {
+    ...work,
+    ...(request.exclusiveWorkspace && row.directory && isExclusiveWorkerPath(row.directory)
+      ? workExecutionLocation(row.directory ?? undefined, deps.machine)
+      : {}),
+    ...(!request.inPlace && row.directory && row.directory !== row.folder
+      ? { checkout: row.directory }
+      : {}),
+    ...(work.status === 'done' ? { status: 'queued' as const } : {}),
+    ...(model ? { model } : {}),
+    ...(effort ? { effort } : {}),
+    ...(request.permissionMode ? { permissionMode: request.permissionMode } : {}),
+  };
+  if (request.todoId) await context.beforeHandoff?.(started);
   const outcome = await deps.handoff(
     sessionId,
     desktop ? message : withReplyLine(message, context.from),
@@ -689,26 +706,7 @@ export async function openHyperneoWork(
       `Session ${sessionId} started without its message: ${outcome.reason}`
     );
   }
-  const row = readHyperneoSession(deps.db(), sessionId);
-  if (!row) return reject('not_found', `Session ${sessionId} is gone.`);
-  const work = toWork(row, deps.machine);
-  return {
-    ok: true,
-    value: {
-      ...work,
-      ...(request.exclusiveWorkspace && row.directory && isExclusiveWorkerPath(row.directory)
-        ? workExecutionLocation(row.directory ?? undefined, deps.machine)
-        : {}),
-      ...(!request.inPlace && row.directory && row.directory !== row.folder
-        ? { checkout: row.directory }
-        : {}),
-      ...(work.status === 'done' ? { status: 'queued' as const } : {}),
-      ...(model ? { model } : {}),
-      ...(effort ? { effort } : {}),
-      ...(request.permissionMode ? { permissionMode: request.permissionMode } : {}),
-      receipt: { executionId: sessionId, inputId },
-    },
-  };
+  return { ok: true, value: { ...started, receipt: { executionId: sessionId, inputId } } };
 }
 
 export async function stopHyperneoWork(

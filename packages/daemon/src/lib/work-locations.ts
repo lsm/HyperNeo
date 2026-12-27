@@ -17,30 +17,33 @@ export const todoEvidenceFile = (todoId: string) => join(evidenceDir(), todoId, 
 export const workerWorkKey = (root: string) =>
   `hn-${createHash('sha256').update(root).digest('hex').slice(0, 12)}`;
 
-export function workerWorkLocations(root: string): WorkerWorkLocations {
+export const outputOwner = (root: string, job?: string) =>
+  job ? JSON.stringify([root, job]) : root;
+
+export function workerWorkLocations(root: string, job?: string): WorkerWorkLocations {
   const dataDir = getDataDir();
   const workers = workerRoot();
-  const key = workerWorkKey(root);
+  const key = workerWorkKey(outputOwner(root, job));
   const scratch = join(workers, 'work', 'scratch', key);
   return {
     worktrees: join(workers, 'worktrees'),
     builds: join(workers, 'work', 'builds', key),
     scratch,
     cache: join(scratch, 'cache'),
-    ghConfig: join(dataDir, 'work', 'gh-config', key),
+    ghConfig: join(dataDir, 'work', 'gh-config', workerWorkKey(root)),
   };
 }
 
-export function workerWorkEnvironment(root: string) {
-  const locations = workerWorkLocations(root);
+export function workerWorkEnvironment(root: string, job?: string) {
+  const locations = workerWorkLocations(root, job);
   return {
     HYPERNEO_WORKTREES: locations.worktrees,
     HYPERNEO_BUILDS: locations.builds,
   };
 }
 
-export function workerWorkLocationsBrief(root: string) {
-  const locations = workerWorkLocations(root);
+export function workerWorkLocationsBrief(root: string, job?: string) {
+  const locations = workerWorkLocations(root, job);
   return [
     '## Runtime Location',
     '',

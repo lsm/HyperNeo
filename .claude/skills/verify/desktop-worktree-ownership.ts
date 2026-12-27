@@ -128,7 +128,7 @@ const codex = createCodexDesktopAdapter({
   readApprovalReviews: async () => approvalReviews,
   prepareDesktopProject: async () => 'project-proof',
   startDesktopTurn: async () => {
-    const { builds, scratch } = workerWorkLocations(codexDirectory);
+    const { builds, scratch } = workerWorkLocations(codexDirectory, 'opening');
     const claimed = [builds, scratch].every(path => existsSync(path) &&
       existsSync(join(run, 'data/work/output-owners', basename(path) + '.' + basename(dirname(path)))));
     const previous = { adapter: 'codex-desktop', id: 'previous-worker' };
@@ -136,7 +136,7 @@ const codex = createCodexDesktopAdapter({
       startedBy: 'fixture', machine, folder: codexDirectory, harness: previous.adapter,
     });
     await app.db.gateway.call(workStartedSessionWrites, 'recordArchived', previous, 'fixture');
-    if (!claimed) await prepareWorkerOutputs(codexDirectory);
+    if (!claimed) await prepareWorkerOutputs(codexDirectory, 'opening');
     const object = join(builds, 'compiled.o');
     writeFileSync(object, 'opening turn');
     await releaseWorkerOutputs(app.db, previous);
@@ -179,6 +179,8 @@ const claude = createClaudeDesktopAdapter({
     }
     if (args.includes('--desktop')) {
       assert.equal(options?.cwd, claudeDirectory);
+      const settings = JSON.parse(readFileSync(join(claudeDirectory, '.claude/settings.local.json'), 'utf8'));
+      assert.equal(settings.env.HYPERNEO_BUILDS, workerWorkLocations(claudeDirectory, 'opening').builds);
       writeFileSync(
         join(scope, 'local_proof-worker.json'),
         JSON.stringify({
@@ -271,7 +273,7 @@ try {
     const result = (await start.execute(
       {
         adapter: adapter.id,
-        ...(adapter === codex ? { todoId: 'opening' } : {}),
+        todoId: 'opening',
         place: { folder: source, name: 'Proof repo', machine },
         title: 'Proof',
         message: 'Synthetic start',

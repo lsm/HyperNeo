@@ -968,7 +968,7 @@ function startedFacts(
     startedBy,
     todoId: input.todoId,
     machine: started.execution?.machine ?? started.place.machine,
-    folder: started.execution?.directory ?? started.place.folder,
+    folder: started.execution?.directory ?? started.checkout ?? started.place.folder,
     checkout: started.checkout,
     harness: started.ref.adapter,
     provider: (chosen && (chosen.provider ?? identity?.fixedProvider)) ?? started.provider,
@@ -1033,11 +1033,19 @@ export async function startWork(
       owned &&
       !input.exclusiveWorkspace &&
       supportsExclusiveWorkspace(input, usesDesktopWorkerSettings(input, caller));
+    let provisional: WorkStarted | undefined;
+    const beforeHandoff = async (value: WorkStarted) => {
+      await recordStart({ ok: true, value }, route, input, from, false, deps.recordStarted);
+      provisional = value;
+    };
     const result = await route.local(
       preferExclusive ? { ...request, exclusiveWorkspace: 'auto' } : request,
-      { from, caller }
+      { from, caller, beforeHandoff }
     );
-    await recordStart(result, route, input, from, owned, deps.recordStarted);
+    if (!provisional || owned || !result.ok) {
+      const final = provisional && !result.ok ? { ...result, prepared: provisional } : result;
+      await recordStart(final, route, input, from, owned, deps.recordStarted);
+    }
     return result;
   }
   const { daemon: _daemon, ...place } = input.place;

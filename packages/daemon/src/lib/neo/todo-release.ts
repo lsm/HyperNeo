@@ -1,3 +1,4 @@
+import { basename } from 'node:path';
 import { z } from 'zod';
 import { SESSION_REUSE_VALUES } from './session-reuse.ts';
 import { remoteDaemons } from '../remote-daemons/registry.ts';
@@ -25,7 +26,7 @@ import {
   WorkArchivedSchema,
 } from '../drivers/types.ts';
 import type { Result, WorkAdapter, WorkDetail, WorkRef, WorkSummary } from '../drivers/types.ts';
-import { workerWorkKey, workerWorkLocations } from '../work-locations.ts';
+import { workerWorkLocations } from '../work-locations.ts';
 import type { OperationFailure, OperationOutcome } from '../operations/invoke.ts';
 import { errorMessage } from '../utils/error-message.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
@@ -225,17 +226,22 @@ async function archiveProbeSessions(
 ): Promise<{ value: Searched } | { reason: Pending }> {
   const searchedAt = lastProbeSearch(row, now);
   if (directory === undefined || searchedAt !== undefined) return { value: { ref, searchedAt } };
-  const outcome = await invoke(daemon, 'work.find', {
-    text: workerWorkKey(directory),
-    localOnly: true,
-    limit: 50,
-  });
-  const { scratch, builds } = workerWorkLocations(directory);
-  const found =
-    outcome.kind === 'completed'
-      ? (outcome.value as Parameters<typeof planProbeSessions>[0])
-      : null;
-  const probes = planProbeSessions(found, ref, [scratch, builds]);
+  const probes: WorkRef[] = [];
+  let complete = true;
+  for (const job of [row.todoId, undefined]) {
+    const { scratch, builds } = workerWorkLocations(directory, job);
+    const outcome = await invoke(daemon, 'work.find', {
+      text: basename(scratch),
+      localOnly: true,
+      limit: 50,
+    });
+    const found =
+      outcome.kind === 'completed'
+        ? (outcome.value as Parameters<typeof planProbeSessions>[0])
+        : null;
+    if (!found) complete = false;
+    probes.push(...planProbeSessions(found, ref, [scratch, builds]));
+  }
   for (const probe of probes) {
     const checked = await readWorkerReleaseStatus(probe, row, invoke);
     if ('reason' in checked) continue;
@@ -243,7 +249,7 @@ async function archiveProbeSessions(
     const archived = readProbeArchive(await invoke(daemon, 'neo.session.archive', { ref: probe }));
     if ('reason' in archived) return archived;
   }
-  return { value: { ref, searchedAt: found && !probes.length ? now : undefined } };
+  return { value: { ref, searchedAt: complete && !probes.length ? now : undefined } };
 }
 
 function readProbeArchive(
