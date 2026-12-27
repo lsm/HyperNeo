@@ -400,7 +400,7 @@ LISTED = [{'name': 'listed_input', 'description': 'An input the driver adds.',
 
 class WorkerDrivers(unittest.TestCase):
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory(prefix='dh-', dir='/tmp')
+        self.directory = tempfile.TemporaryDirectory(prefix='dh-', dir=os.environ.get('FIXTURE_TMPDIR', '/tmp'))
         self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name).resolve()
         self.work = self.root / 'work'
@@ -1868,6 +1868,31 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.shutdown_during_chrome_event(lambda: self.call('closeEnded', worker=None, todos=[]))
         self.assertEqual(self.chrome_events(), [[self.process.pid, pid, 'clos', 'hn-1', '1']])
         self.assertEqual([r['token'] for r in json.loads(records.read_text())], ['hn-2'])
+
+    def test_open_tab_reports_apple_event_failure(self):
+        pid = finder()
+        window = owned_window(pid)
+        self.call('fixture-admit', tool='open_tab', arguments={'pid': pid})
+        for event, stage, status, code in [
+            ('crel', 'create_window', -1712, 'open_tab_timeout'),
+            ('getd', 'read_tab_id', -1719, 'open_tab_failed'),
+            ('crel', 'create_window', -1743, 'automation_not_allowed'),
+        ]:
+            with self.subTest(stage=stage, status=status):
+                (self.root / 'windows.json').write_text(json.dumps({'new': [window]}))
+                (self.root / 'chrome-errors.json').write_text(json.dumps({event: status}))
+                reply = self.dispatch('open_tab', {}, workDir=str(self.work))['result']
+                self.assertTrue(reply['dispatched'], reply)
+                self.assertEqual(reply['reason'], code, reply)
+                details = reply['structuredContent']
+                self.assertEqual((details['code'], details['stage'], details['os_status']), (code, stage, status))
+                self.assertIsInstance(details['elapsed_ms'], int)
+                self.assertGreaterEqual(details['elapsed_ms'], 0)
+                self.assertIn(f'{stage} after {details["elapsed_ms"]} ms (OSStatus {status})',
+                              reply['content'][0]['text'])
+        self.assertFalse((self.lifecycle() / 'opened.json').exists())
+        self.assertEqual([row[2] for row in self.chrome_events()], ['crel', 'crel', 'getd', 'crel'])
+        print('chrome_errors=3 timeouts=1 denials=1 tab_records=0')
 
     def test_open_tab_leases_the_created_window_until_todo_end(self):
         pid = finder()

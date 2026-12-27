@@ -71,7 +71,13 @@ test('tells workers to switch to the next listed browser when one is broken', ()
   const guidance = createComputerUsePack().workerContext?.(desktopTodo) ?? '';
   const paragraph = guidance.split('\n\n').filter((p) => p.includes('browser_broken'));
   expect(paragraph).toHaveLength(1);
-  for (const text of ['blank', 'open_tab_failed', 'automation_not_allowed', 'next browser']) {
+  for (const text of [
+    'blank',
+    'open_tab_failed',
+    'open_tab_timeout',
+    'automation_not_allowed',
+    'next browser',
+  ]) {
     expect(paragraph[0]).toContain(text);
   }
   expect(paragraph[0]).toContain('not a blocker');

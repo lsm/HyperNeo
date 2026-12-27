@@ -280,6 +280,7 @@ For Locked Use handoffs, follow [Check the shared guardian](journeys/desktop-sha
 For a desktop call refused after a locked relaunch, follow [Check the paused Locked Use reply](journeys/desktop-locked-use-paused.md).
 
 For worker window ownership, follow [Check window leases and Chrome cleanup](journeys/desktop-window-leases.md).
+For Chrome's window creation or tab ID errors, follow [Check Chrome open-tab errors](journeys/desktop-chrome-open-tab-errors.md).
 
 For blank pages while Locked Use covers the Mac, follow [Read a page under the Locked Use cover](journeys/locked-use-cover-visible.md).
 
