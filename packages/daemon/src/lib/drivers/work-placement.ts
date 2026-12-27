@@ -8,6 +8,7 @@ import {
   readFile,
   readlink,
   realpath,
+  rename,
   rmdir,
   unlink,
   writeFile,
@@ -90,9 +91,13 @@ async function populateWorkerCheckout(worktree: string, paths: string[], existin
   if (existing) {
     const pending = pendingSparseRecord(worktree);
     const contents = `${identity}\n${paths.join(',')}`;
-    const prior = await readFile(pending, 'utf8').catch(absentPath);
-    if (prior === undefined) await writeFile(pending, contents, { flag: 'wx' });
-    else if (prior !== contents) throw new Error('Worker exclusions changed during checkout.');
+    const temporary = pending + '.' + crypto.randomUUID();
+    try {
+      await writeFile(temporary, contents, { flag: 'wx' });
+      await rename(temporary, pending);
+    } finally {
+      await unlink(temporary).catch(absentPath);
+    }
   }
   await readGit(
     checkout,
