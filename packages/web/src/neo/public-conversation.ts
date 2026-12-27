@@ -276,7 +276,7 @@ export function neoCardReplyTitle(publication: NeoPublication, title?: string): 
   return (
     title ??
     (publication.shortText ?? publication.fullText).replace(
-      /^(?:I replied · View card|我给你回了 · 查看卡片)\s*·?\s*/,
+      /^(?:I replied · View (?:card|question)|我给你回了 · 查看(?:卡片|问题))\s*·?\s*/,
       ''
     )
   )

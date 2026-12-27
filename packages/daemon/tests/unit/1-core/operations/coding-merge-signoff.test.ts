@@ -450,7 +450,7 @@ describe('the coding merge sign-off card', () => {
         `Merge ${url}?`,
         `- Required checks pass on head ${'a'.repeat(12)} (1).`,
         '- Review approved and every thread resolved.',
-        '- Press Merge and the daemon merges this head. A new push replaces this card.',
+        '- Press Merge and the daemon merges this head. A new push replaces this question.',
       ].join('\n')
     );
     expect(codes({ ...card, subject: undefined })).toEqual({ optionCodes });

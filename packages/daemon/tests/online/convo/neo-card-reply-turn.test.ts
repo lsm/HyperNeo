@@ -299,7 +299,7 @@ test('Costco human input survives a consumed teammate prompt when question.ask o
     expect(notices, JSON.stringify(evidence)).toHaveLength(1);
     expect(todos.listQuestions('costco')).toHaveLength(1);
     expect(notices[0]).toMatchObject({
-      shortText: expect.stringContaining('我给你回了 · 查看卡片'),
+      shortText: expect.stringContaining('我给你回了 · 查看问题'),
       cardReply: {
         sourceMessageIds: [requestId],
         askId: 'costco',

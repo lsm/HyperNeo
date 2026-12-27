@@ -116,7 +116,7 @@ describe('desktop preview file tabs', () => {
     expect(
       screen.getByRole('button', { name: 'Open preview: report.md' }).hasAttribute('disabled')
     ).toBe(true);
-    expect(screen.getByText('The card no longer lists this file.')).toBeTruthy();
+    expect(screen.getByText('The question no longer lists this file.')).toBeTruthy();
   });
 
   it('reports an unavailable owner for a publication handoff', async () => {
@@ -149,7 +149,7 @@ describe('desktop preview file tabs', () => {
     );
     request.mockResolvedValue({ accepted: false, reason: 'forbidden' });
     fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
-    await screen.findByText('The card no longer lists this file.');
+    await screen.findByText('The question no longer lists this file.');
     expect(request.mock.calls.every(([, params]) => params.name === 'file.handoff.read')).toBe(
       true
     );

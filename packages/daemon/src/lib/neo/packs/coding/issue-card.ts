@@ -16,7 +16,7 @@ const ISSUES_EN = {
   'question.issuesUnclaimed':
     'Nobody took {count} issues agents filed in {name}: {numbers}. Neo was reminded twice about each.',
   'question.issuesUnclaimedMore':
-    'Nobody took {count} issues agents filed in {name}: {numbers}. Neo was reminded twice about each. {more} more wait for the next card.',
+    'Nobody took {count} issues agents filed in {name}: {numbers}. Neo was reminded twice about each. The next question will cover {more} more.',
 };
 
 type Episode = { number: number; since: number };

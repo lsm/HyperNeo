@@ -121,7 +121,7 @@ function applyCardWait(
         blockedBy: 'waiting',
         wait: isNeoCardWait(todo) ? todo.wait : { since: now },
         blockedReason: 'Waiting for the human to answer.',
-        nextAction: 'Answer the card.',
+        nextAction: 'Answer the question.',
       }
     : patch;
 }

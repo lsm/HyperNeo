@@ -935,7 +935,7 @@ describe('Neo public work scenes', () => {
         };
       });
       const promoted = document.querySelector<HTMLElement>('[data-neo-cards]')!;
-      expect(within(promoted).getByRole('button', { name: 'Cancel card' })).toBeTruthy();
+      expect(within(promoted).getByRole('button', { name: 'Cancel' })).toBeTruthy();
       await waitFor(() => {
         fireEvent.click(within(promoted).getByRole('button', { name: 'View full report' }));
         expect(screen.getByRole('dialog').textContent).toContain('TAIL-OF-REPORT');

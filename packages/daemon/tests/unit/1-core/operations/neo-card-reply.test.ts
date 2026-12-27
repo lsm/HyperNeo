@@ -212,7 +212,7 @@ describe('card reply notices', () => {
         questionId: result.question.id,
         mutationId: result.question.id,
       });
-      expect(row.shortText).toContain('我给你回了 · 查看卡片');
+      expect(row.shortText).toContain('我给你回了 · 查看问题');
       expect(row.fullText).not.toContain('Keep');
       expect(row.replyTo).toBeUndefined();
       expect(result.question.state).toBe('open');
@@ -356,12 +356,12 @@ describe('card reply notices', () => {
   });
 
   test.each([
-    ['system', 'zh-CN', '我给你回了 · 查看卡片'],
-    ['system', 'en-US', 'I replied · View card'],
-    ['en', 'zh-CN', 'I replied · View card'],
-    ['zh-Hans', 'en-US', '我给你回了 · 查看卡片'],
-    [undefined, 'zh-CN', '我给你回了 · 查看卡片'],
-    [undefined, 'en-US', 'I replied · View card'],
+    ['system', 'zh-CN', '我给你回了 · 查看问题'],
+    ['system', 'en-US', 'I replied · View question'],
+    ['en', 'zh-CN', 'I replied · View question'],
+    ['zh-Hans', 'en-US', '我给你回了 · 查看问题'],
+    [undefined, 'zh-CN', '我给你回了 · 查看问题'],
+    [undefined, 'en-US', 'I replied · View question'],
   ] as const)('notice language %s on host %s', (language, host, expected) => {
     const f = setup();
     const options = Intl.DateTimeFormat().resolvedOptions();

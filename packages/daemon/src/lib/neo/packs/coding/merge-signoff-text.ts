@@ -6,9 +6,9 @@ export const CODING_MERGE_PRESS = 'Merge';
 
 const MERGE_SIGNOFF_EN = {
   'question.mergeSignoff':
-    'Merge {url}?\n- Required checks pass on head {head} ({checks}).\n- Press Merge and the daemon merges this head. A new push replaces this card.',
+    'Merge {url}?\n- Required checks pass on head {head} ({checks}).\n- Press Merge and the daemon merges this head. A new push replaces this question.',
   'question.mergeSignoffReviewed':
-    'Merge {url}?\n- Required checks pass on head {head} ({checks}).\n- Review approved and every thread resolved.\n- Press Merge and the daemon merges this head. A new push replaces this card.',
+    'Merge {url}?\n- Required checks pass on head {head} ({checks}).\n- Review approved and every thread resolved.\n- Press Merge and the daemon merges this head. A new push replaces this question.',
 } as const;
 
 export const codingMergeSignoffLine = ({ reviewed, ...params }: Record<string, string>) =>

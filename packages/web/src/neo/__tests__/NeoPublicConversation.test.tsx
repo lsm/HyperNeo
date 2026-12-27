@@ -727,7 +727,7 @@ describe('durable public conversation presentation', () => {
 
   it('shows, copies and quotes a message with text codes in the language on screen', async () => {
     const quote = vi.fn();
-    const stored = '"Ship it" has not moved for a day; this card is still waiting on you';
+    const stored = '"Ship it" has not moved for a day; this question still needs your answer';
     const value = publication({
       shortText: stored,
       fullText: stored,
@@ -742,7 +742,7 @@ describe('durable public conversation presentation', () => {
     act(() => {
       locale.value = 'zh-Hans';
     });
-    const chinese = '“Ship it”已经一天没有进展；这张卡片还在等你';
+    const chinese = '“Ship it”已经一天没有进展；这个问题还在等你回答';
     expect(await screen.findByText(chinese)).toBeTruthy();
     expect(screen.queryByText(stored)).toBeNull();
     expect(document.querySelector('[data-publication-details]')).toBeNull();

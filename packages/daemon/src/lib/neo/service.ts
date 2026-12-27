@@ -1342,7 +1342,7 @@ export class NeoService {
               {
                 matterId: tracked.ask.id,
                 status: 'dropped',
-                outcome: 'The question card could not open.',
+                outcome: 'The question could not open.',
               },
               now
             );

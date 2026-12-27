@@ -5,6 +5,7 @@ import type { NeoPublication } from '@hyperneo/shared/types/neo-publication';
 import { describe, expect, it } from 'vitest';
 import {
   admitNeoPublicSources,
+  neoCardReplyTitle,
   presentNeoPublicConversation,
   projectNeoPublicConversation as projectRows,
   requireNeoPublicIdentities,
@@ -420,4 +421,13 @@ describe('session notice groups in the public conversation', () => {
       conversation.entries.flatMap((entry) => (entry.kind === 'notices' ? [entry.group.id] : []))
     ).toEqual(['neo-session-notices:15']);
   });
+});
+
+it.each([
+  'I replied · View card',
+  'I replied · View question',
+  '我给你回了 · 查看卡片',
+  '我给你回了 · 查看问题',
+])('shows only the question title after %s', (prefix) => {
+  expect(neoCardReplyTitle({ ...publication(), shortText: `${prefix} · Ship?` })).toBe('Ship?');
 });

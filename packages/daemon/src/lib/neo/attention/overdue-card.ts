@@ -43,7 +43,7 @@ const OVERDUE_EN = {
   'question.stuckDetail': '{detail}',
   'question.overdueNeo': 'let Neo take it up now',
   'question.overdueDone': 'do that, then let the work continue',
-  'question.overdueWaiting': 'this card is still waiting on you',
+  'question.overdueWaiting': 'this question still needs your answer',
 };
 
 const overdueParams = ({ subject }: Pick<NeoSystemCard, 'subject'>) =>

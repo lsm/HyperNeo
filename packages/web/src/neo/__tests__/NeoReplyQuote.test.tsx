@@ -123,7 +123,7 @@ describe('reply quote block', () => {
         )}
       />
     );
-    expect(quoteBar(container, 'message:raised').textContent).toBe('Neo这张卡片还在等你');
+    expect(quoteBar(container, 'message:raised').textContent).toBe('Neo这个问题还在等你回答');
   });
 
   it('scrolls to a loaded original and highlights it for about 1.5 s', () => {

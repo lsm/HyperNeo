@@ -525,7 +525,7 @@ try {
     { code: 'question.stuck.stalled', params: {} },
     { code: 'question.overdueWaiting', params: {} },
   ]);
-  assert(raised[0]!.shortText.endsWith('; this card is still waiting on you'));
+  assert(raised[0]!.shortText.endsWith('; this question still needs your answer'));
   assert.equal(todos.getQuestion('matter-card')?.state, 'open', 'the raised card still waits for the human');
   assert.deepEqual(stallCards(), [], 'an open card on the matter is reused, not joined by another');
   for (const card of todos.listQuestions('ask').filter(({ state }) => state === 'open'))
