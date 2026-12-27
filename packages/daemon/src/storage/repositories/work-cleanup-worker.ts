@@ -64,7 +64,7 @@ const reconcile = (superpipe({})('work.cleanup.reconcileClaudeCheckout') as Pipe
       db
         .prepare(`SELECT checkout FROM work_started_sessions w
           WHERE w.adapter = 'claude-desktop' AND w.id = ?1 AND w.kind = 'worker' AND w.machine = ?2
-          AND w.checkout IS NOT NULL AND NOT ${worktreeRemoved('w.adapter', 'w.id', 'w.checkout', '?3')}`)
+          AND w.checkout IS NOT NULL AND NOT ${worktreeRemoved('+w.adapter', '+w.id', 'w.checkout', '?3')}`)
         .get(id, hostname(), realpathSync(directory)) as { checkout: string } | null,
     ['db', 'id', 'directory'],
     'saved'
@@ -141,7 +141,7 @@ class WorkCleanupRepository {
           OR (json_extract(s.ref, '$.adapter') = 'claude-desktop' AND EXISTS (
             SELECT 1 FROM work_started_sessions w WHERE w.adapter = 'claude-desktop'
             AND w.id = json_extract(s.ref, '$.id') AND w.released_at IS NOT NULL
-            AND (w.checkout IS NULL OR NOT ${worktreeRemoved('w.adapter', 'w.id', 'w.checkout')}))))
+            AND (w.checkout IS NULL OR NOT ${worktreeRemoved('+w.adapter', '+w.id', 'w.checkout')}))))
         AND json_extract(s.target, '$.verb') = 'start'
         AND COALESCE(json_extract(s.target, '$.name'), '') = ''
       ORDER BY s.rowid`)
