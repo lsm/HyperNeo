@@ -351,7 +351,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
         if (!worker) return { keep: 'unknown' };
         const { ref, owner, retry } = worker;
         if (retry) {
-          if ((await realpath(folder)) !== folder) return { keep: 'checkout_alias' };
+          if ((await lstat(folder)).isSymbolicLink()) return { keep: 'checkout_alias' };
           if (
             !(await db.gateway.call(workCleanupWrites, 'reconcileClaudeCheckout', ref.id, folder))
           )

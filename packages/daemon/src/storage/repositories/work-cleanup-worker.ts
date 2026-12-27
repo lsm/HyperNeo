@@ -48,14 +48,14 @@ const TODO_COLUMNS = [
 const BOUND_WORKER = "json_array(json_extract(s.ref, '$.adapter'), json_extract(s.ref, '$.id'))";
 const workerKeys = (refs: string) =>
   `(SELECT json_array(json_extract(value, '$.adapter'), json_extract(value, '$.id')) FROM json_each(${refs}))`;
-const worktreeRemoved = (adapter: string, id: string, path = 'NULL') =>
+const worktreeRemoved = (adapter: string, id: string, path = 'NULL', canonical = path) =>
   `EXISTS (SELECT 1 FROM neo_todo_sessions gone JOIN pack_facts f ON f.todo_id = gone.todo_id
     WHERE json_extract(gone.ref, '$.adapter') = ${adapter} AND json_extract(gone.ref, '$.id') = ${id}
       AND json_extract(gone.ref, '$.daemon') IS NULL
       AND f.pack = 'core' AND f.key = 'released'
       AND json_extract(f.value_json, '$.ok') = 1
       AND json_extract(f.value_json, '$.value.worktree.removed') = 1
-      AND (${path} IS NULL OR COALESCE(json_extract(f.value_json, '$.value.worktree.directory'), ${path}) = ${path}))`;
+      AND (${path} IS NULL OR COALESCE(json_extract(f.value_json, '$.value.worktree.directory'), ${path}) IN (${path}, ${canonical})))`;
 
 const reconcile = (superpipe({})('work.cleanup.reconcileClaudeCheckout') as PipelineAPI)
   .input(['db', 'id', 'directory'])
@@ -86,7 +86,7 @@ const reconcile = (superpipe({})('work.cleanup.reconcileClaudeCheckout') as Pipe
         .prepare(`UPDATE work_started_sessions SET checkout = ?1, folder = ?1, machine = ?2, kind = 'worker'
       WHERE adapter = 'claude-desktop' AND id = ?3 AND released_at IS NOT NULL
         AND checkout IS NULL AND claimed_by IS NULL
-        AND NOT ${worktreeRemoved("'claude-desktop'", '?3', '?1')}
+        AND NOT ${worktreeRemoved("'claude-desktop'", '?3', '?1', '?5')}
         AND ((kind = 'worker' AND machine = ?2 AND folder IN (?1, ?4) AND archived_at IS NOT NULL)
           OR (kind IS NULL AND machine IS NULL AND folder IS NULL AND EXISTS (
             SELECT 1 FROM neo_todo_sessions s JOIN neo_todos t ON t.id = s.todo_id
@@ -96,7 +96,7 @@ const reconcile = (superpipe({})('work.cleanup.reconcileClaudeCheckout') as Pipe
               AND COALESCE(json_extract(s.target, '$.name'), '') = ''
               AND json_extract(s.target, '$.place.machine') = ?2 AND json_extract(s.target, '$.place.folder') = ?4
           )))`)
-        .run(directory, hostname(), id, project).changes === 1,
+        .run(directory, hostname(), id, project, realpathSync(directory)).changes === 1,
     ['db', 'id', 'directory', 'outcome'],
     'outcome'
   )

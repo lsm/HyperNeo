@@ -29,7 +29,7 @@ import {
   CLAUDE_DESKTOP_WAKE_REQUEST,
   fillPrompt,
 } from '@hyperneo/prompts';
-import { open, readdir, readFile, stat } from 'node:fs/promises';
+import { open, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { homedir } from 'node:os';
@@ -2356,7 +2356,12 @@ async function archiveClaudeSession(
   const shared =
     cwd && basename(dirname(cwd)) === 'worktrees' && basename(dirname(dirname(cwd))) === '.claude';
   const recheck: WorktreeProtection = async (directory, project) => {
-    if (shared && project !== dirname(dirname(dirname(directory))))
+    if (
+      shared &&
+      (!project ||
+        (await realpath(directory)) !==
+          join(await realpath(project), '.claude', 'worktrees', basename(directory)))
+    )
       return 'The checkout belongs to a different project; kept.';
     const claim = await protection?.(directory, project, true);
     if (!claim || typeof claim === 'string') return claim;

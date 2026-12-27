@@ -1,7 +1,7 @@
 import { hostname } from 'node:os';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
@@ -63,7 +63,7 @@ try {
     if (key === 'saved') raw.prepare('INSERT INTO work_cleanup_gone (key, gone_at) VALUES (?, ?)').run(`keep:${cwd}`, Date.now());
     if (key === 'legacy' || key === 'removed') {
       recordStartedWork(raw, ref, Date.now(), false, true);
-      sessions.recordReleased(key, { ok: true, value: { archived: true, worktree: { directory: key === 'removed' ? cwd : tree('previous'), removed: true } } });
+      sessions.recordReleased(key, { ok: true, value: { archived: true, worktree: { directory: key === 'removed' ? realpathSync(cwd) : tree('previous'), removed: true } } });
     } else {
       recordWorkerStarted(raw, ref, { startedBy: root, machine: hostname(), folder: key === 'parent' ? source : cwd,
         ...(key === 'parent' ? {} : { checkout: key === 'conflict' ? tree('previous') : cwd }), harness: adapter, released: true });
