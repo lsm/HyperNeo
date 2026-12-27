@@ -113,8 +113,9 @@ try {
   evidence.refused = await operation.execute({}, { source: 'rpc' });
   assert.deepEqual(evidence.refused, { accepted: false, reason: 'human_or_neo_only' });
   assert(existsSync(trees.todo), 'an unauthorized caller cannot release the worktree');
-  evidence.first = await rpc();
-  const first = evidence.first as { reply: { removed: { directory: string; reason: string }[]; kept: Record<string, string[]> } };
+  type Receipt = { reply: { removed: { directory: string; reason: string }[]; kept: Record<string, string[]> } };
+  const first = await slowSweep('folderInUse', trees.unsaved);
+  evidence.first = first;
   assert.deepEqual(first.reply.removed, []);
   assert(Object.values(first.reply.kept).some((kept) => kept.includes(trees.todo)));
   assert(first.reply.kept.error.includes(broken), 'listing failure is retained without aborting the sweep');
@@ -187,66 +188,73 @@ try {
   raw.prepare(`INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata)
     VALUES ('resident','Live workspace',?,'now','now','active','{}','{}')`).run(alias);
 
-  const delayMs = 1_350;
-  const lookup = Promise.withResolvers<void>();
-  let delayedLookups = 0;
-  let lookupPending = false;
-  const hold = (path: unknown) => {
-    if (path !== alias || delayedLookups > 0) return false;
-    delayedLookups++;
-    lookupPending = true;
-    lookup.resolve();
-    return true;
-  };
-  const syncRealpath = fs.realpathSync;
-  const asyncRealpath = asyncFs.realpath;
-  const syncSpy = spyOn(fs, 'realpathSync').mockImplementation((path, options) => {
-    if (hold(path)) {
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delayMs);
-      lookupPending = false;
-    }
-    return syncRealpath(path, options);
-  });
-  const asyncSpy = spyOn(asyncFs, 'realpath').mockImplementation(async (path, options) => {
-    if (hold(path)) {
-      await new Promise((done) => setTimeout(done, delayMs));
-      lookupPending = false;
-    }
-    return asyncRealpath(path, options);
-  });
-  let lastTick = performance.now();
-  let longestBlock = 0;
-  let blocksOverOneSecond = 0;
-  const timer = setInterval(() => {
-    const now = performance.now();
-    const lag = now - lastTick - 10;
-    lastTick = now;
-    longestBlock = Math.max(longestBlock, lag);
-    if (lag >= 1_000) blocksOverOneSecond++;
-  }, 10);
-  try {
-    const sweeping = (rpc() as Promise<typeof first>).finally(() => lookup.resolve());
-    const checkingHealth = lookup.promise.then(async () => {
-      const reply = await rpc('rpc:system.health') as { reply: { status: string } };
-      assert.equal(reply.reply.status, 'ok');
-      return lookupPending;
+  const sweep = await slowSweep('slowRealpath', alias);
+  assert(sweep.reply.kept.live.includes(trees.clean), 'the symlinked live workspace protects its checkout');
+  assert.equal(existsSync(nested), true);
+  assert.equal(readFileSync(join(trees.unsaved, 'draft.txt'), 'utf8'), 'keep this draft');
+
+  async function slowSweep(target: string, candidate: string) {
+    const delayMs = target === 'folderInUse' ? 1_200 : 1_350;
+    const lookup = Promise.withResolvers<void>();
+    let delayedLookups = 0;
+    let lookupPending = false;
+    const hold = (path: unknown) => {
+      if (delayedLookups > 0) return false;
+      if (path !== candidate || (target === 'folderInUse' && !new Error().stack?.includes(target))) return false;
+      delayedLookups++;
+      lookupPending = true;
+      lookup.resolve();
+      return true;
+    };
+    const syncRealpath = fs.realpathSync;
+    const asyncRealpath = asyncFs.realpath;
+    const syncSpy = spyOn(fs, 'realpathSync').mockImplementation((path, options) => {
+      if (hold(path)) {
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delayMs);
+        lookupPending = false;
+      }
+      return syncRealpath(path, options);
     });
-    const [sweep, healthDuringLookup] = await Promise.all([
-      sweeping,
-      checkingHealth,
-    ]);
-    assert(sweep.reply.kept.live.includes(trees.clean), 'the symlinked live workspace protects its checkout');
-    assert.equal(existsSync(nested), true);
-    const result = { delayedLookups, blocksOverOneSecond, longestBlockMs: Math.round(longestBlock), healthDuringLookup };
-    evidence.slowRealpath = result;
-    console.log(JSON.stringify(result));
-    assert.equal(delayedLookups, 1);
-    assert.equal(blocksOverOneSecond, 0);
-    assert.equal(healthDuringLookup, true, 'health must reply before the slow lookup returns');
-  } finally {
-    clearInterval(timer);
-    asyncSpy.mockRestore();
-    syncSpy.mockRestore();
+    const asyncSpy = spyOn(asyncFs, 'realpath').mockImplementation(async (path, options) => {
+      if (hold(path)) {
+        await new Promise((done) => setTimeout(done, delayMs));
+        lookupPending = false;
+      }
+      return asyncRealpath(path, options);
+    });
+    let lastTick = performance.now();
+    let longestBlock = 0;
+    let blocksOverOneSecond = 0;
+    const timer = setInterval(() => {
+      const now = performance.now();
+      const lag = now - lastTick - 10;
+      lastTick = now;
+      longestBlock = Math.max(longestBlock, lag);
+      if (lag >= 1_000) blocksOverOneSecond++;
+    }, 10);
+    try {
+      const sweeping = (rpc() as Promise<Receipt>).finally(() => lookup.resolve());
+      const checkingHealth = lookup.promise.then(async () => {
+        const reply = await rpc('rpc:system.health') as { reply: { status: string } };
+        assert.equal(reply.reply.status, 'ok');
+        return lookupPending;
+      });
+      const [sweep, healthDuringLookup] = await Promise.all([
+        sweeping,
+        checkingHealth,
+      ]);
+      const result = { delayedLookups, blocksOverOneSecond, longestBlockMs: Math.round(longestBlock), healthDuringLookup };
+      evidence[target] = result;
+      console.log(JSON.stringify({ target, ...result }));
+      assert.equal(delayedLookups, 1);
+      assert.equal(blocksOverOneSecond, 0);
+      assert.equal(healthDuringLookup, true, 'health must reply before the slow lookup returns');
+      return sweep;
+    } finally {
+      clearInterval(timer);
+      asyncSpy.mockRestore();
+      syncSpy.mockRestore();
+    }
   }
 } finally {
   await app.cleanup();

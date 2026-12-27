@@ -124,17 +124,11 @@
   "packages/daemon/src/lib/drivers/session-input-evidence.ts": {
     "db": 6
   },
-  "packages/daemon/src/lib/drivers/work-placement.ts": {
-    "io": 17
-  },
   "packages/daemon/src/lib/drivers/work-session-sync.ts": {
     "io": 1
   },
   "packages/daemon/src/lib/drivers/worker-sandbox.ts": {
-    "io": 2
-  },
-  "packages/daemon/src/lib/drivers/worktree-cleanup-facts.ts": {
-    "io": 17
+    "io": 1
   },
   "packages/daemon/src/lib/event-loop-stall-marker.ts": {
     "io": 2
