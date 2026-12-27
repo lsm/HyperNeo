@@ -42,6 +42,7 @@ export async function startCopilotDesktopPeer(home: string, state: string, compa
   );
   const items: { id: string; message_id: string }[] = [];
   const messages: string[] = [];
+  let opening = '';
   function observe(text: string, id: string) {
     journal('user.message', { messageId: id, interactionId: id, content: text });
     journal('assistant.message', { messageId: randomUUID(), interactionId: id, content: 'DESKTOP REPLY' });
@@ -120,6 +121,7 @@ export async function startCopilotDesktopPeer(home: string, state: string, compa
         }
         assert.equal(message.mode, 'enqueue');
         if (kickoff) {
+          opening = message.prompt;
           kickoff = false;
           kickoffSettings = { sessionMode, permissionMode };
           active = true;
@@ -180,6 +182,7 @@ export async function startCopilotDesktopPeer(home: string, state: string, compa
     startCommand,
     startupPolicy,
     messages,
+    get opening() { return opening; },
     ref,
     advertise,
     withdrawAdvertisement() {
@@ -227,6 +230,7 @@ export async function verifyCopilotDesktopControl(
   assert.equal(started.value.model, request.model);
   assert.equal(started.value.effort, request.effort);
   assert.equal(started.value.receipt?.inputId, 'kickoff');
+  assert.equal(peer.opening, request.message);
   if (peer.startCommand === 'create_repository_from_path') {
     const permissionLimited = peer.startupPolicy?.startsWith('permission-');
     const managedDefaults = peer.startupPolicy === 'managed-defaults';

@@ -1,3 +1,4 @@
+import { workerWorkLocations } from '../../../packages/daemon/src/lib/work-locations.ts';
 import { strict as assert } from 'node:assert';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
@@ -26,7 +27,7 @@ assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 const startupPolicies = ['permission-fallback', 'mode-fallback', 'permission-rejected', 'mode-rejected', 'managed-defaults'] as const;
 const startupPolicy = startupPolicies.find(policy => mode === `control-${policy}`);
 const startupModes = ['control-defaults', 'control-manual', ...startupPolicies.map(policy => `control-${policy}`)];
-const desktopOnlyControl = ['control', 'cold-control', 'compact-failure', 'compact-refused', 'todo-release', ...startupModes];
+const desktopOnlyControl = ['control', 'cold-control', 'compact-failure', 'compact-refused', 'todo-release', 'worker-outputs', ...startupModes];
 assert(['desktop', 'questions', 'cli', 'both', 'cli-failure', 'both-control', 'both-cold-control', ...desktopOnlyControl].includes(mode));
 const home = join(run, 'home');
 const cli = !['desktop', 'questions', ...desktopOnlyControl].includes(mode);
@@ -269,6 +270,32 @@ try {
     writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({
       ...evidence, wakes: wakes(), publicCard, refused, answered, retired, approval, withoutAnchor, approvalRelay, approvalCard, settled, retiredApproval, journalForm, journalChoice, journalSettled, finished,
     }, null, 2));
+  } else if (mode === 'worker-outputs' && peer) {
+    const folder = join(run, 'workspace');
+    mkdirSync(folder);
+    const db = app.db.getDatabase();
+    const asks = new NeoAskTodoRepository(db);
+    const now = Date.now();
+    const ask = asks.openMatter({ id: 'release-ask', sessionId: 'release-neo', projectId: null,
+      originMessageId: null, title: 'Copilot release', request: 'Release the fixture', createdAt: now });
+    const todo = asks.addTodo('release-todo', ask.id, { title: 'Copilot release', doneWhen: 'Done',
+      check: null, instruction: null, named: null }, now);
+    const result = await invokeOperation(app.sessionManager.getOperationRegistry(), 'work.start', {
+      todoId: todo.id,
+      adapter, copilotClient: 'desktop', title: 'Release fixture', message: 'Start the fixture',
+      model: 'desktop-model', effort: 'high', place: { machine: hostname(), folder, name: 'Fixture' },
+    }, { source: 'internal', sessionId: ask.sessionId });
+    assert(result.kind === 'completed', JSON.stringify(result));
+    const started = result.value as Result<WorkStarted>;
+    assert(started.ok, JSON.stringify(started));
+    const locations = workerWorkLocations(folder);
+    assert(peer.opening.includes('Start the fixture'));
+    assert(peer.opening.includes(locations.builds), 'Desktop receives its build folder');
+    assert(peer.opening.includes(locations.scratch), 'Desktop receives its scratch folder');
+    assert.equal(peer.opening.split('## Runtime Location').length, 2);
+    assert(existsSync(locations.builds) && existsSync(locations.scratch));
+    mkdirSync(join(run, 'evidence'), { recursive: true });
+    writeFileSync(join(run, 'evidence/opening.txt'), peer.opening);
   } else if (mode === 'todo-release' && peer) {
     const folder = join(run, 'workspace');
     mkdirSync(folder);
