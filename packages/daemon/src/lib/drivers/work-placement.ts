@@ -77,10 +77,19 @@ export async function workerExclusions(folder: string) {
   return setting === '\n' ? [] : parseSkippedDirectories(setting.slice(0, -1));
 }
 
-async function applyWorkerExclusions(worktree: string, paths: string[], idle?: () => boolean) {
+async function recordWorkerExclusions(worktree: string, paths: string[]) {
   const file = sparseRecord(worktree);
   await mkdir(dirname(file), { recursive: true });
   await writeFile(file, `${await sparseCheckoutId(worktree)}\n${paths.join(',')}`, { flag: 'wx' });
+  return file;
+}
+
+async function populateWorkerCheckout(
+  worktree: string,
+  paths: string[],
+  file: string,
+  idle: (() => boolean) | null
+) {
   try {
     if (idle && !idle()) {
       await unlink(file);
@@ -105,6 +114,16 @@ async function applyWorkerExclusions(worktree: string, paths: string[], idle?: (
     throw error;
   }
 }
+
+const applyWorkerExclusions = (superpipe({})('worker-checkout-exclusions') as PipelineAPI)
+  .input(['worktree', 'paths', 'idle'])
+  .pipe(recordWorkerExclusions, ['worktree', 'paths'], 'file')
+  .pipe(populateWorkerCheckout, ['worktree', 'paths', 'file', 'idle'], 'applied')
+  .endAsync('applied') as (
+  worktree: string,
+  paths: string[],
+  idle: (() => boolean) | null
+) => Promise<void>;
 
 export async function prepareWorkerFolder(
   folder: string,
@@ -169,7 +188,7 @@ export async function prepareWorkerFolder(
   };
   if (paths.length) {
     try {
-      await applyWorkerExclusions(worktree, paths);
+      await applyWorkerExclusions(worktree, paths, null);
       recorded = true;
     } catch (error) {
       await release();
