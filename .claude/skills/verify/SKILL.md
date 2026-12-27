@@ -396,6 +396,8 @@ when exercising work kind or estimate admission itself.
 
 ## In-process RPC proofs
 
+For operation schema failures, check [input and result errors](journeys/operation-validation-errors.md).
+
 On macOS, run `bash .claude/skills/verify/resource-check.sh` before every heavy
 verification job or dependency install. It checks `memory_pressure` and disk
 space; stop if free memory is below 25% or disk space below 25 GiB. Run only

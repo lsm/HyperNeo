@@ -107,6 +107,10 @@ export function resolveOperation(
       };
 }
 
+function validationFailure(code: 'invalid_input' | 'invalid_result', message: string) {
+  return { reason: { kind: 'failed', code, message } } as const;
+}
+
 export async function parseOperationInput(
   operation: OperationDefinition,
   input: unknown
@@ -116,23 +120,16 @@ export async function parseOperationInput(
     const parsed = await operation.inputSchema.safeParseAsync(normalized);
     return parsed.success
       ? { value: { operation, input: parsed.data } }
-      : {
-          reason: {
-            kind: 'failed',
-            code: 'invalid_input',
-            message: parsed.error.message + (await operationInputExample(operation.inputSchema)),
-          },
-        };
+      : validationFailure(
+          'invalid_input',
+          parsed.error.message + (await operationInputExample(operation.inputSchema))
+        );
   } catch (error) {
-    return {
-      reason: {
-        kind: 'failed',
-        code: 'invalid_input',
-        message:
-          (error instanceof Error ? error.message : String(error)) +
-          (await operationInputExample(operation.inputSchema)),
-      },
-    };
+    return validationFailure(
+      'invalid_input',
+      (error instanceof Error ? error.message : String(error)) +
+        (await operationInputExample(operation.inputSchema))
+    );
   }
 }
 
@@ -245,15 +242,10 @@ export async function validateOperationResult(
     const parsed = await executed.operation.resultSchema.safeParseAsync(executed.result);
     return parsed.success
       ? { value: { kind: 'completed', value: parsed.data } }
-      : { reason: { kind: 'failed', code: 'invalid_result', message: parsed.error.message } };
+      : validationFailure('invalid_result', parsed.error.message);
   } catch (error) {
-    return {
-      reason: {
-        kind: 'failed',
-        code: 'invalid_result',
-        message: error instanceof Error ? error.message : String(error),
-      },
-    };
+    const message = error instanceof Error ? error.message : String(error);
+    return validationFailure('invalid_result', message);
   }
 }
 
