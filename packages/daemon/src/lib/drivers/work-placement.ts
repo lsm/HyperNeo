@@ -796,7 +796,6 @@ async function readExclusiveCleanup(
               log.warn(`Kept worker branch ${branchRef}:`, error);
             }
           }
-          await releaseRemovedWorkerFolders(directory);
           return { directory, removed: true };
         };
         if (confirmRetainedArchive && archiveLock)
@@ -936,6 +935,14 @@ const runOwnedWorktreeCleanup = (superpipe({})('worker-worktree-cleanup') as Pip
     'outcome'
   )
   .pipe(removeVerifiedWorktree, 'outcome', 'outcome')
+  .pipe(
+    async (outcome: Cleanup) => {
+      if (outcome.removed) await releaseRemovedWorkerFolders(outcome.directory);
+      return outcome;
+    },
+    'outcome',
+    'outcome'
+  )
   .endAsync('outcome') as (
   directory: string,
   roots: readonly string[],
