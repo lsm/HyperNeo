@@ -15,7 +15,8 @@ sweep used by the periodic job. Check `retainedRecheck` and `retainedPublished`
 in `desktop-reopened-worker.json` for two removed Git registrations. A draft in
 an ignored file, an open file descriptor, a commit that only survives in the
 checkout's reflog, and a human Git lock each prevent removal. Once the draft and
-open descriptor are gone, verified ignored runtime settings permit removal.
+open descriptor are gone, verified ignored runtime settings permit removal. The
+recovered checkout uses the generated settings shape from before Cargo routing.
 An injected Git refusal leaves the checkout locked until its next sweep.
 Publishing the reflog commit also lets the next sweep reclaim its checkout.
 
