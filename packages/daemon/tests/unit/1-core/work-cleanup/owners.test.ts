@@ -1,9 +1,11 @@
 import { describe, expect, test } from 'bun:test';
+import { hostname } from 'node:os';
 import type { NeoDriverTarget } from '../../../../src/lib/neo/driver-work.ts';
 import { ChangeRecorder } from '../../../../src/storage/db-gateway/db-op.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
 import { workCleanupReads } from '../../../../src/storage/repositories/work-cleanup-worker.ts';
+import { recordWorkerStarted } from '../../../../src/storage/repositories/work-started-sessions-worker.ts';
 import { runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
@@ -95,6 +97,38 @@ describe('owners', () => {
       db.close();
     }
   });
+
+  test.each(['codex-desktop', 'claude-desktop'])(
+    'a removal receipt only excludes the recorded %s checkout',
+    (adapter) => {
+      const { db, bind, owners } = setup();
+      try {
+        const worker = { adapter, id: 'desktop-worker' };
+        bind('owned', { verb: 'start', adapter }, true, false);
+        const sessions = new NeoTodoSessionRepository(db);
+        sessions.recordRef('owned', worker);
+        const released = (directory: string) =>
+          sessions.recordReleased('owned', {
+            ok: true,
+            value: { archived: true, worktree: { removed: true, directory } },
+          });
+        released('/work/previous');
+        expect(owners()).toMatchObject([{ ref: worker }]);
+        recordWorkerStarted(db, worker, {
+          startedBy: 'neo',
+          machine: hostname(),
+          folder: '/work/source',
+          checkout: '/work/replacement',
+          harness: adapter,
+        });
+        expect(owners()).toMatchObject([{ ref: worker }]);
+        released('/work/replacement');
+        expect(owners()).toEqual([]);
+      } finally {
+        db.close();
+      }
+    }
+  );
 
   test('a live non-start binding keeps an owned worker, including an unrecorded target ref', () => {
     const { db, bind, owners } = setup();

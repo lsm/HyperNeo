@@ -13,6 +13,7 @@ import {
   recordWorkArchived,
   recordWorkerStarted,
 } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
+import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 
 const run = resolve(process.argv.at(-1)!);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -32,6 +33,25 @@ git(source, 'add', 'tracked.txt');
 git(source, 'commit', '-qm', 'Published fixture');
 git(source, 'remote', 'add', 'origin', origin);
 git(source, 'push', '-qu', 'origin', 'dev');
+
+const codexHome = join(run, 'home/.codex');
+const codexCheckout = join(codexHome, 'worktrees', 'replacement', 'source');
+const codexRef = { adapter: 'codex-desktop', id: crypto.randomUUID() };
+mkdirSync(join(codexHome, 'worktrees'), { recursive: true });
+git(source, 'worktree', 'add', '-q', '--detach', codexCheckout, 'HEAD');
+const rollout = join(run, 'replacement.jsonl');
+writeFileSync(rollout, '');
+const native = new Database(join(codexHome, 'state_5.sqlite'));
+try {
+  native.exec(`CREATE TABLE projects (id TEXT, name TEXT, updated_at_ms INTEGER);
+    CREATE TABLE project_roots (project_id TEXT, position INTEGER, path TEXT);
+    CREATE TABLE threads (id TEXT PRIMARY KEY, name TEXT, title TEXT, first_user_message TEXT,
+      cwd TEXT, source TEXT, archived INTEGER, updated_at_ms INTEGER, rollout_path TEXT)`);
+  native.prepare("INSERT INTO threads VALUES (?, 'Replacement', '', '', ?, 'vscode', 1, ?, ?)")
+    .run(codexRef.id, codexCheckout, Date.now(), rollout);
+} finally {
+  native.close();
+}
 
 const app = await createDaemonApp({
   config: {
@@ -61,7 +81,21 @@ try {
     id: 'cleanup-proof', sessionId: neo, projectId: null, originMessageId: null,
     title: 'Cleanup proof', request: 'Archive moved workers', createdAt: now,
   });
-  const paths = new Map<string, string>();
+  const codexTodo = todos.addTodo('desktop-receipt-mismatch', matter.id, {
+    title: 'Moved to Codex', doneWhen: 'Done', instruction: null, named: null, check: null,
+  }, now);
+  sessions.create(codexTodo.id, { verb: 'start', adapter: 'hyperneo' });
+  sessions.recordRef(codexTodo.id, { adapter: 'hyperneo', id: crypto.randomUUID() });
+  sessions.recordReleased(codexTodo.id, {
+    ok: true, value: { archived: true, worktree: { removed: true, directory: join(run, 'previous-checkout') } },
+  });
+  sessions.recordRef(codexTodo.id, codexRef);
+  recordWorkerStarted(raw, codexRef, {
+    startedBy: neo, todoId: codexTodo.id, machine: hostname(), folder: source,
+    checkout: codexCheckout, harness: codexRef.adapter,
+  });
+  todos.updateTodo(codexTodo, { state: 'done', finishedAt: now }, now);
+  const paths = new Map([['desktop-receipt-mismatch', codexCheckout]]);
   for (const label of ['clean', 'legacy', 'archived-record', 'dirty', 'occupied', 'receipt-mismatch']) {
     const exclusive = ['clean', 'dirty', 'receipt-mismatch'].includes(label);
     const id = await app.sessionManager.createSession({
@@ -129,15 +163,19 @@ try {
   assert.equal(reason('archived-record'), 'Exclusive ownership could not be established; kept.');
   assert.equal(reason('dirty'), 'The worktree has uncommitted changes; kept.');
   assert.equal(reason('occupied'), 'in_use');
+  assert(
+    !existsSync(codexCheckout),
+    `Replacement checkout remained: ${reason('desktop-receipt-mismatch') ?? 'omitted from the sweep digest'}`
+  );
   assert.deepEqual(
     digest.removed.map(({ directory }) => directory).sort(),
-    [path('clean'), path('receipt-mismatch')].sort()
+    [path('clean'), path('receipt-mismatch'), codexCheckout].sort()
   );
   for (const label of ['clean', 'receipt-mismatch']) assert(!existsSync(path(label)));
   for (const label of ['legacy', 'archived-record', 'dirty', 'occupied']) assert(existsSync(path(label)));
   assert.equal(readFileSync(join(path('dirty'), 'tracked.txt'), 'utf8'), 'draft');
   assert.equal(readFileSync(join(source, 'tracked.txt'), 'utf8'), 'published');
-  console.log('PASS: 2 checkouts removed, 4 kept for their recorded reasons, RPC exit 0');
+  console.log('PASS: 3 checkouts removed, 4 kept for their recorded reasons, RPC exit 0');
 } finally {
   await app.cleanup();
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(evidence, null, 2));
