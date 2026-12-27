@@ -1,0 +1,84 @@
+import { hostname } from 'node:os';
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
+import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
+import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
+
+const run = resolve(process.argv.at(-1)!);
+assert.equal(process.env.NODE_ENV, 'test');
+assert.equal(process.env.HOME, join(run, 'home'));
+assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
+mkdirSync(join(run, 'evidence'), { recursive: true });
+const source = join(run, 'source');
+mkdirSync(source);
+const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+git(source, 'init', '-q', '-b', 'dev');
+const imported = spawnSync('git', ['fast-import', '--quiet'], { cwd: source, encoding: 'utf8',
+  input: 'commit refs/heads/dev\ncommitter Proof <proof@example.com> 1700000000 +0000\ndata 7\nfixture\n\ndone\n' });
+assert.equal(imported.status, 0, imported.stderr);
+git(run, 'clone', '-q', '--bare', source, join(run, 'origin.git'));
+git(source, 'remote', 'add', 'origin', join(run, 'origin.git'));
+import { recordStartedWork, recordWorkerStarted, recordWorkArchived } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
+git(source, 'fetch', '-q', 'origin');
+writeFileSync(join(run, "bin/claude"), "#!/bin/sh\necho '[]'\n", { mode: 0o700 });
+const app = await createDaemonApp({ config: { ...getConfig({ host: '127.0.0.1', port: 0,
+  dbPath: join(run, 'data/daemon.db'), workspaceRoot: join(run, 'home') }), disableGoalProcessing: true }, verbose: false });
+try {
+  await app.spaceRuntimeService.ready();
+  await app.jobProcessor.stop();
+  assert.notEqual(app.server.port, 8399);
+  const raw = app.db.getDatabase();
+  const root = `neo:${crypto.randomUUID()}`;
+  const todos = new NeoAskTodoRepository(raw);
+  const sessions = new NeoTodoSessionRepository(raw);
+  const ask = todos.openMatter({ id: 'retry', sessionId: root, projectId: null, originMessageId: null,
+    title: 'Retry', request: 'Retry cleanup', createdAt: Date.now() });
+  const records = join(run, 'home/Library/Application Support/Claude/claude-code-sessions/account/scope');
+  mkdirSync(records, { recursive: true });
+  const tree = (key: string) => join(source, '.claude/worktrees', key);
+  for (const key of ['saved', 'parent', 'legacy', 'locked', 'peer']) {
+    const cliSessionId = crypto.randomUUID();
+    const adapter = key === 'peer' ? 'claude-code' : 'claude-desktop';
+    const ref = { adapter, id: key === 'peer' ? cliSessionId : 'local_' + cliSessionId };
+    const todo = todos.addTodo(key, ask.id, { title: key, doneWhen: 'Done', instruction: null, named: null, check: null }, Date.now());
+    sessions.create(key, { verb: 'start', adapter, place: { machine: hostname(), folder: source, name: 'source' } });
+    sessions.recordRef(key, ref);
+    if (key === 'peer') {
+      recordWorkerStarted(raw, ref, { startedBy: root, machine: hostname(), folder: source, harness: adapter });
+      todos.updateTodo(todo, { state: 'blocked' }, Date.now());
+      continue;
+    }
+    todos.updateTodo(todo, { state: 'done', finishedAt: Date.now() }, Date.now());
+    const cwd = tree(key);
+    git(source, 'worktree', 'add', '-q', '--detach', cwd, 'HEAD');
+    if (key === 'locked') git(source, 'worktree', 'lock', cwd);
+    writeFileSync(join(records, ref.id + '.json'), JSON.stringify({ sessionId: ref.id, cliSessionId, cwd, originCwd: source, title: key, isArchived: true }));
+    if (key === 'legacy') {
+      recordStartedWork(raw, ref, Date.now(), false, true);
+      sessions.recordReleased(key, { ok: true, value: { archived: true, worktree: { directory: tree('previous'), removed: true } } });
+    } else {
+      recordWorkerStarted(raw, ref, { startedBy: root, machine: hostname(), folder: key === 'parent' ? source : cwd,
+        ...(key === 'parent' ? {} : { checkout: cwd }), harness: adapter, released: true });
+      recordWorkArchived(raw, ref, 'fixture');
+    }
+  }
+  const child = Bun.spawn([process.execPath, join(import.meta.dir, 'rpc.ts'), 'work.cleanup.sweep', '{}'], {
+    env: { ...process.env, VERIFY_PORT: String(app.server.port) }, stdout: 'pipe', stderr: 'inherit',
+  });
+  const [output, code] = await Promise.all([new Response(child.stdout).text(), child.exited]);
+  assert.equal(code, 0, output);
+  writeFileSync(join(run, 'evidence/sweep.json'), output);
+  const { reply } = JSON.parse(output);
+  console.log(reply);
+  assert.equal(reply.removed.length, 3);
+  for (const key of ['saved', 'parent', 'legacy']) assert(!existsSync(tree(key)), key);
+  assert(existsSync(tree('locked')));
+  assert(reply.kept['The worktree is locked; kept.'].includes(tree('locked')));
+  assert.equal(git(source, 'rev-parse', 'dev'), git(source, 'rev-parse', 'origin/dev'));
+} finally {
+  await app.cleanup();
+}
