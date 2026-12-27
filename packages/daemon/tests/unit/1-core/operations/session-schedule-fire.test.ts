@@ -94,6 +94,62 @@ describe('session schedule firing', () => {
     }
   );
 
+  test('a daily limit sends one notice and records later skips without a message', async () => {
+    scheduler.registerSource({
+      kind: 'goal',
+      dailyRunLimit: () => 1,
+      facts: async () => ({ summary: 'Goal changed' }),
+    });
+    const row = create();
+    const first = await fire(row.id);
+    const notice = await fire(row.id);
+    const silent = await fire(row.id);
+    const noticeId = `schedule:${row.id}:${first.nextRunAt}`;
+    expect(deliveries).toEqual([
+      { id: `schedule:${row.id}:${row.nextRunAt}`, text: 'Goal changed' },
+      {
+        id: noticeId,
+        text: 'This schedule reached its daily run limit of 1; due times are skipped until runs from the last 24 hours age out.',
+      },
+    ]);
+    expect(notice.lastMessageId).toBe(noticeId);
+    expect(silent).toMatchObject({ lastMessageId: noticeId, nextRunAt: now + 60000 });
+    expect(scheduler.repo.listRuns(row.id, 3)).toMatchObject([
+      { outcome: 'skipped_budget', messageId: null },
+      { outcome: 'skipped_budget', messageId: noticeId },
+      { outcome: 'fired', messageId: deliveries[0].id },
+    ]);
+  });
+
+  test.each([
+    ['confirmed', 'fired'],
+    ['unconfirmed', 'skipped_delivery_unconfirmed'],
+  ] as const)(
+    'a pause during %s delivery keeps the run history without rearming',
+    async (delivery, outcome) => {
+      const row = create();
+      now = row.nextRunAt!;
+      const run = createSessionScheduleFire({
+        ...deps(),
+        deliver: async (schedule, id, text) => {
+          deliveries.push({ id, text });
+          expect(new SessionScheduleRunWriter(db).pause(schedule)).toBeTruthy();
+          return delivery === 'unconfirmed' ? 'unconfirmed' : undefined;
+        },
+      });
+      expect(await run(jobs.getJob(row.pendingJobId!)!)).toEqual({ outcome: 'superseded' });
+      const messageId = `schedule:${row.id}:${now}`;
+      expect(deliveries).toEqual([{ id: messageId, text: 'Goal changed' }]);
+      expect(scheduler.repo.listRuns(row.id, 2)).toMatchObject([{ outcome, messageId }]);
+      expect(scheduler.repo.get(row.id)).toMatchObject({
+        status: 'paused',
+        pendingJobId: null,
+        lastOutcome: null,
+        lastMessageId: null,
+      });
+    }
+  );
+
   test('an archived target ends the schedule without mail to Neo', async () => {
     const row = create();
     now = row.nextRunAt!;
