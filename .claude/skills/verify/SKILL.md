@@ -237,6 +237,8 @@ For Neo's mid-turn compaction, check [the hard limit](journeys/neo-hard-limit.md
 For moving a legacy data-root Neo folder to the worker root on startup, check
 [the folder move journey](journeys/neo-folder-move.md).
 
+For slow timeline reads, check [session lookup timings](journeys/timeline-lookup-timing.md).
+
 For Neo timeline media, check [media references and preview authorization](journeys/neo-timeline-media.md).
 For Neo timeline answer eligibility, run the [covering index journey](journeys/neo-timeline-answer-index.md).
 
