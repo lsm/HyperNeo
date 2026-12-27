@@ -727,6 +727,7 @@ For automatic checkout ownership, follow [todo worker cleanup](journeys/todo-wor
 
 For disposable builds and scratch, including late writes and session reopening, follow the
 [worker output ownership journey](journeys/worker-output-ownership.md).
+For cleanup at the end of an individual job, check [the worker startup brief](journeys/worker-job-output-cleanup.md).
 Unverified work folders retain nonempty contents. The
 [archive preservation journey](journeys/worker-work-folders.md) checks actual
 archive and deletion with synthetic checkouts and runtimes.
