@@ -126,7 +126,7 @@ try {
         check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'missing-proof') } },
         instruction: 'Only a synthetic opening instruction',
         target: {
-          verb: 'start', adapter: 'codex-desktop',
+          verb: 'start', adapter: 'codex-desktop', model: 'gpt-6.1-sol', effort: 'medium',
         },
       }),
     });
