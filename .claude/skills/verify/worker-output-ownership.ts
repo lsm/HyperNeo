@@ -1,3 +1,6 @@
+import { registerBuiltInProvider, initializeProviders } from '../../../packages/daemon/src/lib/providers/factory.ts';
+import { QueryOptionsBuilder } from '../../../packages/daemon/src/lib/agent/query-options-builder.ts';
+import { installClaudeNativeWrites } from '../../../packages/daemon/src/lib/drivers/claude-native-writes.ts';
 import { createHyperneoAdapter } from '../../../packages/daemon/src/lib/drivers/hyperneo-adapter.ts';
 import { createWorkVerbOperations } from '../../../packages/daemon/src/lib/drivers/work-operations.ts';
 import { resumeWorkerSandbox } from '../../../packages/daemon/src/lib/drivers/worker-sandbox.ts';
@@ -75,10 +78,12 @@ try {
       startedBy: 'fixture', machine: hostname(), folder: managed, harness: 'hyperneo',
     });
   }
+  let target = 'first';
   const driver = createHyperneoAdapter({
     db: () => app!.db.getDatabase(), machine: hostname(), homeDir: run,
-    folderExists: existsSync, sessions: { create: async () => 'first', model: () => 'proof', effort: () => 'medium', resolveModel: async () => ({id:'proof',provider:'fixture'}), announce: () => {} },
+    folderExists: existsSync, sessions: { create: async () => target, model: () => 'proof', effort: () => 'medium', resolveModel: async () => ({id:'proof',provider:'fixture'}), announce: () => {} },
     handoff: async () => {
+      if (target === 'rejected') return { kind: 'rejected', reason: 'closed' };
       const row = app!.db.getDatabase().prepare("SELECT todo_id FROM work_started_sessions WHERE id = 'first'").get();
       evidence.firstTurn = row;
       return { kind: 'enqueued', id: 'synthetic' };
@@ -300,6 +305,33 @@ try {
     assert.equal(access[workerWorkLocations(sandbox).builds], undefined);
   }
   assert.equal(evidence.firstTurn.todo_id, 'early');
+  execFileSync('git', ['init', '-q', sandbox]);
+  await installClaudeNativeWrites(sandbox, [managed], false, 'two');
+  await registerBuiltInProvider(initializeProviders(), 'anthropic');
+  const options = await new QueryOptionsBuilder({
+    session: { ...app.db.getSession('first'), id: 'unowned', workspacePath: sandbox, config: { model: 'claude-opus-5-5', provider: 'anthropic' } },
+    db: app.db,
+    settingsManager: { getGlobalSettings: () => ({ settingSources: [] }), prepareSDKOptions: async () => ({}) },
+  }).build();
+  const prompt = JSON.stringify(options.systemPrompt);
+  const expected = workerWorkLocations(sandbox, 'two');
+  evidence.markerMatches = options.env?.HYPERNEO_BUILDS === expected.builds &&
+    prompt.includes(expected.builds) && prompt.includes(expected.scratch);
+  todos.addTodo('failed', ask.id, { title: 'Rejected', doneWhen: 'Done', instruction: null, named: null, check: null }, Date.now());
+  target = 'rejected';
+  await app.db.createSession({
+    id: target, title: target, workspacePath: sandbox, createdAt: now, lastActiveAt: now,
+    status: 'active', config: { queryMode: 'manual' },
+    metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 },
+  });
+  const failed = await start.execute({ adapter: 'hyperneo', todoId: 'failed', provider: 'fixture', model: 'proof', effort: 'medium', title: 'Rejected', message: 'Start', inPlace: true,
+    place: { machine: hostname(), folder: sandbox, name: 'Shared' } }, { source: 'internal', principal: 'local' });
+  assert(!failed.ok && JSON.stringify(failed).includes('not_delivered'), JSON.stringify(failed));
+  evidence.failedStart = raw.prepare(`SELECT released_at IS NOT NULL AS released,
+    (SELECT count(*) FROM neo_todo_roles WHERE id = 'rejected') AS roles
+    FROM work_started_sessions WHERE id = 'rejected'`).get();
+  assert.deepEqual({ markerMatches: evidence.markerMatches, failedStart: evidence.failedStart },
+    { markerMatches: true, failedStart: { released: 1, roles: 0 } });
   const replaced = join(run, 'replaced');
   mkdirSync(join(replaced, '.git'), { recursive: true });
   const legacy = workerWorkLocations(replaced);
