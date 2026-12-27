@@ -564,7 +564,8 @@ describe('Session RPC Handlers — models.list', () => {
       '../../../../src/lib/rpc-handlers/session-handlers'
     );
     const hub = createMockMessageHub();
-    setupSessionHandlers(hub.hub, sessionManager, eventBus, {
+    setupSessionHandlers(hub.hub, sessionManager, eventBus, {}, undefined, {
+      ensureSession: async () => ({ kind: 'unresolved', reason: 'unused' }),
       isNeoRoot: (sessionId) => sessionId === 'neo-root',
     });
 
