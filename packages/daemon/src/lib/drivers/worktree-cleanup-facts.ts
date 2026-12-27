@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { lstat, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -229,6 +230,28 @@ export async function readExpandedWorktreeHistory(
     }
   }
   const adminEntries = readdirSync(own, { withFileTypes: true });
+  const archive = 'codex-archive.config';
+  if (
+    desktop === 'retained' &&
+    archiveLocked &&
+    checkout &&
+    adminEntries.some((entry) => entry.name === archive)
+  ) {
+    const path = join(own, archive);
+    const stat = await lstat(path);
+    if (!stat.isFile() || stat.nlink !== 1 || stat.size !== 99) return null;
+    const contents = await readFile(path, 'utf8');
+    const identity = createHash('sha1').update(checkout).digest('hex');
+    const prefix = `[codex]\n\tarchiveid = ${identity}/`;
+    if (
+      !contents.startsWith(prefix) ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\n$/.test(
+        contents.slice(prefix.length)
+      )
+    )
+      return null;
+    files.push(archive);
+  }
   if (
     adminEntries.some((entry) =>
       files.includes(entry.name)
