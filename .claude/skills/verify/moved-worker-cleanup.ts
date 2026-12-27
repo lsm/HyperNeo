@@ -1,0 +1,182 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { hostname } from 'node:os';
+import { join, resolve } from 'node:path';
+import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
+import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { folderInUse } from '../../../packages/daemon/src/lib/drivers/work-placement.ts';
+import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
+import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
+import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
+import {
+  recordWorkArchived,
+  recordWorkerStarted,
+} from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
+import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
+
+const run = resolve(process.argv.at(-1)!);
+assert.equal(process.env.NODE_ENV, 'test');
+assert.equal(process.env.HOME, join(run, 'home'));
+assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
+mkdirSync(join(run, 'evidence'));
+const source = join(run, 'source');
+const origin = join(run, 'origin.git');
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+git(run, 'init', '-q', '-b', 'dev', source);
+git(run, 'init', '-q', '--bare', '-b', 'dev', origin);
+git(source, 'config', 'user.name', 'Proof');
+git(source, 'config', 'user.email', 'proof@example.invalid');
+writeFileSync(join(source, 'tracked.txt'), 'published');
+git(source, 'add', 'tracked.txt');
+git(source, 'commit', '-qm', 'Published fixture');
+git(source, 'remote', 'add', 'origin', origin);
+git(source, 'push', '-qu', 'origin', 'dev');
+
+const codexHome = join(run, 'home/.codex');
+const codexCheckout = join(codexHome, 'worktrees', 'replacement', 'source');
+const codexRef = { adapter: 'codex-desktop', id: crypto.randomUUID() };
+mkdirSync(join(codexHome, 'worktrees'), { recursive: true });
+git(source, 'worktree', 'add', '-q', '--detach', codexCheckout, 'HEAD');
+const rollout = join(run, 'replacement.jsonl');
+writeFileSync(rollout, '');
+const native = new Database(join(codexHome, 'state_5.sqlite'));
+try {
+  native.exec(`CREATE TABLE projects (id TEXT, name TEXT, updated_at_ms INTEGER);
+    CREATE TABLE project_roots (project_id TEXT, position INTEGER, path TEXT);
+    CREATE TABLE threads (id TEXT PRIMARY KEY, name TEXT, title TEXT, first_user_message TEXT,
+      cwd TEXT, source TEXT, archived INTEGER, updated_at_ms INTEGER, rollout_path TEXT)`);
+  native.prepare("INSERT INTO threads VALUES (?, 'Replacement', '', '', ?, 'vscode', 1, ?, ?)")
+    .run(codexRef.id, codexCheckout, Date.now(), rollout);
+} finally {
+  native.close();
+}
+
+const app = await createDaemonApp({
+  config: {
+    ...getConfig({ host: '127.0.0.1', port: 0, dbPath: join(run, 'data/daemon.db') }),
+    disableGoalProcessing: true,
+  },
+  verbose: false,
+});
+type Digest = { removed: { directory: string }[]; kept: Record<string, string[]> };
+const evidence: Record<string, unknown> = {};
+try {
+  await app.spaceRuntimeService.ready();
+  await app.jobProcessor.stop();
+  assert.notEqual(app.server.port, 8399);
+  const raw = app.db.getDatabase();
+  const neo = `neo:${crypto.randomUUID()}`;
+  const now = Date.now();
+  const iso = new Date(now).toISOString();
+  raw.prepare(`INSERT INTO sessions (id,title,type,workspace_path,created_at,last_active_at,status,config,metadata)
+    VALUES (?, 'Synthetic Neo', 'general', ?, ?, ?, 'active', '{}', '{}')`).run(
+    neo, join(run, 'home'), iso, iso
+  );
+  new NeoRepository(raw).reserveBinding({ sessionId: neo, kind: 'neo', projectId: null });
+  const todos = new NeoAskTodoRepository(raw);
+  const sessions = new NeoTodoSessionRepository(raw);
+  const matter = todos.openMatter({
+    id: 'cleanup-proof', sessionId: neo, projectId: null, originMessageId: null,
+    title: 'Cleanup proof', request: 'Archive moved workers', createdAt: now,
+  });
+  const codexTodo = todos.addTodo('desktop-receipt-mismatch', matter.id, {
+    title: 'Moved to Codex', doneWhen: 'Done', instruction: null, named: null, check: null,
+  }, now);
+  sessions.create(codexTodo.id, { verb: 'start', adapter: 'hyperneo' });
+  sessions.recordRef(codexTodo.id, { adapter: 'hyperneo', id: crypto.randomUUID() });
+  sessions.recordReleased(codexTodo.id, {
+    ok: true, value: { archived: true, worktree: { removed: true, directory: join(run, 'previous-checkout') } },
+  });
+  sessions.recordRef(codexTodo.id, codexRef);
+  recordWorkerStarted(raw, codexRef, {
+    startedBy: neo, todoId: codexTodo.id, machine: hostname(), folder: source,
+    checkout: codexCheckout, harness: codexRef.adapter,
+  });
+  todos.updateTodo(codexTodo, { state: 'done', finishedAt: now }, now);
+  const paths = new Map([['desktop-receipt-mismatch', codexCheckout]]);
+  for (const label of ['clean', 'legacy', 'archived-record', 'dirty', 'occupied', 'receipt-mismatch']) {
+    const exclusive = ['clean', 'dirty', 'receipt-mismatch'].includes(label);
+    const id = await app.sessionManager.createSession({
+      title: label, workspacePath: source, worktreeMode: 'worktree',
+      ...(exclusive ? { exclusiveWorkspace: true } : {}),
+    });
+    const worktree = app.db.getSession(id)?.worktree;
+    assert(worktree);
+    const checkout = worktree.worktreePath;
+    paths.set(label, checkout);
+    const ref = { adapter: 'hyperneo', id };
+    const todo = todos.addTodo(label, matter.id, {
+      title: label, doneWhen: 'Done', instruction: null, named: null, check: null,
+    }, now);
+    sessions.create(todo.id, { verb: 'start', adapter: 'hyperneo' });
+    sessions.recordRef(todo.id, ref);
+    recordWorkerStarted(raw, ref, {
+      startedBy: neo, todoId: todo.id, machine: hostname(), folder: source,
+      checkout, harness: 'hyperneo',
+    });
+    const tracked = join(checkout, 'tracked.txt');
+    const handle = exclusive ? openSync(tracked, 'r') : undefined;
+    const archived = await app.sessionManager.archiveSessionResources(id, 'work_archive').finally(() => {
+      if (handle !== undefined) closeSync(handle);
+    });
+    assert.equal(archived?.removed, false, JSON.stringify(archived));
+    if (label !== 'receipt-mismatch') recordWorkArchived(raw, ref, 'Synthetic archive');
+    if (label === 'dirty') writeFileSync(tracked, 'draft');
+    if (label === 'archived-record') {
+      assert.equal(app.db.getSession(id)?.metadata.archivedWorktree?.worktreePath, checkout);
+      await app.db.updateSession(id, { worktree: undefined });
+    }
+    const other = { adapter: 'codex-desktop', id: crypto.randomUUID() };
+    sessions.recordRef(todo.id, other);
+    sessions.recordReleased(todo.id, {
+      ok: true, value: { archived: true, worktree: { removed: true, directory: join(run, other.id) } },
+    });
+    if (label === 'receipt-mismatch') sessions.recordRef(todo.id, ref);
+    todos.updateTodo(todo, { state: 'done', finishedAt: now }, now);
+  }
+  const path = (label: string) => {
+    const checkout = paths.get(label);
+    assert(checkout);
+    return checkout;
+  };
+  const occupant = Bun.spawn(['/bin/cat'], { cwd: path('occupied'), stdin: 'pipe', stdout: 'ignore' });
+  let digest: Digest;
+  try {
+    assert(await folderInUse(path('occupied')));
+    const child = Bun.spawn([process.execPath, join(import.meta.dir, 'rpc.ts'), 'work.cleanup.sweep', '{}'], {
+      cwd: run, env: { ...process.env, VERIFY_PORT: String(app.server.port) }, stdout: 'pipe', stderr: 'inherit',
+    });
+    const [body, exitCode] = await Promise.all([new Response(child.stdout).text(), child.exited]);
+    assert.equal(exitCode, 0, body);
+    digest = JSON.parse(body).reply;
+  } finally {
+    occupant.stdin.end();
+    assert.equal(await occupant.exited, 0);
+  }
+  evidence.digest = digest;
+  evidence.exists = Object.fromEntries([...paths].map(([label, checkout]) => [label, existsSync(checkout)]));
+  const reason = (label: string) =>
+    Object.entries(digest.kept).find(([, kept]) => kept.includes(path(label)))?.[0];
+  assert.equal(reason('legacy'), 'Exclusive ownership could not be established; kept.');
+  assert.equal(reason('archived-record'), 'Exclusive ownership could not be established; kept.');
+  assert.equal(reason('dirty'), 'The worktree has uncommitted changes; kept.');
+  assert.equal(reason('occupied'), 'in_use');
+  assert(
+    !existsSync(codexCheckout),
+    `Replacement checkout remained: ${reason('desktop-receipt-mismatch') ?? 'omitted from the sweep digest'}`
+  );
+  assert.deepEqual(
+    digest.removed.map(({ directory }) => directory).sort(),
+    [path('clean'), path('receipt-mismatch'), codexCheckout].sort()
+  );
+  for (const label of ['clean', 'receipt-mismatch']) assert(!existsSync(path(label)));
+  for (const label of ['legacy', 'archived-record', 'dirty', 'occupied']) assert(existsSync(path(label)));
+  assert.equal(readFileSync(join(path('dirty'), 'tracked.txt'), 'utf8'), 'draft');
+  assert.equal(readFileSync(join(source, 'tracked.txt'), 'utf8'), 'published');
+  console.log('PASS: 3 checkouts removed, 4 kept for their recorded reasons, RPC exit 0');
+} finally {
+  await app.cleanup();
+  writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(evidence, null, 2));
+}
