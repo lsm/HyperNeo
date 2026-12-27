@@ -1,5 +1,4 @@
 import { parentPort } from 'node:worker_threads';
-import { listInCopilotThread } from './copilot-discovery.ts';
 import { openCopilotWorker } from './copilot-worker.ts';
 import { failures, inputPathFor, write, type Request } from './copilot-thread.ts';
 
@@ -8,8 +7,10 @@ let session: Awaited<ReturnType<typeof openCopilotWorker>>;
 
 async function run({ method, args }: Request) {
   switch (method) {
-    case 'list':
+    case 'list': {
+      const { listInCopilotThread } = await import('./copilot-discovery.ts');
       return listInCopilotThread(...args);
+    }
     case 'open': {
       const [{ directory, ...config }] = args;
       session = await openCopilotWorker({
