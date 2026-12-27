@@ -85154,6 +85154,35 @@
                 },
                 "type": "object"
               },
+              "outputs": {
+                "additionalProperties": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "bytes": {
+                        "type": "number"
+                      },
+                      "directory": {
+                        "type": "string"
+                      },
+                      "files": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "directory",
+                      "files",
+                      "bytes"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
               "removed": {
                 "items": {
                   "additionalProperties": false,
@@ -85176,7 +85205,8 @@
             },
             "required": [
               "removed",
-              "kept"
+              "kept",
+              "outputs"
             ],
             "type": "object"
           },
