@@ -296,6 +296,10 @@ try {
     assert(existsSync(locations.builds) && existsSync(locations.scratch));
     mkdirSync(join(run, 'evidence'), { recursive: true });
     writeFileSync(join(run, 'evidence/opening.txt'), peer.opening);
+    assert.match(peer.opening, /fresh subfolders for each job/i, 'Jobs isolate their disposable files');
+    assert.match(peer.opening, /on success, failure or interruption/i);
+    assert.match(peer.opening, /wait for its child processes to exit/);
+    assert.match(peer.opening, /remove only the disposable subfolders that job created/);
   } else if (mode === 'todo-release' && peer) {
     const folder = join(run, 'workspace');
     mkdirSync(folder);
