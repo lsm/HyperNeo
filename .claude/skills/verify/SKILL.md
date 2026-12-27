@@ -37,6 +37,8 @@ For isolated Claude subscription usage, follow [the usage verification journey](
 
 For Command Code balances, check [partial credit replies](journeys/command-code-usage.md).
 
+For a Mac driver update, check [Epic Games Launcher input](journeys/desktop-epic-input.md).
+
 For macOS launch candidates, check [empty app bundles](journeys/desktop-empty-bundles.md).
 
 For the desktop app consent prompt and its revoke button, check [all-apps consent](journeys/desktop-all-apps-consent.md).
