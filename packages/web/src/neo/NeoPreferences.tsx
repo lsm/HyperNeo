@@ -85,7 +85,11 @@ export function NeoPreferences({
   const models = [
     ...new Map(available.map((item) => [JSON.stringify([item.provider, item.id]), item])).values(),
   ];
-  const chain = forSession ? null : neoChain(neo, info, model.availableModels, models);
+  const live =
+    drawer && !neo && info
+      ? (models.find((item) => isEntry(item, { model: info.id, provider: info.provider })) ?? info)
+      : info;
+  const chain = forSession ? null : neoChain(neo, live, model.availableModels, models);
   const current =
     chain?.models[0] ??
     models.find(
@@ -93,7 +97,7 @@ export function NeoPreferences({
         (item.id === currentId || item.alias === currentId) && item.provider === info?.provider
     );
   const held = neo && heldSwitch && (!info || !isEntry(info, neo)) ? heldSwitch : null;
-  const selected = neo ? current : pending ? pendingInfo : info;
+  const selected = neo ? current : pending ? pendingInfo : live;
   const name = shortenModelName(selected?.name || pending?.model || currentId || 'Model');
   const text = drawer ? t : english;
   const drawerName =

@@ -540,6 +540,49 @@ describe('Session RPC Handlers — models.list', () => {
     expect(result.modelInfo).toMatchObject({ id: 'opus', provider: 'anthropic' });
   });
 
+  it('session.model.get shows the implicit Neo model before its first turn', async () => {
+    const model = {
+      id: 'claude-sonnet-5-6',
+      alias: 'sonnet',
+      name: 'Sonnet',
+      provider: 'anthropic',
+    } as ModelInfo;
+    let available = true;
+    getProviderRegistry().register({
+      id: model.provider,
+      isAvailable: async () => available,
+    } as unknown as Provider);
+    setModelsCache(new Map([['global', [model]]]));
+    const config = { model: 'sonnet' };
+    const sessionManager = {
+      getSessionForControl: async () => ({
+        getCurrentModel: () => ({ id: config.model }),
+        getSessionData: () => ({ id: 'neo-root', config }),
+      }),
+    } as unknown as SessionManager;
+    const { setupSessionHandlers } = await import(
+      '../../../../src/lib/rpc-handlers/session-handlers'
+    );
+    const hub = createMockMessageHub();
+    setupSessionHandlers(hub.hub, sessionManager, eventBus, {}, undefined, {
+      ensureSession: async () => ({ kind: 'unresolved', reason: 'unused' }),
+      isNeoRoot: (sessionId) => sessionId === 'neo-root',
+    });
+
+    const handler = hub.handlers.get('session.model.get')!;
+    expect(await handler({ sessionId: 'neo-root' }, {})).toMatchObject({
+      isNeoRoot: true,
+      currentModel: model.id,
+      currentProvider: model.provider,
+      modelInfo: { id: model.id },
+    });
+    expect(config).toEqual({ model: 'sonnet' });
+    available = false;
+    await expect(handler({ sessionId: 'neo-root' }, {})).rejects.toThrow(
+      'Session has no provider configured'
+    );
+  });
+
   it('session.model.get uses the endpoint-specific catalog', async () => {
     const model = {
       id: 'scoped-model',
