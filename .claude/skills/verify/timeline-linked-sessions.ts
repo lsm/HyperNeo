@@ -139,6 +139,7 @@ async function verify() {
       for (const [n, source] of sources.entries()) {
         assert.equal(source?.id, session(n).split(':').at(-1));
         assert.equal(source?.adapter, n % 3 === 0 ? 'claude-desktop' : 'codex-desktop');
+        if (n % 3 !== 0) assert.equal(source?.link, `codex://threads/thread-${1100 + n}`);
       }
     }
     return;

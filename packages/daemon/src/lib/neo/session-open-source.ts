@@ -17,7 +17,12 @@ import { sessionWorkerRef } from './worker-identity.ts';
 type Outcome =
   | { status: 'found'; source: NeoQuestionSource }
   | { status: 'not_found' | 'unavailable'; source: null; detail?: string; retryRef?: WorkRef };
-type Plan = { ref: WorkRef; local: Session | null; bare: boolean };
+type Plan = {
+  ref: WorkRef;
+  local: Session | null;
+  bare: boolean;
+  match?: z.infer<typeof WorkSummarySchema>;
+};
 type Read = (
   name: 'work.find' | 'work.status' | 'work.remoteControl' | 'neo.session.unarchive',
   input: { ref: WorkRef } | z.input<typeof FindWorkInputSchema>
@@ -201,17 +206,17 @@ export const readNeoSessionSource = (superpipe({})('neo.session.open-source') as
       );
       if (!found.success || found.data.more || found.data.unreachable.length)
         return failed('unavailable');
-      const refs = [
+      const matches = [
         ...new Map(
           found.data.places
             .flatMap((place) => place.work)
             .filter((work) => work.ref.id === plan.ref.id && !work.ref.daemon)
-            .map((work) => [JSON.stringify(work.ref), work.ref])
+            .map((work) => [JSON.stringify(work.ref), work])
         ).values(),
       ];
-      return refs.length === 1
-        ? { value: { ...plan, ref: refs[0] } }
-        : failed(refs.length ? 'unavailable' : 'not_found');
+      return matches.length === 1
+        ? { value: { ...plan, ref: matches[0].ref, match: matches[0] } }
+        : failed(matches.length ? 'unavailable' : 'not_found');
     },
     ['target', 'read'],
     'result:target'
@@ -223,7 +228,7 @@ export const readNeoSessionSource = (superpipe({})('neo.session.open-source') as
   )
   .pipe(
     async (
-      { ref, local }: Plan,
+      { ref, local, match }: Plan,
       read: Read,
       follow?: boolean,
       checkedDesktop?: boolean,
@@ -243,7 +248,9 @@ export const readNeoSessionSource = (superpipe({})('neo.session.open-source') as
       const status = completed(await read('work.status', { ref }));
       const current =
         Current.safeParse(status).data?.value ??
-        (Busy.safeParse(status).success ? await findWork(ref, read) : undefined);
+        (Busy.safeParse(status).success
+          ? (!follow && ref.adapter === 'codex-desktop' && match) || (await findWork(ref, read))
+          : undefined);
       if (!current)
         return failed(
           z.object({ ok: z.literal(false), reason: z.literal('not_found') }).safeParse(status)

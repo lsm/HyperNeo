@@ -253,6 +253,8 @@ type WorkerQuestionRelayFacts = {
   stage: TurnQuestionStage | null;
 };
 
+const MAX_TIMELINE_FINDS = 12;
+
 export class NeoService {
   readonly repo: NeoRepository;
   readonly speech: NeoSpeech;
@@ -1020,6 +1022,21 @@ export class NeoService {
     return workerIdentity(ref, await this.db.gateway.call(neoTodoSessionReads, 'workerName', ref));
   }
 
+  private activeTimelineFinds = 0;
+  private readonly waitingTimelineFinds: Array<() => void> = [];
+
+  private async timelineFind<T>(find: () => Promise<T>) {
+    if (this.activeTimelineFinds < MAX_TIMELINE_FINDS) this.activeTimelineFinds++;
+    else await new Promise<void>((resolve) => this.waitingTimelineFinds.push(resolve));
+    try {
+      return await find();
+    } finally {
+      const next = this.waitingTimelineFinds.shift();
+      if (next) next();
+      else this.activeTimelineFinds--;
+    }
+  }
+
   async resolveSessionSource(
     session: string | WorkRef,
     follow = false,
@@ -1032,12 +1049,14 @@ export class NeoService {
       (id) => this.db.getSession(id),
       (name, input) => {
         const started = lookups ? performance.now() : 0;
-        const result = invokeOperation(this.sessions.getOperationRegistry(), name, input, {
-          ...(name === 'neo.session.unarchive' && openedBy
-            ? openedBy
-            : { source: 'internal', sessionId }),
-        });
-        if (!lookups) return result;
+        const invoke = () =>
+          invokeOperation(this.sessions.getOperationRegistry(), name, input, {
+            ...(name === 'neo.session.unarchive' && openedBy
+              ? openedBy
+              : { source: 'internal', sessionId }),
+          });
+        if (!lookups) return invoke();
+        const result = name === 'work.find' ? this.timelineFind(invoke) : invoke();
         const adapter = 'ref' in input ? input.ref.adapter : input.adapters?.[0];
         return result.finally(() => lookups.record(name, adapter, started));
       },
