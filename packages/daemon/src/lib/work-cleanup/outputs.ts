@@ -1,4 +1,4 @@
-import { outputOwner } from '../work-locations.ts';
+import { bunCacheDirectory, outputOwner } from '../work-locations.ts';
 import { tryOutputRemoval } from './output-lease.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { constants } from 'node:fs';
@@ -39,6 +39,7 @@ const generatedFiles = {
   stats: /\.sdkstatcache$/,
   intermediates: /\.(?:o|pcm|d|dia|swiftdeps|swiftmodule|swiftdoc|swiftsourceinfo)$/,
   resources: /\.flat$/,
+  bun: /./,
 };
 type GeneratedFiles = keyof typeof generatedFiles;
 
@@ -140,7 +141,11 @@ async function* candidates(root: string, device: bigint, perJob: boolean) {
     const { dev, ino, uid } = await lstat(path, { bigint: true });
     if (dev !== device || Number(uid) !== process.getuid?.() || (await realpath(path)) !== path)
       continue;
-    const generated = perJob ? generatedFilesIn(path) : undefined;
+    const bunCache =
+      basename(dirname(root)) === 'builds' &&
+      dirname(path) === root &&
+      basename(path) === bunCacheDirectory;
+    const generated = bunCache ? 'bun' : perJob ? generatedFilesIn(path) : undefined;
     if (ordinary || generated) {
       const files = new Map<string, string>();
       const directories: string[] = [];
