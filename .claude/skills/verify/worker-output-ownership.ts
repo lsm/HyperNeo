@@ -1,3 +1,4 @@
+import { Database } from 'bun:sqlite';
 import { tryOutputRemoval } from '../../../packages/daemon/src/lib/work-cleanup/output-lease.ts';
 import { releaseNeoTodoWorkers } from '../../../packages/daemon/src/lib/neo/todo-release.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
@@ -145,6 +146,48 @@ try {
   await archiveOwner('first');
   await sweep();
   const swiftRemoved = !existsSync(builds) && existsSync(managed);
+  await prepareWorkerSandbox(managed);
+  const job = join(builds, 'compile');
+  const cache = join('node-compile-cache', 'v1.5.0-aarch64-123456789-501', '0123456789abcdef');
+  const retained = ['evidence', 'fixtures', 'rollback', 'model', 'checkout', 'unknown'];
+  for (const name of ['compile', ...retained, 'verify']) mkdirSync(join(builds, name));
+  for (const name of ['compile', ...retained]) writeFileSync(join(builds, name, 'file.o'), name);
+  mkdirSync(join(builds, 'checkout/.git'));
+  writeFileSync(join(builds, 'unknown/note'), 'keep');
+  writeFileSync(join(builds, 'verify/result.md'), 'proof');
+  for (const parent of [scratch, join(builds, 'verify')]) {
+    mkdirSync(join(parent, cache, '..'), { recursive: true });
+    writeFileSync(join(parent, cache), 'bytecode', { mode: 0o600 });
+  }
+  const codex = join(run, 'home/.codex');
+  mkdirSync(codex, { recursive: true });
+  const state = new Database(join(codex, 'state_5.sqlite'));
+  state.exec(`CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT, updated_at_ms INTEGER);
+    CREATE TABLE project_roots (project_id TEXT, position INTEGER, path TEXT);
+    CREATE TABLE threads (id TEXT PRIMARY KEY, name TEXT, title TEXT, first_user_message TEXT,
+      cwd TEXT, source TEXT, archived INTEGER, updated_at_ms INTEGER, rollout_path TEXT)`);
+  const rollout = join(run, 'synthetic.jsonl');
+  writeFileSync(rollout, '');
+  state.prepare("INSERT INTO threads VALUES ('peer','','','',?,'vscode',0,1,?)").run(job, rollout);
+  await sweep();
+  const occupiedKept = existsSync(job);
+  state.exec('UPDATE threads SET archived = 1');
+  state.close();
+  const busy = openSync(join(job, 'file.o'), 'r');
+  try {
+    await sweep();
+    assert(existsSync(job));
+  } finally {
+    closeSync(busy);
+  }
+  await sweep();
+  const mixedClaim = join(run, 'data/work/output-owners', basename(builds) + '.builds');
+  for (const name of retained) assert.equal(readFileSync(join(builds, name, 'file.o'), 'utf8'), name);
+  assert.equal(readFileSync(join(builds, 'verify/result.md'), 'utf8'), 'proof');
+  evidence.mixed = { occupiedKept, jobRemoved: !existsSync(job), scratchRemoved: !existsSync(scratch),
+    cacheRemoved: !existsSync(join(builds, 'verify', cache)), receiptKept: existsSync(mixedClaim), retained };
+  assert.deepEqual(evidence.mixed, { occupiedKept: true, jobRemoved: true, scratchRemoved: true,
+    cacheRemoved: true, receiptKept: true, retained });
   const replaced = join(run, 'replaced');
   mkdirSync(join(replaced, '.git'), { recursive: true });
   const legacy = workerWorkLocations(replaced);
