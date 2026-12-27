@@ -91,6 +91,8 @@ todo](journeys/desktop-end-todos.md).
 
 For Codex opening turn ownership, check [start delivery keys](journeys/codex-start-turn-id.md).
 
+For Codex Desktop sends, check [per-thread ordering and app-server traffic](journeys/codex-send-observer-traffic.md).
+
 For concurrent Codex status reads, check [project roots per batch](journeys/codex-batch-roots.md).
 For long Codex turns, check [transcript read volume](journeys/codex-large-turn.md).
 
