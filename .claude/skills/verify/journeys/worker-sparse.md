@@ -3,7 +3,7 @@
 In the source repository, set `git config --local hyperneo.workerExclude assets/large/,fixtures/generated/`.
 Use comma-separated literal directories relative to the repository root, each ending in a slash.
 Git enables worktree configuration in the repository. The sparse patterns apply only to
-new daemon-created worker worktrees. Use the command in the worker brief to restore a
+new worker worktrees and [eligible idle workers](idle-worker-exclusions.md). Use the worker brief to restore a
 directory. Unset the key to resume full checkouts for future workers.
 
 Run the lightweight Git journey with a fresh isolated home and data directory,

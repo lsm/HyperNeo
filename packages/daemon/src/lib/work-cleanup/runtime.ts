@@ -17,6 +17,8 @@ import { workStartedSessionReads } from '../../storage/repositories/work-started
 import { getDataDir, workerRoot } from '../data-dir.ts';
 import {
   folderInUse,
+  narrowIdleWorker,
+  workerExclusions,
   prunePublishedWorkerHistory,
   worktreeKeptUnsaved,
 } from '../drivers/work-placement.ts';
@@ -39,6 +41,8 @@ import {
   sweepWorkCleanup,
   type WorkCleanupDependencies,
 } from './sweep.ts';
+import { protectWorktree } from './protection.ts';
+import { lookupWorktreeBaseDir } from '../worktree-path-utils.ts';
 import { releaseWorkCleanup } from './release.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -275,7 +279,50 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
         facts.veto = `live_${row.owner.kind}_${row.ref.adapter}`;
         if (!retry) codexLive.add(folder);
       }
-      if ('keep' in planWorkRelease(facts, Date.now()) || !(await exists(folder))) return facts;
+      if ('keep' in planWorkRelease(facts, Date.now())) {
+        if (
+          row.owner.kind === 'session' &&
+          !row.owner.archived &&
+          row.repo &&
+          owners.length === 1
+        ) {
+          const { ref, repo } = row;
+          const idleBranch = () => {
+            const session = sessionManager.getSessionFromDB(ref.id);
+            if (
+              !session ||
+              session.status !== 'active' ||
+              session.config.toolProfile !== 'worker' ||
+              session.config.harness ||
+              session.worktree?.worktreePath !== folder ||
+              session.worktree.mainRepoPath !== repo ||
+              sessionManager.getCachedSession(ref.id) ||
+              sessionManager.isRuntimeSettingsPreparing(ref.id)
+            )
+              return;
+            const state = JSON.parse(session.processingState ?? 'null');
+            if (state?.status === 'idle' && !state.pendingQuestion) return session.worktree.branch;
+          };
+          const branch = idleBranch();
+          if (!branch?.startsWith('session/')) return facts;
+          const paths = await workerExclusions(repo).catch(() => []);
+          if (!paths.length) return facts;
+          const claim = await db.gateway.call(
+            workStartedSessionReads,
+            'exclusiveWorkspace',
+            ref.id
+          );
+          const root = claim ? exclusiveWorkerRoot() : lookupWorktreeBaseDir(repo);
+          if (folder === join(root, ref.id) && !(await protectWorktree(db, ref)(folder, repo)))
+            await narrowIdleWorker(folder, repo, branch, claim, paths, (update) =>
+              sessionManager
+                .getSessionLifecycle()
+                .updateIdleWorkspace(ref.id, () => idleBranch() === branch, update)
+            );
+        }
+        return facts;
+      }
+      if (!(await exists(folder))) return facts;
       if (row.ref.adapter === 'hyperneo' && isExclusiveWorkerPath(folder)) {
         const claim = await db.gateway.call(
           workStartedSessionReads,

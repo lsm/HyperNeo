@@ -116,7 +116,19 @@ try {
     ]) {
       await Bun.sleep(300);
       const before = announced.length;
-      await hub.request(method, { sessionId: id, confirmed: true });
+      if (method === 'session.delete') {
+        await app.sessionManager.getCachedSession(id)?.cleanup();
+        await app.sessionManager.unregisterSession(id);
+        let deletion: Promise<unknown> | undefined;
+        await app.sessionManager.getSessionLifecycle().updateIdleWorkspace(id, () => true, async () => {
+          deletion = hub.request(method, { sessionId: id, confirmed: true });
+          await door('daemon.extensions', {});
+          assert.equal(app.sessionManager.getSession(id), null);
+        });
+        assert(deletion);
+        await deletion;
+        evidence.deletedDuringUpdate = true;
+      } else await hub.request(method, { sessionId: id, confirmed: true });
       for (let tries = 0; tries < 80 && announced.length === before; tries++) await Bun.sleep(25);
       assert(!members().includes(id), `${method} left the session in the Space`);
       assert(announced.slice(before).includes(spaceId), `${method} sent no space.updated`);

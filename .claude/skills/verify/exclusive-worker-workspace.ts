@@ -7,8 +7,10 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  realpathSync,
   renameSync,
   symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { hostname } from 'node:os';
@@ -16,6 +18,7 @@ import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { prepareClaudeWorkEnvironment } from '../../../packages/daemon/src/lib/drivers/claude-native-writes.ts';
+import { sparseRecord } from '../../../packages/daemon/src/lib/work-locations.ts';
 import { folderInUse } from '../../../packages/daemon/src/lib/drivers/work-placement.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
@@ -40,6 +43,16 @@ writeFileSync(
   join(run, 'bin/git'),
   `#!/bin/sh
 race="$VERIFY_RECLAIM_RACE"
+if [ "$1" = --no-optional-locks ] && [ -f "$race/status" ]; then
+  curl --noproxy '*' -fsS --max-time 10 "$(cat "$race/status")" >/dev/null || exit 74
+fi
+if [ "$3" = sparse-checkout ] && [ -f "$race/sparse" ]; then
+  curl --noproxy '*' -fsS --max-time 10 "$(cat "$race/sparse")" >/dev/null || exit 74
+  if [ -f "$race/interrupt" ]; then
+    "$VERIFY_RECLAIM_GIT" "$@" || exit
+    exit 75
+  fi
+fi
 if [ "$1" = ls-remote ] && [ -f "$race/checkout" ] && [ "$(pwd -P)" = "$(cat "$race/checkout")" ]; then
   mv "$race/checkout" "$race/reached" || exit
   "$VERIFY_RECLAIM_GIT" update-ref HEAD "$(cat "$race/draft")" || exit
@@ -81,6 +94,8 @@ git(source, 'push', 'origin', 'dev');
 const provider = 'custom:synthetic';
 const model = 'claude-haiku-4-5-20251001';
 const prompt = 'Exclusive workspace admission proof';
+let sawRestore = false;
+let onSparse: () => Response;
 let observedTurns = 0;
 const finishTurn = Promise.withResolvers<void>();
 const mock = Bun.serve({
@@ -88,6 +103,7 @@ const mock = Bun.serve({
   port: 0,
   async fetch(request) {
     const path = new URL(request.url).pathname;
+    if (path === '/sparse') return onSparse();
     if (request.method === 'HEAD') return new Response(null);
     if (path.endsWith('/models'))
       return Response.json({
@@ -105,6 +121,7 @@ const mock = Bun.serve({
     if (!path.endsWith('/messages')) return new Response(null, { status: 404 });
     const body = (await request.json()) as { stream?: boolean; messages?: unknown[] };
     if (JSON.stringify(body.messages).includes(prompt)) {
+      sawRestore ||= JSON.stringify(body).includes('git restore --ignore-skip-worktree-bits -- assets/');
       observedTurns++;
       await finishTurn.promise;
     }
@@ -218,7 +235,7 @@ async function ensureFinished(sessionId: string, previousTurns: number) {
   assert.fail('The real SDK did not finish its fixture turn.');
 }
 
-try {
+async function journey() {
   await rpc('rpc:customEndpoints.add', {
     endpoint: {
       id: 'synthetic',
@@ -234,6 +251,221 @@ try {
   await rpc('rpc:models.list', { forceRefresh: true });
 
   const db = app.db.getDatabase();
+  if (process.argv.includes('--idle-sparse')) {
+    finishTurn.resolve();
+    const repo = join(run, 'assets-repo');
+    git(run, 'init', '-b', 'dev', repo);
+    mkdirSync(join(repo, 'assets'));
+    writeFileSync(join(repo, 'assets/item'), 'published');
+    mkdirSync(join(repo, 'extra'));
+    writeFileSync(join(repo, 'extra/item'), 'extra');
+    mkdirSync(join(repo, 'later'));
+    writeFileSync(join(repo, 'later/item'), 'later');
+    writeFileSync(join(repo, '.gitignore'), 'assets/local\n');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-m', 'Published assets');
+    git(run, 'init', '--bare', '-b', 'dev', join(run, 'assets-origin'));
+    git(repo, 'remote', 'add', 'origin', join(run, 'assets-origin'));
+    git(repo, 'push', 'origin', 'dev');
+    const started = await start(repo, true);
+    assert(started.ok, JSON.stringify(started));
+    const { ref } = started.value;
+    const folder = await checkout(ref.id);
+    await ensureFinished(ref.id, 0);
+    const session = app.sessionManager.getCachedSession(ref.id)!;
+    await session.cleanup();
+    await app.sessionManager.unregisterSession(ref.id);
+    await (await prepareClaudeWorkEnvironment(folder))();
+    const item = join(folder, 'assets/item');
+    const sweep = () => rpc('work.cleanup.sweep', {});
+    const kept = async (content = 'published') => {
+      const result = await sweep();
+      assert(result.kept.live?.includes(folder), JSON.stringify(result));
+      assert.equal(readFileSync(item, 'utf8'), content);
+    };
+    await kept();
+    git(repo, 'config', 'hyperneo.workerExclude', 'assets/');
+    for (const status of ['processing', 'waiting_for_input', 'queued', 'idle']) {
+      await app.db.updateSession(ref.id, { processingState: JSON.stringify({ status }) });
+      if (status !== 'idle') await kept();
+    }
+    const fd = openSync(item, 'r');
+    try {
+      await kept();
+    } finally {
+      closeSync(fd);
+    }
+    git(repo, 'worktree', 'lock', folder);
+    await kept();
+    git(repo, 'worktree', 'unlock', folder);
+    const admin = git(folder, 'rev-parse', '--absolute-git-dir');
+    for (const name of ['MERGE_HEAD', 'REBASE_HEAD', 'index.lock']) {
+      writeFileSync(join(admin, name), git(folder, 'rev-parse', 'HEAD'));
+      await kept();
+      unlinkSync(join(admin, name));
+    }
+    for (const name of ['local', 'draft']) {
+      const path = join(folder, 'assets', name);
+      writeFileSync(path, 'mine');
+      await kept();
+      assert.equal(readFileSync(path, 'utf8'), 'mine');
+      unlinkSync(path);
+    }
+    writeFileSync(item, 'edited');
+    await kept('edited');
+    git(folder, 'update-index', '--assume-unchanged', 'assets/item');
+    await kept('edited');
+    git(folder, 'update-index', '--no-assume-unchanged', 'assets/item');
+    git(folder, 'add', 'assets/item');
+    await kept('edited');
+    assert.equal(git(folder, 'show', ':assets/item'), 'edited');
+    git(folder, 'restore', '--source=HEAD', '--staged', '--worktree', 'assets/item');
+    const statusHook = join(gitRace, 'status');
+    writeFileSync(statusHook, `http://127.0.0.1:${mock.port}/sparse`);
+    let lateFile: number | undefined;
+    onSparse = () => {
+      lateFile ??= openSync(item, 'r');
+      return new Response(null);
+    };
+    await kept();
+    assert(lateFile !== undefined);
+    closeSync(lateFile);
+    const lateLock = join(admin, 'HEAD.lock');
+    onSparse = () => {
+      writeFileSync(lateLock, '');
+      return new Response(null);
+    };
+    await kept();
+    unlinkSync(lateLock);
+    unlinkSync(statusHook);
+    writeFileSync(join(gitRace, 'sparse'), `http://127.0.0.1:${mock.port}/sparse`);
+    let loading: Promise<boolean> | undefined;
+    let premature = false;
+    onSparse = () => {
+      premature = existsSync(sparseRecord(folder));
+      return new Response(null, { status: 409 });
+    };
+    await kept();
+    assert(!existsSync(sparseRecord(folder)));
+    onSparse = () => {
+      writeFileSync(sparseRecord(folder), 'occupied', { flag: 'wx' });
+      return new Response(null);
+    };
+    await kept();
+    assert.equal(readFileSync(sparseRecord(folder), 'utf8'), 'occupied');
+    unlinkSync(sparseRecord(folder));
+    assert.equal(git(folder, 'ls-files', '-v', 'assets/item'), 'H assets/item');
+    evidence.recordFailureRestored = true;
+    assert(existsSync(join(folder, 'extra/item')));
+    git(repo, 'config', 'hyperneo.workerExclude', 'assets/,extra/');
+    const interrupt = join(gitRace, 'interrupt');
+    writeFileSync(interrupt, '');
+    onSparse = () => {
+      evidence.syncUnavailable = app.sessionManager.getSession(ref.id) === null;
+      loading = app.sessionManager.getSessionForControl(ref.id).then(
+        loaded => !!loaded && !existsSync(item)
+      );
+      return new Response(null);
+    };
+    evidence.sweep = await sweep();
+    unlinkSync(interrupt);
+    assert.equal(evidence.syncUnavailable, true);
+    evidence.prematureRecord = premature;
+    evidence.loadedAfterCheckout = await loading;
+    assert.equal(evidence.loadedAfterCheckout, true, JSON.stringify(evidence));
+    assert.equal(premature, false);
+    assert(!existsSync(item), JSON.stringify(evidence));
+    assert(!existsSync(join(folder, 'extra/item')));
+    evidence.updatedExclusions = true;
+    unlinkSync(join(gitRace, 'sparse'));
+    await app.sessionManager.getCachedSession(ref.id)!.cleanup();
+    await app.sessionManager.unregisterSession(ref.id);
+    await (await prepareClaudeWorkEnvironment(folder))();
+    const record = sparseRecord(folder);
+    const pending = readFileSync(record + '.pending', 'utf8');
+    assert(!existsSync(record));
+    await sweep();
+    assert.equal(readFileSync(record, 'utf8'), pending);
+    assert(!existsSync(record + '.pending'));
+    evidence.recoveredPending = true;
+    git(repo, 'config', 'hyperneo.workerExclude', 'assets/,extra/,later/');
+    const later = join(folder, 'later/item');
+    writeFileSync(later, 'edited');
+    await sweep();
+    assert.equal(readFileSync(later, 'utf8'), 'edited');
+    assert.equal(readFileSync(record, 'utf8'), pending);
+    git(folder, 'restore', '--', 'later/item');
+    await sweep();
+    assert(!existsSync(later));
+    assert.equal(readFileSync(record, 'utf8'), pending + ',later/');
+    evidence.extendedExclusions = true;
+    assert.equal(git(folder, 'ls-files', '-v', 'assets/item'), 'S assets/item');
+    assert.equal(git(repo, 'ls-files', '-v', 'assets/item'), 'H assets/item');
+    assert(existsSync(join(folder, '.gitignore')));
+    assert.equal(readFileSync(join(repo, 'assets/item'), 'utf8'), 'published');
+    const previous = observedTurns;
+    const sent = await rpc('work.send', { ref, message: prompt });
+    assert(sent.ok, JSON.stringify(sent));
+    await ensureFinished(ref.id, previous);
+    assert(sawRestore, 'Resumed SDK request did not contain the restore command');
+    evidence.restore = sawRestore;
+    const archive = await rpc('neo.session.archive', { ref });
+    evidence.archive = archive;
+    assert.equal(archive.value?.worktree?.removed, true, JSON.stringify(archive));
+    assert(!existsSync(folder));
+    assert(!existsSync(sparseRecord(folder) + '.pending'));
+    const narrowed: boolean[] = [];
+    for (const exclusive of [false, true]) {
+      if (exclusive) {
+        const alias = join(run, 'worker-link');
+        mkdirSync(join(run, 'worker-target'));
+        symlinkSync(join(run, 'worker-target'), alias);
+        process.env.HYPERNEO_WORKER_ROOT = alias;
+      }
+      const before = observedTurns;
+      const worker = await start(repo, exclusive, exclusive ? 'Linked root' : 'Named worker');
+      assert(worker.ok, JSON.stringify(worker));
+      const id = worker.value.ref.id;
+      const path = await checkout(id);
+      await ensureFinished(id, before);
+      await app.sessionManager.getCachedSession(id)!.cleanup();
+      await app.sessionManager.unregisterSession(id);
+      await (await prepareClaudeWorkEnvironment(path))();
+      const branch = git(path, 'branch', '--show-current');
+      if (exclusive) assert.notEqual(realpathSync(path), path);
+      else assert.equal(branch, 'session/named-worker-' + id.slice(0, 8));
+      if (!exclusive) {
+        writeFileSync(sparseRecord(path), '0:0:0\nassets/');
+        sawRestore = false;
+        const turns = observedTurns;
+        const resumed = await rpc('work.send', { ref: worker.value.ref, message: prompt });
+        assert(resumed.ok, JSON.stringify(resumed));
+        await ensureFinished(id, turns);
+        assert(!sawRestore);
+        evidence.staleRecordIgnored = true;
+        await app.sessionManager.getCachedSession(id)!.cleanup();
+        await app.sessionManager.unregisterSession(id);
+        unlinkSync(sparseRecord(path));
+        await (await prepareClaudeWorkEnvironment(path))();
+      }
+      const asset = join(path, 'assets/item');
+      git(path, 'switch', '--detach');
+      await sweep();
+      assert(existsSync(asset));
+      git(path, 'switch', branch);
+      const lock = git(path, 'rev-parse', '--path-format=absolute', '--git-path', 'refs/heads/' + branch) + '.lock';
+      writeFileSync(lock, '');
+      await sweep();
+      assert(existsSync(asset));
+      unlinkSync(lock);
+      await sweep();
+      narrowed.push(!existsSync(asset) && existsSync(sparseRecord(path)));
+    }
+    evidence.namedAndLinked = narrowed;
+    assert.deepEqual(narrowed, [true, true]);
+    console.log('PASS: 23 protected sweeps, 3 narrowed checkouts, 1 resume brief, 1 archive');
+    return;
+  }
   const beforeFailure = git(source, 'worktree', 'list', '--porcelain');
   const branchesBeforeFailure = git(source, 'branch', '--format=%(refname)');
   db.exec(`CREATE TRIGGER reject_exclusive_owner BEFORE INSERT ON sessions
@@ -610,6 +842,10 @@ try {
   console.log(
     'PASS: archive and sweep reclaimed released exclusive workspaces, preserved local data, and pinned unpublished history.'
   );
+}
+
+try {
+  await journey();
 } finally {
   finishTurn.resolve();
   await app.cleanup();

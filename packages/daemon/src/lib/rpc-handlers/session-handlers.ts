@@ -472,9 +472,7 @@ export function setupSessionHandlers(
     );
     if (clones) return { success: false, ...clones };
 
-    const agentSessionForDelete = sessionManager.getSession(targetSessionId);
-    const contextForDelete = agentSessionForDelete?.getSessionData().context;
-    const spaceIdForDelete = contextForDelete?.spaceId;
+    const spaceIdForDelete = sessionManager.getSessionFromDB(targetSessionId)?.context?.spaceId;
 
     await sessionManager.deleteSessionResources(targetSessionId, 'ui_session_delete');
 

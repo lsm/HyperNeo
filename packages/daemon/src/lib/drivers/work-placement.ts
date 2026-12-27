@@ -1,11 +1,14 @@
 import { execFile } from 'node:child_process';
 import {
+  link,
   lstat,
   mkdir,
   readdir,
   readFile,
   readlink,
   realpath,
+  rename,
+  rmdir,
   unlink,
   writeFile,
 } from 'node:fs/promises';
@@ -17,6 +20,8 @@ import { type GitReader, gitReader, readGit } from '../read-git.ts';
 import type { SpawnFn } from '../runtime-spawn/index.ts';
 import {
   parseSkippedDirectories,
+  pendingSparseRecord,
+  skippedDirectories,
   sparseCheckoutId,
   sparseRecord,
   workerWorkKey,
@@ -44,9 +49,11 @@ const CODEX_ARCHIVE_LOCK = 'HyperNeo retained this worktree during Codex archive
 const codexArchiveAttempts = new Map<string, Promise<unknown>>();
 
 async function releaseRemovedWorkerFolders(directory: string) {
-  await unlink(sparseRecord(directory))
-    .catch(absentPath)
-    .catch((error) => log.warn('Kept sparse record', error));
+  await Promise.all(
+    [sparseRecord(directory), pendingSparseRecord(directory)].map((file) =>
+      unlink(file).catch(absentPath)
+    )
+  ).catch((error) => log.warn('Kept sparse record', error));
   await releaseWorkerWorkFolders(directory).catch((error) =>
     log.warn(`Kept work folders of ${directory}:`, error)
   );
@@ -64,6 +71,123 @@ export function planWorkPlacement(checkout: GitCheckout | null): WorkPlacement {
     ? { kind: 'worktree', repo: checkout.repo }
     : { kind: 'in_place' };
 }
+
+export async function workerExclusions(folder: string) {
+  const setting = await readGit(folder, [
+    'config',
+    '--local',
+    '--default',
+    '',
+    '--get',
+    'hyperneo.workerExclude',
+  ]);
+  return setting === '\n' ? [] : parseSkippedDirectories(setting.slice(0, -1));
+}
+
+async function publishExclusions(record: string, pending: string, previous?: string) {
+  if (previous === undefined) {
+    await link(pending, record);
+    await unlink(pending).catch((error) => log.warn('Kept pending sparse record', error));
+  } else {
+    if ((await readFile(record, 'utf8')) !== previous) throw new Error('Worker record changed.');
+    await rename(pending, record);
+  }
+}
+
+async function populateWorkerCheckout(worktree: string, paths: string[], existing: string | null) {
+  const checkout = existing ?? worktree;
+  const file = sparseRecord(worktree);
+  await mkdir(dirname(file), { recursive: true });
+  const identity = await sparseCheckoutId(checkout);
+  const previous = existing ? await skippedDirectories(worktree) : [];
+  if (existing) {
+    const pending = pendingSparseRecord(worktree);
+    const contents = `${identity}\n${paths.join(',')}`;
+    if (previous.length) {
+      const applied = `${identity}\n${previous.join(',')}`;
+      const saved = await readFile(file, 'utf8').catch(absentPath);
+      if (saved !== applied) {
+        if (saved !== undefined && !saved.startsWith(`${identity}\n`))
+          throw new Error('Worker record changed.');
+        if ((await readFile(pending, 'utf8')) !== applied)
+          throw new Error('Pending exclusions changed.');
+        await publishExclusions(file, pending, saved);
+      }
+      if (applied === contents) return null;
+    }
+    const temporary = pending + '.' + crypto.randomUUID();
+    try {
+      await writeFile(temporary, contents, { flag: 'wx' });
+      await rename(temporary, pending);
+    } finally {
+      await unlink(temporary).catch(absentPath);
+    }
+  }
+  await readGit(
+    checkout,
+    [
+      ...(existing ? ['-c', 'core.ignoreCase=false'] : []),
+      'sparse-checkout',
+      'set',
+      '--no-cone',
+      '/*',
+      ...paths.map((path) => `!/${path}`),
+    ],
+    existing ? { timeoutMs: null } : undefined
+  );
+  if (!existing) await readGit(checkout, ['read-tree', '-mu', 'HEAD'], { timeoutMs: null });
+  return { identity, previous };
+}
+
+async function recordWorkerExclusions(
+  worktree: string,
+  paths: string[],
+  update: Awaited<ReturnType<typeof populateWorkerCheckout>>,
+  existing: string | null
+) {
+  if (!update) return;
+  const { identity, previous } = update;
+  const record = sparseRecord(worktree);
+  const contents = `${identity}\n${paths.join(',')}`;
+  if (!existing) return writeFile(record, contents, { flag: 'wx' });
+  const pending = pendingSparseRecord(worktree);
+  try {
+    await publishExclusions(
+      record,
+      pending,
+      previous.length ? `${identity}\n${previous.join(',')}` : undefined
+    );
+  } catch (error) {
+    if (!previous.length && (await sparseCheckoutId(existing)) === identity) {
+      await readGit(existing, ['sparse-checkout', 'set', '--no-cone', '/*'], { timeoutMs: null });
+      const own = (await readGit(existing, ['rev-parse', '--absolute-git-dir'])).trim();
+      const info = join(own, 'info');
+      const patterns = join(info, 'sparse-checkout');
+      const config = join(own, 'config.worktree');
+      if (
+        (await readFile(patterns, 'utf8')) === '/*\n' &&
+        (await readFile(config, 'utf8')) ===
+          '[core]\n\tsparseCheckout = true\n\tsparseCheckoutCone = false\n'
+      ) {
+        await unlink(patterns);
+        await rmdir(info);
+        await unlink(config);
+      }
+    }
+    throw error;
+  }
+  log.info('Narrowed idle worker worktree', { directory: worktree, paths });
+}
+
+const applyWorkerExclusions = (superpipe({})('worker-checkout-exclusions') as PipelineAPI)
+  .input(['worktree', 'paths', 'existing'])
+  .pipe(populateWorkerCheckout, ['worktree', 'paths', 'existing'], 'update')
+  .pipe(recordWorkerExclusions, ['worktree', 'paths', 'update', 'existing'], 'recorded')
+  .endAsync('recorded') as (
+  worktree: string,
+  paths: string[],
+  existing: string | null
+) => Promise<void>;
 
 export async function prepareWorkerFolder(
   folder: string,
@@ -93,15 +217,7 @@ export async function prepareWorkerFolder(
   let paths: string[] = [];
   try {
     if (await lstat(join(placement.repo, '.git')).catch(absentPath)) {
-      const setting = await readGit(placement.repo, [
-        'config',
-        '--local',
-        '--default',
-        '',
-        '--get',
-        'hyperneo.workerExclude',
-      ]);
-      if (setting !== '\n') paths = parseSkippedDirectories(setting.slice(0, -1));
+      paths = await workerExclusions(placement.repo);
     }
   } catch (error) {
     return { ok: false, reason: 'not_delivered', detail: String(error) };
@@ -136,19 +252,7 @@ export async function prepareWorkerFolder(
   };
   if (paths.length) {
     try {
-      await readGit(worktree, [
-        'sparse-checkout',
-        'set',
-        '--no-cone',
-        '/*',
-        ...paths.map((path) => `!/${path}`),
-      ]);
-      await readGit(worktree, ['read-tree', '-mu', 'HEAD'], { timeoutMs: null });
-      const file = sparseRecord(worktree);
-      await mkdir(dirname(file), { recursive: true });
-      await writeFile(file, `${await sparseCheckoutId(worktree)}\n${paths.join(',')}`, {
-        flag: 'wx',
-      });
+      await applyWorkerExclusions(worktree, paths, null);
       recorded = true;
     } catch (error) {
       await release();
@@ -642,6 +746,96 @@ async function directoryIdentity(path: string) {
   if (stat?.isDirectory()) return `${stat.dev}:${stat.ino}`;
 }
 
+export async function narrowIdleWorker(
+  directory: string,
+  project: string,
+  branch: string,
+  claim: ExclusiveWorkspace | undefined,
+  paths: string[],
+  whileIdle: (update: () => Promise<void>) => Promise<void>
+) {
+  const identity = await directoryIdentity(directory);
+  if (!identity) return;
+  const canonical = await realpath(directory);
+  const branchRef = `refs/heads/${branch}`;
+  if (
+    (claim && (claim.folder !== canonical || claim.identity !== identity)) ||
+    cleanupLeases.has(canonical)
+  )
+    return;
+  cleanupLeases.add(canonical);
+  try {
+    if (
+      !(await lstat(pendingSparseRecord(directory)).catch(absentPath)) &&
+      (await skippedDirectories(directory)).join(',') === paths.join(',')
+    )
+      return;
+    const git = cleanupGit(canonical);
+    const own = (await git.raw(['rev-parse', '--absolute-git-dir'])).trim();
+    const common = join(await realpath(project), '.git');
+    const onWorkerBranch = async () =>
+      (await git.raw(['symbolic-ref', '--quiet', '--no-recurse', 'HEAD'])).trim() === branchRef &&
+      !(await lstat(join(common, branchRef + '.lock')).catch(absentPath));
+    const inUse = async () =>
+      (await Promise.all([folderInUse(canonical, true), folderInUse(own, true)])).some(Boolean);
+    const clearToUpdate = async () =>
+      !(await inUse()) &&
+      (await onWorkerBranch()) &&
+      !(await readdir(common)).some((name) => name.endsWith('.lock')) &&
+      (await readExpandedWorktreeHistory(
+        git,
+        own,
+        (await git.raw(['rev-parse', 'HEAD'])).trim(),
+        true,
+        false,
+        false,
+        directory
+      ));
+    if (
+      dirname(own) !== join(common, 'worktrees') ||
+      (await git.raw(['rev-parse', '--show-toplevel'])).trim() !== canonical ||
+      !(await lstat(join(canonical, '.git'))).isFile() ||
+      (await realpath(join(canonical, '.git'))) !== join(canonical, '.git') ||
+      (await realpath(own)) !== own ||
+      (await realpath((await readFile(join(own, 'gitdir'), 'utf8')).trim())) !==
+        join(canonical, '.git') ||
+      (await git.raw(['rev-parse', '--path-format=absolute', '--git-common-dir'])).trim() !==
+        common ||
+      (await workerWorktreeHasSubmodules(canonical)) ||
+      !(await git.raw(['ls-files', '-z', '--', ...paths])) ||
+      !(await clearToUpdate()) ||
+      (await directoryIdentity(directory)) !== identity
+    )
+      return;
+    const generated = await readGeneratedPaths(
+      git,
+      directory,
+      await linkedCleanupStatus(canonical),
+      true
+    );
+    if (
+      !generated ||
+      generated.some((file) =>
+        paths.some((path) => file.toLowerCase().startsWith(path.toLowerCase()))
+      )
+    )
+      return;
+    if ((await workerExclusions(project)).join(',') !== paths.join(',')) return;
+    await whileIdle(async () => {
+      if (
+        (await clearToUpdate()) &&
+        (await directoryIdentity(directory)) === identity &&
+        (await realpath(directory)) === canonical
+      )
+        await applyWorkerExclusions(directory, paths, canonical);
+    });
+  } catch (error) {
+    log.warn('Kept idle worker worktree', error);
+  } finally {
+    cleanupLeases.delete(canonical);
+  }
+}
+
 async function readExclusiveCleanup(
   directory: string,
   canonical: string,
@@ -713,7 +907,7 @@ async function readExclusiveCleanup(
       true,
       confirmRetainedArchive ? 'retained' : desktop,
       !!initialLock,
-      desktop ? directory : undefined
+      directory
     );
   const hasOnlyFiles = () => hasOnlyWorktreeFiles(canonical, true);
   if (!(await hasSafeStatus()) || !(await hasOnlyFiles()))

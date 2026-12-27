@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { lstat, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { readGit } from './read-git.ts';
 import { getDataDir, workerRoot } from './data-dir.ts';
 
 interface WorkerWorkLocations {
@@ -51,15 +52,30 @@ export async function sparseCheckoutId(root: string) {
   return [stat.dev, stat.ino, stat.birthtimeNs].join(':');
 }
 
-export async function skippedDirectories(root: string) {
-  const record = await readFile(sparseRecord(root), 'utf8').catch(
-    (error: NodeJS.ErrnoException) => {
+export const pendingSparseRecord = (root: string) => sparseRecord(root) + '.pending';
+
+export async function skippedDirectories(root: string, forBrief = false) {
+  const read = (path: string) =>
+    readFile(path, 'utf8').catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'ENOENT') throw error;
-    }
-  );
-  if (record === undefined) return [];
+    });
+  const pending = await read(pendingSparseRecord(root));
+  const record = await read(sparseRecord(root));
+  if (pending === undefined && record === undefined) return [];
   const prefix = `${await sparseCheckoutId(root)}\n`;
-  if (!record.startsWith(prefix)) throw new Error('Worker checkout identity changed.');
+  if (pending?.startsWith(prefix)) {
+    const own = (await readGit(root, ['rev-parse', '--absolute-git-dir'])).trim();
+    const patterns = await read(join(own, 'info', 'sparse-checkout'));
+    if (patterns !== undefined) {
+      const paths = parseSkippedDirectories(pending.slice(prefix.length));
+      if (patterns === ['/*', ...paths.map((path) => `!/${path}`), ''].join('\n')) return paths;
+    }
+  }
+  if (record === undefined) return [];
+  if (!record.startsWith(prefix)) {
+    if (forBrief) return [];
+    throw new Error('Worker checkout identity changed.');
+  }
   return parseSkippedDirectories(record.slice(prefix.length));
 }
 

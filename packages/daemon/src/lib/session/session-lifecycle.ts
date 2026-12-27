@@ -766,6 +766,12 @@ export class SessionLifecycle {
     }
   }
 
+  updateIdleWorkspace(id: string, idle: () => boolean, update: () => Promise<void>) {
+    return this.withSessionResources(id, async () => {
+      if (idle()) await this.sessionCache.updateUnloadedWorkspace(id, update);
+    });
+  }
+
   operationMcpSession(id: string) {
     const stored = this.db.getSession(id);
     if (this.resourceOperations.has(id) || !stored || stored.status === 'archived')

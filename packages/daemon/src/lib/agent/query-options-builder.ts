@@ -8,7 +8,11 @@ import {
   type Thinking,
 } from '@hyperneo/shared/thinking';
 import { neoTurnContext } from '../neo/turn-context.ts';
-import { workerWorkEnvironment, workerWorkLocationsBrief } from '../work-locations.ts';
+import {
+  skippedDirectories,
+  workerWorkEnvironment,
+  workerWorkLocationsBrief,
+} from '../work-locations.ts';
 import { NeoMatterRepository } from '../../storage/repositories/neo-matter-repository.ts';
 import { currentLocation } from '../pairing/device-location.ts';
 import { neoPlanContextHooks } from './neo-plan-hook.ts';
@@ -381,6 +385,7 @@ export function liveThinkingUpdate(
 
 export class QueryOptionsBuilder {
   private outputJob?: string;
+  private skipped: string[] = [];
   private operationServer?: SdkMcpServerConfig;
   private effectiveFallbackCaptured = false;
   private effectiveFallbackModel?: string;
@@ -491,6 +496,9 @@ export class QueryOptionsBuilder {
 
     const workerSandbox = await readClaudeWorkerSandbox(this.getCwd(), true, owner);
     this.outputJob = workerSandbox?.job ?? owner;
+    this.skipped = session.worktree
+      ? await skippedDirectories(session.worktree.worktreePath, true)
+      : [];
     await this.ctx.settingsManager.prepareSDKOptions();
 
     initializeProviders();
@@ -1044,7 +1052,7 @@ export class QueryOptionsBuilder {
     return [
       ...parts,
       !neoRuntimeBinding(this.ctx.db, this.ctx.session.id) && this.getCwd()
-        ? workerWorkLocationsBrief(this.getCwd()!, this.outputJob)
+        ? workerWorkLocationsBrief(this.getCwd()!, this.outputJob, this.skipped)
         : undefined,
     ]
       .map((part) => part?.trim())

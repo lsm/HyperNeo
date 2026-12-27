@@ -77,7 +77,7 @@ function createMockAgentSession(overrides: Partial<AgentSession> = {}): {
 function createMockSessionManager(): {
   sessionManager: SessionManager;
   mocks: {
-    getSession: ReturnType<typeof mock>;
+    getSessionForControl: ReturnType<typeof mock>;
     getGlobalToolsConfig: ReturnType<typeof mock>;
   };
   agentSessionData: ReturnType<typeof createMockAgentSession>;
@@ -85,7 +85,7 @@ function createMockSessionManager(): {
   const agentSessionData = createMockAgentSession();
 
   const mocks = {
-    getSession: mock(() => agentSessionData.agentSession),
+    getSessionForControl: mock(() => agentSessionData.agentSession),
     getGlobalToolsConfig: mock(() => DEFAULT_GLOBAL_TOOLS_CONFIG),
   };
 
@@ -139,7 +139,7 @@ describe('MCP/Tools RPC Handlers', () => {
       const handler = messageHubData.handlers.get('tools.save');
       expect(handler).toBeDefined();
 
-      sessionManagerData.mocks.getSession.mockReturnValueOnce(null);
+      sessionManagerData.mocks.getSessionForControl.mockReturnValueOnce(null);
 
       const params = {
         sessionId: 'non-existent',
