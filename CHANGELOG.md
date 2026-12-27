@@ -4,6 +4,22 @@ All notable changes to HyperNeo will be documented in this file.
 
 ## [Unreleased]
 
+## [0.80.0] - 2026-12-27
+
+### Neo
+- Choose Neo's model and manage AI provider setup from the drawer (#15013, #14988, #15011).
+- Cancel a Neo card without answering it (#15047).
+- Play saved audio and video in replies (#14946).
+
+### Desktop
+- Set which workers can share a window and see when the current worker finishes (#15051, #15022).
+- See why a modal panel blocks a click (#15113).
+- Choose an accent color on web and desktop (#14983).
+
+### Performance
+- Keep the daemon responsive while inspecting and cleaning up worktrees (#14997, #15130).
+- Reclaim idle build output and apply checkout exclusions to idle workers (#15115, #15129).
+
 ## [0.79.0] - 2026-12-25
 
 ### Desktop
