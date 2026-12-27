@@ -116,7 +116,6 @@ async function recordWorkerExclusions(
   } catch (error) {
     if ((await sparseCheckoutId(existing)) === identity) {
       await readGit(existing, ['sparse-checkout', 'set', '--no-cone', '/*'], { timeoutMs: null });
-      // Git leaves these files behind even after disable, blocking retry and archive.
       const own = (await readGit(existing, ['rev-parse', '--absolute-git-dir'])).trim();
       const info = join(own, 'info');
       const patterns = join(info, 'sparse-checkout');
