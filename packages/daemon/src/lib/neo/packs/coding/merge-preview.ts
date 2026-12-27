@@ -37,12 +37,12 @@ export function signoffImages(url: string, body: string, selection: 'all' | 'com
     .split(/\r?\n/)
     .map((line) => {
       if (fence) {
-        const end = /^\s*(`{3,}|~{3,})\s*$/.exec(line)?.[1];
+        const end = /^\s*(\x60{3,}|~{3,})\s*$/.exec(line)?.[1];
         if (end?.startsWith(fence)) fence = '';
         return '';
       }
-      fence = /^\s*(`{3,}(?!`)(?=[^`]*$)|~{3,})/.exec(line)?.[1] ?? '';
-      return fence ? '' : line.replace(/(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)/g, ' ');
+      fence = /^\s*(\x60{3,}(?!\x60)(?=[^\x60]*$)|~{3,})/.exec(line)?.[1] ?? '';
+      return fence ? '' : line.replace(/(?<!\x60)(\x60+)(?!\x60).*?(?<!\x60)\1(?!\x60)/g, ' ');
     });
   for (const [index, line] of lines.entries()) {
     if (/^\s*\|?\s*:?-{3,}\s*\|/.test(line)) headers = lines[index - 1]?.split('|') ?? [];
