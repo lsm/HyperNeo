@@ -1,3 +1,4 @@
+import superpipe, { type PipelineAPI } from 'superpipe';
 import * as fs from 'node:fs';
 import { dirname, join } from 'node:path';
 import { Worker } from 'node:worker_threads';
@@ -12,11 +13,17 @@ import {
   type openCopilotWorker,
 } from './copilot-worker.ts';
 
-export function write(file: string, value: unknown) {
+function replaceFile(file: string, json: string) {
   fs.mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-  fs.writeFileSync(`${file}.tmp`, JSON.stringify(value), { mode: 0o600 });
+  fs.writeFileSync(`${file}.tmp`, json, { mode: 0o600 });
   fs.renameSync(`${file}.tmp`, file);
 }
+
+export const write = (superpipe({})('copilot-save-record') as PipelineAPI)
+  .input(['file', 'value'])
+  .pipe((value: unknown) => JSON.stringify(value), 'value', 'json')
+  .pipe(replaceFile, ['file', 'json'], 'saved')
+  .end('saved') as (file: string, value: unknown) => void;
 
 export const inputPathFor = (directory: string, id: string, input: string) =>
   join(directory, 'receipts', id, `${encodeURIComponent(input)}.json`);

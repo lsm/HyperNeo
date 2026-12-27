@@ -1,3 +1,4 @@
+import superpipe, { type PipelineAPI } from 'superpipe';
 import { parentPort } from 'node:worker_threads';
 import { openCopilotWorker } from './copilot-worker.ts';
 import { failures, inputPathFor, write, type Request } from './copilot-thread.ts';
@@ -32,11 +33,21 @@ async function run({ method, args }: Request) {
   }
 }
 
+const dispatch = (superpipe({})('copilot-sdk-request') as PipelineAPI)
+  .input(['request'])
+  .pipe(run, 'request', 'result')
+  .pipe(
+    ({ id }: Request, result: unknown) =>
+      port.postMessage({ id, result, status: session?.peekStatus() }),
+    ['request', 'result'],
+    'sent'
+  )
+  .endAsync('sent') as (request: Request) => Promise<void>;
+
 port.on('message', async (data: Request) => {
   const { id } = data;
   try {
-    const result = await run(data);
-    port.postMessage({ id, result, status: session?.peekStatus() });
+    await dispatch(data);
   } catch (error) {
     const kind = failures.findIndex(
       (Failure) => error instanceof Failure && error.cause === undefined
