@@ -358,11 +358,33 @@ try {
     closeSync(nativeFd);
   }
   const originalFolderInUse = workPlacement.folderInUse;
+  let skippedCandidate = false;
+  const skipCheck = spyOn(workPlacement, 'folderInUse').mockImplementation(async (path, includeOpenFiles) => {
+    if (!skippedCandidate && path.startsWith(join(dirname(nativeBuilds), '.' + basename(nativeBuilds) + '-'))) {
+      skippedCandidate = true;
+      return true;
+    }
+    return originalFolderInUse(path, includeOpenFiles);
+  });
+  let skippedSweep: Record<string, unknown>;
+  try {
+    skippedSweep = await sweep();
+  } finally {
+    skipCheck.mockRestore();
+  }
+  const skippedGroups = (skippedSweep.data as { outputs: Record<string, { directory: string; files: number; bytes: number }[]> }).outputs;
+  const skippedRemoved = generated.filter(name => !existsSync(join(nativeBuilds, name)));
+  assert(skippedCandidate && skippedRemoved.length > 0 && skippedRemoved.length < generated.length);
+  assert.deepEqual(skippedGroups.partially_removed_changed_or_in_use?.find(({ directory }) => directory === nativeBuilds), {
+    directory: nativeBuilds, files: skippedRemoved.length,
+    bytes: skippedRemoved.reduce((sum, name) => sum + Buffer.byteLength(name), 0),
+  });
+  evidence.skippedSweep = skippedSweep;
   let openedDuringSweep: number | undefined;
   const folderCheck = spyOn(workPlacement, 'folderInUse').mockImplementation(async (path, includeOpenFiles) => {
     const remaining = generated.find(name => existsSync(join(nativeBuilds, name)));
     if (path === nativeBuilds && openedDuringSweep === undefined && remaining &&
-      generated.some(name => !existsSync(join(nativeBuilds, name)))) {
+      generated.some(name => !skippedRemoved.includes(name) && !existsSync(join(nativeBuilds, name)))) {
       openedDuringSweep = openSync(join(nativeBuilds, remaining), 'r');
       return true;
     }
@@ -378,7 +400,7 @@ try {
   const partialGroups = (partialSweep.data as { outputs: Record<string, { directory: string; files: number; bytes: number }[]> }).outputs;
   evidence.partialSweep = partialSweep;
   const partial = partialGroups.partially_removed_in_use?.find(({ directory }) => directory === nativeBuilds);
-  const removedEarly = generated.filter(name => !existsSync(join(nativeBuilds, name)));
+  const removedEarly = generated.filter(name => !skippedRemoved.includes(name) && !existsSync(join(nativeBuilds, name)));
   assert(openedDuringSweep !== undefined && removedEarly.length > 0 && removedEarly.length < generated.length);
   assert.deepEqual(partial, { directory: nativeBuilds, files: removedEarly.length,
     bytes: removedEarly.reduce((sum, name) => sum + Buffer.byteLength(name), 0) });
@@ -401,8 +423,8 @@ try {
   const groups = (nativeSweep.data as { outputs: Record<string, { directory: string; files: number; bytes: number }[]> }).outputs;
   const observedNative = groups.retained_contents.find(({ directory }) => directory === nativeBuilds);
   assert.deepEqual(observedNative, {
-    directory: nativeBuilds, files: generated.length - removedEarly.length,
-    bytes: generated.filter(name => !removedEarly.includes(name)).reduce((sum, name) => sum + Buffer.byteLength(name), 0),
+    directory: nativeBuilds, files: generated.length - removedEarly.length - skippedRemoved.length,
+    bytes: generated.filter(name => !removedEarly.includes(name) && !skippedRemoved.includes(name)).reduce((sum, name) => sum + Buffer.byteLength(name), 0),
   });
   assert.deepEqual(groups.not_eligible.find(({ directory }) => directory === unreceipted), {
     directory: unreceipted, files: 0, bytes: 0,

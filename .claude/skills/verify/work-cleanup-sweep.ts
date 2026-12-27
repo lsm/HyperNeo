@@ -12,7 +12,7 @@ import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { workerRoot } from '../../../packages/daemon/src/lib/data-dir.ts';
 import { requestWorkCleanupSweep } from '../../../packages/daemon/src/lib/work-cleanup/disk-guard.ts';
-import { prepareWorkerOutputs } from '../../../packages/daemon/src/lib/work-cleanup/output-ownership.ts';
+import { prepareWorkerOutputs, receipt as outputReceipt } from '../../../packages/daemon/src/lib/work-cleanup/output-ownership.ts';
 import { todoEvidenceFile, workerWorkKey, workerWorkLocations } from '../../../packages/daemon/src/lib/work-locations.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
@@ -77,6 +77,8 @@ try {
   const archiveOutput = workerWorkLocations(trees.todo).builds;
   const archiveFile = join(archiveOutput, 'compiled.o');
   writeFileSync(archiveFile, 'compiled');
+  const archiveReceipt = outputReceipt(archiveOutput);
+  const savedReceipt = readFileSync(archiveReceipt, 'utf8');
   const humanSessions = new NeoTodoSessionRepository(raw);
   const protectedTodo = todos.addTodo('sweep-human-todo', ask.id, { title: 'Finished worker with human input', doneWhen: 'Done', instruction: null, named: null, check: null }, Date.now());
   humanSessions.create(protectedTodo.id, { verb: 'start', adapter: 'hyperneo' });
@@ -123,8 +125,31 @@ try {
   assert.deepEqual(evidence.refused, { accepted: false, reason: 'human_or_neo_only' });
   assert(existsSync(trees.todo), 'an unauthorized caller cannot release the worktree');
   type Receipt = { reply: { removed: { directory: string; reason: string }[]; kept: Record<string, string[]>; outputs: Record<string, { directory: string; files: number; bytes: number }[]> } };
-  const first = await slowSweep('folderInUse', trees.unsaved);
+  const gateway = app.db.gateway;
+  const originalCall = gateway.call.bind(gateway);
+  const originalReadFile = asyncFs.readFile;
+  let retryFailed = false;
+  gateway.call = async (...args) => {
+    const result = await originalCall(...args);
+    if (args[1] === 'recordArchived' && (args[2] as { id?: string }).id === todoWorker && !existsSync(archiveFile)) {
+      writeFileSync(archiveReceipt, savedReceipt);
+      retryFailed = true;
+    }
+    return result;
+  };
+  const readSpy = spyOn(asyncFs, 'readFile').mockImplementation(async (...args) => {
+    if (retryFailed && args[0] === archiveReceipt) throw Object.assign(new Error('synthetic read error'), { code: 'EACCES' });
+    return originalReadFile(...args);
+  });
+  let first: Receipt;
+  try {
+    first = await slowSweep('folderInUse', trees.unsaved);
+  } finally {
+    gateway.call = originalCall;
+    readSpy.mockRestore();
+  }
   evidence.first = first;
+  assert(retryFailed, 'a redundant receipt check failed after the root was removed');
   assert.equal(existsSync(archiveFile), false, 'archive removes the finished output');
   assert.deepEqual(first.reply.outputs.removed?.find(({ directory }) => directory === archiveOutput), {
     directory: archiveOutput, files: 1, bytes: 8,
