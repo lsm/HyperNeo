@@ -1,12 +1,14 @@
 import { execFile } from 'node:child_process';
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import {
+  link,
   lstat,
   mkdir,
   readdir,
   readFile,
   readlink,
   realpath,
+  rmdir,
   unlink,
   writeFile,
 } from 'node:fs/promises';
@@ -104,8 +106,36 @@ async function recordWorkerExclusions(
   identity: string,
   existing: string | null
 ) {
-  await writeFile(sparseRecord(worktree), `${identity}\n${paths.join(',')}`, { flag: 'wx' });
-  if (existing) log.info('Narrowed idle worker worktree', { directory: worktree, paths });
+  const record = sparseRecord(worktree);
+  const contents = `${identity}\n${paths.join(',')}`;
+  if (!existing) return writeFile(record, contents, { flag: 'wx' });
+  const pending = record + '.' + crypto.randomUUID();
+  try {
+    await writeFile(pending, contents, { flag: 'wx' });
+    await link(pending, record);
+  } catch (error) {
+    if ((await sparseCheckoutId(existing)) === identity) {
+      await readGit(existing, ['sparse-checkout', 'set', '--no-cone', '/*'], { timeoutMs: null });
+      // Git leaves these files behind even after disable, blocking retry and archive.
+      const own = (await readGit(existing, ['rev-parse', '--absolute-git-dir'])).trim();
+      const info = join(own, 'info');
+      const patterns = join(info, 'sparse-checkout');
+      const config = join(own, 'config.worktree');
+      if (
+        (await readFile(patterns, 'utf8')) === '/*\n' &&
+        (await readFile(config, 'utf8')) ===
+          '[core]\n\tsparseCheckout = true\n\tsparseCheckoutCone = false\n'
+      ) {
+        await unlink(patterns);
+        await rmdir(info);
+        await unlink(config);
+      }
+    }
+    throw error;
+  } finally {
+    await unlink(pending).catch(absentPath);
+  }
+  log.info('Narrowed idle worker worktree', { directory: worktree, paths });
 }
 
 const applyWorkerExclusions = (superpipe({})('worker-checkout-exclusions') as PipelineAPI)
@@ -701,6 +731,18 @@ export async function narrowIdleWorker(
     const onWorkerBranch = async () =>
       (await git.raw(['symbolic-ref', '--quiet', '--no-recurse', 'HEAD'])).trim() === branchRef &&
       !(await lstat(join(common, branchRef + '.lock')).catch(absentPath));
+    const inUse = async () =>
+      (await Promise.all([folderInUse(canonical, true), folderInUse(own, true)])).some(Boolean);
+    const clearToUpdate = async () =>
+      !(await inUse()) &&
+      (await onWorkerBranch()) &&
+      !(await readdir(common)).some((name) => name.endsWith('.lock')) &&
+      (await readExpandedWorktreeHistory(
+        git,
+        own,
+        (await git.raw(['rev-parse', 'HEAD'])).trim(),
+        true
+      ));
     if (
       dirname(own) !== join(common, 'worktrees') ||
       (await git.raw(['rev-parse', '--show-toplevel'])).trim() !== canonical ||
@@ -711,18 +753,9 @@ export async function narrowIdleWorker(
         join(canonical, '.git') ||
       (await git.raw(['rev-parse', '--path-format=absolute', '--git-common-dir'])).trim() !==
         common ||
-      !(await onWorkerBranch()) ||
       (await workerWorktreeHasSubmodules(canonical)) ||
       !(await git.raw(['ls-files', '-z', '--', ...paths])) ||
-      (await folderInUse(canonical, true).catch(() => true)) ||
-      (await folderInUse(own, true).catch(() => true)) ||
-      !(await readExpandedWorktreeHistory(
-        git,
-        own,
-        (await git.raw(['rev-parse', 'HEAD'])).trim(),
-        true
-      )) ||
-      (await readdir(common)).some((name) => name.endsWith('.lock')) ||
+      !(await clearToUpdate()) ||
       directoryIdentity(directory) !== identity
     )
       return;
@@ -742,9 +775,9 @@ export async function narrowIdleWorker(
     if ((await workerExclusions(project)).join(',') !== paths.join(',')) return;
     await whileIdle(async () => {
       if (
+        (await clearToUpdate()) &&
         directoryIdentity(directory) === identity &&
-        (await realpath(directory)) === canonical &&
-        (await onWorkerBranch())
+        (await realpath(directory)) === canonical
       )
         await applyWorkerExclusions(directory, paths, canonical);
     });
