@@ -48,6 +48,10 @@ if [ "$1" = --no-optional-locks ] && [ -f "$race/status" ]; then
 fi
 if [ "$3" = sparse-checkout ] && [ -f "$race/sparse" ]; then
   curl --noproxy '*' -fsS --max-time 10 "$(cat "$race/sparse")" >/dev/null || exit 74
+  if [ -f "$race/interrupt" ]; then
+    "$VERIFY_RECLAIM_GIT" "$@" || exit
+    exit 75
+  fi
 fi
 if [ "$1" = ls-remote ] && [ -f "$race/checkout" ] && [ "$(pwd -P)" = "$(cat "$race/checkout")" ]; then
   mv "$race/checkout" "$race/reached" || exit
@@ -348,13 +352,18 @@ async function journey() {
     unlinkSync(sparseRecord(folder));
     assert.equal(git(folder, 'ls-files', '-v', 'assets/item'), 'H assets/item');
     evidence.recordFailureRestored = true;
+    const interrupt = join(gitRace, 'interrupt');
+    writeFileSync(interrupt, '');
     onSparse = () => {
+      evidence.syncUnavailable = app.sessionManager.getSession(ref.id) === null;
       loading = app.sessionManager.getSessionForControl(ref.id).then(
-        loaded => !!loaded && !existsSync(item) && existsSync(sparseRecord(folder))
+        loaded => !!loaded && !existsSync(item)
       );
       return new Response(null);
     };
     evidence.sweep = await sweep();
+    unlinkSync(interrupt);
+    assert.equal(evidence.syncUnavailable, true);
     evidence.prematureRecord = premature;
     evidence.loadedAfterCheckout = await loading;
     assert.equal(evidence.loadedAfterCheckout, true, JSON.stringify(evidence));
@@ -374,6 +383,7 @@ async function journey() {
     evidence.archive = archive;
     assert.equal(archive.value?.worktree?.removed, true, JSON.stringify(archive));
     assert(!existsSync(folder));
+    assert(!existsSync(sparseRecord(folder) + '.pending'));
     unlinkSync(join(gitRace, 'sparse'));
     const narrowed: boolean[] = [];
     for (const exclusive of [false, true]) {
@@ -395,6 +405,20 @@ async function journey() {
       const branch = git(path, 'branch', '--show-current');
       if (exclusive) assert.notEqual(realpathSync(path), path);
       else assert.equal(branch, 'session/named-worker-' + id.slice(0, 8));
+      if (!exclusive) {
+        writeFileSync(sparseRecord(path), '0:0:0\nassets/');
+        sawRestore = false;
+        const turns = observedTurns;
+        const resumed = await rpc('work.send', { ref: worker.value.ref, message: prompt });
+        assert(resumed.ok, JSON.stringify(resumed));
+        await ensureFinished(id, turns);
+        assert(!sawRestore);
+        evidence.staleRecordIgnored = true;
+        await app.sessionManager.getCachedSession(id)!.cleanup();
+        await app.sessionManager.unregisterSession(id);
+        unlinkSync(sparseRecord(path));
+        await (await prepareClaudeWorkEnvironment(path))();
+      }
       const asset = join(path, 'assets/item');
       git(path, 'switch', '--detach');
       await sweep();

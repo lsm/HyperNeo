@@ -34,3 +34,9 @@ the sparse record at the path used by the session.
 The sweep skips cached sessions, workers bound to live tasks, and external
 desktop sessions that can resume without the daemon's worker brief. Existing
 archive ownership requirements still apply.
+
+Have Git finish the sparse update but lose its success response. Require
+`syncUnavailable: true` during the update and verify the resumed turn and
+archive still recognize the exclusions. A separate full checkout with a
+record belonging to an old identity must resume without the old restore
+command and report `staleRecordIgnored: true`.
