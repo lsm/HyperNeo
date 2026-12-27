@@ -415,7 +415,7 @@ describe('coding.unclaimed-issues', () => {
       await sweep(29);
       expect(cards()).toHaveLength(1);
       expect(card().text).toContain('Nobody took 10 issues');
-      expect(card().text).toContain('2 more wait');
+      expect(card().text).toContain('The next question will cover 2 more.');
       expect(card().document?.split('\n')).toHaveLength(10);
       expect(card().document).not.toContain('/issues/11 ');
       await sweep(30);

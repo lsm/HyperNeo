@@ -246,7 +246,7 @@ try {
   assert(card && (await snapshot()).length === 1);
   assert.equal(reminders(), 24);
   assert(card.text.includes('Nobody took 10 issues'));
-  assert(card.text.includes('2 more wait'));
+  assert(card.text.includes('The next question will cover 2 more.'));
   const document = (
     db.prepare('SELECT document FROM neo_questions WHERE id = ?').get(card.id) as {
       document: string;
@@ -274,7 +274,7 @@ try {
   await sweep(due + 2 * HOUR);
   const [next] = await snapshot();
   assert(next && next.id !== card.id);
-  assert(next.text.includes('Nobody took 2 issues') && !next.text.includes('more wait'));
+  assert(next.text.includes('Nobody took 2 issues') && !next.text.includes('The next question will cover'));
   assert.equal(reminders(), 34);
   evidence.afterAnswer = { nextCard: next.text, newFirstReminders: reminders() - 24 };
 
