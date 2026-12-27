@@ -352,7 +352,7 @@ try {
       assert.deepEqual(await codex.unarchive!(started.ref), { ok: true, value: { unarchived: true } });
       const swept = await runtime.execute({}, caller);
       sweepEvidence.reopened = { swept, exists: existsSync(directory) };
-      assert.deepEqual(swept.kept.live, [directory]);
+      assert.deepEqual(swept.kept.codex_not_archived, [directory]);
       assert(existsSync(directory), JSON.stringify(sweepEvidence));
       assert.deepEqual(codexDb.prepare('SELECT archived FROM threads').get(), { archived: 0 });
     }
