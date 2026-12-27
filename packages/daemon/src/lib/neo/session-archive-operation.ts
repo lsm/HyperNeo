@@ -155,13 +155,15 @@ export function workerFolderRefusal(folder: Result<WorkerFolder>): Rejected | nu
     : null;
 }
 
-async function checkOpenWorktreeSessions(
+export async function checkOpenWorktreeSessions(
   directory: string,
-  ref: WorkRef,
-  adapters: readonly WorkAdapter[]
+  ref: WorkRef | undefined,
+  adapters: readonly WorkAdapter[],
+  workspace?: string
 ) {
   const root = await realpath(directory);
-  const inside = (path: string) => path === root || path.startsWith(`${root}${sep}`);
+  const inside = (path: string) =>
+    path === workspace || path === root || path.startsWith(`${root}${sep}`);
   const query = {
     all: true,
     strict: true,
@@ -172,7 +174,7 @@ async function checkOpenWorktreeSessions(
   for (const { ref: other, archived, execution, place } of groups
     .flat()
     .flatMap(({ work }) => work)) {
-    if (archived || (other.adapter === ref.adapter && other.id === ref.id)) continue;
+    if (archived || (ref && other.adapter === ref.adapter && other.id === ref.id)) continue;
     for (const path of [execution?.directory, place.folder]) {
       if (!path) continue;
       if (inside(resolve(path))) return WORKTREE_REFERENCED;

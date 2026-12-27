@@ -1,4 +1,5 @@
-import { Database } from 'bun:sqlite';
+import { execFileSync } from 'node:child_process';
+import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { tryOutputRemoval } from '../../../packages/daemon/src/lib/work-cleanup/output-lease.ts';
 import { releaseNeoTodoWorkers } from '../../../packages/daemon/src/lib/neo/todo-release.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
@@ -148,16 +149,21 @@ try {
   const swiftRemoved = !existsSync(builds) && existsSync(managed);
   await prepareWorkerSandbox(managed);
   const job = join(builds, 'compile');
-  const cache = join('node-compile-cache', 'v1.5.0-aarch64-123456789-501', '0123456789abcdef');
+  const cache = 'node-compile-cache';
+  const script = join(run, 'hello.js');
+  writeFileSync(script, 'console.log(7)');
   const retained = ['evidence', 'fixtures', 'rollback', 'model', 'checkout', 'unknown'];
   for (const name of ['compile', ...retained, 'verify']) mkdirSync(join(builds, name));
   for (const name of ['compile', ...retained]) writeFileSync(join(builds, name, 'file.o'), name);
   mkdirSync(join(builds, 'checkout/.git'));
   writeFileSync(join(builds, 'unknown/note'), 'keep');
+  const imitation = join(builds, 'unknown', cache, 'v1.0.0-arm64-abcdef12-1000', '12345678');
+  mkdirSync(join(imitation, '..'), { recursive: true });
+  writeFileSync(imitation, 'notes');
   writeFileSync(join(builds, 'verify/result.md'), 'proof');
   for (const parent of [scratch, join(builds, 'verify')]) {
-    mkdirSync(join(parent, cache, '..'), { recursive: true });
-    writeFileSync(join(parent, cache), 'bytecode', { mode: 0o600 });
+    execFileSync(process.execPath, [script], { env: { ...process.env, NODE_COMPILE_CACHE: join(parent, cache) } });
+    assert(existsSync(join(parent, cache)));
   }
   const codex = join(run, 'home/.codex');
   mkdirSync(codex, { recursive: true });
@@ -184,6 +190,7 @@ try {
   const mixedClaim = join(run, 'data/work/output-owners', basename(builds) + '.builds');
   for (const name of retained) assert.equal(readFileSync(join(builds, name, 'file.o'), 'utf8'), name);
   assert.equal(readFileSync(join(builds, 'verify/result.md'), 'utf8'), 'proof');
+  assert.equal(readFileSync(imitation, 'utf8'), 'notes');
   evidence.mixed = { occupiedKept, jobRemoved: !existsSync(job), scratchRemoved: !existsSync(scratch),
     cacheRemoved: !existsSync(join(builds, 'verify', cache)), receiptKept: existsSync(mixedClaim), retained };
   assert.deepEqual(evidence.mixed, { occupiedKept: true, jobRemoved: true, scratchRemoved: true,
