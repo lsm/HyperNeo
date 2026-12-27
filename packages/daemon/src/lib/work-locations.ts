@@ -22,6 +22,8 @@ export const workerWorkKey = (root: string) =>
 export const outputOwner = (root: string, job?: string) =>
   job ? JSON.stringify([root, job]) : root;
 
+export const bunCacheDirectory = 'bun-install-cache';
+
 export function workerWorkLocations(root: string, job?: string): WorkerWorkLocations {
   const dataDir = getDataDir();
   const workers = workerRoot();
@@ -39,6 +41,7 @@ export function workerWorkLocations(root: string, job?: string): WorkerWorkLocat
 export function workerWorkEnvironment(root: string, job?: string) {
   const locations = workerWorkLocations(root, job);
   return {
+    BUN_INSTALL_CACHE_DIR: join(locations.builds, bunCacheDirectory),
     HYPERNEO_WORKTREES: locations.worktrees,
     HYPERNEO_BUILDS: locations.builds,
   };
@@ -112,6 +115,7 @@ export function workerWorkLocationsBrief(root: string, job?: string, skipped: st
     'Human-readable reports belong in ~/HyperNeo/<matter>/ or the configured user folder. Link the report by its full absolute path in the card or message.',
     'Create fresh subfolders for each job under Build output and Scratch. Put builds and disposable dependency installs in the job’s build subfolder. Point CARGO_TARGET_DIR and Xcode -derivedDataPath there and run baseline Bun installs in a disposable project copy there.',
     'Use the job’s Scratch subfolder for TMPDIR, temporary homes and other throwaway files instead of shared temp or Claude scratchpads.',
+    'Keep BUN_INSTALL_CACHE_DIR in the supplied build folder when choosing a temporary home or overriding Bun install settings.',
     'Keep durable evidence, source, backups and models outside Build output and Scratch. Existing worktrees stay in place.',
     'Set up cleanup before starting the job, for example with an EXIT trap. On success, failure or interruption, stop any remaining processes started by that job and wait for its child processes to exit. Save evidence, then remove only the disposable subfolders that job created.',
     'Read card links with hyperneo read <link> using the issuing daemon data directory and its read-only agent credential.',

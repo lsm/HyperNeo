@@ -44,6 +44,7 @@ export class ClaudeSettingsPolicyError extends Error {
 }
 
 const RUNTIME_MANAGED_ENV_KEYS = [
+  'BUN_INSTALL_CACHE_DIR',
   'TMPDIR',
   'TMP',
   'TEMP',
@@ -279,6 +280,7 @@ export async function readClaudeWorkerSandbox(
     for (const key of RUNTIME_MANAGED_ENV_KEYS) {
       if (!key.startsWith('HYPERNEO_')) delete env[key];
     }
+    Object.assign(env, workerWorkEnvironment(directory, job));
   }
   const normalized = { ...upgraded, env };
   if (before !== JSON.stringify(normalized)) await writeAtomic(path, normalized);

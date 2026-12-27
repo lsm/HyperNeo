@@ -296,6 +296,10 @@ try {
   const intermediates = `${derived}/Build/Intermediates.noindex`;
   const resources = 'android/app/build/intermediates/merged_res';
   const generated = [
+    'bun-install-cache/source-map@1.0.0@@@1/package.json',
+    'bun-install-cache/source-map@1.0.0@@@1/src/source-map.js',
+    'bun-install-cache/@model/example@2.0.0@@registry@@@1/package.json',
+    'bun-install-cache/0123456789abcdef.npm',
     `${derived}/SDKExplicitPrecompiledModules/SDK.pcm`,
     `${derived}/ModuleCache.noindex/hash/SDK.pcm`,
     `${derived}/ModuleCache.noindex/hash/modules.timestamp`,
@@ -308,6 +312,9 @@ try {
     `${resources}/debug/mergeDebugResources/drawable_icon.xml.flat`,
   ];
   const protectedFiles = [
+    'bun-install-cache/evidence/report.md',
+    'bun-install-cache/@model/notes.md',
+    'verify/bun-install-cache/example@1.0.0@@@1/package.json',
     `${derived}/ModuleCache.noindex/hash/readme.txt`,
     `${intermediates}/target/Objects-normal/arm64/Example.swift`,
     `${intermediates}/target/build.db`,

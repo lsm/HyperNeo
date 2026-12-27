@@ -46,6 +46,7 @@ const threadAccess = {
     model_auto_compact_token_limit: 300_000,
     shell_environment_policy: {
       set: {
+        BUN_INSTALL_CACHE_DIR: expect.stringMatching(/\/work\/builds\/.*\/bun-install-cache$/),
         HYPERNEO_WORKTREES: expect.stringMatching(/worktrees$/),
         HYPERNEO_BUILDS: expect.stringContaining('/work/builds/'),
       },
