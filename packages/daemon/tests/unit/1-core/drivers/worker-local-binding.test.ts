@@ -156,6 +156,7 @@ test('installed Claude worker settings export the worker-root work locations', a
   expect(env.HYPERNEO_BUILDS.startsWith(join(workers, 'work', 'builds'))).toBe(true);
   expect(env.CARGO_BUILD_BUILD_DIR).toBe(join(env.HYPERNEO_BUILDS, 'cargo-build'));
   expect(env.TMPDIR.startsWith(join(workers, 'work', 'scratch'))).toBe(true);
+  expect(env.BUN_INSTALL_CACHE_DIR).toBe(join(env.HYPERNEO_BUILDS, 'bun-install-cache'));
 });
 
 test('the Codex worker sandbox keeps the shared worktrees root read-only', () => {
@@ -167,6 +168,7 @@ test('the Codex worker sandbox keeps the shared worktrees root read-only', () =>
   expect(set.HYPERNEO_WORKTREES).toBe(join(workers, 'worktrees'));
   expect(set.HYPERNEO_EVIDENCE).toBeUndefined();
   expect(set.HYPERNEO_BUILDS.startsWith(join(workers, 'work', 'builds'))).toBe(true);
+  expect(set.BUN_INSTALL_CACHE_DIR).toBe(join(set.HYPERNEO_BUILDS, 'bun-install-cache'));
   expect(set.TMPDIR.startsWith(join(workers, 'work', 'scratch'))).toBe(true);
   for (const path of [set.HYPERNEO_BUILDS, set.TMPDIR, set.XDG_CACHE_HOME]) {
     expect(profile[path]).toBe('write');
@@ -244,6 +246,7 @@ test('disabled persisted sandbox does not prepare or recreate its runtime', asyn
   expect(existsSync(persisted.env.TMPDIR)).toBe(false);
   const current = workerSandboxPaths(root);
   expect(resumed?.env).toEqual({
+    BUN_INSTALL_CACHE_DIR: current.BUN_INSTALL_CACHE_DIR,
     HYPERNEO_WORKTREES: current.HYPERNEO_WORKTREES,
     HYPERNEO_BUILDS: current.HYPERNEO_BUILDS,
     CARGO_BUILD_BUILD_DIR: current.CARGO_BUILD_BUILD_DIR,
@@ -282,6 +285,7 @@ test('disabled sparse settings normalize SDK fields and remove obsolete runtime 
   expect(result?.sandbox.enabled).toBe(false);
   const current = workerSandboxPaths(root);
   expect(result?.env).toEqual({
+    BUN_INSTALL_CACHE_DIR: current.BUN_INSTALL_CACHE_DIR,
     CUSTOM_WORKER_VALUE: 'retain',
     HYPERNEO_WORKTREES: current.HYPERNEO_WORKTREES,
     HYPERNEO_BUILDS: current.HYPERNEO_BUILDS,
