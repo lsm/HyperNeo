@@ -40,3 +40,9 @@ Have Git finish the sparse update but lose its success response. Require
 archive still recognize the exclusions. A separate full checkout with a
 record belonging to an old identity must resume without the old restore
 command and report `staleRecordIgnored: true`.
+
+After a failed publication, change the exclusion list before retrying.
+Require `updatedExclusions: true` and verify both assets disappear.
+Run the [session hooks journey](session-space-hooks.md) as well. With Space
+enabled, deleting during an idle workspace update must remove the session
+from the Space and announce the change.

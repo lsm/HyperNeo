@@ -257,6 +257,8 @@ async function journey() {
     git(run, 'init', '-b', 'dev', repo);
     mkdirSync(join(repo, 'assets'));
     writeFileSync(join(repo, 'assets/item'), 'published');
+    mkdirSync(join(repo, 'extra'));
+    writeFileSync(join(repo, 'extra/item'), 'extra');
     writeFileSync(join(repo, '.gitignore'), 'assets/local\n');
     git(repo, 'add', '.');
     git(repo, 'commit', '-m', 'Published assets');
@@ -352,6 +354,8 @@ async function journey() {
     unlinkSync(sparseRecord(folder));
     assert.equal(git(folder, 'ls-files', '-v', 'assets/item'), 'H assets/item');
     evidence.recordFailureRestored = true;
+    assert(existsSync(join(folder, 'extra/item')));
+    git(repo, 'config', 'hyperneo.workerExclude', 'assets/,extra/');
     const interrupt = join(gitRace, 'interrupt');
     writeFileSync(interrupt, '');
     onSparse = () => {
@@ -369,6 +373,8 @@ async function journey() {
     assert.equal(evidence.loadedAfterCheckout, true, JSON.stringify(evidence));
     assert.equal(premature, false);
     assert(!existsSync(item), JSON.stringify(evidence));
+    assert(!existsSync(join(folder, 'extra/item')));
+    evidence.updatedExclusions = true;
     assert.equal(git(folder, 'ls-files', '-v', 'assets/item'), 'S assets/item');
     assert.equal(git(repo, 'ls-files', '-v', 'assets/item'), 'H assets/item');
     assert(existsSync(join(folder, '.gitignore')));
