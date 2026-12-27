@@ -42,10 +42,11 @@ Check `evidence/observed.json` and `native-events.jsonl`:
 - Two sends to the stopped imported target run `claude -p --resume` in auto,
   return confirmed receipts and create no helpers or additional Desktop imports.
   They never request a Desktop warm spawn, which can be refused at its cap.
-- Delivery leaves Remote Control alone. One `work.remoteControl` call then has
-  the existing synthetic Desktop helper, also in auto, start the stopped target
-  and turn its Remote Control on. The helper is never replaced or granted new
-  permissions. This synthetic result is not proof of a live phone connection.
+- Delivery leaves Remote Control alone. One `work.remoteControl` call resumes
+  the same stopped worker in the background in auto mode with Remote Control
+  enabled. It returns `on`, `delivered: false` and the synthetic link without
+  a helper request or a Desktop record change. This does not prove a live
+  phone connection.
 - The synthetic global settings sentinel remains unchanged.
 
 The focused `claude-remote-control.test.ts` and `claude-desktop-adapter.test.ts`
