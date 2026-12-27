@@ -747,6 +747,7 @@ separately from actual OS enforcement. Never disable the sandbox for these proof
 
 
 For configured worker exclusions, check [sparse checkout and archive](journeys/worker-sparse.md).
+For exclusions added after worker creation, check [idle worker cleanup](journeys/idle-worker-exclusions.md).
 
 For automatic checkout ownership, follow [todo worker cleanup](journeys/todo-worker-checkout.md).
 

@@ -1,0 +1,22 @@
+# Narrow an idle worker during cleanup
+
+Use the isolated [Verify](../SKILL.md) wrapper with pinned Bun and a fresh evidence directory.
+
+```sh
+bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/exclusive-worker-workspace.ts --idle-sparse
+```
+
+The fixture starts a HyperNeo worker against a loopback model, unloads its runtime
+and configures the repository after checkout. Fourteen sweeps must preserve the
+file with no setting, active or waiting work, open files, Git operations or locks,
+and local changes including ignored files and a hidden edit.
+
+Check the zero exit code and `observed.json`. The sweep keeps the checkout,
+only the linked index skips the asset, the resumed SDK request includes its
+restore command, and archive removes the checkout. Compare the daemon log
+entry `Narrowed idle worker worktree` with the remaining tracked files and
+free space before and after a sweep.
+
+The sweep skips cached sessions, workers bound to live tasks, and external
+desktop sessions that can resume without the daemon's worker brief. Existing
+archive ownership requirements still apply.

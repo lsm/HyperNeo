@@ -257,6 +257,7 @@ async function journey() {
     const session = app.sessionManager.getCachedSession(ref.id)!;
     await session.cleanup();
     await app.sessionManager.unregisterSession(ref.id);
+    await (await prepareClaudeWorkEnvironment(folder))();
     const item = join(folder, 'assets/item');
     const sweep = () => rpc('work.cleanup.sweep', {});
     const kept = async (content = 'published') => {
@@ -266,6 +267,10 @@ async function journey() {
     };
     await kept();
     git(repo, 'config', 'hyperneo.workerExclude', 'assets/');
+    for (const status of ['processing', 'waiting_for_input', 'queued', 'idle']) {
+      await app.db.updateSession(ref.id, { processingState: JSON.stringify({ status }) });
+      if (status !== 'idle') await kept();
+    }
     const fd = openSync(item, 'r');
     try {
       await kept();
@@ -290,12 +295,17 @@ async function journey() {
     }
     writeFileSync(item, 'edited');
     await kept('edited');
+    git(folder, 'update-index', '--assume-unchanged', 'assets/item');
+    await kept('edited');
+    git(folder, 'update-index', '--no-assume-unchanged', 'assets/item');
     git(folder, 'add', 'assets/item');
     await kept('edited');
     assert.equal(git(folder, 'show', ':assets/item'), 'edited');
     git(folder, 'restore', '--source=HEAD', '--staged', '--worktree', 'assets/item');
     evidence.sweep = await sweep();
     assert(!existsSync(item), JSON.stringify(evidence));
+    assert.equal(git(folder, 'ls-files', '-v', 'assets/item'), 'S assets/item');
+    assert.equal(git(repo, 'ls-files', '-v', 'assets/item'), 'H assets/item');
     assert(existsSync(join(folder, '.gitignore')));
     assert.equal(readFileSync(join(repo, 'assets/item'), 'utf8'), 'published');
     const previous = observedTurns;
@@ -308,7 +318,7 @@ async function journey() {
     evidence.archive = archive;
     assert.equal(archive.value?.worktree?.removed, true, JSON.stringify(archive));
     assert(!existsSync(folder));
-    console.log('PASS: 10 protected sweeps, 1 narrowed checkout, 1 resume brief, 1 archive');
+    console.log('PASS: 14 protected sweeps, 1 narrowed checkout, 1 resume brief, 1 archive');
     return;
   }
   const beforeFailure = git(source, 'worktree', 'list', '--porcelain');

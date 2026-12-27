@@ -65,6 +65,47 @@ export function planWorkPlacement(checkout: GitCheckout | null): WorkPlacement {
     : { kind: 'in_place' };
 }
 
+export async function workerExclusions(folder: string) {
+  const setting = await readGit(folder, [
+    'config',
+    '--local',
+    '--default',
+    '',
+    '--get',
+    'hyperneo.workerExclude',
+  ]);
+  return setting === '\n' ? [] : parseSkippedDirectories(setting.slice(0, -1));
+}
+
+async function applyWorkerExclusions(worktree: string, paths: string[], idle?: () => boolean) {
+  const file = sparseRecord(worktree);
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, `${await sparseCheckoutId(worktree)}\n${paths.join(',')}`, { flag: 'wx' });
+  try {
+    if (idle && !idle()) {
+      await unlink(file);
+      return;
+    }
+    await readGit(
+      worktree,
+      [
+        ...(idle ? ['-c', 'core.ignoreCase=false'] : []),
+        'sparse-checkout',
+        'set',
+        '--no-cone',
+        '/*',
+        ...paths.map((path) => `!/${path}`),
+      ],
+      idle ? { timeoutMs: null } : undefined
+    );
+    if (!idle) await readGit(worktree, ['read-tree', '-mu', 'HEAD'], { timeoutMs: null });
+    else log.info('Narrowed idle worker worktree', { directory: worktree, paths });
+  } catch (error) {
+    await unlink(file).catch(absentPath);
+    throw error;
+  }
+}
+
 export async function prepareWorkerFolder(
   folder: string,
   deps: {
@@ -93,15 +134,7 @@ export async function prepareWorkerFolder(
   let paths: string[] = [];
   try {
     if (await lstat(join(placement.repo, '.git')).catch(absentPath)) {
-      const setting = await readGit(placement.repo, [
-        'config',
-        '--local',
-        '--default',
-        '',
-        '--get',
-        'hyperneo.workerExclude',
-      ]);
-      if (setting !== '\n') paths = parseSkippedDirectories(setting.slice(0, -1));
+      paths = await workerExclusions(placement.repo);
     }
   } catch (error) {
     return { ok: false, reason: 'not_delivered', detail: String(error) };
@@ -136,19 +169,7 @@ export async function prepareWorkerFolder(
   };
   if (paths.length) {
     try {
-      await readGit(worktree, [
-        'sparse-checkout',
-        'set',
-        '--no-cone',
-        '/*',
-        ...paths.map((path) => `!/${path}`),
-      ]);
-      await readGit(worktree, ['read-tree', '-mu', 'HEAD'], { timeoutMs: null });
-      const file = sparseRecord(worktree);
-      await mkdir(dirname(file), { recursive: true });
-      await writeFile(file, `${await sparseCheckoutId(worktree)}\n${paths.join(',')}`, {
-        flag: 'wx',
-      });
+      await applyWorkerExclusions(worktree, paths);
       recorded = true;
     } catch (error) {
       await release();
@@ -642,6 +663,82 @@ function directoryIdentity(path: string): string | undefined {
   if (stat?.isDirectory()) return `${stat.dev}:${stat.ino}`;
 }
 
+export async function narrowIdleWorker(
+  directory: string,
+  project: string,
+  claim: ExclusiveWorkspace | undefined,
+  paths: string[],
+  idle: () => boolean
+) {
+  const identity = directoryIdentity(directory);
+  if (
+    !identity ||
+    (claim && (claim.folder !== directory || claim.identity !== identity)) ||
+    cleanupLeases.has(directory) ||
+    !idle()
+  )
+    return;
+  cleanupLeases.add(directory);
+  try {
+    if (await lstat(sparseRecord(directory)).catch(absentPath)) return;
+    const git = cleanupGit(directory);
+    const own = (await git.raw(['rev-parse', '--absolute-git-dir'])).trim();
+    const common = join(project, '.git');
+    if (
+      dirname(own) !== join(common, 'worktrees') ||
+      (await git.raw(['rev-parse', '--show-toplevel'])).trim() !== directory ||
+      !(await lstat(join(directory, '.git'))).isFile() ||
+      (await realpath(join(directory, '.git'))) !== join(directory, '.git') ||
+      (await realpath(own)) !== own ||
+      (await readFile(join(own, 'gitdir'), 'utf8')).trim() !== join(directory, '.git') ||
+      (await git.raw(['rev-parse', '--path-format=absolute', '--git-common-dir'])).trim() !==
+        common ||
+      (await git.raw(['symbolic-ref', 'HEAD'])).trim() !==
+        `refs/heads/session/${basename(directory)}` ||
+      (await workerWorktreeHasSubmodules(directory)) ||
+      !(await git.raw(['ls-files', '-z', '--', ...paths])) ||
+      (await folderInUse(directory, true).catch(() => true)) ||
+      (await folderInUse(own, true).catch(() => true)) ||
+      !(await readExpandedWorktreeHistory(
+        git,
+        own,
+        (await git.raw(['rev-parse', 'HEAD'])).trim(),
+        true
+      )) ||
+      (await readdir(common)).some((name) => name.endsWith('.lock')) ||
+      (await lstat(join(common, 'refs', 'heads', 'session', basename(directory) + '.lock')).catch(
+        absentPath
+      )) ||
+      directoryIdentity(directory) !== identity ||
+      !idle()
+    )
+      return;
+    const generated = await readGeneratedPaths(
+      git,
+      directory,
+      await linkedCleanupStatus(directory),
+      true
+    );
+    if (
+      !generated ||
+      generated.some((file) =>
+        paths.some((path) => file.toLowerCase().startsWith(path.toLowerCase()))
+      )
+    )
+      return;
+    if ((await workerExclusions(project)).join(',') !== paths.join(',')) return;
+    await applyWorkerExclusions(
+      directory,
+      paths,
+      () => directoryIdentity(directory) === identity && idle()
+    );
+  } catch (error) {
+    log.warn('Kept idle worker worktree', error);
+  } finally {
+    cleanupLeases.delete(directory);
+  }
+}
+
 async function readExclusiveCleanup(
   directory: string,
   canonical: string,
@@ -711,7 +808,7 @@ async function readExclusiveCleanup(
       true,
       confirmRetainedArchive ? 'retained' : desktop,
       !!initialLock,
-      desktop ? directory : undefined
+      directory
     );
   const hasOnlyFiles = () => hasOnlyWorktreeFiles(canonical, true);
   if (!(await hasSafeStatus()) || !(await hasOnlyFiles()))
