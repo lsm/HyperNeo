@@ -6,6 +6,7 @@ import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { DB_OPS } from '../../../../src/storage/db-gateway/db-ops.ts';
 import type { DbOp } from '../../../../src/storage/db-gateway/db-op.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
+import { neoTodoMoveWrites } from '../../../../src/storage/repositories/neo-todo-move-worker.ts';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
@@ -168,6 +169,32 @@ describe('Atomic interrupted-start recovery build', () => {
       expect(changes).toEqual([]);
     }
   );
+
+  test('late recovery cannot bind the old worker while a replacement start is pending', async () => {
+    expect(sessions.startRecovery('todo')?.claimedAt).toBe(2);
+    sessions.recordRef('todo', ref, 2);
+    const move = { todoId: 'todo', fromRef: ref, at: 3 };
+    await gateway.call(neoTodoMoveWrites, 'claim', 'todo', ref, move.at);
+    expect(await gateway.call(neoTodoMoveWrites, 'reopen', move)).toBe(true);
+    expect(sessions.readRef('todo')).toBeNull();
+    store.claimStart(store.getTodo('todo')!, 4);
+    expect(sessions.startRecovery('todo')?.claimedAt).toBe(4);
+    const before = snapshot();
+    changes.length = 0;
+    expect(await recover()).toEqual({ recovery: null, changed: false });
+    expect(snapshot()).toEqual(before);
+    expect(sessions.readRef('todo')).toBeNull();
+    expect(changes).toEqual([]);
+
+    const replacement = { adapter: 'hyperneo', id: 'replacement' };
+    const result = await gateway.run(DB_OPS.get('neo.todoRunnerWrites') as DbOp<unknown, Receipt>, {
+      method: 'recover',
+      args: ['todo', 4, { ref: replacement }, 11],
+    });
+    expect(result.recovery?.todo).toMatchObject({ state: 'doing', startedAt: 4 });
+    expect(await recover()).toEqual({ recovery: null, changed: false });
+    expect(sessions.awaitingReports()).toEqual([{ todoId: 'todo', ref: replacement }]);
+  });
 
   test('competing or repeated recovery returns one committed transition', async () => {
     const receipts = await Promise.all([recover(), recover()]);

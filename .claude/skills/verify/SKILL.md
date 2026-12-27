@@ -221,6 +221,7 @@ For web and desktop colors, check [Accent Color](journeys/accent-color.md).
   daemon homes and no credentials passed to the daemon. Other journeys retain
   the refusing stub and network isolation.
 
+For a delayed recovery after a move, check [the replacement claim](journeys/todo-replacement-claim.md).
 For a worker cut off by restart, check [moving a signed step](journeys/retarget-restart.md).
 For a move with a long delivery history, check [the write lock](journeys/todo-move-lock.md).
 
