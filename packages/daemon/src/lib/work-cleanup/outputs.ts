@@ -44,7 +44,7 @@ const compilerFile =
 const bunPackageDirectory = /^[\w.-]+@\d+\.\d+\.\d+[^/]*@@@\d+$/;
 const bunScopeDirectory = /^@[\w.-]+$/;
 const cargoTag = 'CACHEDIR.TAG';
-const cargoTagSignature = Buffer.from('Signature: 8a477f597d28d172789f06886806bc55\n');
+const cargoTagSignature = Buffer.from('Signature: 8a477f597d28d172789f06886806bc55');
 const cargoMetadata = new Set(['.rustc_info.json', '.cargo-build-lock']);
 const generatedFiles = {
   modules: /(?:\.pcm$|^(?:modules)?\.timestamp$)/,
