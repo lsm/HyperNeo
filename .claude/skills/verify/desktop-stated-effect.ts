@@ -19,9 +19,9 @@ assert.equal(process.env.NODE_ENV, 'test');
 writeFileSync(join(dataDir, 'runtime.json'), JSON.stringify({ pid: process.pid, startedAt: Date.now() }));
 const workDir = join(dataDir, 'work');
 const site = 'https://example.org';
-const show = (label: string) => {
-  const button = {
-    role: 'AXButton',
+const show = (label: string, role: string) => {
+  const control = {
+    role,
     label,
     walk_order: 1,
     element_token: 's00000001:1',
@@ -29,7 +29,7 @@ const show = (label: string) => {
     web_origin: site,
     frame: { x: 200, y: 130, w: 200, h: 30 },
   };
-  const page = JSON.stringify({ located: 1, observations: [], elements: [button] });
+  const page = JSON.stringify({ located: 1, observations: [], elements: [control] });
   writeFileSync(join(workDir, 'approval.json'), page);
 };
 
@@ -56,15 +56,23 @@ await worker.connect(far);
 
 let sent = 0;
 let refused = 0;
-async function click(name: string, label: string, effect: string | undefined, expected: boolean) {
-  show(label);
+async function click(
+  label: string,
+  effect: string | undefined,
+  card?: string,
+  role = 'AXButton'
+) {
+  show(label, role);
   const args = { pid: Number(pid), window_id: Number(windowId), element_token: 's00000001:1', effect };
   const reply = await worker.callTool({ name: 'click', arguments: args });
   const result = JSON.parse((reply.content as { text: string }[])[0].text);
-  assert.equal(result.dispatched, expected, `${name}: ${JSON.stringify(result)}`);
-  if (!expected) assert.equal(result.reason, 'action_needs_card', name);
-  console.log(`${name}: ${expected ? 'sent' : `not sent (${result.reason})`}`);
-  if (expected) sent++;
+  assert.equal(result.dispatched, !card, `${label} (${role}): ${JSON.stringify(result)}`);
+  if (card) {
+    assert.equal(result.reason, 'action_needs_card', label);
+    assert.equal(result.commitment.card, card, label);
+  }
+  console.log(`${label} (${role}): ${card ? `needs ${card} approval` : 'sent'}`);
+  if (!card) sent++;
   else refused++;
 }
 const read = (await worker.callTool({
@@ -73,10 +81,18 @@ const read = (await worker.callTool({
 })) as { content: { text: string }[] };
 assert.equal(JSON.parse(read.content[0].text).dispatched, true, read.content[0].text);
 
-await click('Submit without a stated effect', 'Submit', undefined, true);
-await click('Submit stated as payment', 'Submit', 'payment', false);
-await click('Delete stated as continue', 'Delete', 'continue', false);
-await click('Submit stated as continue', 'Submit', 'continue', true);
+await click('Accept the terms of service', 'continue', undefined, 'AXCheckBox');
+await click('I agree to the privacy agreement', 'continue', undefined, 'AXCheckBox');
+await click('I consent to paperless delivery', 'continue', undefined, 'AXCheckBox');
+await click('Submit', 'continue', 'account');
+await click('I agree', 'continue', 'account');
+await click('Accept the terms of service', 'account', 'account', 'AXCheckBox');
+await click('Pay', 'continue', 'payment');
+await click('Send', 'continue', 'send');
+await click('Delete', 'continue', 'delete');
+await click('Cancel order', 'continue', 'delete');
+await click('Continue', 'payment', 'payment');
+await click('Continue', undefined);
 console.log(`sent=${sent} refused=${refused}`);
 await worker.close();
 db.close();
