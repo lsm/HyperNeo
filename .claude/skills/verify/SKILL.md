@@ -171,6 +171,7 @@ For the task message table and its triggers, check [task rows](journeys/task-row
 
 For the model settings jump and remote sign-in, check [drawer language and navigation](journeys/drawer-model-language.md).
 
+For offline and missing-provider retries, check the [parking budget](journeys/delivery-wait-budget.md).
 For a delivery that changes owners while waiting, check [the replacement claim](journeys/delivery-wait-claim.md).
 
 For a waiting message in chat, check [Add a provider](journeys/chat-add-provider.md).

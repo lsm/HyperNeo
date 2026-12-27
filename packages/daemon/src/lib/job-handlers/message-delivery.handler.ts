@@ -68,6 +68,14 @@ export function createMessageDeliveryHandler(deps: MessageDeliveryHandlerDeps): 
       );
     };
 
+    const requeueWaiting = (retryAt: number) =>
+      gatewayFor(deps.jobQueue.db).call(
+        jobQueueWrites,
+        'requeueWaiting',
+        job.id,
+        retryAt,
+        job.claimToken as string
+      );
     const claimCurrent = () => deps.jobQueue.isClaimCurrent(job.id, job.claimToken);
     if (!claimCurrent()) return { outcome: 'stale_attempt' };
 
@@ -93,13 +101,7 @@ export function createMessageDeliveryHandler(deps: MessageDeliveryHandlerDeps): 
     if (humanRoute === 'wait') {
       if (!claimCurrent()) return { outcome: 'stale_attempt' };
       const retryAt = Date.now() + MESSAGE_DELIVERY_PARK_MS;
-      const parked = await gatewayFor(deps.jobQueue.db).call(
-        jobQueueWrites,
-        'requeueWaiting',
-        job.id,
-        retryAt,
-        job.claimToken as string
-      );
+      const parked = await requeueWaiting(retryAt);
       if (!parked) return { outcome: 'stale_attempt' };
       return { parked: 'no_network', retryAt };
     }
@@ -168,13 +170,7 @@ export function createMessageDeliveryHandler(deps: MessageDeliveryHandlerDeps): 
     if (route.mutation === 'requeue' && route.retryAt !== undefined) {
       const parked =
         'parked' in route.result && route.result.parked === 'no_provider'
-          ? await gatewayFor(deps.jobQueue.db).call(
-              jobQueueWrites,
-              'requeueWaiting',
-              job.id,
-              route.retryAt,
-              job.claimToken as string
-            )
+          ? await requeueWaiting(route.retryAt)
           : await park(route.retryAt);
       if (!parked) return { outcome: 'stale_attempt' };
     }
