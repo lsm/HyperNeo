@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { lstat, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { getDataDir, workerRoot } from './data-dir.ts';
 
@@ -42,12 +43,53 @@ export function workerWorkEnvironment(root: string, job?: string) {
   };
 }
 
-export function workerWorkLocationsBrief(root: string, job?: string) {
+export const sparseRecord = (root: string) =>
+  join(getDataDir(), 'work', 'sparse', workerWorkKey(root));
+
+export async function sparseCheckoutId(root: string) {
+  const stat = await lstat(join(root, '.git'), { bigint: true });
+  return [stat.dev, stat.ino, stat.birthtimeNs].join(':');
+}
+
+export async function skippedDirectories(root: string) {
+  const record = await readFile(sparseRecord(root), 'utf8').catch(
+    (error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error;
+    }
+  );
+  if (record === undefined) return [];
+  const prefix = `${await sparseCheckoutId(root)}\n`;
+  if (!record.startsWith(prefix)) throw new Error('Worker checkout identity changed.');
+  return parseSkippedDirectories(record.slice(prefix.length));
+}
+
+export function parseSkippedDirectories(value: string) {
+  const paths = value.split(',');
+  if (
+    paths.some(
+      (path) =>
+        !/^(?:[a-zA-Z0-9_.-]+\/)+$/.test(path) ||
+        path
+          .split('/')
+          .some((part) => part === '.' || part === '..' || part.toLowerCase() === '.git')
+    )
+  )
+    throw new Error(
+      'Invalid worker exclusion. Use comma-separated repository directories ending in /.'
+    );
+  return paths;
+}
+
+export function workerWorkLocationsBrief(root: string, job?: string, skipped: string[] = []) {
   const locations = workerWorkLocations(root, job);
   return [
     '## Runtime Location',
     '',
     `- Worktree: ${root}`,
+    ...skipped.map(
+      (path) =>
+        `- Skipped ${path} at checkout. To expand it from the worktree root run git restore --ignore-skip-worktree-bits -- ${path}`
+    ),
     `- New worktrees: ${locations.worktrees} (HYPERNEO_WORKTREES)`,
     `- Build output: ${locations.builds} (HYPERNEO_BUILDS)`,
     `- Scratch: ${locations.scratch}`,

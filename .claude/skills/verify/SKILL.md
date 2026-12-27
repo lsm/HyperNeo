@@ -744,6 +744,8 @@ These helpers preserve CLI tool results and report simulated Desktop transport
 separately from actual OS enforcement. Never disable the sandbox for these proofs.
 
 
+For configured worker exclusions, check [sparse checkout and archive](journeys/worker-sparse.md).
+
 For automatic checkout ownership, follow [todo worker cleanup](journeys/todo-worker-checkout.md).
 
 For disposable builds and scratch, including late writes and session reopening, follow the

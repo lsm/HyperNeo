@@ -1,26 +1,40 @@
 import { execFile } from 'node:child_process';
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
-import { lstat, readdir, readFile, readlink, realpath, unlink, writeFile } from 'node:fs/promises';
-import { promisify } from 'node:util';
+import {
+  lstat,
+  mkdir,
+  readdir,
+  readFile,
+  readlink,
+  realpath,
+  unlink,
+  writeFile,
+} from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { promisify } from 'node:util';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { Logger } from '../logger.ts';
-import { gitReader, type GitReader, readGit } from '../read-git.ts';
+import { type GitReader, gitReader, readGit } from '../read-git.ts';
 import type { SpawnFn } from '../runtime-spawn/index.ts';
+import {
+  parseSkippedDirectories,
+  sparseCheckoutId,
+  sparseRecord,
+  workerWorkKey,
+} from '../work-locations.ts';
+import { exclusiveWorkerRoot } from './exclusive-worker-workspace.ts';
 import type { Result, WorkArchived } from './types.ts';
 import { releaseWorkerWorkFolders } from './worker-sandbox.ts';
 import {
   canRemoveExpandedWorktree,
   fetchVerificationTips,
-  headMatchesLandedSquash,
   hasOnlyWorktreeFiles,
+  headMatchesLandedSquash,
   readExpandedWorktreeHistory,
   readGeneratedPaths,
   readWorkerBranchHistory,
   statusWithoutClaudeSettings,
 } from './worktree-cleanup-facts.ts';
-import { exclusiveWorkerRoot } from './exclusive-worker-workspace.ts';
-import { workerWorkKey } from '../work-locations.ts';
 
 const log = new Logger('work-placement');
 const execFileAsync = promisify(execFile);
@@ -30,6 +44,9 @@ const CODEX_ARCHIVE_LOCK = 'HyperNeo retained this worktree during Codex archive
 const codexArchiveAttempts = new Map<string, Promise<unknown>>();
 
 async function releaseRemovedWorkerFolders(directory: string) {
+  await unlink(sparseRecord(directory))
+    .catch(absentPath)
+    .catch((error) => log.warn('Kept sparse record', error));
   await releaseWorkerWorkFolders(directory).catch((error) =>
     log.warn(`Kept work folders of ${directory}:`, error)
   );
@@ -73,7 +90,30 @@ export async function prepareWorkerFolder(
     const [stderr, code] = await Promise.all([new Response(proc.stderr).text(), proc.exited]);
     return { code, stderr: stderr.trim() };
   };
-  const added = await run(['worktree', 'add', '--detach', worktree, 'HEAD']);
+  let paths: string[] = [];
+  try {
+    if (await lstat(join(placement.repo, '.git')).catch(absentPath)) {
+      const setting = await readGit(placement.repo, [
+        'config',
+        '--local',
+        '--default',
+        '',
+        '--get',
+        'hyperneo.workerExclude',
+      ]);
+      if (setting !== '\n') paths = parseSkippedDirectories(setting.slice(0, -1));
+    }
+  } catch (error) {
+    return { ok: false, reason: 'not_delivered', detail: String(error) };
+  }
+  const added = await run([
+    'worktree',
+    'add',
+    '--detach',
+    ...(paths.length ? ['--no-checkout'] : []),
+    worktree,
+    'HEAD',
+  ]);
   if (added.code !== 0) {
     const head = await run(['rev-parse', '--verify', '--quiet', 'HEAD']);
     if (head.code === 1) return { ok: true, value: { cwd: folder, release: async () => {} } };
@@ -83,20 +123,39 @@ export async function prepareWorkerFolder(
       detail: `Could not create a worktree in ${placement.repo}: ${added.stderr}`,
     };
   }
-  return {
-    ok: true,
-    value: {
-      cwd: worktree,
-      release: async () => {
-        const result = await run(['worktree', 'remove', '--force', worktree]).catch(() => null);
-        if (result?.code === 0)
-          log.info('Removed worker worktree', {
-            directory: worktree,
-            reason: 'worker start rollback',
-          });
-      },
-    },
+  let recorded = false;
+  const release = async () => {
+    const result = await run(['worktree', 'remove', '--force', worktree]).catch(() => null);
+    if (result?.code === 0) {
+      if (recorded) await unlink(sparseRecord(worktree)).catch(absentPath);
+      log.info('Removed worker worktree', {
+        directory: worktree,
+        reason: 'worker start rollback',
+      });
+    }
   };
+  if (paths.length) {
+    try {
+      await readGit(worktree, [
+        'sparse-checkout',
+        'set',
+        '--no-cone',
+        '/*',
+        ...paths.map((path) => `!/${path}`),
+      ]);
+      await readGit(worktree, ['read-tree', '-mu', 'HEAD'], { timeoutMs: null });
+      const file = sparseRecord(worktree);
+      await mkdir(dirname(file), { recursive: true });
+      await writeFile(file, `${await sparseCheckoutId(worktree)}\n${paths.join(',')}`, {
+        flag: 'wx',
+      });
+      recorded = true;
+    } catch (error) {
+      await release();
+      return { ok: false, reason: 'not_delivered', detail: String(error) };
+    }
+  }
+  return { ok: true, value: { cwd: worktree, release } };
 }
 
 type Cleanup = NonNullable<WorkArchived['worktree']>;
@@ -651,7 +710,8 @@ async function readExclusiveCleanup(
       head,
       true,
       confirmRetainedArchive ? 'retained' : desktop,
-      !!initialLock
+      !!initialLock,
+      desktop ? directory : undefined
     );
   const hasOnlyFiles = () => hasOnlyWorktreeFiles(canonical, true);
   if (!(await hasSafeStatus()) || !(await hasOnlyFiles()))
@@ -736,7 +796,6 @@ async function readExclusiveCleanup(
               log.warn(`Kept worker branch ${branchRef}:`, error);
             }
           }
-          await releaseRemovedWorkerFolders(directory);
           return { directory, removed: true };
         };
         if (confirmRetainedArchive && archiveLock)
@@ -876,6 +935,14 @@ const runOwnedWorktreeCleanup = (superpipe({})('worker-worktree-cleanup') as Pip
     'outcome'
   )
   .pipe(removeVerifiedWorktree, 'outcome', 'outcome')
+  .pipe(
+    async (outcome: Cleanup) => {
+      if (outcome.removed) await releaseRemovedWorkerFolders(outcome.directory);
+      return outcome;
+    },
+    'outcome',
+    'outcome'
+  )
   .endAsync('outcome') as (
   directory: string,
   roots: readonly string[],
