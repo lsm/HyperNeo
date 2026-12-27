@@ -49,7 +49,9 @@ export function workerWorkLocationsBrief(root: string) {
     `- Build output: ${locations.builds} (HYPERNEO_BUILDS)`,
     `- Scratch: ${locations.scratch}`,
     'Human-readable reports belong in ~/HyperNeo/<matter>/ or the configured user folder. Link the report by its full absolute path in the card or message.',
-    'Use build output and scratch only for disposable files. Keep source, backups and models outside them. Existing worktrees stay in place.',
+    'Use separate subfolders of Build output for builds and disposable dependency installs, including verification runs. Point CARGO_TARGET_DIR and Xcode -derivedDataPath there. Run baseline Bun installs in a disposable project copy there.',
+    'Set TMPDIR to Scratch for throwaway files. Create temporary folders there instead of in shared temp or Claude scratchpads.',
+    'Both folders are disposable. Keep durable evidence, source, backups and models outside them. Existing worktrees stay in place.',
     'Read card links with hyperneo read <link> using the issuing daemon data directory and its read-only agent credential.',
   ].join('\n');
 }

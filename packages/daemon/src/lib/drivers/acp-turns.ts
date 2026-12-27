@@ -14,7 +14,7 @@ import {
   AcpPermissionHolds,
   withPermissionQuestion,
 } from './acp-permission-question.ts';
-import { selectLocalStartFolder } from './start-folder.ts';
+import { selectLocalStartFolder, workerOpeningMessage } from './start-folder.ts';
 import type {
   Rejected,
   Result,
@@ -426,7 +426,11 @@ export function createAcpTurns<Options>(driver: AcpDriver<Options>) {
     return { reason: shuttingDown() };
   };
 
-  const launch = async (opened: Opened, request: StartRequest): Promise<Result<WorkStarted>> => {
+  const launch = async (
+    opened: Opened,
+    request: StartRequest,
+    opening: string
+  ): Promise<Result<WorkStarted>> => {
     const { id } = opened;
     if (closing || sessions.has(id) || reserved.has(id)) {
       await opened.close();
@@ -443,7 +447,7 @@ export function createAcpTurns<Options>(driver: AcpDriver<Options>) {
           place: request.place,
           permissionMode: request.permissionMode,
         },
-        withOwnReplySender(request.message, `${adapter}:${id}`)
+        withOwnReplySender(opening, `${adapter}:${id}`)
       );
       return { ok: true, value: work };
     } finally {
@@ -456,12 +460,13 @@ export function createAcpTurns<Options>(driver: AcpDriver<Options>) {
     .pipe(admitStart, 'request', 'result:started')
     .pipe(selectFolder, 'started', 'result:started')
     .pipe(requireDirectory, 'started', 'result:started')
+    .pipe(workerOpeningMessage, ['request', 'started'], 'opening')
     .pipe(
       (cwd: string, request: StartRequest) => connect(cwd, undefined, request.permissionMode),
       ['started', 'request'],
       'result:started'
     )
-    .pipe(launch, ['started', 'request'], 'started')
+    .pipe(launch, ['started', 'request', 'opening'], 'started')
     .endAsync('started') as (request: StartRequest) => Promise<Result<WorkStarted>>;
 
   const ownedFolder = async (ref: WorkRef): Promise<Gate<string>> => {

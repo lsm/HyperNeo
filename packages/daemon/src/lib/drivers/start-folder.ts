@@ -1,7 +1,15 @@
 import { dirname, isAbsolute, normalize, relative, sep } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
+import { prepareWorkerOutputs } from '../work-cleanup/output-ownership.ts';
+import { workerWorkLocationsBrief } from '../work-locations.ts';
 import type { Rejected, StartRequest } from './types.ts';
 import { reject } from './work-operations.ts';
+
+export async function workerOpeningMessage(request: StartRequest, folder: string) {
+  if (!request.todoId) return request.message;
+  await prepareWorkerOutputs(folder);
+  return `${workerWorkLocationsBrief(folder)}\n\n${request.message}`;
+}
 
 export interface StartFolderDeps {
   folderExists: (folder: string) => boolean;

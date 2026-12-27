@@ -7,7 +7,7 @@ import { NEO_WORKER_PERMISSION_MODES } from '@hyperneo/shared/types/settings';
 import type { SpawnFn } from '../runtime-spawn/types.ts';
 import { CLAUDE_START_INPUT, runToExit } from './claude-desktop-adapter.ts';
 import { autoModeRefusal, claudeModelArgs } from './claude-runtime-identity.ts';
-import { selectLocalStartFolder } from './start-folder.ts';
+import { selectLocalStartFolder, workerOpeningMessage } from './start-folder.ts';
 import type {
   ArchiveAdmission,
   Rejected,
@@ -92,7 +92,7 @@ async function launch(
       ...claudeModelArgs(request),
       ...(request.permissionMode ? ['--permission-mode', request.permissionMode] : []),
       '--',
-      request.message,
+      await workerOpeningMessage(request, folder),
     ],
     folder
   );
