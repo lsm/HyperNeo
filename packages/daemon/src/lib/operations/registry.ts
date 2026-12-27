@@ -29,6 +29,7 @@ export interface OperationCaller {
     kind: import('@hyperneo/shared/types/neo-ask').NeoQuestionKind
   ) => void;
   readonly releaseSince?: number;
+  readonly releaseCheckout?: string;
   readonly scheduledTodo?: ScheduledTodoClaim;
   readonly consumedInputId?: string;
   readonly consumedInputIds?: readonly string[];

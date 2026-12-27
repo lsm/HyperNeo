@@ -5,7 +5,7 @@ import {
   exclusiveWorkerRoot,
   isExclusiveWorkerPath,
 } from '../drivers/exclusive-worker-workspace.ts';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, isAbsolute } from 'node:path';
 import { z } from 'zod';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import {
@@ -75,8 +75,8 @@ async function children(root: string, errors: Set<string>): Promise<string[]> {
 
 export function createWorkCleanupRuntime(context: FamilyOperationContext) {
   const { db, jobProcessor, sessionManager } = context.deps;
-  const invoke = (name: string, input: Record<string, unknown>) =>
-    invokeOperation(sessionManager.getOperationRegistry(), name, input, caller);
+  const invoke = (name: string, input: Record<string, unknown>, user: OperationCaller = caller) =>
+    invokeOperation(sessionManager.getOperationRegistry(), name, input, user);
   const readOwners = (refs?: WorkRef[], folder?: string, finished?: readonly WorkRef[]) =>
     db.gateway.call(workCleanupReads, 'owners', refs, folder, finished);
   const readFinished = async () =>
@@ -88,7 +88,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
     owners: Owners,
     statuses: Map<string, ReturnType<typeof invoke>>
   ) => {
-    const rows: (Owners[number] & { readable: boolean })[] = [];
+    const rows: (Owners[number] & { readable: boolean; retry?: boolean })[] = [];
     for (let offset = 0; offset < owners.length; offset += 4) {
       rows.push(
         ...(await Promise.all(
@@ -96,7 +96,8 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
             const desktopWorker =
               row.owner.kind === 'finished_worker' &&
               (row.ref.adapter === 'codex-desktop' || row.ref.adapter === 'claude-desktop');
-            if (row.path && !desktopWorker) return { ...row, readable: true };
+            if (row.path && !desktopWorker && row.ref.adapter !== 'claude-code')
+              return { ...row, readable: true };
             const key = JSON.stringify([row.ref.adapter, row.ref.id]);
             if (!statuses.has(key)) statuses.set(key, invoke('work.status', { ref: row.ref }));
             const result = await statuses.get(key)!;
@@ -112,7 +113,13 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
               ...row,
               path: directory ?? row.path,
               repo: row.repo ?? value?.place.folder ?? null,
-              readable: directory !== null,
+              readable: directory !== null || (row.ref.adapter === 'claude-code' && !!row.path),
+              retry:
+                row.ref.adapter === 'claude-desktop' &&
+                value?.archived === true &&
+                value.ref.id === row.ref.id &&
+                value.ref.adapter === row.ref.adapter &&
+                (value.status === 'stopped' || value.status === 'done'),
             };
           })
         ))
@@ -127,7 +134,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
   ): WorkCleanupDependencies => {
     const errors = new Set<string>();
     const list = (root: string) => children(root, errors);
-    const selected = new Map<string, { ref: WorkRef; owner: WorkOwner }>();
+    const selected = new Map<string, { ref: WorkRef; owner: WorkOwner; retry?: boolean }>();
     const todos = new Map<string, string[]>();
     const statuses = new Map<string, ReturnType<typeof invoke>>();
     let initial: Awaited<ReturnType<typeof resolveOwners>> = [];
@@ -190,9 +197,15 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       if (insideFolder(evidenceRoot, folder)) return readEvidence(folder);
       const matched = initial.filter((row) => row.path === folder);
       const fresh = read.has(folder);
+      const retry = matched.find((row) => row.retry);
       const bound = fresh ? await db.gateway.call(workCleanupReads, 'liveBindings') : [];
-      if (bound.some(({ ref }) => !ref))
-        return { owner: 'unreadable', inUse: false, unsaved: false };
+      const unknownOwner = (veto: WorkFolderFacts['veto']): WorkFolderFacts => ({
+        owner: 'unreadable',
+        veto: retry ? veto : undefined,
+        inUse: false,
+        unsaved: false,
+      });
+      if (bound.some(({ ref }) => !ref)) return unknownOwner('unresolved_start');
       let owners = matched;
       if (fresh) {
         const candidates = await resolveOwners(
@@ -204,13 +217,13 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
                 ? await readFinished()
                 : finished
             )),
-            ...bound.flatMap(({ ref, todoId, state }) =>
+            ...bound.flatMap(({ ref, todoId, state, folder: start }) =>
               ref
                 ? [
                     {
                       ref,
                       todoId,
-                      path: null,
+                      path: retry && start && isAbsolute(start) ? start : null,
                       repo: null,
                       owner: { kind: 'todo' as const, state, boundToLiveTodo: true },
                     },
@@ -231,15 +244,19 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
         }
       }
       read.add(folder);
-      const row = owners.find(isLive) ?? owners[0];
+      const same = (row: (typeof owners)[number]) =>
+        row.retry && row.ref.id === retry?.ref.id && row.path === folder;
+      const row = owners.find(isLive) ?? (retry ? owners.find(same) : owners[0]);
+      if (retry && !row) return unknownOwner('archive_changed');
       if (!row) return { owner: null, inUse: false, unsaved: false };
       selected.set(folder, row);
       todos.set(
         folder,
         owners.flatMap(({ todoId }) => (todoId ? [todoId] : []))
       );
-      if (!row.readable) return { owner: 'unreadable', inUse: false, unsaved: false };
-      const facts = { owner: row.owner, inUse: false, unsaved: false };
+      if (!row.readable) return unknownOwner(`unreadable_${row.ref.adapter}`);
+      const facts: WorkFolderFacts = { owner: row.owner, inUse: false, unsaved: false };
+      if (retry && isLive(row)) facts.veto = `live_${row.owner.kind}_${row.ref.adapter}`;
       if ('keep' in planWorkRelease(facts, Date.now()) || !(await exists(folder))) return facts;
       if (row.ref.adapter === 'hyperneo' && isExclusiveWorkerPath(folder)) {
         const claim = await db.gateway.call(
@@ -332,7 +349,14 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
         }
         const worker = selected.get(folder);
         if (!worker) return { keep: 'unknown' };
-        const { ref, owner } = worker;
+        const { ref, owner, retry } = worker;
+        if (retry) {
+          if ((await lstat(folder)).isSymbolicLink()) return { keep: 'checkout_alias' };
+          if (
+            !(await db.gateway.call(workCleanupWrites, 'reconcileClaudeCheckout', ref.id, folder))
+          )
+            return { keep: 'checkout_mismatch' };
+        }
         const session = ref.adapter === 'hyperneo' ? sessionManager.getSessionFromDB(ref.id) : null;
         if (
           session?.status !== 'archived' &&
@@ -358,6 +382,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
           const receipt = await sessionManager.cleanupArchivedWorktree(ref.id);
           return receipt?.removed ? true : { keep: receipt?.reason ?? 'archive_kept' };
         }
+        const archiveCaller = retry ? { ...caller, releaseCheckout: folder } : caller;
         return releaseWorkCleanup(
           folder,
           todos.get(folder) ?? [],
@@ -379,7 +404,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
             );
             return result === 'not_started_by_us' ? result : result === 'fenced';
           },
-          () => invoke('neo.session.archive', { ref }),
+          () => invoke('neo.session.archive', { ref }, archiveCaller),
           (todoId, receipt) =>
             db.gateway.call(neoTodoSessionWrites, 'recordReleased', todoId, receipt)
         );

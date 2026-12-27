@@ -29,7 +29,7 @@ import {
   CLAUDE_DESKTOP_WAKE_REQUEST,
   fillPrompt,
 } from '@hyperneo/prompts';
-import { open, readdir, readFile, stat } from 'node:fs/promises';
+import { open, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { homedir } from 'node:os';
@@ -2300,8 +2300,8 @@ export function createClaudeDesktopAdapter(deps: ClaudeDesktopAdapterDeps): Work
         ? { ok: true, value: { turns: await readClaudeTurnFacts(path, cursor, limit) } }
         : reject('not_found', `No transcript for Claude Desktop session ${ref.id}.`);
     },
-    archive: (ref, admit, protection, _admitRelated, checkInput, byHuman) =>
-      archiveClaudeSession(ref, admit, deps, protection, checkInput, byHuman),
+    archive: (ref, admit, protection, _admitRelated, checkInput, byHuman, releaseCheckout) =>
+      archiveClaudeSession(ref, admit, deps, protection, checkInput, byHuman, releaseCheckout),
     unarchive: (ref) => unarchiveClaudeSession(ref, deps),
   };
 }
@@ -2331,7 +2331,8 @@ async function archiveClaudeSession(
   deps: ClaudeDesktopAdapterDeps,
   protection?: WorktreeProtection,
   checkInput?: ArchiveInputCheck,
-  byHuman = false
+  byHuman = false,
+  releaseCheckout?: string
 ): Promise<Result<WorkArchived>> {
   const records: ClaudeRecordCache = new Map();
   await readClaudeDesktopRecords(deps.sessionsDir, records);
@@ -2341,27 +2342,48 @@ async function archiveClaudeSession(
   if (paths.length !== 1) return reject('not_found', 'Expected exactly one Claude session record.');
   const live = await deps.liveSessions();
   const record = ClaudeDesktopRecordSchema.parse(JSON.parse(readFileSync(paths[0][0], 'utf8')));
+  if (releaseCheckout && (!record.isArchived || record.cwd !== releaseCheckout))
+    return reject('busy', 'The archived checkout changed.');
   if (record.sessionId !== ref.id) return reject('not_found', 'The Claude session changed.');
-  if (
-    record.cliSessionId &&
-    live.some(
-      (session) =>
-        session.sessionId === record.cliSessionId &&
-        !['idle', 'done', 'completed'].includes(session.status)
-    )
-  )
+  const busy = (session: ClaudeLiveSession) =>
+    session.sessionId === record.cliSessionId &&
+    !['idle', 'done', 'completed'].includes(session.status);
+  if (record.cliSessionId && live.some(busy))
     return reject('busy', 'The Claude session still has a live turn.');
   const refused = await admit();
   if (refused) return refused;
   const cwd = record.cwd;
+  const shared =
+    cwd && basename(dirname(cwd)) === 'worktrees' && basename(dirname(dirname(cwd))) === '.claude';
+  const recheck: WorktreeProtection = async (directory, project) => {
+    if (
+      shared &&
+      (!project ||
+        (await realpath(directory)) !==
+          join(await realpath(project), '.claude', 'worktrees', basename(directory)))
+    )
+      return 'The checkout belongs to a different project; kept.';
+    const claim = await protection?.(directory, project, true);
+    if (!claim || typeof claim === 'string') return claim;
+    const current = (await readClaudeDesktopRecords(deps.sessionsDir, new Map(), true)).filter(
+      (row) => row.sessionId === ref.id
+    );
+    if (
+      current.length !== 1 ||
+      !current[0].isArchived ||
+      current[0].cwd !== releaseCheckout ||
+      current[0].cliSessionId !== record.cliSessionId ||
+      (await deps.liveSessions()).some(busy)
+    )
+      return 'The archived Claude session changed or resumed; kept.';
+    return claim;
+  };
   const cleanup = () =>
     cwd
       ? cleanupOwnedWorktree(
           cwd,
-          basename(dirname(cwd)) === 'worktrees' && basename(dirname(dirname(cwd))) === '.claude'
-            ? [dirname(cwd)]
-            : [join(workerRoot(), 'claude-worktrees')],
-          { protection }
+          shared ? [dirname(cwd)] : [join(workerRoot(), 'claude-worktrees')],
+          { protection: releaseCheckout ? recheck : protection }
         )
       : Promise.resolve(undefined);
   if (record.isArchived) {
