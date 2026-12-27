@@ -5,7 +5,7 @@ import {
   exclusiveWorkerRoot,
   isExclusiveWorkerPath,
 } from '../drivers/exclusive-worker-workspace.ts';
-import { basename, dirname, join, isAbsolute } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { z } from 'zod';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import {
@@ -22,6 +22,7 @@ import {
 } from '../drivers/work-placement.ts';
 import { workerWorkKey } from '../work-locations.ts';
 import { codexWorkerHome } from '../drivers/worker-directories.ts';
+import { verifiedClaudeCodeDirectory } from '../drivers/claude-code-adapter.ts';
 import { WorkSummarySchema, type WorkRef } from '../drivers/types.ts';
 import { NEO_TODO_RELEASE_PRINCIPAL } from '../neo/session-archive-operation.ts';
 import { isNeoConversationSession } from '../neo/publication-read-operation.ts';
@@ -85,7 +86,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
     ).flat();
   type Owners = Awaited<ReturnType<typeof readOwners>>;
   const resolveOwners = async (
-    owners: Owners,
+    owners: (Owners[number] & { recordedFolder?: string | null })[],
     statuses: Map<string, ReturnType<typeof invoke>>
   ) => {
     const rows: (Owners[number] & { readable: boolean; retry?: boolean })[] = [];
@@ -108,7 +109,11 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
                     .safeParse(result.value)
                 : null;
             const value = parsed?.success ? parsed.data.value : null;
-            const directory = value?.execution?.directory ?? null;
+            const directory =
+              value?.execution?.directory ??
+              (row.ref.adapter === 'claude-code' && row.recordedFolder
+                ? await verifiedClaudeCodeDirectory(row.ref.id, row.recordedFolder)
+                : null);
             return {
               ...row,
               path: directory ?? row.path,
@@ -223,7 +228,8 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
                     {
                       ref,
                       todoId,
-                      path: retry && start && isAbsolute(start) ? start : null,
+                      path: null,
+                      recordedFolder: start,
                       repo: null,
                       owner: { kind: 'todo' as const, state, boundToLiveTodo: true },
                     },

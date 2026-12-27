@@ -10,11 +10,12 @@ import type {
   ClaudeLiveSession,
 } from './claude-desktop-adapter.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import { basename } from 'node:path';
+import { realpath } from 'node:fs/promises';
+import { basename, isAbsolute } from 'node:path';
 import type { SDKSessionInfo } from '@anthropic-ai/claude-agent-sdk';
 import type { WorkChatMatch } from '../../storage/work-chat-search.ts';
 import { locateClaudeTranscript, readClaudeTranscriptMode } from './claude-desktop-adapter.ts';
-import { claudeTranscriptCwd, isTempCwd } from './claude-feed.ts';
+import { claudeProjectsRoot, claudeTranscriptCwd, isTempCwd } from './claude-feed.ts';
 import { readClaudeTurnFacts } from './claude-turn-facts.ts';
 import { claudeBackgroundVerbs } from './claude-code-background.ts';
 import type { DriverLimitRecorder } from './driver-limit.ts';
@@ -78,12 +79,13 @@ type FolderCache = Map<string, { at: number; record: ClaudeFolder | null }>;
 
 async function readClaudeFolder(
   path: string,
-  at: number
+  at: number,
+  sessionId?: string
 ): Promise<ClaudeFolder | null | undefined> {
   try {
     const folder =
-      claudeTranscriptCwd(await readFeedPrefix(path, CWD_PREFIX_BYTES)) ||
-      claudeTranscriptCwd(await readFeedPrefix(path));
+      claudeTranscriptCwd(await readFeedPrefix(path, CWD_PREFIX_BYTES), sessionId) ||
+      claudeTranscriptCwd(await readFeedPrefix(path), sessionId);
     return folder
       ? { sessionId: basename(path, '.jsonl'), folder, at, temp: isTempCwd(folder) }
       : null;
@@ -201,11 +203,28 @@ async function readClaudeInfo(
   }
 }
 
-async function claudeCodeWorkspace(projectsDir: string, sessionId: string) {
+async function claudeCodeWorkspace(
+  projectsDir: string,
+  sessionId: string,
+  recordedFolder?: string
+) {
   const path = /^[\w-]+$/.test(sessionId)
-    ? await locateClaudeTranscript(projectsDir, { cliSessionId: sessionId })
+    ? await locateClaudeTranscript(projectsDir, { cliSessionId: sessionId, cwd: recordedFolder })
     : null;
-  return path ? ((await readClaudeFolder(path, 0))?.folder ?? null) : null;
+  return path
+    ? ((await readClaudeFolder(path, 0, recordedFolder ? sessionId : undefined))?.folder ?? null)
+    : null;
+}
+
+export async function verifiedClaudeCodeDirectory(sessionId: string, folder: string) {
+  if (!isAbsolute(folder)) return null;
+  try {
+    const recorded = await realpath(folder);
+    const cwd = await claudeCodeWorkspace(claudeProjectsRoot(), sessionId, folder);
+    return cwd && isAbsolute(cwd) && (await realpath(cwd)) === recorded ? recorded : null;
+  } catch {
+    return null;
+  }
 }
 
 async function findClaudeCodeId(

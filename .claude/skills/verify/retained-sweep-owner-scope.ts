@@ -112,6 +112,7 @@ try {
   };
   const status = await rpc('work.status', { ref: peer.ref }, 'status');
   assert.equal(status.ok, false, JSON.stringify(status));
+  assert.equal(status.reason, 'unreachable', JSON.stringify(status));
   const sweep = (name: string) => rpc('work.cleanup.sweep', {}, name);
   const expectGlobalKeep = async (name: string) => {
     const reply = await sweep(name);
@@ -129,6 +130,10 @@ try {
   peer.worker('another-machine');
   await expectGlobalKeep('different-machine');
   peer.worker(hostname());
+  const moveWorker = db.prepare('UPDATE work_started_sessions SET adapter = ? WHERE adapter = ? AND id = ?');
+  moveWorker.run('claude-desktop', 'claude-code', peer.ref.id);
+  await expectGlobalKeep('different-adapter');
+  moveWorker.run('claude-code', 'claude-desktop', peer.ref.id);
   const reply = await sweep('verified');
   assert.deepEqual(reply.removed.map(({ directory }: { directory: string }) => directory), [eligible], JSON.stringify(reply));
   assert(reply.kept.live.includes(occupied), JSON.stringify(reply));

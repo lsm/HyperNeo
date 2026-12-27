@@ -2,9 +2,10 @@ import { hostname } from 'node:os';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { claudeTranscriptPath } from '../../../packages/daemon/src/lib/drivers/claude-desktop-adapter.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
 import { recordStartedWork, recordWorkerStarted, recordWorkArchived } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
@@ -50,7 +51,11 @@ try {
     sessions.create(key, { verb: 'start', adapter, place: { machine: hostname(), folder: source, name: 'source' } });
     sessions.recordRef(key, ref);
     if (key === 'peer') {
-      recordWorkerStarted(raw, ref, { startedBy: root, machine: hostname(), folder: tree('occupied'), harness: adapter });
+      const cwd = tree('occupied');
+      recordWorkerStarted(raw, ref, { startedBy: root, machine: hostname(), folder: cwd, harness: adapter });
+      const transcript = claudeTranscriptPath(join(run, 'home/.claude/projects'), { cliSessionId, cwd })!;
+      mkdirSync(dirname(transcript), { recursive: true });
+      writeFileSync(transcript, `${JSON.stringify({ type: 'user', sessionId: cliSessionId, cwd })}\n`);
       todos.updateTodo(todo, { state: 'blocked' }, Date.now());
       continue;
     }
