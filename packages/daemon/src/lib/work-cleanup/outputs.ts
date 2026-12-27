@@ -1,3 +1,4 @@
+import { outputOwner } from '../work-locations.ts';
 import { tryOutputRemoval } from './output-lease.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { constants } from 'node:fs';
@@ -9,7 +10,12 @@ import { workCleanupReads } from '../../storage/repositories/work-cleanup-worker
 import type { WorkRef } from '../drivers/types.ts';
 import { folderInUse } from '../drivers/work-placement.ts';
 
-type SessionCheck = (path: string, workspace: string, originalRoot?: string) => Promise<boolean>;
+type SessionCheck = (
+  path: string,
+  workspace: string | undefined,
+  originalRoot?: string,
+  owners?: WorkRef[]
+) => Promise<boolean>;
 const sessionChecks = new WeakMap<Database['gateway'], SessionCheck>();
 export function setOutputSessionCheck(db: Database, check: SessionCheck) {
   sessionChecks.set(db.gateway, check);
@@ -109,15 +115,16 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
     async (db: Database, ref: WorkRef | undefined, names: Set<string>) => {
       const occupied = sessionChecks.get(db.gateway);
       if (!names.size || !occupied) return;
-      const finished = (path?: string) =>
-        db.gateway.call(workCleanupReads, 'finishedOutputs', ref, path);
-      for (const folder of await finished()) {
-        for (const path of outputs(folder)) {
+      const finished = (path?: string, workspace?: string) =>
+        db.gateway.call(workCleanupReads, 'finishedOutputs', ref, path, workspace);
+      for (const { folder, job, owners } of await finished()) {
+        const key = outputOwner(folder, job);
+        for (const path of outputs(folder, job)) {
           if (!names.has(basename(receipt(path)))) continue;
           let release: (() => void) | undefined;
           try {
             const owner = await readFile(receipt(path), 'utf8');
-            if (!owner.startsWith(folder + '\n')) continue;
+            if (!owner.startsWith(key + '\n')) continue;
             const present = await lstat(path, { bigint: true }).catch(
               (error: NodeJS.ErrnoException) => {
                 if (error.code === 'ENOENT') return null;
@@ -130,16 +137,25 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
               if (owner === (await readFile(receipt(path), 'utf8'))) await unlink(receipt(path));
               continue;
             }
-            if (owner !== (await identity(folder, path))) continue;
+            if (owner !== (await identity(key, path))) continue;
             const root = await realpath(path);
+            const stillFinished = async () =>
+              (await finished(path, folder)).some(
+                (row) =>
+                  row.folder === folder &&
+                  row.job === job &&
+                  (!job || JSON.stringify(row.owners) === JSON.stringify(owners))
+              );
+            const inSession = (candidate: string, original?: string) =>
+              occupied(candidate, job ? undefined : folder, original, job ? owners : undefined);
             const jobs = candidates(root, present.dev);
             for await (const { canonical, files, directories, ino } of jobs) {
-              if ((await folderInUse(root, true)) || (await occupied(root, folder))) break;
+              if ((await folderInUse(root, true)) || (await inSession(root))) break;
               release = tryOutputRemoval();
               if (!release) break;
               if (
-                !(await finished(path)).includes(folder) ||
-                owner !== (await identity(folder, path)) ||
+                !(await stillFinished()) ||
+                owner !== (await identity(key, path)) ||
                 owner !== (await readFile(receipt(path), 'utf8')) ||
                 (await realpath(canonical)) !== canonical ||
                 !(await missing(join(root, '.git'))) ||
@@ -169,10 +185,10 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
                   [...current].some(
                     ([file, stamp]) => files.get(canonical + file.slice(isolated.length)) !== stamp
                   ) ||
-                  !(await finished(path)).includes(folder)
+                  !(await stillFinished())
                 )
                   continue;
-                if (await occupied(isolated, folder, root)) break;
+                if (await inSession(isolated, root)) break;
                 for (const file of current.keys()) await unlink(file);
                 for (const directory of dirs) await rmdir(directory);
                 if (root === canonical) await unlink(receipt(path));

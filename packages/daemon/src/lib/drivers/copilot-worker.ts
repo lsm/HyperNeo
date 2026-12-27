@@ -1,3 +1,4 @@
+import { prepareWorkerOutputs } from '../work-cleanup/output-ownership.ts';
 import { WORKER_COMPACTION_TIMEOUT_MS } from './worker-compaction.ts';
 import { workInput } from './work-messages.ts';
 import { workerWorkEnvironment, workerWorkLocationsBrief } from '../work-locations.ts';
@@ -44,6 +45,7 @@ type WorkerState = {
 type Session = Awaited<ReturnType<ReturnType<typeof copilotRuntimeClient>['createSession']>>;
 type SessionEvent = LegacyEvent | CurrentEvent;
 export interface CopilotWorkerConfig {
+  todoId?: string;
   cliPath: string;
   expectedVersion?: string;
   sessionId: string;
@@ -173,7 +175,11 @@ export async function openCopilotWorker(config: CopilotWorkerConfig) {
   if (![config.cliPath, config.cwd, config.stateDirectory].every(isAbsolute))
     throw new Error('Copilot worker paths must be absolute');
   const timeoutMs = config.timeoutMs ?? 10_000;
-  const env = { ...buildSafeProcessEnv(config.env), ...workerWorkEnvironment(config.cwd) };
+  if (config.todoId) await prepareWorkerOutputs(config.cwd, config.todoId);
+  const env = {
+    ...buildSafeProcessEnv(config.env),
+    ...workerWorkEnvironment(config.cwd, config.todoId),
+  };
   const version =
     config.expectedVersion ?? (await copilotCliVersion(config.cliPath, env, timeoutMs));
   const client = copilotRuntimeClient(
@@ -272,7 +278,7 @@ export async function openCopilotWorker(config: CopilotWorkerConfig) {
         `Copilot model ${config.model} does not support reasoning effort ${JSON.stringify(config.effort)}.`
       );
     const policy = {
-      systemMessage: { content: workerWorkLocationsBrief(config.cwd) },
+      systemMessage: { content: workerWorkLocationsBrief(config.cwd, config.todoId) },
       workingDirectory: config.cwd,
       model: config.model,
     };

@@ -288,7 +288,7 @@ try {
     assert(result.kind === 'completed', JSON.stringify(result));
     const started = result.value as Result<WorkStarted>;
     assert(started.ok, JSON.stringify(started));
-    const locations = workerWorkLocations(folder);
+    const locations = workerWorkLocations(folder, todo.id);
     assert(peer.opening.includes('Start the fixture'));
     assert(peer.opening.includes(locations.builds), 'Desktop receives its build folder');
     assert(peer.opening.includes(locations.scratch), 'Desktop receives its scratch folder');

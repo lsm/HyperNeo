@@ -433,6 +433,7 @@ export interface DriverCheck {
 }
 
 export interface WorkCallContext {
+  beforeHandoff?: (started: WorkStarted) => Promise<void>;
   from: string;
   caller: OperationCaller;
   idempotencyKey?: string;

@@ -16,12 +16,14 @@ const Owner = z.strictObject({
   previousPids: z.array(z.number().int().positive()).default([]),
   childOwnerPids: z.array(z.number().int().positive()).default([]),
   createdAt: z.number().positive(),
+  job: z.string().optional(),
   root: z.string().min(1),
   dev: z.number(),
   ino: z.number(),
 });
 const ownerDirectory = () => join(getDataDir(), 'work', 'scratch-owners');
-const key = (root: string) => `${basename(workerWorkLocations(root).scratch)}.json`;
+const key = (root: string, job?: string) =>
+  `${basename(workerWorkLocations(root, job).scratch)}.json`;
 
 function dead(pid: number): boolean {
   try {
@@ -48,12 +50,12 @@ async function readOwner(path: string) {
   }
 }
 
-export async function prepareDaemonWorkerSandbox(root: string) {
-  const runtime = workerWorkLocations(root).scratch;
-  const created = await prepareWorkerOutputs(root);
+export async function prepareDaemonWorkerSandbox(root: string, job?: string) {
+  const runtime = workerWorkLocations(root, job).scratch;
+  const created = await prepareWorkerOutputs(root, job);
   const entry = await lstat(runtime);
   const directory = ownerDirectory();
-  const path = join(directory, key(root));
+  const path = join(directory, key(root, job));
   const registry = await lstat(directory).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return null;
     throw error;
@@ -64,6 +66,7 @@ export async function prepareDaemonWorkerSandbox(root: string) {
       : null;
   const managed =
     previous?.root === root &&
+    previous.job === job &&
     entry.isDirectory() &&
     previous.dev === entry.dev &&
     previous.ino === entry.ino;
@@ -94,6 +97,7 @@ export async function prepareDaemonWorkerSandbox(root: string) {
             : [],
           createdAt: Date.now(),
           root,
+          job,
           dev: entry.dev,
           ino: entry.ino,
         }),
@@ -106,7 +110,7 @@ export async function prepareDaemonWorkerSandbox(root: string) {
       });
     }
   }
-  return prepareWorkerSandbox(root);
+  return prepareWorkerSandbox(root, job);
 }
 
 export async function collectDaemonScratch(
@@ -127,7 +131,7 @@ export async function collectDaemonScratch(
     const path = join(directory, name);
     try {
       const lease = await readOwner(path);
-      if (!lease || key(lease.root) !== name) continue;
+      if (!lease || key(lease.root, lease.job) !== name) continue;
       if (
         staleOnly
           ? Date.now() - lease.createdAt <= day || !dead(lease.pid)
@@ -145,13 +149,8 @@ export async function collectDaemonScratch(
         )
       )
         continue;
-      const runtime = workerWorkLocations(lease.root).scratch;
-      const legacy = join(
-        getDataDir(),
-        'work',
-        'scratch',
-        basename(workerWorkLocations(lease.root).scratch)
-      );
+      const runtime = workerWorkLocations(lease.root, lease.job).scratch;
+      const legacy = join(getDataDir(), 'work', 'scratch', basename(runtime));
       const stat = (folder: string) =>
         lstat(folder).catch((error: NodeJS.ErrnoException) => {
           if (error.code === 'ENOENT') return null;
@@ -161,7 +160,7 @@ export async function collectDaemonScratch(
         const entry = await stat(folder);
         if (entry && (!entry.isDirectory() || entry.dev !== lease.dev || entry.ino !== lease.ino))
           continue outer;
-        if (entry) await releaseWorkerSandbox(lease.root);
+        if (entry) await releaseWorkerSandbox(lease.root, lease.job);
       }
       await unlink(path);
     } catch (error) {

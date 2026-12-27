@@ -749,6 +749,7 @@ For automatic checkout ownership, follow [todo worker cleanup](journeys/todo-wor
 
 For disposable builds and scratch, including late writes and session reopening, follow the
 [worker output ownership journey](journeys/worker-output-ownership.md).
+For two jobs using one workspace, check [independent output cleanup](journeys/shared-workspace-output.md).
 For a finished job sharing its output root with retained files, check
 [mixed worker output](journeys/mixed-worker-output.md).
 For cleanup at the end of an individual job, check [the worker startup brief](journeys/worker-job-output-cleanup.md).

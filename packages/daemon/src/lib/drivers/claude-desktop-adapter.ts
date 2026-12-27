@@ -1,3 +1,4 @@
+import { prepareWorkerOutputs } from '../work-cleanup/output-ownership.ts';
 import { cleanupOwnedWorktree, type WorktreeProtection } from './work-placement.ts';
 import {
   ClaudeDesktopRecordSchema,
@@ -205,6 +206,7 @@ export interface ClaudeDesktopAdapterDeps {
     checkInput?: ArchiveInputCheck
   ) => Promise<Result<unknown>>;
   unarchiveInApp?: (target: { sessionId: string; title: string }) => Promise<Result<unknown>>;
+  outputJob?: (sessionId: string) => Promise<string | undefined>;
   trustedWorker?: (sessionId: string) => Promise<boolean>;
   startedIdentity?: (sessionId: string) => Promise<{ model?: string; effort?: string } | null>;
   processCap?: number;
@@ -1702,7 +1704,8 @@ export async function resumeIdleClaudeSession(
   const idleSpare = (sessions: readonly ClaudeLiveSession[]) =>
     sessions.length === 1 && idleDesktopSpare(sessions[0]);
   const folder = record.cwd ?? record.originCwd ?? deps.homeDir;
-  const policy = await readClaudeWorkerSandbox(folder).then(
+  const job = await deps.outputJob?.(record.sessionId);
+  const policy = await readClaudeWorkerSandbox(folder, false, job).then(
     (value) => ({ value }),
     settingsPolicyRefusal
   );
@@ -1737,10 +1740,15 @@ export async function resumeIdleClaudeSession(
         '--settings',
         join(folder, '.claude/settings.local.json'),
         '--append-system-prompt',
-        workerWorkLocationsBrief(folder),
+        workerWorkLocationsBrief(folder, policy.value.job),
       ]
     : worker
-      ? ['--settings', JSON.stringify({ env: workerWorkEnvironment(folder) })]
+      ? [
+          '--settings',
+          JSON.stringify({
+            env: workerWorkEnvironment(folder, job),
+          }),
+        ]
       : [];
   const choice = claudeResumeChoice(
     record,
@@ -2092,10 +2100,15 @@ export async function startClaudeSession(
   if (prepared && sandboxed) {
     try {
       const checkout = await deps.gitCheckout(folder);
-      await installClaudeNativeWrites(prepared.value.directory, [folder, checkout?.repo ?? folder]);
+      await installClaudeNativeWrites(
+        prepared.value.directory,
+        [folder, checkout?.repo ?? folder],
+        false,
+        request.todoId
+      );
     } catch (error) {
       await prepared.value.release();
-      await releaseWorkerSandbox(prepared.value.directory);
+      await releaseWorkerSandbox(prepared.value.directory, request.todoId);
       return reject(
         'preparation_failed',
         `Could not install native write policy: ${String(error)}`
@@ -2111,13 +2124,15 @@ export async function startClaudeSession(
     placement.kind === 'worktree' && worktree
       ? join(placement.repo, '.claude', 'worktrees', worktree)
       : (prepared?.value.directory ?? folder);
+  const job = request.todoId;
+  if (job && !sandboxed) await prepareWorkerOutputs(cwd, job);
   let writeEnvironment: (() => Promise<void>) | null = null;
   if (!worktree) {
     try {
-      writeEnvironment = await prepareClaudeWorkEnvironment(cwd);
+      writeEnvironment = await prepareClaudeWorkEnvironment(cwd, job);
     } catch (error) {
       await prepared?.value.release();
-      if (prepared) await releaseWorkerSandbox(prepared.value.directory);
+      if (prepared) await releaseWorkerSandbox(prepared.value.directory, request.todoId);
       return reject('preparation_failed', `Could not persist work locations: ${String(error)}`);
     }
   }
@@ -2144,9 +2159,9 @@ export async function startClaudeSession(
       '--settings',
       sandboxed
         ? join(cwd, '.claude/settings.local.json')
-        : JSON.stringify({ env: workerWorkEnvironment(cwd) }),
+        : JSON.stringify({ env: workerWorkEnvironment(cwd, job) }),
       '--append-system-prompt',
-      `${workerWorkLocationsBrief(cwd)}\nOpen the PR on the session's own branch; if it was opened on another branch, immediately attach it by its URL with ccd_pr bind_pr. Then call ccd_pr set_monitor with that URL and auto_fix and address_comments set to true.`,
+      `${workerWorkLocationsBrief(cwd, job)}\nOpen the PR on the session's own branch; if it was opened on another branch, immediately attach it by its URL with ccd_pr bind_pr. Then call ccd_pr set_monitor with that URL and auto_fix and address_comments set to true.`,
       '--',
       CLAUDE_DESKTOP_PREPARE,
     ],
@@ -2179,7 +2194,7 @@ export async function startClaudeSession(
   cache.set(`${STARTED_KEY}${sessionId}`, { modifiedAt: 0, records: [record] });
   const imported = await (writeEnvironment
     ? writeEnvironment()
-    : prepareClaudeWorkEnvironment(cwd).then((write) => write())
+    : prepareClaudeWorkEnvironment(cwd, job).then((write) => write())
   )
     .then(() => importClaudeDesktopSession(cliSessionId, cwd, deps))
     .catch((error: unknown): Rejected & { handedOff?: true } =>

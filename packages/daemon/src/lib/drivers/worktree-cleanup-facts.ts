@@ -119,7 +119,8 @@ export async function readGeneratedPaths(
   git: GitReader,
   directory: string,
   status: string,
-  exclusive = false
+  exclusive = false,
+  job?: string
 ) {
   const paths = generatedWorktreePaths(status, !exclusive, exclusive);
   if (!paths?.length) return paths;
@@ -149,7 +150,7 @@ export async function readGeneratedPaths(
       const generated =
         path === CLAUDE_SETTINGS
           ? isDeepStrictEqual(JSON.parse(bytes.toString('utf8')), {
-              env: workerWorkEnvironment(directory),
+              env: workerWorkEnvironment(directory, job),
             })
           : isFinderMetadata(bytes);
       if (!generated) return null;

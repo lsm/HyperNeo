@@ -7,8 +7,8 @@ import { reject } from './work-operations.ts';
 
 export async function workerOpeningMessage(request: StartRequest, folder: string) {
   if (!request.todoId) return request.message;
-  await prepareWorkerOutputs(folder);
-  return `${workerWorkLocationsBrief(folder)}\n\n${request.message}`;
+  await prepareWorkerOutputs(folder, request.todoId);
+  return `${workerWorkLocationsBrief(folder, request.todoId)}\n\n${request.message}`;
 }
 
 export interface StartFolderDeps {

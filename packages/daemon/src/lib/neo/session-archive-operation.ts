@@ -160,7 +160,8 @@ export async function checkOpenWorktreeSessions(
   ref: WorkRef | undefined,
   adapters: readonly WorkAdapter[],
   workspace?: string,
-  originalRoot?: string
+  originalRoot?: string,
+  owners?: WorkRef[]
 ) {
   const roots = [await realpath(directory)];
   if (originalRoot) roots.push(originalRoot);
@@ -177,6 +178,8 @@ export async function checkOpenWorktreeSessions(
     .flat()
     .flatMap(({ work }) => work)) {
     if (archived || (ref && other.adapter === ref.adapter && other.id === ref.id)) continue;
+    if (owners?.some((owner) => owner.adapter === other.adapter && owner.id === other.id))
+      return WORKTREE_REFERENCED;
     for (const path of [execution?.directory, place.folder]) {
       if (!path) continue;
       if (inside(resolve(path))) return WORKTREE_REFERENCED;
@@ -248,6 +251,7 @@ async function archiveSession(
         (checkout
           ? ((await checkOpenWorktreeSessions(directory, ref, await deps.freshAdapters())) ?? {
               checkout,
+              job: await gatewayFor(raw).call(workStartedSessionReads, 'outputJob', ref),
               recordHistory: (repository: string) => recordWorktreeHistory(deps.db, repository),
             })
           : undefined),

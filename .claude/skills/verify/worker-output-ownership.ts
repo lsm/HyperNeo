@@ -1,3 +1,10 @@
+import { registerBuiltInProvider, initializeProviders } from '../../../packages/daemon/src/lib/providers/factory.ts';
+import { QueryOptionsBuilder } from '../../../packages/daemon/src/lib/agent/query-options-builder.ts';
+import { installClaudeNativeWrites } from '../../../packages/daemon/src/lib/drivers/claude-native-writes.ts';
+import { createHyperneoAdapter } from '../../../packages/daemon/src/lib/drivers/hyperneo-adapter.ts';
+import { createWorkVerbOperations } from '../../../packages/daemon/src/lib/drivers/work-operations.ts';
+import { resumeWorkerSandbox } from '../../../packages/daemon/src/lib/drivers/worker-sandbox.ts';
+import { workerOpeningMessage } from '../../../packages/daemon/src/lib/drivers/start-folder.ts';
 import { execFileSync } from 'node:child_process';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { tryOutputRemoval } from '../../../packages/daemon/src/lib/work-cleanup/output-lease.ts';
@@ -71,6 +78,25 @@ try {
       startedBy: 'fixture', machine: hostname(), folder: managed, harness: 'hyperneo',
     });
   }
+  let target = 'first';
+  const driver = createHyperneoAdapter({
+    db: () => app!.db.getDatabase(), machine: hostname(), homeDir: run,
+    folderExists: existsSync, sessions: { create: async () => target, model: () => 'proof', effort: () => 'medium', resolveModel: async () => ({id:'proof',provider:'fixture'}), announce: () => {} },
+    handoff: async () => {
+      if (target === 'rejected') return { kind: 'rejected', reason: 'closed' };
+      const row = app!.db.getDatabase().prepare("SELECT todo_id FROM work_started_sessions WHERE id = 'first'").get();
+      evidence.firstTurn = row;
+      return { kind: 'enqueued', id: 'synthetic' };
+    },
+  });
+  const start = createWorkVerbOperations({
+    adapters: () => [driver], daemonName: 'fixture', remote: { list: () => [] },
+    recordStarted: (...args) => app!.db.gateway.call(workStartedSessionWrites, 'recordStarted', ...args),
+  }).find(op => op.name === 'work.start')!;
+  const started = await start.execute({ adapter: 'hyperneo', todoId: 'early', provider: 'fixture', model: 'proof', effort: 'medium', title: 'First', message: 'Start',
+    place: { machine: hostname(), folder: managed, name: 'Shared' } }, { source: 'rpc', principal: 'local' });
+  assert(started.ok, JSON.stringify(started));
+  app.db.getDatabase().exec("UPDATE work_started_sessions SET todo_id = NULL WHERE id = 'first'");
   const archiveOwner = async (sessionId: string) => {
     const reply = await rpc('session.archive', { sessionId, confirmed: true });
     assert(!reply.error, JSON.stringify(reply));
@@ -203,7 +229,6 @@ try {
     closeSync(busy);
   }
   const jobRestored = await reopenDuringRemoval(builds, job);
-  state.close();
   evidence.reopening = { scratchRestored, jobRestored };
   assert.deepEqual(evidence.reopening, { scratchRestored: true, jobRestored: true });
   assert.equal(readFileSync(join(job, 'file.o'), 'utf8'), 'compile');
@@ -216,6 +241,97 @@ try {
     cacheRemoved: !existsSync(join(builds, 'verify', cache)), receiptKept: existsSync(mixedClaim), retained };
   assert.deepEqual(evidence.mixed, { occupiedKept: true, jobRemoved: true, scratchRemoved: true,
     cacheRemoved: true, receiptKept: true, retained });
+  const shared = join(run, 'shared');
+  mkdirSync(shared);
+  const startJob = async (id: string) => {
+    const task = todos.addTodo(id, ask.id, { title: id, doneWhen: 'Done', instruction: null, named: null, check: null }, Date.now());
+    const opening = await workerOpeningMessage({
+      todoId: task.id, title: id, message: id, place: { machine: hostname(), folder: shared, name: 'Shared' },
+    }, shared);
+    const paths = [/^- Build output: (.+) \(HYPERNEO_BUILDS\)$/m, /^- Scratch: (.+)$/m].map(pattern => {
+      const path = opening.match(pattern)?.[1];
+      assert(path && existsSync(path));
+      writeFileSync(join(path, 'file.o'), id);
+      return path;
+    });
+    const ref = { adapter: 'codex-desktop', id };
+    await gateway.call(workStartedSessionWrites, 'recordStarted', ref, shared, {
+      startedBy: 'fixture', machine: hostname(), folder: shared, harness: ref.adapter, todoId: id,
+    });
+    return { task, paths, ref };
+  };
+  const done = await startJob('finished-job');
+  const active = await startJob('peer');
+  const distinct = new Set([...done.paths, ...active.paths]).size;
+  evidence.sharedJobs = { distinct };
+  assert.equal(distinct, 4, 'two jobs shared output folders');
+  todos.updateTodo(done.task, { state: 'done', finishedAt: Date.now() }, Date.now());
+  await gateway.call(workStartedSessionWrites, 'recordArchived', done.ref, 'fixture');
+  state.prepare("UPDATE threads SET archived = 0, cwd = ? WHERE id = 'peer'").run(shared);
+  state.prepare("INSERT INTO threads VALUES ('finished-job','','','',?,'vscode',0,2,?)").run(shared, rollout);
+  await sweep();
+  assert(done.paths.every(existsSync), 'reopened owner lost output');
+  state.exec("UPDATE threads SET archived = 1 WHERE id = 'finished-job'");
+  const held = openSync(join(done.paths[0], 'file.o'), 'r');
+  try {
+    await sweep();
+    assert(existsSync(done.paths[0]) && !existsSync(done.paths[1]));
+  } finally {
+    closeSync(held);
+  }
+  await sweep();
+  assert(!done.paths.some(existsSync));
+  for (const path of active.paths) assert.equal(readFileSync(join(path, 'file.o'), 'utf8'), 'peer');
+  evidence.sharedJobs = { distinct, reopenedKept: true, occupiedKept: true, removed: 2, liveKept: 2 };
+  state.close();
+  const sandbox = join(run, 'sandbox');
+  mkdirSync(join(sandbox, '.git'), { recursive: true });
+  const jobs = ['one', 'two'];
+  const paths = new Set<string>();
+  for (const id of jobs) {
+    const env = await prepareWorkerSandbox(sandbox, id);
+    paths.add(env.HYPERNEO_BUILDS);
+    paths.add(env.TMPDIR);
+  }
+  evidence.sandboxPaths = paths.size;
+  assert.equal(paths.size, 4);
+  for (const id of jobs) {
+    const resumed = await resumeWorkerSandbox(sandbox, id);
+    const expected = workerWorkLocations(sandbox, id);
+    assert.equal(resumed.config.shell_environment_policy.set.TMPDIR, expected.scratch);
+    const access = resumed.config.permissions['hyperneo-worker'].filesystem;
+    assert.equal(access[expected.builds], 'write');
+    assert.equal(access[expected.scratch], 'write');
+    assert.equal(access[workerWorkLocations(sandbox).builds], undefined);
+  }
+  assert.equal(evidence.firstTurn.todo_id, 'early');
+  execFileSync('git', ['init', '-q', sandbox]);
+  await installClaudeNativeWrites(sandbox, [managed], false, 'two');
+  await registerBuiltInProvider(initializeProviders(), 'anthropic');
+  const options = await new QueryOptionsBuilder({
+    session: { ...app.db.getSession('first'), id: 'unowned', workspacePath: sandbox, config: { model: 'claude-opus-5-5', provider: 'anthropic' } },
+    db: app.db,
+    settingsManager: { getGlobalSettings: () => ({ settingSources: [] }), prepareSDKOptions: async () => ({}) },
+  }).build();
+  const prompt = JSON.stringify(options.systemPrompt);
+  const expected = workerWorkLocations(sandbox, 'two');
+  evidence.markerMatches = options.env?.HYPERNEO_BUILDS === expected.builds &&
+    options.env?.TMPDIR === expected.scratch && prompt.includes(expected.builds) && prompt.includes(expected.scratch);
+  todos.addTodo('failed', ask.id, { title: 'Rejected', doneWhen: 'Done', instruction: null, named: null, check: null }, Date.now());
+  target = 'rejected';
+  await app.db.createSession({
+    id: target, title: target, workspacePath: sandbox, createdAt: now, lastActiveAt: now,
+    status: 'active', config: { queryMode: 'manual' },
+    metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 },
+  });
+  const failed = await start.execute({ adapter: 'hyperneo', todoId: 'failed', provider: 'fixture', model: 'proof', effort: 'medium', title: 'Rejected', message: 'Start', inPlace: true,
+    place: { machine: hostname(), folder: sandbox, name: 'Shared' } }, { source: 'internal', principal: 'local' });
+  assert(!failed.ok && JSON.stringify(failed).includes('not_delivered'), JSON.stringify(failed));
+  evidence.failedStart = raw.prepare(`SELECT released_at IS NOT NULL AS released,
+    (SELECT count(*) FROM neo_todo_roles WHERE id = 'rejected') AS roles
+    FROM work_started_sessions WHERE id = 'rejected'`).get();
+  assert.deepEqual({ markerMatches: evidence.markerMatches, failedStart: evidence.failedStart },
+    { markerMatches: true, failedStart: { released: 1, roles: 0 } });
   const replaced = join(run, 'replaced');
   mkdirSync(join(replaced, '.git'), { recursive: true });
   const legacy = workerWorkLocations(replaced);

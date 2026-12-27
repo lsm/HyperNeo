@@ -32,13 +32,13 @@ export function workerSandboxOn(requested?: boolean) {
   return mode === 'always' || (mode === 'on-demand' && requested === true);
 }
 
-export function workerWritableRoots(root: string) {
-  const locations = workerWorkLocations(root);
+export function workerWritableRoots(root: string, job?: string) {
+  const locations = workerWorkLocations(root, job);
   return [locations.builds, locations.scratch, locations.cache];
 }
 
-export function workerSandboxPaths(root: string) {
-  const locations = workerWorkLocations(root);
+export function workerSandboxPaths(root: string, job?: string) {
+  const locations = workerWorkLocations(root, job);
   return {
     HYPERNEO_WORKTREES: locations.worktrees,
     HYPERNEO_BUILDS: locations.builds,
@@ -51,9 +51,9 @@ export function workerSandboxPaths(root: string) {
   };
 }
 
-export async function releaseWorkerSandbox(root: string | null | undefined) {
+export async function releaseWorkerSandbox(root: string | null | undefined, job?: string) {
   if (!root) return;
-  await removeWorkFolder(workerWorkLocations(root).scratch);
+  await removeWorkFolder(workerWorkLocations(root, job).scratch);
 }
 
 export async function releaseWorkerWorkFolders(root: string) {
@@ -101,12 +101,12 @@ function workFolderRoots(category: string): string[] {
   return [];
 }
 
-export async function prepareWorkerSandbox(root: string) {
+export async function prepareWorkerSandbox(root: string, job?: string) {
   if (!(await lstat(join(root, '.git'))).isDirectory())
     throw new Error('Worker Git directory must be in-clone');
-  await prepareWorkerOutputs(root);
-  const env = workerSandboxPaths(root);
-  const runtime = workerWorkLocations(root).scratch;
+  await prepareWorkerOutputs(root, job);
+  const env = workerSandboxPaths(root, job);
+  const runtime = workerWorkLocations(root, job).scratch;
   for (const path of new Set([runtime, ...Object.values(env)])) {
     await mkdir(path, { recursive: true, mode: 0o700 });
     if (path !== runtime && path !== env.XDG_CACHE_HOME && path !== env.GH_CONFIG_DIR) continue;
@@ -135,9 +135,9 @@ export async function prepareWorkerSandbox(root: string) {
   return env;
 }
 
-export function codexWorkerSandbox(root: string) {
-  const env = workerSandboxPaths(root);
-  const writableRoots = [root, join(root, '.git'), ...new Set(workerWritableRoots(root))];
+export function codexWorkerSandbox(root: string, job?: string) {
+  const env = workerSandboxPaths(root, job);
+  const writableRoots = [root, join(root, '.git'), ...new Set(workerWritableRoots(root, job))];
   return {
     permissions: 'hyperneo-worker',
     config: {
@@ -195,7 +195,7 @@ export function workerSecretPaths() {
   ];
 }
 
-export async function persistCodexWorkerProfile(root: string) {
+export async function persistCodexWorkerProfile(root: string, job?: string) {
   const directory = join(root, '.codex');
   await mkdir(directory, { recursive: true });
   if (!(await lstat(directory)).isDirectory()) throw new Error('Worker config must be in-clone');
@@ -218,7 +218,7 @@ export async function persistCodexWorkerProfile(root: string) {
     | undefined;
   if (entry && profiles?.['hyperneo-worker']?.filesystem?.[root] !== 'write')
     throw new Error('Prepared worker cannot replace unmanaged or tracked .codex/config.toml');
-  const config = codexWorkerSandbox(root).config;
+  const config = codexWorkerSandbox(root, job).config;
   const profile = config.permissions['hyperneo-worker'];
   const text = stringify({
     ...existing,
@@ -265,11 +265,11 @@ export function workerSandboxMarked(root: string) {
   return existsSync(join(root, '.git/hyperneo-worker-sandbox'));
 }
 
-export async function resumeWorkerSandbox(root: string) {
+export async function resumeWorkerSandbox(root: string, job?: string) {
   if (!workerSandboxMarked(root)) return null;
-  await prepareWorkerSandbox(root);
-  await persistCodexWorkerProfile(root);
-  return codexWorkerSandbox(root);
+  await prepareWorkerSandbox(root, job);
+  await persistCodexWorkerProfile(root, job);
+  return codexWorkerSandbox(root, job);
 }
 
 export async function requireCodexWorkerProfile(server: Pick<CodexAppServer, 'call'>, cwd: string) {
