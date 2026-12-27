@@ -158,10 +158,16 @@ fn label_card(row: &Value, label: &str) -> Option<Card> {
     if accepts && row["role"] == "AXCheckBox" {
         return phrase
             .split(" and ")
-            .skip(1)
-            .filter_map(|clause| {
-                let action = clause.strip_prefix("then ").unwrap_or(clause);
-                action_card(row, action, action)
+            .enumerate()
+            .filter_map(|(position, clause)| {
+                let clause = clause.strip_prefix("then ").unwrap_or(clause);
+                let clause = clause.strip_prefix("i ").unwrap_or(clause);
+                let agreed_action = list(AGREES).find_map(|verb| {
+                    let rest = clause.strip_prefix(verb)?;
+                    if verb.is_ascii() { rest.strip_prefix(" to ") } else { Some(rest) }
+                });
+                let action = agreed_action.or((position > 0).then_some(clause))?.trim_start();
+                action_card(row, action, action, true)
                     .or_else(|| starts(action, "cancel").then_some(Card::Delete))
                     .or_else(|| (starts(action, SUBMITS) || starts(action, SENDS)).then_some(Card::Account))
             })
@@ -171,13 +177,18 @@ fn label_card(row: &Value, label: &str) -> Option<Card> {
                 _ => 0,
             });
     }
-    action_card(row, label, &phrase).or(accepts.then_some(Card::Account))
+    action_card(row, label, &phrase, false).or(accepts.then_some(Card::Account))
 }
 
-fn action_card(row: &Value, label: &str, phrase: &str) -> Option<Card> {
-    let pays = phrase.split_whitespace().any(|word| one_of(PAYS, word))
+fn action_card(row: &Value, label: &str, phrase: &str, leading_payment_verb: bool) -> Option<Card> {
+    let (pays, pays_zh) = if leading_payment_verb {
+        (starts(phrase, PAYS), starts(label, PAYS_ZH))
+    } else {
+        (phrase.split_whitespace().any(|word| one_of(PAYS, word)), any(PAYS_ZH, label))
+    };
+    let pays = pays
         || list(PAY_PHRASES).any(|start| phrase.starts_with(start))
-        || (any(PAYS_ZH, label) && !any(PAYS_NOT_ZH, label));
+        || (pays_zh && !any(PAYS_NOT_ZH, label));
     if pays && row["role"] != "AXLink" {
         Some(Card::Payment)
     } else if starts(label, SENDS) && !any(CODES, label) && !sends_link(phrase) {
@@ -498,6 +509,7 @@ mod tests {
             "I agree to the terms and conditions",
             "I agree to the terms and confirm that I am 18+",
             "I agree to the terms and confirm my details",
+            "I agree to the terms and confirm how I will pay",
             "I agree to the terms and complete the remaining fields before submitting",
         ] {
             checkbox["label"] = json!(label);
@@ -511,6 +523,10 @@ mod tests {
             ("Accept terms and then cancel booking", Card::Delete),
             ("Accept terms and send application", Card::Send),
             ("Accept terms and submit and pay", Card::Payment),
+            ("I agree to pay $42.00", Card::Payment),
+            ("I consent to transfer funds", Card::Payment),
+            ("I accept the terms and I agree to pay $42.00", Card::Payment),
+            ("\u{540c}\u{610f}\u{652f}\u{4ed8}", Card::Payment),
         ] {
             checkbox["label"] = json!(label);
             assert_eq!(press(&checkbox, Effect::Continue, &plain()), Some(card), "{label}");
