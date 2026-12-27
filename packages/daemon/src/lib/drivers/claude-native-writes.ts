@@ -278,7 +278,7 @@ export async function readClaudeWorkerSandbox(
   const env: Record<string, string> = { ...upgraded.env };
   if (upgraded.sandbox.enabled === false) {
     for (const key of RUNTIME_MANAGED_ENV_KEYS) {
-      if (!key.startsWith('HYPERNEO_')) delete env[key];
+      if (!key.startsWith('HYPERNEO_') && key !== 'CARGO_BUILD_BUILD_DIR') delete env[key];
     }
   }
   const normalized = { ...upgraded, env };
