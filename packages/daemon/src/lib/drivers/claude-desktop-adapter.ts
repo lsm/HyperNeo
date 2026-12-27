@@ -1704,7 +1704,8 @@ export async function resumeIdleClaudeSession(
   const idleSpare = (sessions: readonly ClaudeLiveSession[]) =>
     sessions.length === 1 && idleDesktopSpare(sessions[0]);
   const folder = record.cwd ?? record.originCwd ?? deps.homeDir;
-  const policy = await readClaudeWorkerSandbox(folder).then(
+  const job = await deps.outputJob?.(record.sessionId);
+  const policy = await readClaudeWorkerSandbox(folder, false, job).then(
     (value) => ({ value }),
     settingsPolicyRefusal
   );
@@ -1739,13 +1740,13 @@ export async function resumeIdleClaudeSession(
         '--settings',
         join(folder, '.claude/settings.local.json'),
         '--append-system-prompt',
-        workerWorkLocationsBrief(folder),
+        workerWorkLocationsBrief(folder, job),
       ]
     : worker
       ? [
           '--settings',
           JSON.stringify({
-            env: workerWorkEnvironment(folder, await deps.outputJob?.(record.sessionId)),
+            env: workerWorkEnvironment(folder, job),
           }),
         ]
       : [];
@@ -2099,10 +2100,15 @@ export async function startClaudeSession(
   if (prepared && sandboxed) {
     try {
       const checkout = await deps.gitCheckout(folder);
-      await installClaudeNativeWrites(prepared.value.directory, [folder, checkout?.repo ?? folder]);
+      await installClaudeNativeWrites(
+        prepared.value.directory,
+        [folder, checkout?.repo ?? folder],
+        false,
+        request.todoId
+      );
     } catch (error) {
       await prepared.value.release();
-      await releaseWorkerSandbox(prepared.value.directory);
+      await releaseWorkerSandbox(prepared.value.directory, request.todoId);
       return reject(
         'preparation_failed',
         `Could not install native write policy: ${String(error)}`
@@ -2118,15 +2124,15 @@ export async function startClaudeSession(
     placement.kind === 'worktree' && worktree
       ? join(placement.repo, '.claude', 'worktrees', worktree)
       : (prepared?.value.directory ?? folder);
-  const job = sandboxed ? undefined : request.todoId;
-  if (job) await prepareWorkerOutputs(cwd, job);
+  const job = request.todoId;
+  if (job && !sandboxed) await prepareWorkerOutputs(cwd, job);
   let writeEnvironment: (() => Promise<void>) | null = null;
   if (!worktree) {
     try {
-      writeEnvironment = await prepareClaudeWorkEnvironment(cwd);
+      writeEnvironment = await prepareClaudeWorkEnvironment(cwd, job);
     } catch (error) {
       await prepared?.value.release();
-      if (prepared) await releaseWorkerSandbox(prepared.value.directory);
+      if (prepared) await releaseWorkerSandbox(prepared.value.directory, request.todoId);
       return reject('preparation_failed', `Could not persist work locations: ${String(error)}`);
     }
   }
@@ -2188,7 +2194,7 @@ export async function startClaudeSession(
   cache.set(`${STARTED_KEY}${sessionId}`, { modifiedAt: 0, records: [record] });
   const imported = await (writeEnvironment
     ? writeEnvironment()
-    : prepareClaudeWorkEnvironment(cwd).then((write) => write())
+    : prepareClaudeWorkEnvironment(cwd, job).then((write) => write())
   )
     .then(() => importClaudeDesktopSession(cliSessionId, cwd, deps))
     .catch((error: unknown): Rejected & { handedOff?: true } =>

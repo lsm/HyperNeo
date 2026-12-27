@@ -528,7 +528,11 @@ export async function prunePublishedWorkerHistory(project: string): Promise<bool
   return desktopPins > 0;
 }
 
-type DesktopCheckout = { checkout: string; recordHistory?: (repository: string) => Promise<void> };
+type DesktopCheckout = {
+  checkout: string;
+  job?: string;
+  recordHistory?: (repository: string) => Promise<void>;
+};
 export type WorktreeProtection = (
   directory: string,
   project?: string,
@@ -636,7 +640,8 @@ async function readExclusiveCleanup(
     const status = await linkedCleanupStatus(canonical);
     return (
       (!confirmRetainedArchive || !status.split('\0').some((entry) => entry.startsWith('?? '))) &&
-      (await readGeneratedPaths(git, canonical, status, true)) !== null
+      (await readGeneratedPaths(git, canonical, status, true, desktop ? claim.job : undefined)) !==
+        null
     );
   };
   const readHistory = () =>

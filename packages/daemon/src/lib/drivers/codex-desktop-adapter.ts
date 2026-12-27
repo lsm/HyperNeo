@@ -173,6 +173,7 @@ export interface CodexSnapshot {
 const sendLog = new Logger('codex-send');
 
 export interface CodexDesktopAdapterDeps {
+  outputJob?: (id: string) => Promise<string | undefined>;
   admitWork?: <T>(send: () => Promise<T>) => Promise<T>;
   prepareExecution?: WorkExecutionPreparer;
   statePath: string;
@@ -1080,11 +1081,14 @@ interface CodexQueueSandbox {
 }
 
 async function resumeCodexQueueSandbox(
-  detail: CodexThreadDetail
+  detail: CodexThreadDetail,
+  deps: CodexDesktopAdapterDeps
 ): Promise<Gate<CodexQueueSandbox>> {
   const enabled = workerSandboxOn(true);
   try {
-    const prepared = enabled ? await resumeWorkerSandbox(detail.thread.folder) : null;
+    const prepared = enabled
+      ? await resumeWorkerSandbox(detail.thread.folder, await deps.outputJob?.(detail.thread.id))
+      : null;
     let access: Promise<CodexFollowUpAccess | null> | undefined;
     let recorded: Promise<CodexFollowUpAccess | null> | undefined;
     const readRecorded = () => (recorded ??= readRecordedCodexAccess(detail));
@@ -1416,7 +1420,7 @@ async function finishCodexQueue(
 
 const queueCodexStages = (pipeline: PipelineAPI) =>
   pipeline
-    .pipe(resumeCodexQueueSandbox, 'detail', 'result:delivery')
+    .pipe(resumeCodexQueueSandbox, ['detail', 'deps'], 'result:delivery')
     .pipe(
       routeCodexQueueOwner,
       ['delivery', 'detail', 'message', 'deps', 'mode'],
@@ -1469,7 +1473,11 @@ async function tryDesktopCodexSend(
 ): Promise<CodexSendGate<'app-server'>> {
   let prepared = null;
   try {
-    if (workerSandboxOn(true)) prepared = await resumeWorkerSandbox(detail.thread.folder);
+    if (workerSandboxOn(true))
+      prepared = await resumeWorkerSandbox(
+        detail.thread.folder,
+        await deps.outputJob?.(detail.thread.id)
+      );
   } catch (error) {
     return {
       reason: reject(
@@ -1756,12 +1764,16 @@ const CODEX_SANDBOX_POLICY_TYPES = {
   'read-only': 'readOnly',
 } as const;
 
-function codexTurnSandboxPolicy(sandbox: keyof typeof CODEX_SANDBOX_POLICY_TYPES, cwd: string) {
+function codexTurnSandboxPolicy(
+  sandbox: keyof typeof CODEX_SANDBOX_POLICY_TYPES,
+  cwd: string,
+  job?: string
+) {
   if (sandbox === 'danger-full-access') return { type: 'dangerFullAccess' };
   if (sandbox === 'read-only') return { type: 'readOnly', networkAccess: false };
   return {
     type: 'workspaceWrite',
-    writableRoots: workerWritableRoots(cwd),
+    writableRoots: workerWritableRoots(cwd, job),
     networkAccess: true,
     excludeTmpdirEnvVar: false,
     excludeSlashTmp: false,
@@ -1854,12 +1866,12 @@ export async function startCodexThread(
       }
       const sandbox =
         request.preparation && workerSandboxOn(request.preparation.sandbox)
-          ? codexWorkerSandbox(workFolder.cwd)
+          ? codexWorkerSandbox(workFolder.cwd, request.todoId)
           : null;
-      const job = sandbox ? undefined : request.todoId;
+      const job = request.todoId;
       if (sandbox) {
-        await prepareWorkerSandbox(workFolder.cwd);
-        await persistCodexWorkerProfile(workFolder.cwd);
+        await prepareWorkerSandbox(workFolder.cwd, job);
+        await persistCodexWorkerProfile(workFolder.cwd, job);
       } else if (request.todoId) await prepareWorkerOutputs(workFolder.cwd, job);
       const projectFolder = request.inPlace
         ? folder
@@ -1939,7 +1951,7 @@ export async function startCodexThread(
         ...(reviewer ? { approvalsReviewer: reviewer } : {}),
         ...(sandbox
           ? { permissions: sandbox.permissions }
-          : { sandboxPolicy: codexTurnSandboxPolicy(access.sandbox, workFolder.cwd) }),
+          : { sandboxPolicy: codexTurnSandboxPolicy(access.sandbox, workFolder.cwd, job) }),
         input: [{ type: 'text', text: message, text_elements: [] }],
         ...(model ? { model } : {}),
         ...(effort ? { effort } : {}),
@@ -2005,7 +2017,7 @@ export async function startCodexThread(
       releaseTitle?.();
       if (!exposedWorkFolder) {
         await workFolder?.release();
-        if (request.preparation) await releaseWorkerSandbox(workFolder?.cwd);
+        if (request.preparation) await releaseWorkerSandbox(workFolder?.cwd, request.todoId);
       }
     }
   });

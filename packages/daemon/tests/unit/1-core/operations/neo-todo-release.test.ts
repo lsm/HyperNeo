@@ -852,12 +852,12 @@ describe('neo todo runner refresh releases finished workers', () => {
   });
 
   test.each([
-    { name: 'a search that found none', found: { places: [], unreachable: [] }, searches: 1 },
-    { name: 'a search that gave no answer', found: null, searches: 3 },
+    { name: 'a search that found none', found: { places: [], unreachable: [] }, searches: 2 },
+    { name: 'a search that gave no answer', found: null, searches: 6 },
     {
       name: 'a search one app did not answer',
       found: { places: [], unreachable: [{ source: 'codex-desktop', reason: 'closed' }] },
-      searches: 1,
+      searches: 2,
     },
   ])(
     'retrying an archive after $name looks for probe sessions $searches time(s)',
@@ -897,7 +897,7 @@ describe('neo todo runner refresh releases finished workers', () => {
         await h.refresh();
       }
       expect(h.archived).toEqual([worker, worker]);
-      expect(h.searches).toHaveLength(1);
+      expect(h.searches).toHaveLength(2);
     } finally {
       clock.mockRestore();
       h.db.close();
@@ -918,7 +918,7 @@ describe('neo todo runner refresh releases finished workers', () => {
         await h.refresh();
         counts.push(h.searches.length);
       }
-      expect(counts).toEqual([1, 1, 2]);
+      expect(counts).toEqual([2, 2, 4]);
     } finally {
       clock.mockRestore();
       h.db.close();
@@ -937,7 +937,7 @@ describe('neo todo runner refresh releases finished workers', () => {
       clock.mockReturnValue(now + 10 * 60_000);
       h.db.prepare('UPDATE neo_todos SET finished_at = ? WHERE id = ?').run(now + 1, todo.id);
       await h.refresh();
-      expect(h.searches).toHaveLength(2);
+      expect(h.searches).toHaveLength(4);
     } finally {
       clock.mockRestore();
       h.db.close();

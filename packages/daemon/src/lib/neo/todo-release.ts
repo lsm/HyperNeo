@@ -226,17 +226,22 @@ async function archiveProbeSessions(
 ): Promise<{ value: Searched } | { reason: Pending }> {
   const searchedAt = lastProbeSearch(row, now);
   if (directory === undefined || searchedAt !== undefined) return { value: { ref, searchedAt } };
-  const { scratch, builds } = workerWorkLocations(directory, row.todoId);
-  const outcome = await invoke(daemon, 'work.find', {
-    text: basename(scratch),
-    localOnly: true,
-    limit: 50,
-  });
-  const found =
-    outcome.kind === 'completed'
-      ? (outcome.value as Parameters<typeof planProbeSessions>[0])
-      : null;
-  const probes = planProbeSessions(found, ref, [scratch, builds]);
+  const probes: WorkRef[] = [];
+  let complete = true;
+  for (const job of [row.todoId, undefined]) {
+    const { scratch, builds } = workerWorkLocations(directory, job);
+    const outcome = await invoke(daemon, 'work.find', {
+      text: basename(scratch),
+      localOnly: true,
+      limit: 50,
+    });
+    const found =
+      outcome.kind === 'completed'
+        ? (outcome.value as Parameters<typeof planProbeSessions>[0])
+        : null;
+    if (!found) complete = false;
+    probes.push(...planProbeSessions(found, ref, [scratch, builds]));
+  }
   for (const probe of probes) {
     const checked = await readWorkerReleaseStatus(probe, row, invoke);
     if ('reason' in checked) continue;
@@ -244,7 +249,7 @@ async function archiveProbeSessions(
     const archived = readProbeArchive(await invoke(daemon, 'neo.session.archive', { ref: probe }));
     if ('reason' in archived) return archived;
   }
-  return { value: { ref, searchedAt: found && !probes.length ? now : undefined } };
+  return { value: { ref, searchedAt: complete && !probes.length ? now : undefined } };
 }
 
 function readProbeArchive(

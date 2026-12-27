@@ -688,6 +688,11 @@ function codexDesktopAdapters(
   if (!statePath) return [];
   return [
     createCodexDesktopAdapter({
+      outputJob: (id) =>
+        context.deps.db.gateway.call(workStartedSessionReads, 'outputJob', {
+          adapter: 'codex-desktop',
+          id,
+        }),
       statePath,
       liveRequests: startLiveRequests(statePath),
       readSnapshot: (path, includeClosed, idPrefix, fullTitles, reconcileIndexed) =>

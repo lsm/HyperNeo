@@ -251,6 +251,7 @@ async function archiveSession(
         (checkout
           ? ((await checkOpenWorktreeSessions(directory, ref, await deps.freshAdapters())) ?? {
               checkout,
+              job: await gatewayFor(raw).call(workStartedSessionReads, 'outputJob', ref),
               recordHistory: (repository: string) => recordWorktreeHistory(deps.db, repository),
             })
           : undefined),
