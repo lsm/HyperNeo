@@ -13,7 +13,11 @@ import {
 import type { CodexApprovalReview } from '../../storage/sdk-status-reader.ts';
 import { runLagPhase } from '../event-loop-activity.ts';
 import { Logger } from '../logger.ts';
-import { workerWorkEnvironment, workerWorkLocationsBrief } from '../work-locations.ts';
+import {
+  skippedDirectories,
+  workerWorkEnvironment,
+  workerWorkLocationsBrief,
+} from '../work-locations.ts';
 import { codexHeartbeatQuiet } from './codex-heartbeat.ts';
 import { codexUserInput, INJECTED_INPUT, messageText, parseLine } from './codex-rollout-lines.ts';
 import { lockCodexSessionName } from './codex-session-name-lock.ts';
@@ -1897,10 +1901,11 @@ export async function startCodexThread(
           ? { model_reasoning_effort: configuration.value.effort }
           : {}),
       };
+      const skipped = await skippedDirectories(workFolder.cwd);
       exposedWorkFolder = true;
       const started = await server.call('thread/start', {
         projectId,
-        developerInstructions: workerWorkLocationsBrief(workFolder.cwd, job),
+        developerInstructions: workerWorkLocationsBrief(workFolder.cwd, job, skipped),
         cwd: workFolder.cwd,
         approvalPolicy: access.approvalPolicy,
         ...(reviewer ? { approvalsReviewer: reviewer } : {}),

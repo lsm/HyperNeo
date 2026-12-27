@@ -1,7 +1,11 @@
 import { prepareWorkerOutputs } from '../work-cleanup/output-ownership.ts';
 import { WORKER_COMPACTION_TIMEOUT_MS } from './worker-compaction.ts';
 import { workInput } from './work-messages.ts';
-import { workerWorkEnvironment, workerWorkLocationsBrief } from '../work-locations.ts';
+import {
+  skippedDirectories,
+  workerWorkEnvironment,
+  workerWorkLocationsBrief,
+} from '../work-locations.ts';
 import type { ModelInfo, SessionEvent as LegacyEvent } from '@github/copilot-sdk';
 import {
   CopilotClient as ProtocolFourClient,
@@ -278,7 +282,13 @@ export async function openCopilotWorker(config: CopilotWorkerConfig) {
         `Copilot model ${config.model} does not support reasoning effort ${JSON.stringify(config.effort)}.`
       );
     const policy = {
-      systemMessage: { content: workerWorkLocationsBrief(config.cwd, config.todoId) },
+      systemMessage: {
+        content: workerWorkLocationsBrief(
+          config.cwd,
+          config.todoId,
+          await skippedDirectories(config.cwd)
+        ),
+      },
       workingDirectory: config.cwd,
       model: config.model,
     };

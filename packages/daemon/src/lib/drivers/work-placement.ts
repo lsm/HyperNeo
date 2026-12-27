@@ -92,7 +92,7 @@ export async function prepareWorkerFolder(
   };
   let paths: string[] = [];
   try {
-    if (existsSync(join(placement.repo, '.git'))) {
+    if (await lstat(join(placement.repo, '.git')).catch(absentPath)) {
       const setting = await readGit(placement.repo, [
         'config',
         '--local',
@@ -146,7 +146,9 @@ export async function prepareWorkerFolder(
       await readGit(worktree, ['read-tree', '-mu', 'HEAD'], { timeoutMs: null });
       const file = sparseRecord(worktree);
       await mkdir(dirname(file), { recursive: true });
-      await writeFile(file, `${sparseCheckoutId(worktree)}\n${paths.join(',')}`, { flag: 'wx' });
+      await writeFile(file, `${await sparseCheckoutId(worktree)}\n${paths.join(',')}`, {
+        flag: 'wx',
+      });
       recorded = true;
     } catch (error) {
       await release();

@@ -194,36 +194,38 @@ export async function readExpandedWorktreeHistory(
   const files = ['HEAD', 'ORIG_HEAD', 'COMMIT_EDITMSG', 'commondir', 'gitdir', 'index'];
   if (desktop) files.push('FETCH_HEAD', 'CLAUDE_BASE');
   if (archiveLocked) files.push('locked');
-  const skipped = checkout ? skippedDirectories(checkout) : [];
+  const skipped = checkout ? await skippedDirectories(checkout) : [];
   const absent = new Set<string>();
   if (skipped.length && checkout) {
     const info = join(own, 'info');
-    const matches = (file: string, contents: string) => {
-      const stat = lstatSync(file);
+    const matches = async (file: string, contents: string) => {
+      const stat = await lstat(file);
       return (
         stat.isFile() &&
         stat.nlink === 1 &&
         stat.size === Buffer.byteLength(contents) &&
-        readFileSync(file, 'utf8') === contents
+        (await readFile(file, 'utf8')) === contents
       );
     };
     if (
-      !lstatSync(info).isDirectory() ||
-      readdirSync(info).length !== 1 ||
-      !matches(
+      !(await lstat(info)).isDirectory() ||
+      (await readdir(info)).length !== 1 ||
+      !(await matches(
         join(info, 'sparse-checkout'),
         ['/*', ...skipped.map((path) => `!/${path}`), ''].join('\n')
-      ) ||
-      !matches(
+      )) ||
+      !(await matches(
         join(own, 'config.worktree'),
         '[core]\n\tsparseCheckout = true\n\tsparseCheckoutCone = false\n'
-      )
+      ))
     )
       return null;
     files.push('config.worktree');
     for (const path of skipped) {
-      if (!lstatSync(join(checkout, path.slice(0, -1)), { throwIfNoEntry: false }))
+      await lstat(join(checkout, path.slice(0, -1))).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error;
         absent.add(path);
+      });
     }
   }
   const adminEntries = readdirSync(own, { withFileTypes: true });

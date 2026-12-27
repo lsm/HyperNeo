@@ -9,6 +9,7 @@ import {
 } from '../../../packages/daemon/src/lib/drivers/work-placement.ts';
 import { spawnProcess } from '../../../packages/daemon/src/lib/runtime-spawn/index.ts';
 import {
+  skippedDirectories,
   sparseRecord,
   workerWorkLocationsBrief,
 } from '../../../packages/daemon/src/lib/work-locations.ts';
@@ -50,7 +51,7 @@ for (const expand of [false, true]) {
   assert.equal(existsSync(join(cwd, 'assets/large')), false);
   assert.equal(existsSync(join(cwd, '.gitattributes')), true);
   assert.match(
-    workerWorkLocationsBrief(cwd),
+    workerWorkLocationsBrief(cwd, undefined, await skippedDirectories(cwd)),
     /git restore --ignore-skip-worktree-bits -- assets\/large\//
   );
   const archive = () =>

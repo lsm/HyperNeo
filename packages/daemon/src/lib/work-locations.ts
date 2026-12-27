@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readFileSync } from 'node:fs';
+import { lstat, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { getDataDir, workerRoot } from './data-dir.ts';
 
@@ -46,16 +46,19 @@ export function workerWorkEnvironment(root: string, job?: string) {
 export const sparseRecord = (root: string) =>
   join(getDataDir(), 'work', 'sparse', workerWorkKey(root));
 
-export function sparseCheckoutId(root: string) {
-  const stat = lstatSync(join(root, '.git'), { bigint: true });
+export async function sparseCheckoutId(root: string) {
+  const stat = await lstat(join(root, '.git'), { bigint: true });
   return [stat.dev, stat.ino, stat.birthtimeNs].join(':');
 }
 
-export function skippedDirectories(root: string) {
-  const file = sparseRecord(root);
-  if (!existsSync(file)) return [];
-  const record = readFileSync(file, 'utf8');
-  const prefix = `${sparseCheckoutId(root)}\n`;
+export async function skippedDirectories(root: string) {
+  const record = await readFile(sparseRecord(root), 'utf8').catch(
+    (error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error;
+    }
+  );
+  if (record === undefined) return [];
+  const prefix = `${await sparseCheckoutId(root)}\n`;
   if (!record.startsWith(prefix)) throw new Error('Worker checkout identity changed.');
   return parseSkippedDirectories(record.slice(prefix.length));
 }
@@ -77,13 +80,13 @@ export function parseSkippedDirectories(value: string) {
   return paths;
 }
 
-export function workerWorkLocationsBrief(root: string, job?: string) {
+export function workerWorkLocationsBrief(root: string, job?: string, skipped: string[] = []) {
   const locations = workerWorkLocations(root, job);
   return [
     '## Runtime Location',
     '',
     `- Worktree: ${root}`,
-    ...skippedDirectories(root).map(
+    ...skipped.map(
       (path) =>
         `- Skipped ${path} at checkout. To expand it from the worktree root run git restore --ignore-skip-worktree-bits -- ${path}`
     ),
