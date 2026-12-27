@@ -22,9 +22,9 @@ const evidence: Record<string, unknown> = {};
 try {
   const now = new Date().toISOString();
   const folder = join(run, 'worker');
-  const places = { worker: folder, probe: join(workerWorkLocations(folder, 'todo-probe').scratch, 'rcprobe'), other: join(run, 'elsewhere'), orphan: join(run, 'orphan'), bound: join(run, 'bound') };
-  const ids = { worker: crypto.randomUUID(), probe: crypto.randomUUID(), other: crypto.randomUUID(), orphan: crypto.randomUUID(), bound: crypto.randomUUID() };
-  for (const key of ['worker', 'probe', 'other', 'orphan', 'bound'] as const) {
+  const places = { legacy: join(workerWorkLocations(folder).scratch, 'old-probe'), worker: folder, probe: join(workerWorkLocations(folder, 'todo-probe').scratch, 'rcprobe'), other: join(run, 'elsewhere'), orphan: join(run, 'orphan'), bound: join(run, 'bound') };
+  const ids = { legacy: crypto.randomUUID(), worker: crypto.randomUUID(), probe: crypto.randomUUID(), other: crypto.randomUUID(), orphan: crypto.randomUUID(), bound: crypto.randomUUID() };
+  for (const key of ['legacy', 'worker', 'probe', 'other', 'orphan', 'bound'] as const) {
     mkdirSync(places[key], { recursive: true });
     await app.db.createSession({ id: ids[key], title: `Probe proof ${key}`, workspacePath: places[key],
       createdAt: now, lastActiveAt: now, status: 'active', config: { model: 'claude-sonnet-4-5-20250929', maxTokens: 8192, temperature: 1 },
@@ -67,6 +67,8 @@ try {
   while (refreshStatus() !== 'completed' && Date.now() < deadline) await new Promise((done) => setTimeout(done, 500));
   assert.equal(refreshStatus(), 'completed');
   const status = async (id: string) => (await app.db.getSession(id))?.status;
+  evidence.legacy = await status(ids.legacy);
+  assert.equal(evidence.legacy, 'archived');
   evidence.probeFolder = places.probe;
   evidence.workerStatus = await status(ids.worker);
   evidence.probeStatus = await status(ids.probe);

@@ -179,6 +179,8 @@ const claude = createClaudeDesktopAdapter({
     }
     if (args.includes('--desktop')) {
       assert.equal(options?.cwd, claudeDirectory);
+      const settings = JSON.parse(readFileSync(join(claudeDirectory, '.claude/settings.local.json'), 'utf8'));
+      assert.equal(settings.env.HYPERNEO_BUILDS, workerWorkLocations(claudeDirectory, 'opening').builds);
       writeFileSync(
         join(scope, 'local_proof-worker.json'),
         JSON.stringify({
@@ -271,7 +273,7 @@ try {
     const result = (await start.execute(
       {
         adapter: adapter.id,
-        ...(adapter === codex ? { todoId: 'opening' } : {}),
+        todoId: 'opening',
         place: { folder: source, name: 'Proof repo', machine },
         title: 'Proof',
         message: 'Synthetic start',
