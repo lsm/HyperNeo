@@ -21,6 +21,7 @@ import type { SpawnFn } from '../runtime-spawn/index.ts';
 import {
   parseSkippedDirectories,
   pendingSparseRecord,
+  skippedDirectories,
   sparseCheckoutId,
   sparseRecord,
   workerWorkKey,
@@ -83,14 +84,37 @@ export async function workerExclusions(folder: string) {
   return setting === '\n' ? [] : parseSkippedDirectories(setting.slice(0, -1));
 }
 
+async function publishExclusions(record: string, pending: string, previous?: string) {
+  if (previous === undefined) {
+    await link(pending, record);
+    await unlink(pending).catch((error) => log.warn('Kept pending sparse record', error));
+  } else {
+    if ((await readFile(record, 'utf8')) !== previous) throw new Error('Worker record changed.');
+    await rename(pending, record);
+  }
+}
+
 async function populateWorkerCheckout(worktree: string, paths: string[], existing: string | null) {
   const checkout = existing ?? worktree;
   const file = sparseRecord(worktree);
   await mkdir(dirname(file), { recursive: true });
   const identity = await sparseCheckoutId(checkout);
+  const previous = existing ? await skippedDirectories(worktree) : [];
   if (existing) {
     const pending = pendingSparseRecord(worktree);
     const contents = `${identity}\n${paths.join(',')}`;
+    if (previous.length) {
+      const applied = `${identity}\n${previous.join(',')}`;
+      const saved = await readFile(file, 'utf8').catch(absentPath);
+      if (saved !== applied) {
+        if (saved !== undefined && !saved.startsWith(`${identity}\n`))
+          throw new Error('Worker record changed.');
+        if ((await readFile(pending, 'utf8')) !== applied)
+          throw new Error('Pending exclusions changed.');
+        await publishExclusions(file, pending, saved);
+      }
+      if (applied === contents) return null;
+    }
     const temporary = pending + '.' + crypto.randomUUID();
     try {
       await writeFile(temporary, contents, { flag: 'wx' });
@@ -112,23 +136,29 @@ async function populateWorkerCheckout(worktree: string, paths: string[], existin
     existing ? { timeoutMs: null } : undefined
   );
   if (!existing) await readGit(checkout, ['read-tree', '-mu', 'HEAD'], { timeoutMs: null });
-  return identity;
+  return { identity, previous };
 }
 
 async function recordWorkerExclusions(
   worktree: string,
   paths: string[],
-  identity: string,
+  update: Awaited<ReturnType<typeof populateWorkerCheckout>>,
   existing: string | null
 ) {
+  if (!update) return;
+  const { identity, previous } = update;
   const record = sparseRecord(worktree);
   const contents = `${identity}\n${paths.join(',')}`;
   if (!existing) return writeFile(record, contents, { flag: 'wx' });
   const pending = pendingSparseRecord(worktree);
   try {
-    await link(pending, record);
+    await publishExclusions(
+      record,
+      pending,
+      previous.length ? `${identity}\n${previous.join(',')}` : undefined
+    );
   } catch (error) {
-    if ((await sparseCheckoutId(existing)) === identity) {
+    if (!previous.length && (await sparseCheckoutId(existing)) === identity) {
       await readGit(existing, ['sparse-checkout', 'set', '--no-cone', '/*'], { timeoutMs: null });
       const own = (await readGit(existing, ['rev-parse', '--absolute-git-dir'])).trim();
       const info = join(own, 'info');
@@ -146,14 +176,13 @@ async function recordWorkerExclusions(
     }
     throw error;
   }
-  await unlink(pending).catch(absentPath);
   log.info('Narrowed idle worker worktree', { directory: worktree, paths });
 }
 
 const applyWorkerExclusions = (superpipe({})('worker-checkout-exclusions') as PipelineAPI)
   .input(['worktree', 'paths', 'existing'])
-  .pipe(populateWorkerCheckout, ['worktree', 'paths', 'existing'], 'identity')
-  .pipe(recordWorkerExclusions, ['worktree', 'paths', 'identity', 'existing'], 'recorded')
+  .pipe(populateWorkerCheckout, ['worktree', 'paths', 'existing'], 'update')
+  .pipe(recordWorkerExclusions, ['worktree', 'paths', 'update', 'existing'], 'recorded')
   .endAsync('recorded') as (
   worktree: string,
   paths: string[],
@@ -736,7 +765,11 @@ export async function narrowIdleWorker(
     return;
   cleanupLeases.add(canonical);
   try {
-    if (await lstat(sparseRecord(directory)).catch(absentPath)) return;
+    if (
+      !(await lstat(pendingSparseRecord(directory)).catch(absentPath)) &&
+      (await skippedDirectories(directory)).join(',') === paths.join(',')
+    )
+      return;
     const git = cleanupGit(canonical);
     const own = (await git.raw(['rev-parse', '--absolute-git-dir'])).trim();
     const common = join(await realpath(project), '.git');
@@ -753,7 +786,10 @@ export async function narrowIdleWorker(
         git,
         own,
         (await git.raw(['rev-parse', 'HEAD'])).trim(),
-        true
+        true,
+        false,
+        false,
+        directory
       ));
     if (
       dirname(own) !== join(common, 'worktrees') ||
