@@ -1,4 +1,4 @@
-import { outputOwner } from '../work-locations.ts';
+import { bunCacheDirectory, outputOwner } from '../work-locations.ts';
 import { tryOutputRemoval } from './output-lease.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { constants } from 'node:fs';
@@ -34,13 +34,28 @@ const protectedDirectory =
   /\.(?:xcresult|xcframework|framework|dsym|xctest|bundle|pkg|ipa|apk|aab)$/i;
 const compilerFile =
   /\.(?:o|pcm|swiftmodule|swiftdoc|swiftsourceinfo|rmeta|rlib|class|pyc|tsbuildinfo)$/;
+const bunPackageDirectory = /^[\w.-]+@\d+\.\d+\.\d+[^/]*@@@\d+$/;
+const bunScopeDirectory = /^@[\w.-]+$/;
 const generatedFiles = {
   modules: /(?:\.pcm$|^(?:modules)?\.timestamp$)/,
   stats: /\.sdkstatcache$/,
   intermediates: /\.(?:o|pcm|d|dia|swiftdeps|swiftmodule|swiftdoc|swiftsourceinfo)$/,
   resources: /\.flat$/,
+  bun: /^[a-f0-9]{16}(?:-[a-f0-9]{16})?\.npm$/,
+  bunPackage: /./,
 };
 type GeneratedFiles = keyof typeof generatedFiles;
+
+function generatedChild(name: string, parent: string, generated?: GeneratedFiles) {
+  if (generated === 'bun') {
+    if (bunPackageDirectory.test(name)) return 'bunPackage';
+    if (basename(parent) === bunCacheDirectory && bunScopeDirectory.test(name)) return 'bun';
+    return null;
+  }
+  if (generated === 'bunPackage') return generated;
+  const checked = generated === 'resources' ? name.replace(/^(merge\w+)Resources$/, '$1') : name;
+  return protectedName.test(checked) || protectedDirectory.test(checked) ? null : generated;
+}
 
 function generatedFilesIn(path: string): GeneratedFiles | undefined {
   const name = basename(path);
@@ -102,19 +117,17 @@ async function disposable(
   for (const entry of await readdir(path, { withFileTypes: true })) {
     const child = join(path, entry.name);
     if (entry.isDirectory()) {
-      const name =
-        generated === 'resources' ? entry.name.replace(/^(merge\w+)Resources$/, '$1') : entry.name;
+      const childKind = generatedChild(entry.name, original, generated);
       if (
-        !protectedName.test(name) &&
-        !protectedDirectory.test(name) &&
-        (await disposable(child, files, directories, device, join(original, entry.name), generated))
+        childKind !== null &&
+        (await disposable(child, files, directories, device, join(original, entry.name), childKind))
       )
         continue;
     } else if (entry.isFile()) {
       const name = entry.name.replace(/\.swiftsourceinfo$/, '');
       const marker = generated === 'modules' && name === '.timestamp';
       if (
-        (marker || !protectedName.test(name)) &&
+        (generated === 'bunPackage' || marker || !protectedName.test(name)) &&
         (generated
           ? generatedFiles[generated].test(entry.name)
           : compilerFile.test(entry.name) || (await compileCache(child, entry.name, original)))
@@ -140,7 +153,11 @@ async function* candidates(root: string, device: bigint, perJob: boolean) {
     const { dev, ino, uid } = await lstat(path, { bigint: true });
     if (dev !== device || Number(uid) !== process.getuid?.() || (await realpath(path)) !== path)
       continue;
-    const generated = perJob ? generatedFilesIn(path) : undefined;
+    const bunCache =
+      basename(dirname(root)) === 'builds' &&
+      dirname(path) === root &&
+      basename(path) === bunCacheDirectory;
+    const generated = bunCache ? 'bun' : perJob ? generatedFilesIn(path) : undefined;
     if (ordinary || generated) {
       const files = new Map<string, string>();
       const directories: string[] = [];
