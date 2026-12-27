@@ -297,6 +297,7 @@ try {
     mkdirSync(join(run, 'evidence'), { recursive: true });
     writeFileSync(join(run, 'evidence/opening.txt'), peer.opening);
     assert.match(peer.opening, /fresh subfolders for each job/i, 'Jobs isolate their disposable files');
+    assert.match(peer.opening, /CARGO_BUILD_BUILD_DIR/, 'Jobs isolate Cargo intermediates');
     assert.match(peer.opening, /on success, failure or interruption/i);
     assert.match(peer.opening, /wait for its child processes to exit/);
     assert.match(peer.opening, /remove only the disposable subfolders that job created/);
