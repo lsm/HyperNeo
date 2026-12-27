@@ -238,6 +238,10 @@ describe('codex-desktop start', () => {
       },
     });
     expect(opening.developerInstructions).toContain('HYPERNEO_WORKTREES');
+    expect(opening.developerInstructions).toContain('CARGO_TARGET_DIR');
+    expect(opening.developerInstructions).toContain('-derivedDataPath');
+    expect(opening.developerInstructions).toContain('Bun');
+    expect(opening.developerInstructions).toContain('TMPDIR');
     expect(opening.sandbox).toBe('danger-full-access');
   });
 
