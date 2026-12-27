@@ -11,5 +11,6 @@ fallbacks unset and send no messages during setup.
    model** shows Sonnet before opening the picker or sending a message.
 3. Repeat from a fresh daemon with Claude connected before opening Neo. Check
    the same row in both widths. Check `neo.snapshot` still has no saved model.
-4. Choose Haiku from one drawer. The other open drawer should update without
-   a reload. Open another freshly paired browser and check it also shows Haiku.
+4. Open the picker and check Sonnet appears once. Choose Haiku. The other
+   open drawer should update without a reload. Open another freshly paired
+   browser and check it also shows Haiku.

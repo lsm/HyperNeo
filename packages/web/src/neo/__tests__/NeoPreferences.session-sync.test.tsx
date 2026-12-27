@@ -1,21 +1,32 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/preact';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import { signal } from '@preact/signals';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SessionStore } from '../../lib/session-store.ts';
 import { NeoPreferences } from '../NeoPreferences.tsx';
 
-const daemon = vi.hoisted(() => ({ model: 'sonnet' }));
+const daemon = vi.hoisted(() => ({ model: 'sonnet', coldSonnet: false }));
 vi.mock('../../lib/connection-manager.ts', () => ({
   connectionManager: {
     getHubIfConnected: () => ({
       onEvent: () => () => {},
       request: async (method: string) => {
         if (method === 'session.model.get')
-          return { currentModel: daemon.model, currentProvider: 'anthropic', modelInfo: null };
+          return {
+            currentModel: daemon.model,
+            currentProvider: 'anthropic',
+            modelInfo: daemon.coldSonnet
+              ? { id: 'sonnet', alias: 'sonnet', name: 'Claude Sonnet', provider: 'anthropic' }
+              : null,
+          };
         if (method === 'models.list')
           return {
             models: [
-              { id: 'sonnet', display_name: 'Sonnet', provider: 'anthropic' },
+              {
+                id: daemon.coldSonnet ? 'claude-sonnet-5-6' : 'sonnet',
+                alias: 'sonnet',
+                display_name: 'Sonnet',
+                provider: 'anthropic',
+              },
               { id: 'haiku', display_name: 'Haiku', provider: 'anthropic' },
             ],
           };
@@ -26,11 +37,30 @@ vi.mock('../../lib/connection-manager.ts', () => ({
 }));
 vi.mock('../../lib/state.ts', () => ({ connectionState: { value: 'connected' } }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  daemon.coldSonnet = false;
+});
 
 const pill = () => screen.getByRole('button', { name: 'Model and thinking' });
 
 describe('NeoPreferences', () => {
+  it('uses one Sonnet option after the drawer loads the catalog for an implicit model', async () => {
+    daemon.model = 'sonnet';
+    daemon.coldSonnet = true;
+    const store = {
+      isWorking: signal(false),
+      sessionInfo: signal({ config: { model: 'sonnet' } }),
+    } as unknown as SessionStore;
+    render(<NeoPreferences drawer sessionId="neo:root" store={store} onError={vi.fn()} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Neo’s model Sonnet' }));
+    await screen.findByRole('button', { name: 'Haiku · Anthropic' });
+    expect(screen.getAllByRole('button', { name: /Sonnet · Anthropic/ })).toHaveLength(1);
+    const sonnet = screen.getByRole('button', { name: 'Sonnet · Anthropic' });
+    expect(sonnet.getAttribute('aria-pressed')).toBe('true');
+  });
+
   it('shows a model and thinking change made in the legacy view without a reload', async () => {
     daemon.model = 'sonnet';
     const sessionInfo = signal({
