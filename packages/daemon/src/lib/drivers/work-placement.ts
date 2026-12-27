@@ -1,5 +1,4 @@
 import { execFile } from 'node:child_process';
-import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import {
   lstat,
   mkdir,
@@ -30,6 +29,7 @@ import {
   fetchVerificationTips,
   hasOnlyWorktreeFiles,
   headMatchesLandedSquash,
+  missingEntry,
   readExpandedWorktreeHistory,
   readGeneratedPaths,
   readWorkerBranchHistory,
@@ -276,7 +276,7 @@ async function testRunProcesses(): Promise<string[]> {
 }
 
 export async function folderInUse(directory: string, includeOpenFiles = false): Promise<boolean> {
-  const root = realpathSync(directory);
+  const root = await realpath(directory);
   const inside = (path: string) => `${path}/`.startsWith(`${root}/`);
   if (process.platform === 'linux')
     return procFolderInUse(
@@ -555,9 +555,9 @@ export async function prunePublishedWorkerHistory(project: string): Promise<bool
   if (!pins.length) return false;
   if (
     process.env.GIT_GRAFT_FILE ||
-    existsSync(
+    (await lstat(
       (await git.raw(['rev-parse', '--path-format=absolute', '--git-path', 'info/grafts'])).trim()
-    )
+    ).catch(missingEntry))
   )
     return desktopPins > 0;
   const patterns = desktopPins ? ['refs/heads/*', 'refs/tags/*'] : ['refs/heads/*'];
@@ -607,7 +607,7 @@ type CleanupOptions = {
 type RetainedRemoval = {
   archiveLock: WorktreeArchiveLock;
   directory: string;
-  sameDirectories(): boolean;
+  sameDirectories(): Promise<boolean>;
   remove(): Promise<Cleanup>;
 };
 type VerifiedCleanupFacts = CleanupFacts & { remove?: () => Promise<Cleanup | RetainedRemoval> };
@@ -622,13 +622,13 @@ async function removeVerifiedWorktree(outcome: Cleanup | RetainedRemoval): Promi
   if (!('archiveLock' in outcome)) return outcome;
   const { file, identity } = outcome.archiveLock;
   const lock = await readWorktreeLock(file);
-  if (!lock?.ours || lock.identity !== identity || !outcome.sameDirectories())
+  if (!lock?.ours || lock.identity !== identity || !(await outcome.sameDirectories()))
     return kept(outcome.directory, WORKTREE_LOCKED);
   await unlink(file);
   try {
     return await outcome.remove();
   } catch (error) {
-    if (outcome.sameDirectories()) {
+    if (await outcome.sameDirectories()) {
       await writeFile(file, `${CODEX_ARCHIVE_LOCK}\n`, { flag: 'wx' }).catch((failure) => {
         if (failure.code !== 'EEXIST') throw failure;
       });
@@ -637,8 +637,8 @@ async function removeVerifiedWorktree(outcome: Cleanup | RetainedRemoval): Promi
   }
 }
 
-function directoryIdentity(path: string): string | undefined {
-  const stat = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+async function directoryIdentity(path: string) {
+  const stat = await lstat(path, { bigint: true }).catch(missingEntry);
   if (stat?.isDirectory()) return `${stat.dev}:${stat.ino}`;
 }
 
@@ -655,29 +655,31 @@ async function readExclusiveCleanup(
 ): Promise<{ value: VerifiedCleanupFacts } | { reason: Cleanup }> {
   const exclusiveRoot = exclusiveWorkerRoot();
   const insideExclusiveRoot =
-    !!directoryIdentity(exclusiveRoot) && dirname(canonical) === realpathSync(exclusiveRoot);
+    !!(await directoryIdentity(exclusiveRoot)) &&
+    dirname(canonical) === (await realpath(exclusiveRoot));
   const desktop = 'checkout' in claim;
-  const identity = desktop ? directoryIdentity(directory) : claim.identity;
+  const identity = desktop ? await directoryIdentity(directory) : claim.identity;
   const adminParent = join(common, 'worktrees');
-  const adminIdentity = directoryIdentity(own);
+  const adminIdentity = await directoryIdentity(own);
   const checkoutLink = join(canonical, '.git');
   const adminLink = join(own, 'gitdir');
-  const sameDirectories = () =>
-    directoryIdentity(directory) === identity && directoryIdentity(own) === adminIdentity;
-  const matchesIdentity = () =>
+  const sameDirectories = async () =>
+    (await directoryIdentity(directory)) === identity &&
+    (await directoryIdentity(own)) === adminIdentity;
+  const matchesIdentity = async () =>
     !!identity &&
-    sameDirectories() &&
-    lstatSync(checkoutLink).isFile() &&
-    lstatSync(adminLink).isFile() &&
-    realpathSync(readFileSync(adminLink, 'utf8').trim()) === checkoutLink;
+    (await sameDirectories()) &&
+    (await lstat(checkoutLink)).isFile() &&
+    (await lstat(adminLink)).isFile() &&
+    (await realpath((await readFile(adminLink, 'utf8')).trim())) === checkoutLink;
   if (
     (desktop
       ? !isAbsolute(claim.checkout) || canonical !== (await realpath(claim.checkout))
       : canonical !== claim.folder || !insideExclusiveRoot) ||
     dirname(own) !== adminParent ||
-    !directoryIdentity(adminParent) ||
+    !(await directoryIdentity(adminParent)) ||
     !adminIdentity ||
-    !matchesIdentity()
+    !(await matchesIdentity())
   )
     return { reason: kept(directory, WORKTREE_EXCLUSIVITY_UNPROVEN) };
   const inUse = async () =>
@@ -778,7 +780,7 @@ async function readExclusiveCleanup(
           return kept(directory, WORKTREE_UNSAVED[1]);
         if (confirmRetainedArchive && !(await confirmRetainedArchive()))
           return kept(directory, WORKTREE_REFERENCED);
-        if (!matchesIdentity()) return kept(directory, WORKTREE_EXCLUSIVITY_UNPROVEN);
+        if (!(await matchesIdentity())) return kept(directory, WORKTREE_EXCLUSIVITY_UNPROVEN);
         const repoGit = gitReader(common, { timeoutMs: null });
         const remove = async (...flags: string[]): Promise<Cleanup> => {
           await repoGit.raw(['worktree', 'remove', ...flags, '--', canonical]);
@@ -814,26 +816,26 @@ async function readCleanupFacts(
   roots: readonly string[],
   options: CleanupOptions
 ) {
-  const canonical = realpathSync(directory);
-  if (
-    !roots.some(
-      (root) =>
-        existsSync(root) &&
-        !lstatSync(root).isSymbolicLink() &&
-        inside(realpathSync(root), canonical)
-    )
-  )
-    return { reason: kept(directory, WORKTREE_OUTSIDE_ROOT) };
+  const canonical = await realpath(directory);
+  let allowed = false;
+  for (const root of roots) {
+    const stat = await lstat(root).catch(missingEntry);
+    if (stat && !stat.isSymbolicLink() && inside(await realpath(root), canonical)) {
+      allowed = true;
+      break;
+    }
+  }
+  if (!allowed) return { reason: kept(directory, WORKTREE_OUTSIDE_ROOT) };
 
   const git = cleanupGit(canonical);
-  if (realpathSync((await git.raw(['rev-parse', '--show-toplevel'])).trim()) !== canonical)
+  if ((await realpath((await git.raw(['rev-parse', '--show-toplevel'])).trim())) !== canonical)
     return { reason: kept(directory, WORKTREE_OUTSIDE_ROOT) };
   const common = (
     await git.raw(['rev-parse', '--path-format=absolute', '--git-common-dir'])
   ).trim();
   const own = (await git.raw(['rev-parse', '--path-format=absolute', '--git-dir'])).trim();
   const clone = common === own;
-  if (clone && !existsSync(join(own, 'hyperneo-source-checkout')))
+  if (clone && !(await lstat(join(own, 'hyperneo-source-checkout')).catch(missingEntry)))
     return { reason: kept(directory, 'The folder is not a linked worker worktree; kept.') };
   const cloneSource = clone
     ? (await readFile(join(own, 'hyperneo-source-checkout'), 'utf8')).trim()
@@ -916,7 +918,7 @@ async function readCleanupFacts(
 async function settleAbsentCheckout(
   directory: string
 ): Promise<{ value: string } | { reason: Cleanup }> {
-  if (lstatSync(directory, { throwIfNoEntry: false })) return { value: directory };
+  if (await lstat(directory).catch(missingEntry)) return { value: directory };
   await releaseRemovedWorkerFolders(directory);
   return { reason: { directory, removed: true } };
 }
@@ -959,8 +961,8 @@ export async function cleanupOwnedWorktree(
     return undefined;
   let key: string;
   try {
-    key = lstatSync(directory, { throwIfNoEntry: false })
-      ? realpathSync(directory)
+    key = (await lstat(directory).catch(missingEntry))
+      ? await realpath(directory)
       : resolve(directory);
   } catch (error) {
     return kept(directory, worktreeUnverified(error));

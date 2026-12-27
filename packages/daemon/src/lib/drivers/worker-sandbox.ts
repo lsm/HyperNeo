@@ -57,7 +57,13 @@ export async function releaseWorkerSandbox(root: string | null | undefined, job?
 }
 
 export async function releaseWorkerWorkFolders(root: string) {
-  if (!isAbsolute(root) || existsSync(root)) return;
+  if (!isAbsolute(root)) return;
+  try {
+    await lstat(root);
+    return;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
   const { builds, scratch, ghConfig } = workerWorkLocations(root);
   const failed = (
     await Promise.allSettled([

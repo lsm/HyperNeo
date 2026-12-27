@@ -1,12 +1,16 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
-import { lstat, readdir, readFile } from 'node:fs/promises';
+import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isDeepStrictEqual, promisify } from 'node:util';
 import { z } from 'zod';
 import type { GitReader } from '../read-git.ts';
 import { skippedDirectories, workerWorkEnvironment } from '../work-locations.ts';
+
+export function missingEntry(error: NodeJS.ErrnoException): undefined {
+  if (error.code !== 'ENOENT') throw error;
+  return undefined;
+}
 
 const TS_CONFIG = 'trader/web/tsconfig.node.json';
 const TS_PACKAGE = 'trader/web/package.json';
@@ -130,24 +134,24 @@ export async function readGeneratedPaths(
     if (files.split('\n').filter((entry) => /^100(?:644|755) blob /.test(entry)).length !== 2)
       return null;
   }
-  const device = lstatSync(directory).dev;
+  const device = (await lstat(directory)).dev;
   for (const path of paths) {
     const parts = path.split('/');
     let absolute = directory;
     for (const [index, part] of parts.entries()) {
       absolute = join(absolute, part);
-      const stat = lstatSync(absolute);
+      const stat = await lstat(absolute);
       if (
         stat.dev !== device ||
         (index === parts.length - 1
           ? !stat.isFile() || stat.nlink !== 1
-          : !stat.isDirectory() || existsSync(join(absolute, '.git')))
+          : !stat.isDirectory() || !!(await lstat(join(absolute, '.git')).catch(missingEntry)))
       )
         return null;
     }
     if (exclusive) {
-      if (lstatSync(absolute).size > 2 * 1024 * 1024) return null;
-      const bytes = readFileSync(absolute);
+      if ((await lstat(absolute)).size > 2 * 1024 * 1024) return null;
+      const bytes = await readFile(absolute);
       const generated =
         path === CLAUDE_SETTINGS
           ? isDeepStrictEqual(JSON.parse(bytes.toString('utf8')), {
@@ -164,7 +168,7 @@ export async function hasOnlyWorktreeFiles(
   directory: string,
   keepEmptyDirectories = false
 ): Promise<boolean> {
-  const device = lstatSync(directory).dev;
+  const device = (await lstat(directory)).dev;
   for (const pending = [directory]; pending.length; ) {
     const parent = pending.pop()!;
     for (const entry of await readdir(parent, { withFileTypes: true })) {
@@ -229,7 +233,7 @@ export async function readExpandedWorktreeHistory(
       });
     }
   }
-  const adminEntries = readdirSync(own, { withFileTypes: true });
+  const adminEntries = await readdir(own, { withFileTypes: true });
   const archive = 'codex-archive.config';
   if (
     desktop === 'retained' &&
@@ -262,7 +266,9 @@ export async function readExpandedWorktreeHistory(
   )
     return null;
   const editMessage = join(own, 'COMMIT_EDITMSG');
-  const savedMessage = existsSync(editMessage) ? readFileSync(editMessage) : undefined;
+  const savedMessage = (await lstat(editMessage).catch(missingEntry))
+    ? await readFile(editMessage)
+    : undefined;
   if (desktop !== 'retained' && savedMessage) {
     const commit = await git.raw(['cat-file', 'commit', head]);
     const messageAt = commit.indexOf('\n\n');
@@ -289,8 +295,8 @@ export async function readExpandedWorktreeHistory(
   }
   for (const area of ['refs', 'logs'] as const) {
     const root = join(own, area);
-    if (!existsSync(root)) continue;
-    const files = readdirSync(root, {
+    if (!(await lstat(root).catch(missingEntry))) continue;
+    const files = await readdir(root, {
       recursive: includeRefs || area === 'refs',
       withFileTypes: true,
     });
@@ -302,7 +308,7 @@ export async function readExpandedWorktreeHistory(
         (!includeRefs && (area === 'refs' || entry.name !== 'HEAD'))
       )
         return null;
-      const text = readFileSync(join(entry.parentPath, entry.name), 'utf8').trimEnd();
+      const text = (await readFile(join(entry.parentPath, entry.name), 'utf8')).trimEnd();
       const commits =
         area === 'refs' ? (oid.safeParse(text).success ? [text] : null) : reflogCommits(text);
       if (!commits) return null;
@@ -310,8 +316,8 @@ export async function readExpandedWorktreeHistory(
     }
   }
   const original = join(own, 'ORIG_HEAD');
-  if (existsSync(original)) {
-    const commit = readFileSync(original, 'utf8').trim();
+  if (await lstat(original).catch(missingEntry)) {
+    const commit = (await readFile(original, 'utf8')).trim();
     if (!oid.safeParse(commit).success) return null;
     history.add(commit);
   }
@@ -360,11 +366,11 @@ export async function readWorkerBranchHistory(
     .split('\t');
   if (ref !== branch || symbolic || (worktree && worktree !== checkout)) return undefined;
   const logPath = join(common, 'logs', branch);
-  const log = lstatSync(logPath, { throwIfNoEntry: false });
+  const log = await lstat(logPath).catch(missingEntry);
   const commits = !log
     ? []
-    : log.isFile() && realpathSync(logPath) === logPath
-      ? reflogCommits(readFileSync(logPath, 'utf8').trimEnd())
+    : log.isFile() && (await realpath(logPath)) === logPath
+      ? reflogCommits((await readFile(logPath, 'utf8')).trimEnd())
       : null;
   if (!commits || !oid.safeParse(tip).success)
     throw new Error('Could not read the worker branch history.');
