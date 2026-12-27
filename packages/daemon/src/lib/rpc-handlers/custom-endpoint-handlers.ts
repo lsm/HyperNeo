@@ -322,13 +322,7 @@ export function registerCustomEndpointHandlers(
 
   messageHub.onRequest(
     'customEndpoints.listModels',
-    async (data: {
-      baseUrl: string;
-      type?: string;
-      apiKey?: string;
-      headers?: Record<string, string>;
-      force?: boolean;
-    }) => {
+    async (data: EndpointConnectionParams & { force?: boolean }) => {
       if (!data?.baseUrl || typeof data.baseUrl !== 'string')
         throw new Error('baseUrl is required');
       let url: URL;
