@@ -7,6 +7,7 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  realpathSync,
   renameSync,
   symlinkSync,
   unlinkSync,
@@ -343,7 +344,43 @@ async function journey() {
     evidence.archive = archive;
     assert.equal(archive.value?.worktree?.removed, true, JSON.stringify(archive));
     assert(!existsSync(folder));
-    console.log('PASS: 15 protected sweeps, 1 narrowed checkout, 1 resume brief, 1 archive');
+    unlinkSync(join(gitRace, 'sparse'));
+    const narrowed: boolean[] = [];
+    for (const exclusive of [false, true]) {
+      if (exclusive) {
+        const alias = join(run, 'worker-link');
+        mkdirSync(join(run, 'worker-target'));
+        symlinkSync(join(run, 'worker-target'), alias);
+        process.env.HYPERNEO_WORKER_ROOT = alias;
+      }
+      const before = observedTurns;
+      const worker = await start(repo, exclusive, exclusive ? 'Linked root' : 'Named worker');
+      assert(worker.ok, JSON.stringify(worker));
+      const id = worker.value.ref.id;
+      const path = await checkout(id);
+      await ensureFinished(id, before);
+      await app.sessionManager.getCachedSession(id)!.cleanup();
+      await app.sessionManager.unregisterSession(id);
+      await (await prepareClaudeWorkEnvironment(path))();
+      const branch = git(path, 'branch', '--show-current');
+      if (exclusive) assert.notEqual(realpathSync(path), path);
+      else assert.equal(branch, 'session/named-worker-' + id.slice(0, 8));
+      const asset = join(path, 'assets/item');
+      git(path, 'switch', '--detach');
+      await sweep();
+      assert(existsSync(asset));
+      git(path, 'switch', branch);
+      const lock = git(path, 'rev-parse', '--path-format=absolute', '--git-path', 'refs/heads/' + branch) + '.lock';
+      writeFileSync(lock, '');
+      await sweep();
+      assert(existsSync(asset));
+      unlinkSync(lock);
+      await sweep();
+      narrowed.push(!existsSync(asset) && existsSync(sparseRecord(path)));
+    }
+    evidence.namedAndLinked = narrowed;
+    assert.deepEqual(narrowed, [true, true]);
+    console.log('PASS: 19 protected sweeps, 3 narrowed checkouts, 1 resume brief, 1 archive');
     return;
   }
   const beforeFailure = git(source, 'worktree', 'list', '--porcelain');
