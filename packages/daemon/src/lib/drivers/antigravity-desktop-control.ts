@@ -9,7 +9,7 @@ import {
   readAntigravityDesktopEndpoint,
 } from './antigravity-desktop-channel.ts';
 import type { AntigravityDesktopSession } from './antigravity-desktop-discovery.ts';
-import { selectLocalStartFolder } from './start-folder.ts';
+import { selectLocalStartFolder, workerOpeningMessage } from './start-folder.ts';
 import { workStartPreparation } from './start-preparation.ts';
 import type {
   Result,
@@ -213,6 +213,7 @@ export function createAntigravityDesktopControl(
     );
     if (!models.ok) return { ...models, notSent: true };
     const { model } = models.value.defaultOverrideModelConfig.modelOrAlias;
+    const opening = await workerOpeningMessage(request, folder);
     const started = await callAntigravityDesktop(
       endpoint,
       'StartCascade',
@@ -235,7 +236,7 @@ export function createAntigravityDesktopControl(
         `Antigravity Desktop created conversation ${id} but did not confirm its title. No message was sent. Do not start again.`
       );
     const cascadeConfig = { plannerConfig: { conversational: {}, requestedModel: { model } } };
-    const sent = await exclusive(id, () => deliver(endpoint, id, request.message, cascadeConfig));
+    const sent = await exclusive(id, () => deliver(endpoint, id, opening, cascadeConfig));
     if (!sent.ok)
       return {
         ...sent,

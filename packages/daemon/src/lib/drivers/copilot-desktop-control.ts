@@ -12,7 +12,11 @@ import {
 import type { CopilotDesktopSession } from './copilot-desktop-adapter.ts';
 import { COPILOT_CLIENT } from './copilot-discovery.ts';
 import { createDesktopAppConnection } from './desktop-app-connection.ts';
-import { selectLocalStartFolder, type StartFolderDeps } from './start-folder.ts';
+import {
+  selectLocalStartFolder,
+  type StartFolderDeps,
+  workerOpeningMessage,
+} from './start-folder.ts';
 import { workStartConfiguration } from './start-configuration.ts';
 import { workStartPreparation } from './start-preparation.ts';
 import { COPILOT_DESKTOP_UNAVAILABLE } from './types.ts';
@@ -238,6 +242,7 @@ export function createCopilotDesktopControl(
           true
         );
       const permissionMode = permission === 'default' ? 'manual' : 'allow-all';
+      const opening = await workerOpeningMessage(request, canonical);
       const repositoryRequest = randomUUID();
       const framePrefix = modern ? 'repository' : 'project';
       const repository = await runStart(
@@ -329,7 +334,7 @@ export function createCopilotDesktopControl(
         startup = describeCopilotDesktopStartup(permissionMode, started.value, mode);
         if (startup.startupNotice) deps.recordStartupNotice(id, startup.startupNotice);
       }
-      const sent = await submit(deps.summarize(session).ref, request.message, 'enqueue');
+      const sent = await submit(deps.summarize(session).ref, opening, 'enqueue');
       if (!sent.ok) return { ...sent, notSent: undefined };
       const receipt = sent.value.receipt!;
       const deadline = Date.now() + 6000;
