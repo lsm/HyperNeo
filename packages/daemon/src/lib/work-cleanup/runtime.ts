@@ -1,4 +1,4 @@
-import { releaseWorkerOutputs } from './outputs.ts';
+import { releaseWorkerOutputs, type OutputObservation } from './outputs.ts';
 import { jobEnqueueWrites } from '../../storage/repositories/job-enqueue-writes.ts';
 import { access, lstat, readdir, realpath, rm, statfs } from 'node:fs/promises';
 import {
@@ -142,6 +142,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
     reportWithoutRemovals: boolean
   ): WorkCleanupDependencies => {
     const errors = new Set<string>();
+    const outputResults = new Map<string, OutputObservation>();
     const list = (root: string) => children(root, errors);
     const selected = new Map<string, { ref: WorkRef; owner: WorkOwner; retry?: boolean }>();
     const todos = new Map<string, string[]>();
@@ -335,7 +336,36 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
     };
     return {
       list: async () => {
-        await releaseWorkerOutputs(db);
+        for (const kind of ['builds', 'scratch']) {
+          const root = join(workerRoot(), 'work', kind);
+          const entries = await readdir(root, { withFileTypes: true }).catch(
+            (error: NodeJS.ErrnoException) => {
+              if (error.code !== 'ENOENT')
+                outputResults.set(root, {
+                  directory: root,
+                  files: 0,
+                  bytes: 0,
+                  reason: 'scan_error',
+                });
+              return [];
+            }
+          );
+          for (const entry of entries) {
+            const directory = join(root, entry.name);
+            outputResults.set(directory, { directory, files: 0, bytes: 0, reason: 'not_eligible' });
+          }
+        }
+        await releaseWorkerOutputs(db, undefined, (result) => {
+          const previous = outputResults.get(result.directory);
+          if (!previous) return;
+          outputResults.set(result.directory, {
+            ...result,
+            files: previous.files + result.files,
+            bytes: previous.bytes + result.bytes,
+            reason:
+              previous.files && result.reason === 'no_receipt' ? previous.reason : result.reason,
+          });
+        });
         finished = await readFinished();
         const owned = await resolveOwners(
           await readOwners(undefined, undefined, finished),
@@ -479,6 +509,9 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
         );
       },
       tell: async (digest) => {
+        digest.outputs = {};
+        for (const { reason, ...result } of outputResults.values())
+          (digest.outputs[reason] ??= []).push(result);
         const projects = await db.gateway.call(workCleanupReads, 'reclaimedProjects');
         for (let offset = 0; offset < projects.length; offset += 4)
           await Promise.allSettled(
@@ -604,6 +637,10 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       z.object({
         removed: z.array(z.object({ directory: z.string(), reason: z.string() })),
         kept: z.record(z.string(), z.array(z.string())),
+        outputs: z.record(
+          z.string(),
+          z.array(z.object({ directory: z.string(), files: z.number(), bytes: z.number() }))
+        ),
       }),
       z.object({ accepted: z.literal(false), reason: z.literal('human_or_neo_only') }),
     ]),

@@ -287,6 +287,9 @@ try {
 
   const native = await startJob('native-build');
   const [nativeBuilds] = native.paths;
+  const unreceipted = join(dirname(nativeBuilds), 'unreceipted');
+  mkdirSync(unreceipted);
+  writeFileSync(join(unreceipted, 'kept.o'), 'unowned');
   const derived = 'verify/before/dd';
   const intermediates = `${derived}/Build/Intermediates.noindex`;
   const resources = 'android/app/build/intermediates/merged_res';
@@ -346,6 +349,7 @@ try {
     closeSync(nativeFd);
   }
   const nativeSweep = await sweep();
+  evidence.nativeSweep = nativeSweep;
   const unchanged = (root: string, names: string[]) =>
     names.filter(name => readFileSync(join(root, name), 'utf8') === name).length;
   evidence.native = {
@@ -360,6 +364,16 @@ try {
     linkKept: true, receiptKept: true,
   });
   assert(JSON.stringify(nativeSweep).includes(nativeBuilds), 'sweep reports the native output root');
+  const groups = (nativeSweep.data as { outputs: Record<string, { directory: string; files: number; bytes: number }[]> }).outputs;
+  const observedNative = groups.retained_contents.find(({ directory }) => directory === nativeBuilds);
+  assert.deepEqual(observedNative, {
+    directory: nativeBuilds, files: generated.length,
+    bytes: generated.reduce((sum, name) => sum + Buffer.byteLength(name), 0),
+  });
+  assert.deepEqual(groups.not_eligible.find(({ directory }) => directory === unreceipted), {
+    directory: unreceipted, files: 0, bytes: 0,
+  });
+  assert.equal(readFileSync(join(unreceipted, 'kept.o'), 'utf8'), 'unowned');
   state.close();
   const sandbox = join(run, 'sandbox');
   mkdirSync(join(sandbox, '.git'), { recursive: true });
