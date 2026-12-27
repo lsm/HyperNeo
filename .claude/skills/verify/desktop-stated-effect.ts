@@ -86,6 +86,8 @@ assert.equal(JSON.parse(read.content[0].text).dispatched, true, read.content[0].
 await click('Accept the terms of service', 'continue', undefined, 'AXCheckBox');
 await click('I agree to the privacy agreement before I pay', 'continue', undefined, 'AXCheckBox');
 await click('I consent to paperless delivery', 'continue', undefined, 'AXCheckBox');
+await click('I agree to the terms and confirm that I am 18+', 'continue', undefined, 'AXCheckBox');
+await click('I agree to the terms and confirm my details', 'continue', undefined, 'AXCheckBox');
 await click('Submit', 'continue', 'account');
 await click('I agree', 'continue', 'account');
 await click('Accept the terms of service', 'account', 'account', 'AXCheckBox');
