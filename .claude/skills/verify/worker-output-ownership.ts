@@ -1,3 +1,4 @@
+import { workerOpeningMessage } from '../../../packages/daemon/src/lib/drivers/start-folder.ts';
 import { execFileSync } from 'node:child_process';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { tryOutputRemoval } from '../../../packages/daemon/src/lib/work-cleanup/output-lease.ts';
@@ -203,6 +204,48 @@ try {
     closeSync(busy);
   }
   const jobRestored = await reopenDuringRemoval(builds, job);
+  const shared = join(run, 'shared');
+  mkdirSync(shared);
+  const startJob = async (id: string) => {
+    const task = todos.addTodo(id, ask.id, { title: id, doneWhen: 'Done', instruction: null, named: null, check: null }, Date.now());
+    const opening = await workerOpeningMessage({
+      todoId: task.id, title: id, message: id, place: { machine: hostname(), folder: shared, name: 'Shared' },
+    }, shared);
+    const paths = [/^- Build output: (.+) \(HYPERNEO_BUILDS\)$/m, /^- Scratch: (.+)$/m].map(pattern => {
+      const path = opening.match(pattern)?.[1];
+      assert(path && existsSync(path));
+      writeFileSync(join(path, 'file.o'), id);
+      return path;
+    });
+    const ref = { adapter: 'codex-desktop', id };
+    await gateway.call(workStartedSessionWrites, 'recordStarted', ref, shared, {
+      startedBy: 'fixture', machine: hostname(), folder: shared, harness: ref.adapter, todoId: id,
+    });
+    return { task, paths, ref };
+  };
+  const done = await startJob('finished-job');
+  const active = await startJob('peer');
+  const distinct = new Set([...done.paths, ...active.paths]).size;
+  evidence.sharedJobs = { distinct };
+  assert.equal(distinct, 4, 'two jobs shared output folders');
+  todos.updateTodo(done.task, { state: 'done', finishedAt: Date.now() }, Date.now());
+  await gateway.call(workStartedSessionWrites, 'recordArchived', done.ref, 'fixture');
+  state.prepare("UPDATE threads SET archived = 0, cwd = ? WHERE id = 'peer'").run(shared);
+  state.prepare("INSERT INTO threads VALUES ('finished-job','','','',?,'vscode',0,2,?)").run(shared, rollout);
+  await sweep();
+  assert(done.paths.every(existsSync), 'reopened owner lost output');
+  state.exec("UPDATE threads SET archived = 1 WHERE id = 'finished-job'");
+  const held = openSync(join(done.paths[0], 'file.o'), 'r');
+  try {
+    await sweep();
+    assert(existsSync(done.paths[0]) && !existsSync(done.paths[1]));
+  } finally {
+    closeSync(held);
+  }
+  await sweep();
+  assert(!done.paths.some(existsSync));
+  for (const path of active.paths) assert.equal(readFileSync(join(path, 'file.o'), 'utf8'), 'peer');
+  evidence.sharedJobs = { distinct, reopenedKept: true, occupiedKept: true, removed: 2, liveKept: 2 };
   state.close();
   evidence.reopening = { scratchRestored, jobRestored };
   assert.deepEqual(evidence.reopening, { scratchRestored: true, jobRestored: true });
