@@ -42,7 +42,7 @@ try {
   const records = join(run, 'home/Library/Application Support/Claude/claude-code-sessions/account/scope');
   mkdirSync(records, { recursive: true });
   const tree = (key: string) => join(source, '.claude/worktrees', key);
-  for (const key of ['saved', 'parent', 'legacy', 'locked', 'conflict', 'occupied', 'removed', 'dirty', 'peer']) {
+  for (const key of ['saved', 'parent', 'legacy', 'locked', 'conflict', 'occupied', 'removed', 'reused', 'dirty', 'peer']) {
     const cliSessionId = crypto.randomUUID();
     const adapter = key === 'peer' ? 'claude-code' : 'claude-desktop';
     const ref = { adapter, id: key === 'peer' ? cliSessionId : 'local_' + cliSessionId };
@@ -68,6 +68,7 @@ try {
       recordWorkerStarted(raw, ref, { startedBy: root, machine: hostname(), folder: key === 'parent' ? source : cwd,
         ...(key === 'parent' ? {} : { checkout: key === 'conflict' ? tree('previous') : cwd }), harness: adapter, released: true });
       recordWorkArchived(raw, ref, 'fixture');
+      if (key === 'reused') sessions.recordReleased(key, { ok: true, value: { archived: true, worktree: { directory: realpathSync(cwd), removed: true } } });
     }
   }
   const sweep = async (file: string) => {
@@ -84,9 +85,10 @@ try {
   const reply = await sweep('sweep.json');
   assert.equal(reply.removed.length, 3);
   for (const key of ['saved', 'parent', 'legacy']) assert(!existsSync(tree(key)), key);
-  for (const key of ['locked', 'conflict', 'occupied', 'removed', 'dirty']) assert(existsSync(tree(key)), key);
+  for (const key of ['locked', 'conflict', 'occupied', 'removed', 'reused', 'dirty']) assert(existsSync(tree(key)), key);
   assert(reply.kept.checkout_mismatch.includes(tree('conflict')));
   assert(reply.kept.checkout_mismatch.includes(tree('removed')));
+  assert(reply.kept.checkout_mismatch.includes(tree('reused')));
   assert(reply.kept['live_todo_claude-code'].includes(tree('occupied')));
   assert(existsSync(join(tree('dirty'), 'draft')));
   assert(reply.kept['The worktree is locked; kept.'].includes(tree('locked')));

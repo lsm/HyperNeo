@@ -11,7 +11,7 @@ session list. The owner calls `work.cleanup.sweep` over RPC. In `sweep.json`,
 check for three removals covering a saved checkout under a symlinked ancestor, a parent-folder start and
 a legacy start whose removal receipt names another directory. The published
 branch must survive. A blocked CLI peer protects its own checkout. The digest
-also distinguishes a lock, a draft and two conflicting ownership records.
+also distinguishes a lock, a draft, a conflicting claim and two prior removals.
 
 The draft belongs to a second legacy start with a receipt for another
 directory. After the fixture saves the draft outside the checkout, check
