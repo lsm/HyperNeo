@@ -86,18 +86,30 @@ fn point(frame: Frame, pixel: (f64, f64)) -> (f64, f64) {
     (frame[0] + pixel.0 * frame[4], frame[1] + pixel.1 * frame[5])
 }
 
+#[derive(PartialEq)]
+pub(super) enum Clearance {
+    Clear,
+    Panel,
+    Blocked,
+}
+
 /// Whether the window listing shows no other app's window over any point the action lands on,
 /// which a foreground action would raise the window above. Unknown stacking, bounds or on-screen
 /// state, or a window that moved since the worker's screenshot, counts as covered.
-pub(super) fn uncovered(listing: &Value, window: u64, frame: Frame, pixels: &[(f64, f64)]) -> bool {
+pub(super) fn clearance(
+    listing: &Value,
+    window: u64,
+    frame: Frame,
+    pixels: &[(f64, f64)],
+) -> Clearance {
     let Some(windows) = listing["structuredContent"]["windows"].as_array() else {
-        return false;
+        return Clearance::Blocked;
     };
     let Some(target) = windows
         .iter()
         .find(|listed| listed["window_id"].as_u64() == Some(window))
     else {
-        return false;
+        return Clearance::Blocked;
     };
     let moved = ["x", "y", "width", "height"]
         .iter()
@@ -108,12 +120,12 @@ pub(super) fn uncovered(listing: &Value, window: u64, frame: Frame, pixels: &[(f
                 .is_none_or(|now| (now - then).abs() > 0.5)
         });
     if moved {
-        return false;
+        return Clearance::Blocked;
     }
     let Some(z) = target["z_index"].as_i64() else {
-        return false;
+        return Clearance::Blocked;
     };
-    !windows.iter().any(|other| {
+    let cover = windows.iter().find(|other| {
         let bounds = &other["bounds"];
         let within = |start: &str, size: &str, at: f64| {
             bounds[start]
@@ -128,7 +140,12 @@ pub(super) fn uncovered(listing: &Value, window: u64, frame: Frame, pixels: &[(f
                 let (x, y) = point(frame, pixel);
                 within("x", "width", x) && within("y", "height", y)
             })
-    })
+    });
+    match cover {
+        None => Clearance::Clear,
+        Some(other) if other["layer"] == 8 => Clearance::Panel,
+        Some(_) => Clearance::Blocked,
+    }
 }
 
 /// Whether the window sits on another Space, or ordinary windows above it cover all
@@ -612,6 +629,9 @@ mod tests {
                  "bounds": {"x": cover_x, "y": 0, "width": 300, "height": 200}},
                 {"window_id": 7, "pid": 42, "z_index": 9, "is_on_screen": true,
                  "bounds": {"x": 0, "y": 0, "width": 1000, "height": 1000}}]}})
+        };
+        let uncovered = |listing: &Value, window, frame, pixels: &[(f64, f64)]| {
+            clearance(listing, window, frame, pixels) == Clearance::Clear
         };
         let at = [(471.0, 59.0)];
         assert!(!uncovered(&listing(400.0, json!(12)), 7, SCREEN, &at));

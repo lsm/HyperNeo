@@ -3540,13 +3540,13 @@ if CommandLine.arguments.count == 2 {
         self.assertIn('panel', refused['structuredContent']['hint'])
         self.assertIn('panel', json.dumps(refused['content']))
         self.assertNotIn('Private panel', json.dumps(refused))
-        self.assertEqual(click(700)['structuredContent']['delivery']['mode'], 'foreground')
+        self.assertEqual(click(680)['structuredContent']['delivery']['mode'], 'foreground')
         home = next(self.work.glob('d-*'))
         calls = [json.loads(line[len('call click '):])
                  for line in (home.parent / f'log-{home.name}').read_text().splitlines()
                  if line.startswith('call click ')]
         self.assertEqual([(c['x'], c['delivery_mode']) for c in calls],
-                         [(800, 'background'), (700, 'background'), (700, 'foreground')])
+                         [(800, 'background'), (680, 'background'), (680, 'foreground')])
         print('covered_retries=0 clear_retries=1 panel_details=0')
 
     def test_a_browser_button_without_a_press_is_not_clicked_in_the_background(self):
