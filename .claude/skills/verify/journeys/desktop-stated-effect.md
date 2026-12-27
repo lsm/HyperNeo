@@ -18,4 +18,4 @@ An ordinary Continue is sent unless the worker states a committing effect. A
 window read is sent whatever effect the worker states. The same run covers the
 [submission card journey](desktop-terms-confirmation.md).
 
-Expect exit zero, `sent=4 refused=10` and `driver_clicks=4`.
+Expect exit zero, `sent=6 refused=10` and `driver_clicks=6`.

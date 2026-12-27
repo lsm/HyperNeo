@@ -163,7 +163,7 @@ fn label_card(row: &Value, label: &str) -> Option<Card> {
                 let action = clause.strip_prefix("then ").unwrap_or(clause);
                 action_card(row, action, action)
                     .or_else(|| starts(action, "cancel").then_some(Card::Delete))
-                    .or_else(|| (starts(action, FINISHES) || starts(action, SENDS)).then_some(Card::Account))
+                    .or_else(|| (starts(action, SUBMITS) || starts(action, SENDS)).then_some(Card::Account))
             })
             .max_by_key(|card| match card {
                 Card::Payment => 2,
@@ -494,8 +494,16 @@ mod tests {
         let mut checkbox = json!({"role":"AXCheckBox","label":"I agree to the terms before I pay"});
         assert_eq!(press(&checkbox, Effect::Continue, &due()), None);
         assert_eq!(press(&checkbox, Effect::Account, &plain()), Some(Card::Account));
-        checkbox["label"] = json!("I agree to the terms and conditions");
-        assert!(!commits(&page(std::slice::from_ref(&checkbox))));
+        for label in [
+            "I agree to the terms and conditions",
+            "I agree to the terms and confirm that I am 18+",
+            "I agree to the terms and confirm my details",
+            "I agree to the terms and complete the remaining fields before submitting",
+        ] {
+            checkbox["label"] = json!(label);
+            assert_eq!(press(&checkbox, Effect::Continue, &due()), None, "{label}");
+            assert!(!commits(&page(std::slice::from_ref(&checkbox))), "{label}");
+        }
         for (label, card) in [
             ("Accept terms and submit", Card::Account),
             ("Accept terms and confirm order", Card::Payment),
