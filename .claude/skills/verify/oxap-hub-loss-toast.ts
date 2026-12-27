@@ -32,7 +32,10 @@ export async function verifyHubLossToast({ port, sessionId, run }: {
     assert.equal(hubPids.length, 1, 'exactly one hub owned by this proof');
     process.kill(hubPids[0], 'SIGKILL');
 
-    const toast = page.getByRole('alert').filter({ hasText: /OAP hub exited/ }).first();
+    const toast = page.getByRole('alert').filter({
+      hasText: /OAP hub exited/,
+      has: page.getByRole('button', { name: 'Dismiss notification', exact: true }),
+    }).filter({ hasText: /Disposable Codex diagnostic line/ }).first();
     await toast.waitFor({ timeout: 10_000 });
     assert.match(await toast.innerText(), /Disposable Codex diagnostic line/);
     await input.fill('Reply exactly RECOVERED-731. Use no tools.');

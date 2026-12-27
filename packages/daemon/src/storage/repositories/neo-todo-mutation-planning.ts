@@ -72,15 +72,9 @@ class NeoTodoMutationPlanner {
     const policy = this.policies.find((pack) => pack.id === requested.check?.pack)?.todos;
     const appended = input.addUrls ? policy?.addUrls?.(requested, input.addUrls) : null;
     const check = appended ?? input.check;
-    if (!check)
-      return {
-        value: {
-          ...plan,
-          records: [
-            `check_urls_unsupported: URLs recorded without changing the check: ${input.addUrls?.join(', ')}`,
-          ],
-        },
-      };
+    const unsupportedUrlWarning = () =>
+      `check_urls_unsupported: URLs recorded without changing the check: ${input.addUrls?.join(', ')}`;
+    if (!check) return { value: { ...plan, records: [unsupportedUrlWarning()] } };
     const accepted = planNeoTodoDraft(
       { ...plan.todo, check, instruction: input.instruction ?? plan.todo.instruction },
       this.policies,
@@ -90,11 +84,7 @@ class NeoTodoMutationPlanner {
     if ('reason' in accepted) return accepted;
     const records = [
       ...(accepted.value.records ?? []),
-      ...(input.addUrls && !appended
-        ? [
-            `check_urls_unsupported: URLs recorded without changing the check: ${input.addUrls.join(', ')}`,
-          ]
-        : []),
+      ...(input.addUrls && !appended ? [unsupportedUrlWarning()] : []),
     ];
     return {
       value: {

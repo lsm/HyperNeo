@@ -91,6 +91,8 @@ todo](journeys/desktop-end-todos.md).
 
 For Codex opening turn ownership, check [start delivery keys](journeys/codex-start-turn-id.md).
 
+For Codex Desktop sends, check [per-thread ordering and app-server traffic](journeys/codex-send-observer-traffic.md).
+
 For concurrent Codex status reads, check [project roots per batch](journeys/codex-batch-roots.md).
 For long Codex turns, check [transcript read volume](journeys/codex-large-turn.md).
 
@@ -219,6 +221,7 @@ For web and desktop colors, check [Accent Color](journeys/accent-color.md).
   daemon homes and no credentials passed to the daemon. Other journeys retain
   the refusing stub and network isolation.
 
+For a delayed recovery after a move, check [the replacement claim](journeys/todo-replacement-claim.md).
 For a worker cut off by restart, check [moving a signed step](journeys/retarget-restart.md).
 For a move with a long delivery history, check [the write lock](journeys/todo-move-lock.md).
 
@@ -280,6 +283,8 @@ For the Desktop window and menu bar icon, follow [Reopen a closed Desktop window
 For a Neo reply while the relay phone is offline, use [relay reply push](journeys/relay-reply-push.md).
 
 For queued Relay hub messages and redial after a network change, check [hub waits](journeys/relay-hub-waits.md).
+
+For a refused recovery submission, check [failed claim restoration](journeys/oxap-recovery-refusal.md).
 
 For OXAP interruptions, check [disconnect during cancellation](journeys/oxap-cancel-disconnect.md).
 
@@ -668,6 +673,8 @@ the browser tab you opened. After saving evidence, immediately delete the
 temporary daemon data and run directory you created.
 
 ## Metadata-only daemon proofs
+
+For unsupported URLs on an existing todo check, verify [URL-only edits](journeys/todo-url-only.md).
 
 For in-process helpers, `disableWorktrees` belongs inside the `config` supplied
 to `createDaemonApp`, not among the app options. Build it as

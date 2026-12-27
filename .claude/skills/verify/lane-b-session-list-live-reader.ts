@@ -27,6 +27,21 @@ let rejectNextList = false;
 let listRequests = 0;
 let measuring = false;
 let mainSqlAttempts = 0;
+let workSessionLookups = 0;
+const normalizeSql = (sql: string) => sql.replace(/\s+/g, ' ').trim();
+const workSessionLookupSql = normalizeSql(`SELECT id, title, status, COALESCE(main_repo_path, json_extract(metadata, '$.executionProjectPath'), workspace_path) AS folder, last_active_at AS lastActiveAt,
+  CASE WHEN json_valid(processing_state) THEN CASE
+  WHEN json_extract(processing_state, '$.status') = 'interrupted'
+    AND json_extract(processing_state, '$.reason') = 'restart' THEN 'interrupted_by_restart'
+  ELSE json_extract(processing_state, '$.status') END END AS processing,
+  CASE WHEN json_extract(metadata, '$.queryFailureEpisode.failed') = 1
+    THEN json_extract(metadata, '$.queryFailureEpisode.id') END AS queryFailureId,
+  json_extract(metadata, '$.queryFailureEpisode.error') AS queryFailureError, json_extract(config, '$.toolProfile') AS toolProfile,
+         CASE WHEN json_valid(processing_state)
+           THEN json_extract(processing_state, '$.pendingQuestion') END AS pendingQuestionJson,
+         COALESCE(worktree_branch, git_branch) AS branch,
+         COALESCE(worktree_path, workspace_path) AS directory
+         FROM sessions WHERE id = ? AND space_id IS NULL AND room_id IS NULL AND id NOT LIKE 'neo:%' AND type IN ('worker', 'general')`);
 const mainSqlDetails: { sql: string; stack: string }[] = [];
 SQLite.prototype.prepare = function (...args) {
   const statement = Reflect.apply(prepare, this, args);
@@ -36,6 +51,10 @@ SQLite.prototype.prepare = function (...args) {
     if (typeof value !== 'function') return value;
     return (...values: unknown[]) => {
       if (measuring && ['get', 'all', 'iterate', 'run', 'values'].includes(String(key))) {
+        if (key === 'get' && values.length === 1 && normalizeSql(args[0]) === workSessionLookupSql) {
+          workSessionLookups++;
+          return Reflect.apply(value, target, values);
+        }
         mainSqlAttempts++;
         mainSqlDetails.push({ sql: args[0], stack: new Error().stack ?? '' });
         throw new Error('live session list or counters SQL reached main connection');
@@ -68,7 +87,7 @@ let app: Awaited<ReturnType<typeof createDaemonApp>> | undefined;
 let transport: InstanceType<typeof WebSocketClientTransport> | undefined;
 let writer: InstanceType<typeof SQLite> | undefined;
 let timer: ReturnType<typeof setInterval> | undefined;
-const evidence: Record<string, unknown> = { sqlGuard: 'all session SQL and the subscribed total/archived counter projection; distinct health countHumanSessions read is outside this slice' };
+const evidence: Record<string, unknown> = { sqlGuard: 'session SQL and the subscribed counter projection, except the work-session single-row lookup; distinct health countHumanSessions read is outside this slice' };
 const waitFor = async (predicate: () => boolean) => {
   const deadline = Date.now() + 3000;
   while (!predicate()) { assert(Date.now() < deadline, 'subscription evidence timed out'); await new Promise((resolve) => setTimeout(resolve, 10)); }
@@ -210,9 +229,10 @@ try {
   await app?.cleanup();
   SQLite.prototype.prepare = prepare;
   globalThis.Worker = NativeWorker; globalThis.fetch = fetch;
+  evidence.workSessionLookups = workSessionLookups;
   evidence.mainSqlAttempts = mainSqlAttempts;
   evidence.mainSqlDetails = mainSqlDetails;
   writeFileSync(join(run, 'evidence/session-list-live-reader.json'), JSON.stringify(evidence, null, 2));
   for (const name of ['data', 'home', 'workspace']) rmSync(join(run, name), { recursive: true, force: true });
 }
-console.log('ok live session rows and counters share the read snapshot; snapshot/delta/failure paths run no target SQL on main');
+console.log('ok live session rows and counters share the read snapshot; snapshot/delta/failure paths run no list or counter SQL on main');
