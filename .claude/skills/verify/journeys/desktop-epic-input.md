@@ -1,6 +1,14 @@
 # Epic Games Launcher input on macOS
 
-Check that the release tag resolves to the revision in both Cargo lockfiles.
+Run these checks from the repository root. Both commands must exit zero.
+Compare the revisions printed for `cua-driver-sdk` and `platform-macos` with
+the commit pointed to by the published driver tag.
+
+```sh
+cargo tree --locked --depth 1 --manifest-path packages/desktop/src-tauri/Cargo.toml
+cargo tree --locked --depth 1 --manifest-path packages/desktop/tests/driver-host/Cargo.toml
+```
+
 Verify the archive and executable digests against the release before signing.
 After deployment, read `system.health` and confirm the daemon and running
 `desktopApp` both report builds containing the pin.
