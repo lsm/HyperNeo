@@ -7,9 +7,14 @@ bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/exclus
 ```
 
 The fixture starts a HyperNeo worker against a loopback model, unloads its runtime
-and configures the repository after checkout. Fourteen sweeps must preserve the
+and configures the repository after checkout. The initial sweeps must preserve the
 file with no setting, active or waiting work, open files, Git operations or locks,
 and local changes including ignored files and a hidden edit.
+
+Open the asset or create an admin lock during status inspection. Both late
+changes must prevent narrowing. Occupy the record path during Git checkout
+and require `recordFailureRestored: true`, an intact competing file and a
+successful retry after removing the fixture.
 
 A refused Git update must leave the asset intact and publish no sparse record.
 On retry the Git wrapper requests a session load during checkout. Require

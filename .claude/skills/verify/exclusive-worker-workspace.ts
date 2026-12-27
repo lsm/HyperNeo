@@ -43,6 +43,9 @@ writeFileSync(
   join(run, 'bin/git'),
   `#!/bin/sh
 race="$VERIFY_RECLAIM_RACE"
+if [ "$1" = --no-optional-locks ] && [ -f "$race/status" ]; then
+  curl --noproxy '*' -fsS --max-time 10 "$(cat "$race/status")" >/dev/null || exit 74
+fi
 if [ "$3" = sparse-checkout ] && [ -f "$race/sparse" ]; then
   curl --noproxy '*' -fsS --max-time 10 "$(cat "$race/sparse")" >/dev/null || exit 74
 fi
@@ -309,6 +312,24 @@ async function journey() {
     await kept('edited');
     assert.equal(git(folder, 'show', ':assets/item'), 'edited');
     git(folder, 'restore', '--source=HEAD', '--staged', '--worktree', 'assets/item');
+    const statusHook = join(gitRace, 'status');
+    writeFileSync(statusHook, `http://127.0.0.1:${mock.port}/sparse`);
+    let lateFile: number | undefined;
+    onSparse = () => {
+      lateFile ??= openSync(item, 'r');
+      return new Response(null);
+    };
+    await kept();
+    assert(lateFile !== undefined);
+    closeSync(lateFile);
+    const lateLock = join(admin, 'HEAD.lock');
+    onSparse = () => {
+      writeFileSync(lateLock, '');
+      return new Response(null);
+    };
+    await kept();
+    unlinkSync(lateLock);
+    unlinkSync(statusHook);
     writeFileSync(join(gitRace, 'sparse'), `http://127.0.0.1:${mock.port}/sparse`);
     let loading: Promise<boolean> | undefined;
     let premature = false;
@@ -318,6 +339,15 @@ async function journey() {
     };
     await kept();
     assert(!existsSync(sparseRecord(folder)));
+    onSparse = () => {
+      writeFileSync(sparseRecord(folder), 'occupied', { flag: 'wx' });
+      return new Response(null);
+    };
+    await kept();
+    assert.equal(readFileSync(sparseRecord(folder), 'utf8'), 'occupied');
+    unlinkSync(sparseRecord(folder));
+    assert.equal(git(folder, 'ls-files', '-v', 'assets/item'), 'H assets/item');
+    evidence.recordFailureRestored = true;
     onSparse = () => {
       loading = app.sessionManager.getSessionForControl(ref.id).then(
         loaded => !!loaded && !existsSync(item) && existsSync(sparseRecord(folder))
@@ -380,7 +410,7 @@ async function journey() {
     }
     evidence.namedAndLinked = narrowed;
     assert.deepEqual(narrowed, [true, true]);
-    console.log('PASS: 19 protected sweeps, 3 narrowed checkouts, 1 resume brief, 1 archive');
+    console.log('PASS: 22 protected sweeps, 3 narrowed checkouts, 1 resume brief, 1 archive');
     return;
   }
   const beforeFailure = git(source, 'worktree', 'list', '--porcelain');
