@@ -33,6 +33,8 @@ For the shared search and usage refresh, follow [transcript refresh](journeys/tr
 
 For the usage table on model ranking, check [the usage table result](journeys/usage-table-rank.md).
 
+For isolated Claude subscription usage, follow [the usage verification journey](journeys/anthropic-usage-isolated.md).
+
 For Command Code balances, check [partial credit replies](journeys/command-code-usage.md).
 
 For macOS launch candidates, check [empty app bundles](journeys/desktop-empty-bundles.md).

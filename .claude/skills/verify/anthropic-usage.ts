@@ -25,7 +25,9 @@ mock.module('@anthropic-ai/claude-agent-sdk', () => ({
       usageRequests++;
       return null;
     },
-    close: () => { closedQueries++; },
+    close: () => {
+      closedQueries++;
+    },
   }),
 }));
 
@@ -159,6 +161,7 @@ try {
     supported: false,
     provider: 'anthropic',
     reason: 'not_supported',
+    detail: 'Claude returned no plan usage for this sign-in.',
   });
   assert(!JSON.stringify(usage).includes('synthetic-subscription-token'));
   writeFileSync(

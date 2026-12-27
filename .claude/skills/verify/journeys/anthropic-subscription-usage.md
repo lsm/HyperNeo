@@ -6,8 +6,8 @@ This journey starts an isolated daemon, stores a synthetic Claude subscription
 authenticated local WebSocket RPC door. No model turn, browser, external
 provider request or real credential is involved.
 
-The control request needs a live subscription session. When usage is
-unavailable, the operation must ignore both stored events. The records have
+An in-process SDK double returns unavailable usage and verifies the control request
+and query cleanup. The operation must ignore both stored events. The records have
 no account identity and can outlive the login that produced them.
 
 Run from the worktree root with a fresh absolute evidence path:
