@@ -8,7 +8,7 @@ bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/claude
 
 The isolated daemon reads synthetic Desktop records and a stubbed empty CLI
 session list. The owner calls `work.cleanup.sweep` over RPC. In `sweep.json`,
-check for three removals covering a saved checkout, a parent-folder start and
+check for three removals covering a saved checkout under a symlinked ancestor, a parent-folder start and
 a legacy start whose removal receipt names another directory. The published
 branch must survive. A blocked CLI peer protects its own checkout. The digest
 also distinguishes a lock, a draft and two conflicting ownership records.
