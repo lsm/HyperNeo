@@ -72,6 +72,14 @@ try {
     const proposed = await plan({kind:'edit',todoId:'first',check:{pack:'core',kind:'evidence',params:{path:join(run,'not-created')}}});
     assert(proposed.ok && proposed.patch);
     assert.equal(proposed.patch.doneWhen,`File ${join(run,'not-created')} exists.`);
+    const addUrls = ['https://example.invalid/b', 'https://example.invalid/a'];
+    const replacement = await plan({kind:'edit',todoId:'first',check:proposed.patch.check,addUrls});
+    assert(replacement.ok && replacement.patch);
+    assert.deepEqual(replacement.patch, proposed.patch);
+    assert.deepEqual(replacement.records, [
+      'check_urls_unsupported: URLs recorded without changing the check: https://example.invalid/b, https://example.invalid/a',
+    ]);
+    report.unsupportedUrlsRecorded = true;
     assert.equal((await plan({kind:'remove',todoId:'first',reason:'Only a plan'})).ok,true);
     const completion = await plan({kind:'edit',todoId:'first',done:'reported',evidence:'Only a proposal'});
     assert(!completion.ok && completion.reason.startsWith('card_unanswered:'), 'planning must refuse completion while a todo card is unanswered');
