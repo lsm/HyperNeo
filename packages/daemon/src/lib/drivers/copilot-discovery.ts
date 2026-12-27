@@ -125,7 +125,9 @@ const readCopilotSessions = (superpipe({})('copilot-discovery-list') as Pipeline
   since: number
 ) => Promise<CopilotSession[]>;
 
-export async function listCopilotSessions(
+export { listCopilotSessions } from './copilot-thread.ts';
+
+export async function listInCopilotThread(
   command: string,
   cwd = homedir(),
   overallTimeoutMs = LIST_OVERALL_TIMEOUT_MS,
