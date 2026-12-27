@@ -46,16 +46,22 @@ const TODO_COLUMNS = [
 ].join(', ');
 
 const BOUND_WORKER = "json_array(json_extract(s.ref, '$.adapter'), json_extract(s.ref, '$.id'))";
+const BOUND_ADAPTER = "json_extract(s.ref, '$.adapter')";
+const BOUND_ID = "json_extract(s.ref, '$.id')";
 const workerKeys = (refs: string) =>
   `(SELECT json_array(json_extract(value, '$.adapter'), json_extract(value, '$.id')) FROM json_each(${refs}))`;
-const worktreeRemoved = (adapter: string, id: string, path = 'NULL', canonical = path) =>
+const sessionCheckout = (session: string) =>
+  `COALESCE(${session}.worktree_path, CASE WHEN json_valid(${session}.metadata)
+    THEN json_extract(${session}.metadata, '$.archivedWorktree.worktreePath') END)`;
+const removedDirectory = "json_extract(f.value_json, '$.value.worktree.directory')";
+const worktreeRemoved = (adapter: string, id: string, path: string, canonical = path) =>
   `EXISTS (SELECT 1 FROM neo_todo_sessions gone JOIN pack_facts f ON f.todo_id = gone.todo_id
     WHERE json_extract(gone.ref, '$.adapter') = ${adapter} AND json_extract(gone.ref, '$.id') = ${id}
       AND json_extract(gone.ref, '$.daemon') IS NULL
       AND f.pack = 'core' AND f.key = 'released'
       AND json_extract(f.value_json, '$.ok') = 1
       AND json_extract(f.value_json, '$.value.worktree.removed') = 1
-      AND (${path} IS NULL OR COALESCE(json_extract(f.value_json, '$.value.worktree.directory'), ${path}) IN (${path}, ${canonical})))`;
+      AND ${removedDirectory} IN (${path}, ${canonical}))`;
 
 const reconcile = (superpipe({})('work.cleanup.reconcileClaudeCheckout') as PipelineAPI)
   .input(['db', 'id', 'directory'])
@@ -137,7 +143,13 @@ class WorkCleanupRepository {
         ) AS live
       FROM ${requested} JOIN neo_todos t ON t.id = s.todo_id
       WHERE s.ref IS NOT NULL AND json_extract(s.ref, '$.daemon') IS NULL
-        AND (NOT ${worktreeRemoved("json_extract(s.ref, '$.adapter')", "json_extract(s.ref, '$.id')")}
+        AND (NOT ${worktreeRemoved(
+          BOUND_ADAPTER,
+          BOUND_ID,
+          `CASE WHEN ${BOUND_ADAPTER} = 'hyperneo' THEN
+              (SELECT ${sessionCheckout('h')} FROM sessions h WHERE h.id = ${BOUND_ID})
+            ELSE ${removedDirectory} END`
+        )}
           OR (json_extract(s.ref, '$.adapter') = 'claude-desktop' AND EXISTS (
             SELECT 1 FROM work_started_sessions w WHERE w.adapter = 'claude-desktop'
             AND w.id = json_extract(s.ref, '$.id') AND w.released_at IS NOT NULL
@@ -165,7 +177,7 @@ class WorkCleanupRepository {
       .prepare(`SELECT id, status, COALESCE(worktree_path, workspace_path) AS path,
       main_repo_path AS repo FROM sessions WHERE (worktree_path IS NOT NULL
           OR ?2 IS NOT NULL AND status != 'archived')
-        AND NOT ${worktreeRemoved("'hyperneo'", '+sessions.id')}
+        AND NOT ${worktreeRemoved("'hyperneo'", '+sessions.id', sessionCheckout('sessions'))}
         AND (?1 IS NULL OR COALESCE(worktree_path, workspace_path) = ?2
           OR ?2 IS NOT NULL AND status != 'archived' OR EXISTS (SELECT 1 FROM json_each(?1) requested
           WHERE json_extract(requested.value, '$.adapter') = 'hyperneo'
@@ -177,13 +189,17 @@ class WorkCleanupRepository {
       repo: string | null;
     }[];
     const settled = this.db
-      .prepare(`SELECT adapter, id, folder, archived_at IS NOT NULL AS wasArchived FROM work_started_sessions w
-      WHERE kind = 'worker' AND machine = ?1 AND folder IS NOT NULL
+      .prepare(`SELECT w.adapter, w.id, w.archived_at IS NOT NULL AS wasArchived,
+        CASE WHEN s.status = 'archived' AND w.checkout = ${sessionCheckout('s')}
+          THEN w.checkout ELSE w.folder END AS path
+      FROM work_started_sessions w
+      LEFT JOIN sessions s ON w.adapter = 'hyperneo' AND s.id = w.id
+      WHERE w.kind = 'worker' AND w.machine = ?1 AND w.folder IS NOT NULL
       AND json_array(w.adapter, w.id) NOT IN ${workerKeys('?2')}
-      AND ((archived_at IS NOT NULL AND (w.adapter <> 'hyperneo' OR EXISTS (
-          SELECT 1 FROM sessions s WHERE s.id = w.id AND s.status = 'archived'
-        ))) OR json_array(w.adapter, w.id) IN ${workerKeys('?3')})
-      AND (?4 IS NULL OR w.folder = ?5 OR json_array(w.adapter, w.id) IN ${workerKeys('?4')})`)
+      AND ((w.archived_at IS NOT NULL AND (w.adapter <> 'hyperneo' OR s.status = 'archived'))
+        OR json_array(w.adapter, w.id) IN ${workerKeys('?3')})
+      AND (s.id IS NULL OR NOT ${worktreeRemoved("'hyperneo'", '+w.id', sessionCheckout('s'))})
+      AND (?4 IS NULL OR path = ?5 OR json_array(w.adapter, w.id) IN ${workerKeys('?4')})`)
       .all(
         hostname(),
         JSON.stringify(owned.map(({ ref }) => ref)),
@@ -193,16 +209,16 @@ class WorkCleanupRepository {
       ) as {
       adapter: string;
       id: string;
-      folder: string;
+      path: string;
       wasArchived: number;
     }[];
     for (const row of settled) if (row.adapter === 'hyperneo') workers.add(row.id);
     return [
       ...owned,
-      ...settled.map(({ adapter, id, folder, wasArchived }) => ({
+      ...settled.map(({ adapter, id, path, wasArchived }) => ({
         ref: { adapter, id },
         owner: { kind: 'finished_worker' as const, wasArchived: wasArchived === 1 },
-        path: folder,
+        path,
         repo: null,
         todoId: null,
       })),

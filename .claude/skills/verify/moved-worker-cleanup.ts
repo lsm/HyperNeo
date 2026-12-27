@@ -5,6 +5,7 @@ import { hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { folderInUse } from '../../../packages/daemon/src/lib/drivers/work-placement.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
@@ -62,7 +63,7 @@ try {
   });
   const paths = new Map<string, string>();
   for (const label of ['clean', 'legacy', 'archived-record', 'dirty', 'occupied', 'receipt-mismatch']) {
-    const exclusive = ['clean', 'dirty', 'occupied', 'receipt-mismatch'].includes(label);
+    const exclusive = ['clean', 'dirty', 'receipt-mismatch'].includes(label);
     const id = await app.sessionManager.createSession({
       title: label, workspacePath: source, worktreeMode: 'worktree',
       ...(exclusive ? { exclusiveWorkspace: true } : {}),
@@ -106,10 +107,10 @@ try {
     assert(checkout);
     return checkout;
   };
-  const previousDirectory = process.cwd();
-  process.chdir(path('occupied'));
+  const occupant = Bun.spawn(['/bin/cat'], { cwd: path('occupied'), stdin: 'pipe', stdout: 'ignore' });
   let digest: Digest;
   try {
+    assert(await folderInUse(path('occupied')));
     const child = Bun.spawn([process.execPath, join(import.meta.dir, 'rpc.ts'), 'work.cleanup.sweep', '{}'], {
       cwd: run, env: { ...process.env, VERIFY_PORT: String(app.server.port) }, stdout: 'pipe', stderr: 'inherit',
     });
@@ -117,7 +118,8 @@ try {
     assert.equal(exitCode, 0, body);
     digest = JSON.parse(body).reply;
   } finally {
-    process.chdir(previousDirectory);
+    occupant.stdin.end();
+    assert.equal(await occupant.exited, 0);
   }
   evidence.digest = digest;
   evidence.exists = Object.fromEntries([...paths].map(([label, checkout]) => [label, existsSync(checkout)]));
@@ -126,7 +128,7 @@ try {
   assert.equal(reason('legacy'), 'Exclusive ownership could not be established; kept.');
   assert.equal(reason('archived-record'), 'Exclusive ownership could not be established; kept.');
   assert.equal(reason('dirty'), 'The worktree has uncommitted changes; kept.');
-  assert.equal(reason('occupied'), 'A running process is inside the worktree, or the process check failed; kept.');
+  assert.equal(reason('occupied'), 'in_use');
   assert.deepEqual(
     digest.removed.map(({ directory }) => directory).sort(),
     [path('clean'), path('receipt-mismatch')].sort()
