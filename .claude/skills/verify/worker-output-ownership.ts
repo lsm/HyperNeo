@@ -19,7 +19,7 @@ import { prepareWorkerSandbox } from '../../../packages/daemon/src/lib/drivers/w
 import { workStartedSessionWrites } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
 import { strict as assert } from 'node:assert';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
@@ -283,6 +283,81 @@ try {
   assert(!done.paths.some(existsSync));
   for (const path of active.paths) assert.equal(readFileSync(join(path, 'file.o'), 'utf8'), 'peer');
   evidence.sharedJobs = { distinct, reopenedKept: true, occupiedKept: true, removed: 2, liveKept: 2 };
+
+  const native = await startJob('native-build');
+  const [nativeBuilds] = native.paths;
+  const derived = 'verify/before/dd';
+  const intermediates = `${derived}/Build/Intermediates.noindex`;
+  const resources = 'android/app/build/intermediates/merged_res';
+  const generated = [
+    `${derived}/SDKExplicitPrecompiledModules/SDK.pcm`,
+    `${derived}/ModuleCache.noindex/hash/SDK.pcm`,
+    `${derived}/ModuleCache.noindex/hash/modules.timestamp`,
+    `${derived}/ModuleCache.noindex/.timestamp`,
+    `${derived}/SDKStatCaches.noindex/SDK.sdkstatcache`,
+    `${intermediates}/target/Objects-normal/arm64/Example.o`,
+    `${intermediates}/target/Objects-normal/arm64/Example.d`,
+    `${intermediates}/target/Objects-normal/arm64/Example.dia`,
+    `${intermediates}/target/Objects-normal/arm64/Example.swiftdeps`,
+    `${resources}/debug/mergeDebugResources/drawable_icon.xml.flat`,
+  ];
+  const protectedFiles = [
+    `${derived}/ModuleCache.noindex/hash/readme.txt`,
+    `${intermediates}/target/Objects-normal/arm64/Example.swift`,
+    `${intermediates}/target/build.db`,
+    `${intermediates}/target/manifest.json`,
+    `${intermediates}/target/Package.resolved`,
+    `${intermediates}/target/build.log`,
+    `${intermediates}/target/evidence/capture.o`,
+    `${intermediates}/target/Result.xcresult/attachment.o`,
+    `${intermediates}/target/Release.xcarchive/archive.o`,
+    `${intermediates}/target/Example.app/compiled.o`,
+    `${resources}/debug/release.apk`,
+    `${resources}/debug/notes.txt`,
+    'android/app/src/main/drawable_icon.xml.flat',
+    'verify/before/.timestamp',
+    'verify/repo/.git/index',
+    'verify/repo/dd/SDKStatCaches.noindex/SDK.sdkstatcache',
+    'verify/Result.xcresult/dd/ModuleCache.noindex/SDK.pcm',
+  ];
+  const populate = (root: string, names: string[]) => {
+    for (const name of names) {
+      const path = join(root, name);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, name);
+    }
+  };
+  populate(nativeBuilds, [...generated, ...protectedFiles]);
+  populate(active.paths[0], generated);
+  const outside = join(run, 'retained-cache');
+  populate(outside, ['SDK.pcm']);
+  const symlink = join(nativeBuilds, derived, 'ModuleCache.noindex', 'linked');
+  symlinkSync(outside, symlink, 'dir');
+  const nativeClaim = join(run, 'data/work/output-owners', basename(nativeBuilds) + '.builds');
+  assert(existsSync(nativeClaim));
+  todos.updateTodo(native.task, { state: 'done', finishedAt: Date.now() }, Date.now());
+  await gateway.call(workStartedSessionWrites, 'recordArchived', native.ref, 'fixture');
+  const nativeFd = openSync(join(nativeBuilds, generated[0]), 'r');
+  try {
+    await sweep();
+    assert(generated.every(name => existsSync(join(nativeBuilds, name))));
+  } finally {
+    closeSync(nativeFd);
+  }
+  await sweep();
+  const unchanged = (root: string, names: string[]) =>
+    names.filter(name => readFileSync(join(root, name), 'utf8') === name).length;
+  evidence.native = {
+    removed: generated.filter(name => !existsSync(join(nativeBuilds, name))).length,
+    protected: unchanged(nativeBuilds, protectedFiles),
+    live: unchanged(active.paths[0], generated),
+    linkKept: readFileSync(join(symlink, 'SDK.pcm'), 'utf8') === 'SDK.pcm',
+    receiptKept: existsSync(nativeClaim),
+  };
+  assert.deepEqual(evidence.native, {
+    removed: generated.length, protected: protectedFiles.length, live: generated.length,
+    linkKept: true, receiptKept: true,
+  });
   state.close();
   const sandbox = join(run, 'sandbox');
   mkdirSync(join(sandbox, '.git'), { recursive: true });
