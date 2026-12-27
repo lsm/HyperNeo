@@ -123,6 +123,8 @@ For Cargo output shared by workers without a todo, check [the last owner archive
 
 For a Cargo cache tag without a trailing newline, check [the signature-only tag](journeys/worker-cargo-cache-tag.md).
 
+For existing no-todo Cargo output, check [the unreceipted build root](journeys/worker-existing-cargo-output.md).
+
 For the nightly Desktop sweep, check [the sweep line in review delivery](journeys/nightly-desktop-sweep.md).
 
 For mailbox retries, check [P2 handoff batching](journeys/neo-attention-mailbox-handoffs.md).
