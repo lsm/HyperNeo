@@ -115,7 +115,7 @@ try {
   assert.deepEqual(await httpWorker.callTool({ name: 'report', arguments: report }), {
     content: [{ type: 'text', text: 'Report received.' }],
   });
-  const pending = app.db.getJobQueueRepo().listActiveByPayload('mailbox', { 'to.sessionId': neoId });
+  const pending = app.db.getJobQueueRepo().listActiveByPayload('neo_notes', { 'to.sessionId': neoId });
   assert.equal(pending.filter((job) => JSON.stringify(job).includes(report.text)).length, 1);
   counts.workerReports++;
   const question = { title: 'Use this option?', options: ['Yes', 'No'], language: 'en' };

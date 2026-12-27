@@ -12,6 +12,7 @@ import { CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF } from '../../../packages/prompts/s
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import type { RemoteControlWorkValue } from '../../../packages/daemon/src/lib/drivers/remote-control-state.ts';
 import type { Result, WorkDelivery, WorkDetail, WorkStarted } from '../../../packages/daemon/src/lib/drivers/types.ts';
 
 const [portText, runText] = process.argv.slice(2);
@@ -68,6 +69,7 @@ try {
     ws!.addEventListener('message', receive);
     ws!.send(JSON.stringify({ id, type: 'REQ', sessionId: 'global', method: 'operation.invoke', data: { name, input }, timestamp: new Date().toISOString(), version: '1.0.0' }));
   });
+  const title = 'TEST Desktop delivery worker';
   const caller = 'synthetic-delivery-origin';
   await app.db.createSession({ id: caller, title: caller, workspacePath: join(run, 'workspace'), createdAt: new Date().toISOString(), lastActiveAt: new Date().toISOString(), status: 'active', config: { queryMode: 'manual' }, metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 } });
   const initialFrames: Array<{ uuid: string }> = [];
@@ -94,7 +96,7 @@ try {
   chmodSync(initialSocket, 0o600);
   let started: Result<WorkStarted>;
   try {
-    started = await rpc<Result<WorkStarted>>('work.start', { adapter: 'claude-desktop', from: `session:${caller}`, place: { machine: hostname(), folder: join(run, 'workspace'), name: 'Synthetic delivery project' }, title: 'TEST Desktop delivery worker', model: 'claude-opus-5-5', effort: 'medium', message: 'Initial delivery marker' });
+    started = await rpc<Result<WorkStarted>>('work.start', { adapter: 'claude-desktop', from: `session:${caller}`, place: { machine: hostname(), folder: join(run, 'workspace'), name: 'Synthetic delivery project' }, title, model: 'claude-opus-5-5', effort: 'medium', message: 'Initial delivery marker' });
     evidence.push({ initialDirectFrames: initialFrames, heldReceipts });
     assert(started.ok, JSON.stringify(started));
     assert.equal(heldReceipts.length, 0, 'Auto receiver must not hold the initial direct frame');
@@ -188,11 +190,21 @@ try {
     assert.deepEqual(events().filter(e => e.kind === 'prepare' && e.text === CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF).map(e => e.id), [rcId], 'Only the setup helper may be prepared');
     assert.equal(events().filter(e => e.kind === 'import').length, 2, 'Only RC fixture and original worker import; never warm or replace a helper');
     assert(!events().some(e => e.kind === 'rc-request'), 'Delivery must leave Remote Control as it is');
-    writeFileSync(join(run, 'evidence/fault'), 'wake-recovery');
-    const remote = await rpc<Result<{ state?: string }>>('work.remoteControl', { ref });
-    assert(remote.ok && remote.value.state === 'on', JSON.stringify(remote));
-    assert.deepEqual(events().filter(e => e.kind === 'rc-request').map(e => [e.target, e.mode]), [[target.id, 'auto']]);
-    assert.equal(JSON.parse(readFileSync(recordPath, 'utf8')).remoteControlUserEnabled, true);
+    const beforeOpen = events().length;
+    const desktopRecord = digest(recordPath);
+    const remote = await rpc<Result<RemoteControlWorkValue>>('work.remoteControl', { ref });
+    assert(remote.ok, JSON.stringify(remote));
+    assert.deepEqual(remote.value, {
+      state: 'on',
+      delivered: false,
+      url: 'https://claude.ai/code/session_SyntheticBackground',
+    });
+    const opened = events().slice(beforeOpen);
+    assert(!opened.some(e => e.kind === 'rc-request'), 'A stopped worker must not need the Desktop helper');
+    assert.deepEqual(opened.filter(e => e.kind === 'background').map(e => [e.id, e.args]), [
+      [target.id, ['--bg', '--resume', target.id, '--remote-control', title, '--permission-mode', 'auto']],
+    ]);
+    assert.equal(digest(recordPath), desktopRecord);
     assert.equal(digest(settings), originalSettings);
     evidence.push({ freshModes: ['auto', 'default', 'acceptEdits', 'bypassPermissions'], direct, failed, headlessTurns: cold, remote, events: events() });
     console.log(`PASS: direct delivery, fresh-mode retry, double refusal, stopped auto turns and requested Remote Control. ${run}/evidence/observed.json`);
