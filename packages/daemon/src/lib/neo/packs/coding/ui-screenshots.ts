@@ -1,3 +1,4 @@
+import type { ParsedPrUrl } from '../../../github/parse-pr-url.ts';
 import { codingPrFileArgs, CodingPrFilePages, codingPrFilePagesMatch } from './pr-files.ts';
 import { stat } from 'node:fs/promises';
 import type { NeoCardPolicyRequest } from '../../pack-contract.ts';
@@ -18,13 +19,83 @@ const reviewRequest =
 const cardReviewRequest =
   /(?:^\s*|[,.;!?]\s+|[，。；！？]\s*)(?:(?:please|(?:can|could|would|will) you|i(?:['\u2019]d| would) like you to)\s+)*(?:(?:review|look at|(?:take|have) a look|check|test|approve|merge|inspect|preview|sign[ -]?off|phone[ -](?:test(?:ing)?|qa)|ui (?:review|test|qa|approval))\b|(?:请|請)?(?:看|审阅|審閱|检查|檢查|测试|測試|验收|驗收|批准|手机测试|手機測試))/imu;
 
+function androidUi(path: string) {
+  if (/(?:^|\/)(?:androidTest|testFixtures)(?:\/|$)|(?:Test|Spec)\.(?:kt|java)$/i.test(path))
+    return false;
+  return (
+    /(?:^|\/)res\/(?:layout|drawable|mipmap|menu|values|color|font|anim|animator|navigation|transition)(?:-[^/]+)?\//i.test(
+      path
+    ) ||
+    /(?:^|\/)(?:ui|views?|screens?|compose|components?|widgets?)\/.*\.(?:kt|java)$/i.test(path) ||
+    /(?:Activity|Fragment|View|Screen|Dialog|Composable|BottomSheet)\.(?:kt|java)$/.test(path)
+  );
+}
+
+const sourceFiles = z.record(
+  z.string(),
+  z.object({ text: z.string().nullable(), isTruncated: z.boolean() }).nullable()
+);
+const sourceResponse = z.object({ data: z.object({ repository: sourceFiles }) });
+
+export async function hasComposeUi(
+  target: ParsedPrUrl,
+  files: readonly string[],
+  head: string | undefined,
+  read: typeof runCodingGh,
+  deleted: readonly string[] = [],
+  base?: string
+) {
+  const paths = files.filter(
+    (path) =>
+      path.endsWith('.kt') &&
+      !/(?:^|\/)(?:__tests__|tests?|androidTest|testFixtures)\/|(?:Test|Spec|\.test|\.spec)\.kt$/i.test(
+        path
+      )
+  );
+  for (let start = 0; start < paths.length; start += 20) {
+    const batch = paths.slice(start, start + 20);
+    const fields = batch.map((path, i) => {
+      const sha = deleted.includes(path) ? base : head;
+      if (!sha || !/^[a-f0-9]{40}$/i.test(sha)) throw new Error('Missing Kotlin source revision');
+      return `f${i}:object(expression:${JSON.stringify(sha + ':' + path)}){... on Blob{text isTruncated}}`;
+    });
+    const result = await read(
+      [
+        'gh',
+        'api',
+        'graphql',
+        '--hostname',
+        target.host,
+        '-f',
+        'owner=' + target.owner,
+        '-f',
+        'name=' + target.repo,
+        '-f',
+        `query=query CodingCompose($owner:String!,$name:String!){repository(owner:$owner,name:$name){${fields.join(' ')}}}`,
+      ],
+      'graphql'
+    );
+    if (!result.ok) throw Object.assign(new Error(result.error), result);
+    const { repository } = sourceResponse.parse(result.data).data;
+    for (const [i] of batch.entries()) {
+      const file = repository['f' + i];
+      if (file === undefined) throw new Error('Incomplete Kotlin source response');
+      if (!file || file.isTruncated || file.text === null) return true;
+      if (/@(?:androidx\.compose\.runtime\.)?Composable\b/.test(file.text)) return true;
+    }
+  }
+  return false;
+}
+
 export function missingScreenshots({
+  composeUi = false,
   card = '',
   purpose = '',
   body = '',
   files,
   labels,
 }: {
+  composeUi?: boolean;
   card?: string;
   purpose?: string;
   body?: string;
@@ -33,11 +104,16 @@ export function missingScreenshots({
 }) {
   const wording = [card, purpose].join('\n');
   const ui =
+    composeUi ||
     labels?.some((label) => /^ui$/i.test(label)) ||
     files?.some(
       (path) =>
         !/(?:^|\/)(__tests__|tests?)\/|\.(test|spec)\./i.test(path) &&
-        /\.(tsx|jsx|vue|svelte|css|scss|storyboard)$/i.test(path)
+        (androidUi(path) ||
+          /\.(tsx|jsx|vue|svelte|css|scss|storyboard)$/i.test(path) ||
+          (!/(?:^|\/)[^/]*Tests\//i.test(path) &&
+            (/(?:^|\/)Views?\/.*\.swift$/i.test(path) ||
+              /(?:View|Screen|ViewController)\.swift$/.test(path))))
     ) ||
     /\b(?:screenshots?|phone[ -](?:test(?:ing)?|qa)|test on (?:your |the )?(?:phone|iphone))\b|截图|截圖|手机测试|手機測試/iu.test(
       wording
@@ -117,20 +193,26 @@ export async function checkUiCard(
         changedFiles: z.number().int().nonnegative().optional(),
         headRefOid: z.string().optional(),
         baseRefOid: z.string().optional(),
-        files: z.array(z.object({ path: z.string() })).optional(),
+        files: z
+          .array(z.object({ path: z.string(), changeType: z.string().optional() }))
+          .optional(),
         labels: z.array(z.object({ name: z.string() })).optional(),
       })
       .parse(result.data);
     if (hasScreenshotLink(pr.body)) return null;
-    let files = pr.files?.map((file) => file.path) ?? [];
-    if (pr.changedFiles !== undefined && new Set(files).size !== pr.changedFiles) {
+    let nodes = pr.files ?? [];
+    let files = nodes.map((file) => file.path);
+    if (
+      pr.changedFiles !== undefined &&
+      (new Set(files).size !== pr.changedFiles ||
+        nodes.some((file) => file.path.endsWith('.kt') && !file.changeType))
+    ) {
       const pages = await read(codingPrFileArgs(target), 'graphql');
       if (!pages.ok) throw Object.assign(new Error(pages.error), pages);
       const data = CodingPrFilePages.parse(pages.data);
       const { headRefOid, baseRefOid } = pr;
-      files = data.flatMap((page) =>
-        page.data.repository.pullRequest.files.nodes.map((file) => file.path)
-      );
+      nodes = data.flatMap((page) => page.data.repository.pullRequest.files.nodes);
+      files = nodes.map((file) => file.path);
       if (
         !headRefOid ||
         !baseRefOid ||
@@ -140,7 +222,17 @@ export async function checkUiCard(
       )
         throw new Error('Incomplete or stale pull request files. Retry the review request.');
     }
-    if (missingScreenshots({ files, labels: pr.labels?.map((label) => label.name) }))
+    if (
+      missingScreenshots({ files, labels: pr.labels?.map((label) => label.name) }) ||
+      (await hasComposeUi(
+        target,
+        files,
+        pr.headRefOid,
+        read,
+        nodes.filter((file) => file.changeType === 'DELETED').map((file) => file.path),
+        pr.baseRefOid
+      ))
+    )
       return screenshotReason;
   }
   return required ? screenshotReason : null;

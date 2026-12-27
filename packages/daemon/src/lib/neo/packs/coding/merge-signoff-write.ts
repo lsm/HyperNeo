@@ -1,3 +1,4 @@
+import { signoffComparison } from './merge-preview.ts';
 import type { ArtifactRef } from '@hyperneo/shared/types/artifact-file';
 import type { ReactiveDatabase } from '../../../../storage/reactive-database.ts';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
@@ -9,6 +10,8 @@ import {
   codingMergeSignoffCard,
   codingMergeSignoffHeldBack,
   currentMergeSignoff,
+  incompleteMergePreview,
+  mergeComparison,
   planCodingMergeSignoff,
 } from './merge-signoff.ts';
 import type { CodingMergePolicy } from './pr-ledger.ts';
@@ -48,13 +51,22 @@ class CodingMergeSignoffRepository {
   ask(
     url: string,
     facts: Extract<CodingDaemonMergeFacts, { ok: true }>,
-    policy: CodingMergePolicy
-  ): boolean {
+    policy: CodingMergePolicy,
+    preview?: { askId: string; files: ArtifactRef[] }
+  ):
+    | boolean
+    | 'screenshots'
+    | { askId: string; comparison: string; images: ReturnType<typeof signoffComparison> } {
     const key = codingPrKey(url) ?? url;
     const scopes = new CodingTodoPrRepository(this.db).mergeCardReceipts(key, facts.head);
     if (!scopes.length || new Set(scopes.map(({ askId }) => askId)).size !== 1) return false;
     const store = this.store;
-    const { id, card } = currentMergeSignoff(store, key, facts.head);
+    const required = mergeComparison(key, facts);
+    let { id, card } = currentMergeSignoff(store, key, facts.head, required);
+    if (card && incompleteMergePreview(card, required)) {
+      if (!store.retireQuestion(card, 'Rechecking merge previews', null, Date.now())) return false;
+      ({ id, card } = currentMergeSignoff(store, key, facts.head, required));
+    }
     const plan = planCodingMergeSignoff(card, () =>
       codingMergeSignoffHeldBack(
         key,
@@ -63,11 +75,17 @@ class CodingMergeSignoffRepository {
       )
     );
     if (plan !== 'open') return plan === 'waiting';
+    if (required !== false) {
+      const images = signoffComparison(key, facts.body);
+      if (!images.length) return 'screenshots';
+      if (!preview) return { askId: scopes[0].askId, comparison: required, images };
+      if (preview.askId !== scopes[0].askId || preview.files.length !== images.length) return false;
+    }
     openDaemonCard(
       store,
       id,
       scopes[0].askId,
-      codingMergeSignoffCard(key, facts, scopes[0], policy),
+      { ...codingMergeSignoffCard(key, facts, scopes[0], policy), artifacts: preview?.files },
       Date.now(),
       [{ systemCards: codingSystemCards }]
     );

@@ -15,7 +15,13 @@ const oid = z.string().regex(/^[a-f0-9]{40}$/);
 const byteLimit = (path: string) =>
   videoExtension(path) ? VIDEO_MAX_BYTES : ARTIFACT_DEFAULT_LIMITS.artifactBytes;
 const targetSchema = z.strictObject({
-  repository: z.string().regex(/^github\.com\/[\w.-]+\/[\w.-]+$/),
+  repository: z
+    .string()
+    .regex(/^[a-z0-9.-]+(?::\d+)?\/[\w.-]+\/[\w.-]+$/)
+    .refine((repo) => {
+      const host = repo.split('/')[0];
+      return host === 'github.com' || host === process.env.GH_HOST?.toLowerCase();
+    }),
   sha: oid,
   path: z
     .string()
@@ -53,14 +59,16 @@ const treeSchema = z.object({
 });
 
 async function json(target: Target, suffix: string, blob = false) {
-  const endpoint = `repos/${target.repository.slice('github.com/'.length)}/git/${suffix}`;
+  const [host, owner, repo] = target.repository.split('/');
+  const api = host === 'github.com' ? 'https://api.github.com' : 'https://' + host + '/api/v3';
+  const endpoint = `repos/${owner}/${repo}/git/${suffix}`;
   const result = await runGhJson(
-    ['gh', 'api', '--hostname', 'github.com', endpoint],
+    ['gh', 'api', '--hostname', host, endpoint],
     homedir(),
     spawnInWorker,
     {
       stripGHRepo: true,
-      hostHint: 'github.com',
+      hostHint: host,
       resourceHint: 'core',
       ...(blob ? { maxBufferBytes: Math.ceil(byteLimit(target.path) * 1.5) + 8192 } : {}),
     }
@@ -70,7 +78,7 @@ async function json(target: Target, suffix: string, blob = false) {
     typeof data === 'object' &&
     'url' in data &&
     typeof data.url === 'string' &&
-    data.url.toLowerCase() === `https://api.github.com/${endpoint}`.toLowerCase()
+    data.url.toLowerCase() === `${api}/${endpoint}`.toLowerCase()
     ? data
     : null;
 }

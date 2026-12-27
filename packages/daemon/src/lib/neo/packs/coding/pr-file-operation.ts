@@ -50,7 +50,7 @@ function planFiles(
   label?: string
 ) {
   const pr = parsePrUrl(url);
-  if (!pr || pr.host.toLowerCase() !== 'github.com') return [];
+  if (!pr) return [];
   const repository = `${pr.host}/${pr.owner}/${pr.repo}`.toLowerCase();
   const context = { kind: 'ask' as const, id: askId };
   return paths

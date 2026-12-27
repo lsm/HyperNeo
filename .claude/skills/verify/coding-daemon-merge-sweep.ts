@@ -84,6 +84,12 @@ if(largeFiles){pr.changedFiles=allPaths.length;pr.files=allPaths.slice(0,100).ma
 const review={state:'APPROVED',commit_id:head,user:{login:'fixture-bot',type:'Bot'},html_url:url+'#review'};
 let published=0;const publish=(extra={})=>writeFileSync(join(run,'fixture.json'),JSON.stringify({pr,reviews:[[review]],labels:[[{name:'bug'}],[{name:'human-merge'}]],updatedAt:new Date(Date.UTC(2026,0,1)+1000*published++).toISOString(),...extra}));publish();
 writeFileSync(join(run,'bin/gh'),`#!/usr/bin/env bun
+const source = process.argv.find(arg => arg.includes('${head}:app/src/main/java/example/'));
+if (source) {
+  const text = source.includes('/Greeting.kt') ? '@Composable fun Greeting() {}' : 'data class Store(val id: Int)';
+  console.log(JSON.stringify({data:{repository:{f0:{text, isTruncated:false}}}}));
+  process.exit(0);
+}
 const endpoint = process.argv.find(arg => arg.startsWith('repos/synthetic/merge/git/'));
 if (endpoint) {
   const bytes = Buffer.from(${JSON.stringify(markdown)});
@@ -1193,6 +1199,16 @@ try{
    store.updateTodo(todo, { state: 'doing' }, 3);
    new CodingTodoPrRepository(db).record(todo.id,
      [{ url, state: 'OPEN', checks: 'passing', review: 'approved', head }], tick);
+   if (process.argv.includes('compose')) {
+     publish({pr: {...pr, files: [{path: 'app/src/main/java/example/Greeting.kt'}]}});
+     await runSweep();
+     assert.equal(store.listQuestions('signoff-ask').length, 0, 'Compose requires previews');
+     assert.equal(mergeCalls().length, 0);
+     console.log('Greeting.kt with @Composable: 0 cards, 0 merges.');
+     pr.files = [{path: 'app/src/main/java/example/Store.kt'}];
+     publish();
+     tick += 600_000;
+   }
    await runSweep();
    assert.equal(mergeCalls().length, 0, 'An unsigned head must not merge');
    const [first, ...others] = store.listQuestions('signoff-ask');
@@ -1247,12 +1263,36 @@ try{
    assert.deepEqual(listed.optionCodes, [{ code: 'question.mergePress', params: {} }]);
    assert.deepEqual(listed.textCodes, storedBefore ? undefined
      : [{ code: 'question.mergeSignoffReviewed', params: { url, head: head.slice(0, 12), checks: '1' } }]);
+   if (process.argv.includes('late-ui')) {
+     publish({ labels: [[{ name: 'human-merge' }], [{ name: 'UI' }]] });
+     assert((await rpc('neo.question.answer', { questionId: card.id, answer: 'Merge' })).ok);
+     await app.jobProcessor.tick();
+     await app.jobProcessor.stop();
+     assert.equal(store.getQuestion(card.id)?.state, 'retired');
+     assert.equal(mergeCalls().length, 0);
+     publish();
+     tick += 600_000;
+     await runSweep();
+     card = store.listQuestions('signoff-ask').find(q => q.state === 'open')!;
+     assert(card && card.id !== first.id);
+     evidence.lateUiRetired = true;
+   }
    const answered = await rpc('neo.question.answer', { questionId: card.id, answer: 'Merge' });
    assert(answered.ok, JSON.stringify(answered));
+   await app.jobProcessor.tick();
+   await app.jobProcessor.stop();
    const signed = store.getQuestion(card.id)!;
    assert.equal(signed.answeredBy, 'button');
    assert.deepEqual([signed.answer].flat(), ['Merge']);
    assert.equal(mergeCalls().length, 0, 'Signing only records the decision');
+   if (process.argv.includes('late-ui')) {
+     publish({ labels: [[{ name: 'human-merge' }], [{ name: 'ui' }]] });
+     tick += 600_000;
+     await runSweep();
+     assert.equal(mergeCalls().length, 0, 'A new UI label invalidates text-only consent');
+     evidence.lateUiHeldAfterAnswer = true;
+     publish();
+   }
    if (process.argv.includes('reissue')) {
      for (const change of [{ reviews: [[]] }, { pr: { ...pr, mergeStateStatus: 'UNSTABLE' } },
        { fail: '/labels' }, { finalHead: 'b'.repeat(40) }]) {

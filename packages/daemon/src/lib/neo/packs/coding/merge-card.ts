@@ -7,6 +7,7 @@ import { codingApprovalUrl } from './pr-approved.ts';
 import { codingMergeGithubSchemas } from './merge-operation.ts';
 import { codingNamedPrKeys } from './turn-owner.ts';
 import { codingPrKey } from './pr-key.ts';
+import { comparisonKey, incompleteMergePreview } from './merge-signoff.ts';
 import { CODING_MERGE_SIGNOFF } from './merge-signoff-text.ts';
 import type { CodingTodoPrRepository } from './todo-prs.ts';
 import { z } from 'zod';
@@ -151,11 +152,11 @@ function standalone(identity: MergeConfirmation, answer: boolean): NeoCardPolicy
 }
 
 type Proposal = Extract<NeoCardPolicyRequest, { kind: 'open' }>['proposal'];
-type ReadHold = (url: string) => Promise<boolean | null>;
+type ReadHold = (url: string, label?: string) => Promise<boolean | null>;
 
 const labelPages = z.array(z.array(z.object({ name: z.string() }))).min(1);
 
-const readHold: ReadHold = async (url) => {
+const readHold: ReadHold = async (url, label = 'human-merge') => {
   const pr = codingApprovalUrl(url);
   if (
     !pr ||
@@ -176,7 +177,7 @@ const readHold: ReadHold = async (url) => {
   );
   const pages = labelPages.safeParse(result.ok ? result.data : null);
   return pages.success
-    ? pages.data.some((page) => page.some(({ name }) => name.toLowerCase() === 'human-merge'))
+    ? pages.data.some((page) => page.some(({ name }) => name.toLowerCase() === label))
     : null;
 };
 
@@ -340,12 +341,55 @@ export function codingMergeCardPolicy(
   if (current && fullHead.test(current) && current !== identity.head) return superseded;
   if (question.cause === NEO_PLAN_SIGNOFF)
     return tracking.planPrMerged?.(identity.url, question.todoId) ? superseded : null;
+  if (incompleteMergePreview(question))
+    return {
+      ...reject('question_superseded: wait for the daemon to recheck the merge previews.'),
+      retire: true,
+    };
   if (request.kind === 'sweep') return null;
   const scope = uniqueScope(tracking.mergeCardReceipts(identity.url, identity.head));
   if (scope.kind === 'reject') return scope;
-  return scope.askId === question.askId
-    ? null
-    : reject(
-        'merge_card_scope_conflict: this approval belongs to another matter. Discard and reissue it.'
-      );
+  if (scope.askId !== question.askId)
+    return reject(
+      'merge_card_scope_conflict: this approval belongs to another matter. Discard and reissue it.'
+    );
+  if (question.cause !== CODING_MERGE_SIGNOFF) return null;
+  const comparison = check.params.comparison;
+  return {
+    kind: 'verify',
+    key: JSON.stringify([identity, comparison]),
+    verify: async () => {
+      if (comparison) {
+        const result = await runCodingGh(
+          ['gh', 'pr', 'view', identity.url, '--json', 'url,headRefOid,state,body'],
+          'graphql'
+        );
+        const live = PullRequestHead.extend({ body: z.string() }).safeParse(
+          result.ok ? result.data : null
+        );
+        if (!live.success)
+          return reject('merge_card_body_unreadable: retry when screenshots can be verified.');
+        return (
+          verifyApproval(identity, true, live.data) ??
+          (comparisonKey(identity.url, live.data.body) === comparison
+            ? null
+            : {
+                ...reject(
+                  'question_superseded: comparison screenshots changed. Wait for a new card.'
+                ),
+                retire: true,
+              })
+        );
+      }
+      const ui = await read(identity.url, 'ui');
+      if (ui === null)
+        return reject('merge_card_labels_unreadable: retry when PR labels can be verified.');
+      return ui
+        ? {
+            ...reject('question_superseded: UI approval requires screenshot previews.'),
+            retire: true,
+          }
+        : null;
+    },
+  };
 }

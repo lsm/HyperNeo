@@ -419,12 +419,37 @@ exit 1
 if [ "$*" = "pr view ${url} --json body,files,labels,changedFiles,headRefOid,baseRefOid" ]; then
   exec cat "${pr}"
 fi
+case "$*" in
+  *CodingCompose*"${'a'.repeat(40)}:Large.kt"*)
+    echo '{"data":{"repository":{"f0":{"text":"partial","isTruncated":true}}}}'
+    exit 0 ;;
+  *CodingCompose*"${'a'.repeat(40)}:Binary.kt"*)
+    echo '{"data":{"repository":{"f0":{"text":null,"isTruncated":false}}}}'
+    exit 0 ;;
+  *CodingMergeFiles*) exec cat "${pr}.pages" ;;
+  *CodingCompose*"${'b'.repeat(40)}:Greeting.kt"*)
+    echo '{"data":{"repository":{"f0":{"text":"@Composable fun Greeting() {}","isTruncated":false}}}}'
+    exit 0 ;;
+esac
 exit 1
 `, { mode: 0o700 });
     const input = { askId: 'ask', kind: 'choice', todoId: todo.id, options: ['Yes', 'Later'] };
     const review = { ...input, text: 'Please review the changes', nonApprovalPurpose: 'Change review' };
     const rejected = await rpc('neo.question.ask', review);
     assert.match(rejected.reason ?? '', /ui_screenshots_required/);
+    const revision = { headRefOid: 'a'.repeat(40), baseRefOid: 'b'.repeat(40) };
+    const nodes = [{ path: 'Greeting.kt', changeType: 'DELETED' }];
+    writeFileSync(pr + '.pages', JSON.stringify([{ data: { repository: { pullRequest: {
+      ...revision, files: { nodes, pageInfo: { hasNextPage: false, endCursor: null } },
+    } } } }]));
+    for (const listed of [nodes, [{ path: 'Greeting.kt' }], [], ...['Large.kt', 'Binary.kt'].map(
+      path => [{ path, changeType: 'MODIFIED' }]
+    )]) {
+      writeFileSync(pr, JSON.stringify({ ...revision, files: listed, changedFiles: 1 }));
+      const result = await rpc('neo.question.ask', review);
+      assert.match(result.reason ?? '', /ui_screenshots_required/, JSON.stringify(result));
+    }
+    writeFileSync(pr, JSON.stringify({ files, changedFiles: 1 }));
     const directReview = {
       askId: 'ask', kind: 'choice', options: input.options, retireWhen: check, nonApprovalPurpose: 'Visual feedback',
     };
@@ -461,7 +486,7 @@ exit 1
     writeFileSync(pr, JSON.stringify({ files, changedFiles: 1, body: '![View](https://example.org/view.png)' }));
     const accepted = await rpc('neo.question.ask', review);
     assert.equal(accepted.question?.state, 'open', JSON.stringify(accepted));
-    console.log(`PASS: 1 decision opened and was answered, ${3 + leadIns.length} UI reviews refused, 1 UI review opened with a screenshot.`);
+    console.log(`PASS: 1 decision opened and was answered, ${8 + leadIns.length} UI reviews refused, 1 UI review opened with a screenshot.`);
   } else if (process.argv.includes('--merge-card')) {
     const url = 'https://github.com/example/project/pull/78';
     const head = 'a'.repeat(40);

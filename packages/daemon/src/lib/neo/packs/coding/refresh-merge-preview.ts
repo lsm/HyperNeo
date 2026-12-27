@@ -1,3 +1,5 @@
+import type { CodingDaemonMergeFacts } from './daemon-merge-gates.ts';
+import type { CodingMergePolicy } from './pr-ledger.ts';
 import type { ArtifactRef } from '@hyperneo/shared/types/artifact-file';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { gatewayFor } from '../../../../storage/db-gateway/db-gateway.ts';
@@ -18,6 +20,41 @@ export async function refreshMergePreview(db: Database, url: string, head: strin
     const active = await owner();
     return active === askId;
   };
+  const files = await captureImages(db, askId, url, images, current);
+  return (
+    files.length > 0 &&
+    gateway.call(codingMergeSignoffWrites, 'attach', url, head, askId, images.length, files)
+  );
+}
+
+export async function askMergeSignoff(
+  db: Database,
+  url: string,
+  facts: Extract<CodingDaemonMergeFacts, { ok: true }>,
+  policy: CodingMergePolicy
+) {
+  const gateway = gatewayFor(db);
+  const result = await gateway.call(codingMergeSignoffWrites, 'ask', url, facts, policy);
+  if (typeof result !== 'object') return result;
+  const { askId, images, comparison } = result;
+  const current = async () =>
+    (await gateway.call(codingTodoPrReads, 'mergePreviewOwner', url, facts.head, comparison)) ===
+    askId;
+  const files = await captureImages(db, askId, url, images, current);
+  if (files.length !== images.length) return 'capture_failed';
+  return (
+    (await gateway.call(codingMergeSignoffWrites, 'ask', url, facts, policy, { askId, files })) ===
+    true
+  );
+}
+
+async function captureImages(
+  db: Database,
+  askId: string,
+  url: string,
+  images: ReturnType<typeof signoffImages>,
+  current: () => Promise<boolean>
+) {
   const files: ArtifactRef[] = [];
   for (const { sha, path, label } of images) {
     const result = await captureSignoffFiles(db, askId, url, sha, [path], current, label).catch(
@@ -26,8 +63,5 @@ export async function refreshMergePreview(db: Database, url: string, head: strin
     const file = result?.artifacts?.[0];
     if (file?.kind === 'image') files.push(file);
   }
-  return (
-    files.length > 0 &&
-    gateway.call(codingMergeSignoffWrites, 'attach', url, head, askId, images.length, files)
-  );
+  return files;
 }

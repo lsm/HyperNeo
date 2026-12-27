@@ -10,6 +10,7 @@ import type { CodingDaemonMergeFacts } from '../../../../src/lib/neo/packs/codin
 import { codingMergeCardPolicy } from '../../../../src/lib/neo/packs/coding/merge-card.ts';
 import {
   codingMergeNeedsOnlySignoff,
+  mergeComparison,
   currentMergeSignoff,
   codingMergeSignoffId,
   codingMergeSigned,
@@ -45,15 +46,134 @@ const policy = {
 } as const;
 
 describe('the coding merge sign-off card', () => {
+  test('requires screenshots for Swift views but not stores or tests', () => {
+    const held = (path: string) => mergeComparison(url, { ...facts, files: [path] }) === '';
+    expect(held('App/Views/Home.swift')).toBe(true);
+    expect(held('App/SettingsView.swift')).toBe(true);
+    expect(held('App/Store/Settings.swift')).toBe(false);
+    for (const file of [
+      'Review.swift',
+      'Overview.swift',
+      'Preview.swift',
+      'Review.kt',
+      'Overview.java',
+      'Fullscreen.kt',
+    ])
+      expect(held('Models/' + file)).toBe(false);
+    expect(held('AppTests/Views/Home.swift')).toBe(false);
+  });
+
+  test('requires screenshots for Android views and visual resources', () => {
+    const held = (file: string) =>
+      mergeComparison(url, { ...facts, files: ['app/src/' + file] }) === '';
+    for (const path of [
+      'main/java/app/ui/Composer.kt',
+      'main/kotlin/app/HomeScreen.kt',
+      'main/java/app/MainActivity.java',
+      'main/java/app/SearchFragment.kt',
+      'main/res/layout-land/home.xml',
+      'main/res/values-night/colors.xml',
+      'main/res/drawable-xhdpi/icon.png',
+      'main/res/values/strings.xml',
+    ])
+      expect(held(path)).toBe(true);
+    for (const path of [
+      'test/java/ui/HomeScreen.kt',
+      'androidTest/java/ui/Composer.kt',
+      'main/java/app/Store.kt',
+      'main/res/raw/config.json',
+    ])
+      expect(held(path)).toBe(false);
+  });
+
+  test('keeps both sides when one label fills the preview limit', () => {
+    const root = `https://github.com/o/r/blob/${head}`;
+    for (const [first, last] of [
+      ['Before', 'After'],
+      ['After', 'Before'],
+    ]) {
+      const body = [...Array(7).fill(first), last]
+        .map((label, index) => `[${label}](${root}/${index}.png)`)
+        .join('\n');
+      expect(!!mergeComparison(url, { ...facts, files: ['HomeView.swift'], body })).toBe(true);
+      expect(signoffImages(url, body, 'comparison').map((image) => image.path)).toEqual([
+        '0.png',
+        '1.png',
+        '2.png',
+        '3.png',
+        '4.png',
+        '7.png',
+      ]);
+    }
+  });
+
+  test('accepts only the PR repository on an enterprise host', () => {
+    const enterprise = url.replace('github.com', 'git.example.org');
+    const body = `[Before](https://git.example.org/o/r/blob/${head}/old.png) [After](https://git.example.org/o/r/raw/${head}/new.png)`;
+    expect(signoffImages(enterprise, body)).toHaveLength(2);
+    expect(signoffImages(url, body)).toHaveLength(0);
+  });
+
+  test('ignores example links in Markdown code while keeping real previews', () => {
+    const root = `https://github.com/o/r/blob/${head}`;
+    const example = `[Before](${root}/sample.png)`;
+    const body = [
+      '````md',
+      '```',
+      example,
+      '````',
+      '~~~',
+      example,
+      '~~~',
+      '``' + example + '``',
+      '`' + example + '` [Before](' + root + '/old.png)',
+      `[After](${root}/new.png)`,
+    ].join('\n');
+    expect(signoffImages(url, body).map((image) => image.path)).toEqual(['old.png', 'new.png']);
+  });
+
+  test('plain comparison links become preview inputs in table order', () => {
+    const root = `https://github.com/o/r/blob/${head}`;
+    const body = [
+      '| Draft | Before | After |',
+      '| --- | --- | --- |',
+      `| One | [Before](${root}/old.png?raw=true) | [After](${root}/new.png?raw=true) |`,
+      `| Two | [Before](${root}/old2.png?raw=true) | [After](${root}/new2.png?raw=true) |`,
+    ].join('\n');
+    expect(signoffImages(url, body, 'comparison')).toEqual([
+      { sha: head, path: 'old.png', label: 'Before' },
+      { sha: head, path: 'new.png', label: 'After' },
+      { sha: head, path: 'old2.png', label: 'Before' },
+      { sha: head, path: 'new2.png', label: 'After' },
+    ]);
+  });
+
+  test('reads raw screenshots at a separate asset commit in table order', () => {
+    const sha = 'b'.repeat(40);
+    const root = `https://github.com/o/r/raw/${sha}`;
+    const body = [
+      '| Before | After |',
+      '|---|---|',
+      `| <img width="240" src="${root}/old.png"> | ![View](${root}/new.png) |`,
+      `![Other](https://github.com/o/other/raw/${sha}/other.png)`,
+      `<!-- ![Hidden](https://github.com/o/r/blob/${sha}/hidden.png) -->`,
+    ].join('\n');
+    expect(signoffImages(url, body)).toEqual([
+      { sha, path: 'old.png', label: 'Before' },
+      { sha, path: 'new.png', label: 'After' },
+    ]);
+  });
+
   test('holds UI sign-off until the PR links screenshots', () => {
     const ui = { ...facts, files: ['src/Panel.tsx'] };
-    expect(codingMergeNeedsOnlySignoff(ui, policy)).toBe(false);
-    expect(
-      codingMergeNeedsOnlySignoff({ ...ui, body: '![Panel](https://example.org/p.png)' }, policy)
-    ).toBe(true);
-    expect(codingMergeNeedsOnlySignoff({ ...facts, labels: ['human-merge', 'ui'] }, policy)).toBe(
+    expect(!!mergeComparison(url, ui)).toBe(false);
+    expect(!!mergeComparison(url, { ...ui, body: '![Panel](https://example.org/p.png)' })).toBe(
       false
     );
+    const root = `https://github.com/o/r/blob/${head}`;
+    const body = `[Before](${root}/old.png?raw=true) [After](${root}/new.png?raw=true)`;
+    expect(!!mergeComparison(url, { ...ui, body })).toBe(true);
+    expect(!!mergeComparison(url, { ...facts, labels: ['human-merge', 'ui'] })).toBe(false);
   });
 
   test('checks the final page of a large PR against the same revision', async () => {
@@ -87,6 +207,23 @@ describe('the coding merge sign-off card', () => {
     expect(await ask('Panel.tsx')).toContain('ui_screenshots_required');
     expect(await ask('server.ts')).toBeNull();
     await expect(ask(files[0].path)).rejects.toThrow();
+  });
+
+  test('checks Kotlin content at the PR head outside named UI paths', async () => {
+    const path = 'app/src/main/java/example/Greeting.kt';
+    const ask = (text: string) =>
+      checkUiCard(
+        { kind: 'choice', text: `Review ${url}` },
+        async (args) => {
+          if (args.includes('view'))
+            return { ok: true, data: { headRefOid: head, files: [{ path }] } };
+          expect(args.join(' ')).toContain(`${head}:${path}`);
+          return { ok: true, data: { data: { repository: { f0: { text, isTruncated: false } } } } };
+        },
+        async () => ['o/r']
+      );
+    expect(await ask('@Composable\nfun Greeting() {}')).toContain('ui_screenshots_required');
+    expect(await ask('data class Greeting(val name: String)')).toBeNull();
   });
 
   test('checks linked views and labels even when review wording omits UI', async () => {
@@ -397,6 +534,51 @@ describe('the coding merge sign-off card', () => {
       reason: expect.stringContaining('merge_signoff_is_daemon_owned'),
     });
     expect(policyFor(false)).toEqual({ kind: 'scope', askId: 'a1', todoId: 't1' });
+  });
+
+  test('checks for a new UI label before recording a text-only approval', async () => {
+    const track = tracking(true) as unknown as Parameters<typeof codingMergeCardPolicy>[0];
+    const question = {
+      ...codingMergeSignoffCard(url, facts, { todoId: 't1' }, policy),
+      id: 'q',
+      askId: 'a1',
+      state: 'open',
+    } as unknown as NeoQuestion;
+    let ui: boolean | null = false;
+    const check = codingMergeCardPolicy(track, { kind: 'answer', question }, async () => ui);
+    expect(check?.kind).toBe('verify');
+    if (check?.kind !== 'verify') throw new Error('Missing live check');
+    expect(await check.verify()).toBeNull();
+    ui = true;
+    expect(await check.verify()).toMatchObject({ kind: 'reject', retire: true });
+    ui = null;
+    expect(await check.verify()).toMatchObject({ kind: 'reject' });
+  });
+
+  test('retires legacy Merge cards before an incomplete preview can be approved', () => {
+    const track = tracking(true) as unknown as Parameters<typeof codingMergeCardPolicy>[0];
+    const draft = codingMergeSignoffCard(url, facts, { todoId: 't1' }, policy);
+    const legacy = {
+      ...draft,
+      id: 'q',
+      askId: 'a1',
+      state: 'open',
+      retireWhen: { ...draft.retireWhen, params: { urls: [url], head } },
+    } as unknown as NeoQuestion;
+    const before = {
+      daemonId: 'd',
+      artifactId: 'b',
+      title: 'Before — old.png',
+      kind: 'image' as const,
+      byteLength: 11,
+    };
+    for (const kind of ['sweep', 'answer'] as const) {
+      for (const artifacts of [[], [before]]) {
+        expect(
+          codingMergeCardPolicy(track, { kind, question: { ...legacy, artifacts } })
+        ).toMatchObject({ kind: 'reject', retire: true });
+      }
+    }
   });
 
   test('Neo may withdraw the sign-off card but not a plan sign-off', () => {
