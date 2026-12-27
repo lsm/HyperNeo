@@ -62,6 +62,16 @@ describe('owners', () => {
         ok: true,
         value: { archived: true, worktree: { removed: true } },
       });
+      expect(owners()).toHaveLength(2);
+      sessions.recordReleased('owned', {
+        ok: true,
+        value: { archived: true, worktree: { removed: true, directory: '/work/replacement' } },
+      });
+      expect(owners()).toHaveLength(2);
+      sessions.recordReleased('owned', {
+        ok: true,
+        value: { archived: true, worktree: { removed: true, directory: '/work/tree' } },
+      });
       expect(owners()).toEqual([]);
       sessions.recordReleased('owned', {
         ok: true,
