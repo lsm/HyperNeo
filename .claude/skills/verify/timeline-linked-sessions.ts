@@ -17,7 +17,8 @@ import {
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
 const run = resolve(process.argv.at(-1)!);
-const linked = 9;
+const mixed = process.argv.includes('--mixed');
+const linked = mixed ? 38 : 9;
 const readers = 3;
 const rounds = 5;
 const desktopSessions = 1_900;
@@ -78,7 +79,10 @@ await app.jobProcessor.stop();
 const db = app.db.getDatabase();
 db.run('INSERT OR REPLACE INTO neo_conversation VALUES (1, ?, 0)', conversationId);
 seedTimelineProjections(db);
-const session = (n: number) => `local_${n * 31 + 3}`;
+const session = (n: number) =>
+  !mixed || n % 3 === 0
+    ? `local_${n * 31 + 3}`
+    : `${n % 3 === 1 ? 'codex-desktop:' : ''}thread-${1100 + n}`;
 for (let n = 0; n < linked; n++)
   db.run(
     'INSERT INTO neo_publications VALUES (?, ?, ?, ?, ?)',
@@ -93,7 +97,7 @@ const transport = new WebSocketClientTransport({
   autoReconnect: false,
   createSocket: (address) => createLocalSocket(address, join(run, 'data/local-rpc.credential')),
 });
-try {
+async function verify() {
   const hub = new MessageHub({ defaultSessionId: 'global' });
   hub.registerTransport(transport);
   await transport.initialize();
@@ -102,6 +106,44 @@ try {
       name: 'neo.conversation.timeline.read',
       input: { conversationId, direction: 'older', limit: 50 },
     });
+  if (mixed) {
+    const registry = app.sessionManager.getOperationRegistry();
+    let rejected = 0;
+    app.sessionManager.getOperationRegistry = () => ({
+      entries: registry.entries,
+      get(name) {
+        const operation = registry.get(name);
+        if (!operation || name !== 'work.find') return operation;
+        return {
+          ...operation,
+          async execute(input, caller) {
+            const result = await operation.execute(input, caller);
+            if (JSON.stringify(result).includes('SDK reader queue full')) rejected++;
+            return result;
+          },
+        };
+      },
+    });
+    for (let round = 0; round < 3; round++) {
+      const started = performance.now();
+      const page = await read();
+      const elapsedMs = Math.round(performance.now() - started);
+      const sources = page.rows.flatMap((row) =>
+        row.kind === 'publication' && row.publication.session
+          ? [row.publication.sessionSource]
+          : []
+      );
+      console.log(JSON.stringify({ elapsedMs, resolved: sources.filter(Boolean).length, rejected }));
+      assert.equal(rejected, 0);
+      assert.equal(sources.length, linked);
+      for (const [n, source] of sources.entries()) {
+        assert.equal(source?.id, session(n).split(':').at(-1));
+        assert.equal(source?.adapter, n % 3 === 0 ? 'claude-desktop' : 'codex-desktop');
+        if (n % 3 !== 0) assert.equal(source?.link, `codex://threads/thread-${1100 + n}`);
+      }
+    }
+    return;
+  }
   if (process.argv.includes('--timings')) {
     const warnings: Record<string, unknown>[] = [];
     const off = subscribeToStructuredLogs((event) => {
@@ -171,6 +213,10 @@ try {
     `${readers} timeline reads used ${median(cpu)} ms of the main thread`
   );
   assert.ok(median(elapsed) < 60, `${readers} timeline reads took ${median(elapsed)} ms`);
+}
+
+try {
+  await verify();
 } finally {
   await transport.close();
   await app.cleanup();
