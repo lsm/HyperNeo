@@ -1,4 +1,5 @@
-import { workerWorkLocations } from '../../../packages/daemon/src/lib/work-locations.ts';
+import { workerWorkEnvironment, workerWorkLocations } from '../../../packages/daemon/src/lib/work-locations.ts';
+import { receipt } from '../../../packages/daemon/src/lib/work-cleanup/output-ownership.ts';
 import { strict as assert } from 'node:assert';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
@@ -27,7 +28,8 @@ assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 const startupPolicies = ['permission-fallback', 'mode-fallback', 'permission-rejected', 'mode-rejected', 'managed-defaults'] as const;
 const startupPolicy = startupPolicies.find(policy => mode === `control-${policy}`);
 const startupModes = ['control-defaults', 'control-manual', ...startupPolicies.map(policy => `control-${policy}`)];
-const desktopOnlyControl = ['control', 'cold-control', 'compact-failure', 'compact-refused', 'todo-release', 'worker-outputs', ...startupModes];
+const existingCargo = mode === 'worker-existing-cargo-outputs';
+const desktopOnlyControl = ['control', 'cold-control', 'compact-failure', 'compact-refused', 'todo-release', 'worker-outputs', 'worker-cargo-outputs', 'worker-existing-cargo-outputs', ...startupModes];
 assert(['desktop', 'questions', 'cli', 'both', 'cli-failure', 'both-control', 'both-cold-control', ...desktopOnlyControl].includes(mode));
 const home = join(run, 'home');
 const cli = !['desktop', 'questions', ...desktopOnlyControl].includes(mode);
@@ -270,6 +272,80 @@ try {
     writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({
       ...evidence, wakes: wakes(), publicCard, refused, answered, retired, approval, withoutAnchor, approvalRelay, approvalCard, settled, retiredApproval, journalForm, journalChoice, journalSettled, finished,
     }, null, 2));
+  } else if ((mode === 'worker-cargo-outputs' || existingCargo) && peer) {
+    await app.spaceRuntimeService.ready();
+    await app.jobProcessor.stop();
+    const folder = join(run, 'workspace');
+    mkdirSync(folder);
+    const { HYPERNEO_BUILDS: builds, CARGO_BUILD_BUILD_DIR: cargo } = workerWorkEnvironment(folder);
+    const unrelated = join(builds, 'other', 'keep.o');
+    if (existingCargo) {
+      mkdirSync(workerWorkLocations(folder).scratch, { recursive: true });
+      mkdirSync(dirname(unrelated), { recursive: true });
+      writeFileSync(unrelated, 'unrelated object');
+    }
+    const started = await rpc<Result<WorkStarted>>('work.start', {
+      adapter, copilotClient: 'desktop', title: 'Cargo fixture', message: 'Start the fixture',
+      model: 'desktop-model', effort: 'high', place: { machine: hostname(), folder, name: 'Fixture' },
+    });
+    assert(started.ok, JSON.stringify(started));
+    const { ref } = started.value;
+    const claimed = existsSync(receipt(builds));
+    const files = [
+      '.rustc_info.json',
+      'debug/.cargo-build-lock',
+      'debug/.fingerprint/example-0123456789abcdef/bin-example.json',
+      'debug/deps/example-0123456789abcdef.d',
+      'debug/incremental/example-abc/s-pass/query-cache.bin',
+    ].map(file => join(cargo, file));
+    for (const file of files) {
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, 'cargo intermediate');
+    }
+    const tag = join(cargo, 'CACHEDIR.TAG');
+    const signature = 'Signature: 8a477f597d28d172789f06886806bc55';
+    writeFileSync(tag, signature);
+    const backup = join(cargo, 'source.keep');
+    writeFileSync(backup, 'retained backup');
+    writeFileSync(join(folder, 'draft.txt'), 'source stays');
+    const id = 'cargo-peer';
+    const now = new Date().toISOString();
+    await app.db.createSession({
+      id, title: id, workspacePath: folder, createdAt: now, lastActiveAt: now,
+      status: 'active', config: { queryMode: 'manual' },
+      metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 },
+    });
+    recordWorkerStarted(app.db.getDatabase(), { adapter: 'hyperneo', id }, {
+      startedBy: 'fixture', machine: hostname(), folder, harness: 'hyperneo',
+    });
+    const stopped = await rpc<Result<{ stopped: boolean }>>('work.stop', { ref });
+    assert(stopped.ok && stopped.value.stopped, JSON.stringify(stopped));
+    const archived = await rpc<Result<{ archived: boolean }>>('neo.session.archive', { ref });
+    assert(archived.ok && archived.value.archived, JSON.stringify(archived));
+    await rpc('work.cleanup.sweep', {});
+    const live = files.filter(existsSync).length;
+    if (existingCargo) writeFileSync(tag, 'invalid cache tag');
+    const archivedPeer = await rpc<Result<{ archived: boolean }>>('neo.session.archive', { ref: { adapter: 'hyperneo', id } });
+    assert(archivedPeer.ok && archivedPeer.value.archived, JSON.stringify(archivedPeer));
+    await rpc('work.cleanup.sweep', {});
+    const untagged = files.filter(existsSync).length;
+    if (existingCargo) {
+      writeFileSync(tag, signature);
+      await rpc('work.cleanup.sweep', {});
+    }
+    const observed = { claimed, written: files.length, live, archived: files.filter(existsSync).length };
+    mkdirSync(join(run, 'evidence'), { recursive: true });
+    writeFileSync(join(run, 'evidence/cargo.json'), JSON.stringify(observed));
+    console.log(JSON.stringify(observed));
+    assert.equal(readFileSync(join(folder, 'draft.txt'), 'utf8'), 'source stays');
+    assert.equal(readFileSync(backup, 'utf8'), 'retained backup');
+    assert(existsSync(tag));
+    if (existingCargo) {
+      assert.equal(untagged, files.length);
+      assert.equal(readFileSync(unrelated, 'utf8'), 'unrelated object');
+      assert(!existsSync(receipt(builds)));
+    } else assert(existsSync(receipt(builds)));
+    assert.deepEqual(observed, { claimed: !existingCargo, written: files.length, live: files.length, archived: 0 });
   } else if (mode === 'worker-outputs' && peer) {
     const folder = join(run, 'workspace');
     mkdirSync(folder);

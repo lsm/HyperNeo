@@ -1876,7 +1876,7 @@ export async function startCodexThread(
       if (sandbox) {
         await prepareWorkerSandbox(workFolder.cwd, job);
         await persistCodexWorkerProfile(workFolder.cwd, job);
-      } else if (request.todoId) await prepareWorkerOutputs(workFolder.cwd, job);
+      } else await prepareWorkerOutputs(workFolder.cwd, job);
       const projectFolder = request.inPlace
         ? folder
         : ((await deps.gitCheckout(folder))?.repo ?? folder);

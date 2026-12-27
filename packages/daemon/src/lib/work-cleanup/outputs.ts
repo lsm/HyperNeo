@@ -1,4 +1,4 @@
-import { bunCacheDirectory, outputOwner } from '../work-locations.ts';
+import { bunCacheDirectory, cargoBuildDirectory, outputOwner } from '../work-locations.ts';
 import { tryOutputRemoval } from './output-lease.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { constants } from 'node:fs';
@@ -43,6 +43,9 @@ const compilerFile =
   /\.(?:o|pcm|swiftmodule|swiftdoc|swiftsourceinfo|rmeta|rlib|class|pyc|tsbuildinfo)$/;
 const bunPackageDirectory = /^[\w.-]+@\d+\.\d+\.\d+[^/]*@@@\d+$/;
 const bunScopeDirectory = /^@[\w.-]+$/;
+const cargoTag = 'CACHEDIR.TAG';
+const cargoTagSignature = Buffer.from('Signature: 8a477f597d28d172789f06886806bc55');
+const cargoMetadata = new Set(['.rustc_info.json', '.cargo-build-lock']);
 const generatedFiles = {
   modules: /(?:\.pcm$|^(?:modules)?\.timestamp$)/,
   stats: /\.sdkstatcache$/,
@@ -50,6 +53,7 @@ const generatedFiles = {
   resources: /\.flat$/,
   bun: /^[a-f0-9]{16}(?:-[a-f0-9]{16})?\.npm$/,
   bunPackage: /./,
+  cargo: /./,
 };
 type GeneratedFiles = keyof typeof generatedFiles;
 
@@ -60,13 +64,19 @@ function generatedChild(name: string, parent: string, generated?: GeneratedFiles
     return null;
   }
   if (generated === 'bunPackage') return generated;
+  if (generated === 'cargo' && name === '.fingerprint') return generated;
   const checked = generated === 'resources' ? name.replace(/^(merge\w+)Resources$/, '$1') : name;
   return protectedName.test(checked) || protectedDirectory.test(checked) ? null : generated;
 }
 
-function generatedFilesIn(path: string): GeneratedFiles | undefined {
+function generatedFilesIn(path: string, root: string, perJob: boolean): GeneratedFiles | undefined {
   const name = basename(path);
   const parent = dirname(path);
+  if (parent === root && basename(dirname(root)) === 'builds') {
+    if (name === bunCacheDirectory) return 'bun';
+    if (name === cargoBuildDirectory) return 'cargo';
+  }
+  if (!perJob) return;
   if (name === 'SDKExplicitPrecompiledModules' || name === 'ModuleCache.noindex') return 'modules';
   if (name === 'SDKStatCaches.noindex') return 'stats';
   if (name === 'Intermediates.noindex' && basename(parent) === 'Build') return 'intermediates';
@@ -102,6 +112,23 @@ async function compileCache(path: string, name: string, original: string) {
   }
 }
 
+async function taggedCargoCache(path: string) {
+  const handle = await open(
+    path,
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+  ).catch(() => null);
+  if (!handle) return false;
+  try {
+    if (!(await handle.stat()).isFile()) return false;
+    const header = Buffer.alloc(cargoTagSignature.length);
+    return (
+      (await handle.read(header)).bytesRead === header.length && header.equals(cargoTagSignature)
+    );
+  } finally {
+    await handle.close();
+  }
+}
+
 async function disposable(
   path: string,
   files: Map<string, string>,
@@ -119,6 +146,11 @@ async function disposable(
     (generated && !(await missing(join(path, '.git'))))
   )
     return false;
+  const tag =
+    generated === 'cargo' && basename(original) === cargoBuildDirectory
+      ? join(path, cargoTag)
+      : undefined;
+  if (tag && !(await taggedCargoCache(tag))) return false;
   let whole = true;
   const start = files.size;
   for (const entry of await readdir(path, { withFileTypes: true })) {
@@ -132,7 +164,9 @@ async function disposable(
         continue;
     } else if (entry.isFile()) {
       const name = entry.name.replace(/\.swiftsourceinfo$/, '');
-      const marker = generated === 'modules' && name === '.timestamp';
+      const marker =
+        (generated === 'modules' && name === '.timestamp') ||
+        (generated === 'cargo' && cargoMetadata.has(entry.name));
       if (
         (generated === 'bunPackage' || marker || !protectedName.test(name)) &&
         (generated
@@ -149,22 +183,21 @@ async function disposable(
     if (!generated) return false;
     whole = false;
   }
+  if (tag && !whole) files.delete(tag);
   if (!whole || (generated && files.size === start)) return false;
   directories.push(path);
   return true;
 }
 
-async function* candidates(root: string, device: bigint, perJob: boolean) {
-  const pending = [{ path: root, ordinary: true }];
+async function* candidates(root: string, device: bigint, perJob: boolean, cargoOnly: boolean) {
+  const start = cargoOnly ? join(root, cargoBuildDirectory) : root;
+  if (cargoOnly && (await missing(start))) return;
+  const pending = [{ path: start, ordinary: !cargoOnly }];
   for (const { path, ordinary } of pending) {
     const { dev, ino, uid } = await lstat(path, { bigint: true });
     if (dev !== device || Number(uid) !== process.getuid?.() || (await realpath(path)) !== path)
       continue;
-    const bunCache =
-      basename(dirname(root)) === 'builds' &&
-      dirname(path) === root &&
-      basename(path) === bunCacheDirectory;
-    const generated = bunCache ? 'bun' : perJob ? generatedFilesIn(path) : undefined;
+    const generated = generatedFilesIn(path, root, perJob);
     if (ordinary || generated) {
       const files = new Map<string, string>();
       const directories: string[] = [];
@@ -200,13 +233,15 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
       const context = outputObservation.getStore();
       observe ??= context?.db.gateway === db.gateway ? context.observe : undefined;
       const occupied = sessionChecks.get(db.gateway);
-      if (!names.size || !occupied) return;
+      if (!occupied) return;
       const finished = (path?: string, workspace?: string) =>
         db.gateway.call(workCleanupReads, 'finishedOutputs', ref, path, workspace);
       for (const { folder, job, owners } of await finished()) {
         const key = outputOwner(folder, job);
         for (const path of outputs(folder, job)) {
-          if (!names.has(basename(receipt(path)))) {
+          const claim = receipt(path);
+          const cargoOnly = !names.has(basename(claim));
+          if (cargoOnly && (job || basename(dirname(path)) !== 'builds')) {
             observe?.({ directory: path, files: 0, bytes: 0, reason: 'no_receipt' });
             continue;
           }
@@ -218,8 +253,10 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
             reason: 'no_disposable_files',
           };
           try {
-            const owner = await readFile(receipt(path), 'utf8');
-            if (!owner.startsWith(key + '\n')) {
+            const owner = cargoOnly ? null : await readFile(claim, 'utf8');
+            const claimMatches = async () =>
+              owner === null ? missing(claim) : owner === (await readFile(claim, 'utf8'));
+            if (owner !== null && !owner.startsWith(key + '\n')) {
               observation.reason = 'receipt_owner_mismatch';
               continue;
             }
@@ -231,12 +268,14 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
             );
             if (!present) {
               observation.reason = 'missing';
+              if (cargoOnly) continue;
               release = tryOutputRemoval();
               if (!release) continue;
-              if (owner === (await readFile(receipt(path), 'utf8'))) await unlink(receipt(path));
+              if (await claimMatches()) await unlink(claim);
               continue;
             }
-            if (owner !== (await identity(key, path))) {
+            const rootIdentity = await identity(key, path);
+            if (!rootIdentity || (owner !== null && owner !== rootIdentity)) {
               observation.reason = 'identity_mismatch';
               continue;
             }
@@ -250,7 +289,7 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
               );
             const inSession = (candidate: string, original?: string) =>
               occupied(candidate, job ? undefined : folder, original, job ? owners : undefined);
-            const jobs = candidates(root, present.dev, Boolean(job));
+            const jobs = candidates(root, present.dev, Boolean(job), cargoOnly);
             for await (const { canonical, files, directories, ino, generated, whole } of jobs) {
               if ((await folderInUse(root, true)) || (await inSession(root))) {
                 observation.reason = 'in_use';
@@ -263,8 +302,8 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
               }
               if (
                 !(await stillFinished()) ||
-                owner !== (await identity(key, path)) ||
-                owner !== (await readFile(receipt(path), 'utf8')) ||
+                rootIdentity !== (await identity(key, path)) ||
+                !(await claimMatches()) ||
                 (await realpath(canonical)) !== canonical ||
                 !(await outsideCheckout(root, canonical))
               ) {
@@ -312,7 +351,7 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
                   observation.bytes += Number(stamp.split(':')[2]);
                 }
                 for (const directory of dirs) await rmdir(directory);
-                if (root === canonical) await unlink(receipt(path));
+                if (root === canonical) await unlink(claim);
                 if (['no_disposable_files', 'retained_contents'].includes(observation.reason))
                   observation.reason = root === canonical ? 'removed' : 'retained_contents';
               } finally {

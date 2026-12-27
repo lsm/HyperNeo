@@ -693,7 +693,7 @@ export async function openHyperneoWork(
     ...(effort ? { effort } : {}),
     ...(request.permissionMode ? { permissionMode: request.permissionMode } : {}),
   };
-  if (request.todoId) await context.beforeHandoff?.(started);
+  await context.beforeHandoff?.(started);
   const outcome = await deps.handoff(
     sessionId,
     desktop ? message : withReplyLine(message, context.from),
