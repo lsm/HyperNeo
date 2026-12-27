@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { NeoConversationTimelinePage } from '@hyperneo/shared/types/neo-conversation-timeline';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
+import { subscribeToStructuredLogs } from '../../../packages/daemon/src/lib/logger.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
@@ -101,6 +102,46 @@ try {
       name: 'neo.conversation.timeline.read',
       input: { conversationId, direction: 'older', limit: 50 },
     });
+  if (process.argv.includes('--timings')) {
+    const warnings: Record<string, unknown>[] = [];
+    const off = subscribeToStructuredLogs((event) => {
+      if (event.message === 'neo.conversation.timeline.read slow') warnings.push(event.metadata);
+    });
+    const fast = await read();
+    assert.equal(warnings.length, 0);
+    const manager = app.sessionManager;
+    const registry = manager.getOperationRegistry();
+    manager.getOperationRegistry = () => ({
+      entries: registry.entries,
+      get(name) {
+        const operation = registry.get(name);
+        if (!operation || name !== 'work.status') return operation;
+        return {
+          ...operation,
+          async execute(input, caller) {
+            if ((input as { ref: { id: string } }).ref.id === session(0))
+              await new Promise((resolve) => setTimeout(resolve, 1100));
+            return operation.execute(input, caller);
+          },
+        };
+      },
+    });
+    const slow = await read();
+    off();
+    assert.deepEqual(slow, fast);
+    assert.equal(warnings.length, 1);
+    const warning = warnings[0];
+    assert(Number(warning.elapsedMs) > 1000);
+    assert(Array.isArray(warning.lookups));
+    const [{ maxMs }] = warning.lookups;
+    assert(maxMs >= 1000);
+    assert.deepEqual(warning.lookups, [
+      { adapter: 'claude-desktop', operation: 'work.status', count: linked, maxMs },
+    ]);
+    assert.doesNotMatch(JSON.stringify(warning), /local_|Desktop session|synthetic/i);
+    console.log(JSON.stringify(warning));
+    manager.getOperationRegistry = () => registry;
+  }
   await read();
   const cpu: number[] = [];
   const elapsed: number[] = [];

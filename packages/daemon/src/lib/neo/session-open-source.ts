@@ -4,7 +4,7 @@ import { isClaudeRemoteControlUrl } from '@hyperneo/shared/types/remote-control'
 import { workerIdentity, workerEngine } from '@hyperneo/shared/types/worker-identity';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
-import { FindWorkResultSchema } from '../drivers/find-operation.ts';
+import { type FindWorkInputSchema, FindWorkResultSchema } from '../drivers/find-operation.ts';
 import {
   isRetryableRemoteControlFailure,
   RemoteControlWorkValueSchema,
@@ -20,7 +20,7 @@ type Outcome =
 type Plan = { ref: WorkRef; local: Session | null; bare: boolean };
 type Read = (
   name: 'work.find' | 'work.status' | 'work.remoteControl' | 'neo.session.unarchive',
-  input: unknown
+  input: { ref: WorkRef } | z.input<typeof FindWorkInputSchema>
 ) => Promise<OperationOutcome>;
 type Sleep = (ms: number) => Promise<void>;
 const failed = (status: 'not_found' | 'unavailable') => ({ reason: { status, source: null } });

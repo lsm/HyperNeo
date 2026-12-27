@@ -105,6 +105,7 @@ import { guardDisk, requestWorkCleanupSweep } from '../work-cleanup/disk-guard.t
 import { parseProcessingState } from '../session/session-reads.ts';
 import { workerIdentity } from '@hyperneo/shared/types/worker-identity';
 import { z } from 'zod';
+import type { TimelineLookups } from './conversation-timeline-read-operation.ts';
 import { readNeoSessionSource } from './session-open-source.ts';
 import { SessionLinkRetry } from './session-link-retry.ts';
 import { presentNeoPublications } from './publication-presentation.ts';
@@ -1023,17 +1024,23 @@ export class NeoService {
     session: string | WorkRef,
     follow = false,
     sessionId?: string,
-    openedBy?: OperationCaller
+    openedBy?: OperationCaller,
+    lookups?: TimelineLookups
   ) {
     const result = await readNeoSessionSource(
       session,
       (id) => this.db.getSession(id),
-      (name, input) =>
-        invokeOperation(this.sessions.getOperationRegistry(), name, input, {
+      (name, input) => {
+        const started = lookups ? performance.now() : 0;
+        const result = invokeOperation(this.sessions.getOperationRegistry(), name, input, {
           ...(name === 'neo.session.unarchive' && openedBy
             ? openedBy
             : { source: 'internal', sessionId }),
-        }),
+        });
+        if (!lookups) return result;
+        const adapter = 'ref' in input ? input.ref.adapter : input.adapters?.[0];
+        return result.finally(() => lookups.record(name, adapter, started));
+      },
       follow,
       undefined,
       true,
@@ -1082,10 +1089,11 @@ export class NeoService {
     return ref && this.readQuestionSource(ref);
   }
 
-  presentPublications(items: NeoPublication[]) {
+  presentPublications(items: NeoPublication[], lookups?: TimelineLookups) {
     return presentNeoPublications(
       items,
-      async (id) => (await this.resolveSessionSource(id)).source
+      async (id) =>
+        (await this.resolveSessionSource(id, false, undefined, undefined, lookups)).source
     );
   }
 
