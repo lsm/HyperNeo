@@ -277,6 +277,8 @@ For a Neo reply while the relay phone is offline, use [relay reply push](journey
 
 For queued Relay hub messages and redial after a network change, check [hub waits](journeys/relay-hub-waits.md).
 
+For OXAP interruptions, check [disconnect during cancellation](journeys/oxap-cancel-disconnect.md).
+
 ## Launch
 
 Build web for the current checkout HEAD before launching. A bundle from an older
