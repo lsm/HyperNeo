@@ -53,6 +53,8 @@ try {
   const text = 'Complete stored report 🦊\n'.repeat(20000).trim();
   store.updateTodo(first,{report:text},2);
   store.addTodo('peer','ask',{ approvedAt: 1,title:'Peer',doneWhen:'Merged',check:{...check,params:{urls:['https://github.com/synthetic/planning/pull/1']}},instruction:null,named:null},1);
+  const evidence = {pack:'core',kind:'evidence',params:{path:join(run,'not-created')}};
+  store.addTodo('existing','ask',{approvedAt:1,title:'Existing evidence',doneWhen:'Evidence',check:evidence,instruction:null,named:null},1);
   store.askQuestion('reply','ask',{kind:'reply',todoId:'first',text:'Answer before completion',options:null,multiple:false,yesLabel:null,noLabel:null},3);
   const before = await visible();
   assert.equal(before.entry.todos[0].report,text);
@@ -79,6 +81,12 @@ try {
     assert.deepEqual(replacement.records, [
       'check_urls_unsupported: URLs recorded without changing the check: https://example.invalid/b, https://example.invalid/a',
     ]);
+    const urlsOnly = await plan({kind:'edit',todoId:'existing',addUrls});
+    assert(urlsOnly.ok && urlsOnly.patch);
+    assert.deepEqual(urlsOnly.records, replacement.records);
+    assert.deepEqual(urlsOnly.todo.check, evidence);
+    assert(!('check' in urlsOnly.patch) && !('doneWhen' in urlsOnly.patch));
+    report.urlsOnlyPreservedCheck = true;
     report.unsupportedUrlsRecorded = true;
     assert.equal((await plan({kind:'remove',todoId:'first',reason:'Only a plan'})).ok,true);
     const completion = await plan({kind:'edit',todoId:'first',done:'reported',evidence:'Only a proposal'});

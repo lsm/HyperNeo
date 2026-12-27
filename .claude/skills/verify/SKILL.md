@@ -662,6 +662,8 @@ temporary daemon data and run directory you created.
 
 ## Metadata-only daemon proofs
 
+For unsupported URLs on an existing todo check, verify [URL-only edits](journeys/todo-url-only.md).
+
 For in-process helpers, `disableWorktrees` belongs inside the `config` supplied
 to `createDaemonApp`, not among the app options. Build it as
 `{ ...getConfig(overrides), disableWorktrees: true }`; `getConfig` does not accept
