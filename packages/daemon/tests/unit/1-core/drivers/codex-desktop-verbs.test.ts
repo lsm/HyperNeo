@@ -1659,7 +1659,12 @@ describe('codex-desktop adapter status and send', () => {
       const env = workerSandboxPaths(root);
       const runtime = env.TMPDIR;
       const readyAtDispatch: boolean[] = [];
-      const observe = () => readyAtDispatch.push(Object.values(env).every(existsSync));
+      const observe = () =>
+        readyAtDispatch.push(
+          Object.entries(env)
+            .filter(([key]) => key !== 'CARGO_BUILD_BUILD_DIR')
+            .every(([, value]) => existsSync(value)) && !existsSync(env.CARGO_BUILD_BUILD_DIR)
+        );
       try {
         await prepareWorkerSandbox(root);
         rmSync(runtime, { recursive: true, force: true });
