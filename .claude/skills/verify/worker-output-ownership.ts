@@ -23,6 +23,8 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import * as workPlacement from '../../../packages/daemon/src/lib/drivers/work-placement.ts';
+import { spyOn } from 'bun:test';
 
 const run = resolve(process.argv.at(-1)!);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -348,6 +350,31 @@ try {
   } finally {
     closeSync(nativeFd);
   }
+  const originalFolderInUse = workPlacement.folderInUse;
+  let openedDuringSweep: number | undefined;
+  const folderCheck = spyOn(workPlacement, 'folderInUse').mockImplementation(async (path, includeOpenFiles) => {
+    const remaining = generated.find(name => existsSync(join(nativeBuilds, name)));
+    if (path === nativeBuilds && openedDuringSweep === undefined && remaining &&
+      generated.some(name => !existsSync(join(nativeBuilds, name)))) {
+      openedDuringSweep = openSync(join(nativeBuilds, remaining), 'r');
+      return true;
+    }
+    return originalFolderInUse(path, includeOpenFiles);
+  });
+  let partialSweep: Record<string, unknown>;
+  try {
+    partialSweep = await sweep();
+  } finally {
+    folderCheck.mockRestore();
+    if (openedDuringSweep !== undefined) closeSync(openedDuringSweep);
+  }
+  const partialGroups = (partialSweep.data as { outputs: Record<string, { directory: string; files: number; bytes: number }[]> }).outputs;
+  evidence.partialSweep = partialSweep;
+  const partial = partialGroups.partially_removed_in_use?.find(({ directory }) => directory === nativeBuilds);
+  const removedEarly = generated.filter(name => !existsSync(join(nativeBuilds, name)));
+  assert(openedDuringSweep !== undefined && removedEarly.length > 0 && removedEarly.length < generated.length);
+  assert.deepEqual(partial, { directory: nativeBuilds, files: removedEarly.length,
+    bytes: removedEarly.reduce((sum, name) => sum + Buffer.byteLength(name), 0) });
   const nativeSweep = await sweep();
   evidence.nativeSweep = nativeSweep;
   const unchanged = (root: string, names: string[]) =>
@@ -367,8 +394,8 @@ try {
   const groups = (nativeSweep.data as { outputs: Record<string, { directory: string; files: number; bytes: number }[]> }).outputs;
   const observedNative = groups.retained_contents.find(({ directory }) => directory === nativeBuilds);
   assert.deepEqual(observedNative, {
-    directory: nativeBuilds, files: generated.length,
-    bytes: generated.reduce((sum, name) => sum + Buffer.byteLength(name), 0),
+    directory: nativeBuilds, files: generated.length - removedEarly.length,
+    bytes: generated.filter(name => !removedEarly.includes(name)).reduce((sum, name) => sum + Buffer.byteLength(name), 0),
   });
   assert.deepEqual(groups.not_eligible.find(({ directory }) => directory === unreceipted), {
     directory: unreceipted, files: 0, bytes: 0,

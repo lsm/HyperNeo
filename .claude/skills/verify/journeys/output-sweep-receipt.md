@@ -9,3 +9,5 @@ reports the output root, exact removed file count and bytes under
 field in a completed `work.cleanup.sweep` job result after deployment.
 Run `work-cleanup-sweep.ts` with the same setup to check that a finished
 worker archived during the sweep contributes its output removal to that receipt.
+The output journey opens a later candidate after an earlier deletion and checks
+that `partially_removed_in_use` records both the removal and the keep reason.

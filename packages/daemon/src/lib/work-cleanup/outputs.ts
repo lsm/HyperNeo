@@ -2,6 +2,7 @@ import { outputOwner } from '../work-locations.ts';
 import { tryOutputRemoval } from './output-lease.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { constants } from 'node:fs';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { open, rename, lstat, readFile, readdir, realpath, rmdir, unlink } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { identity, registry, receipt, outputs } from './output-ownership.ts';
@@ -18,6 +19,10 @@ type SessionCheck = (
 ) => Promise<boolean>;
 export type OutputObservation = { directory: string; files: number; bytes: number; reason: string };
 type ObserveOutput = (observation: OutputObservation) => void;
+const outputObservation = new AsyncLocalStorage<{ db: Database; observe: ObserveOutput }>();
+export function withOutputObservation<T>(db: Database, observe: ObserveOutput, run: () => T): T {
+  return outputObservation.run({ db, observe }, run);
+}
 const sessionChecks = new WeakMap<Database['gateway'], SessionCheck>();
 export function setOutputSessionCheck(db: Database, check: SessionCheck) {
   sessionChecks.set(db.gateway, check);
@@ -175,6 +180,8 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
   .pipe(async () => new Set(await readdir(registry()).catch(() => [])), undefined, 'names')
   .pipe(
     async (db: Database, ref: WorkRef | undefined, names: Set<string>, observe?: ObserveOutput) => {
+      const context = outputObservation.getStore();
+      observe ??= context?.db.gateway === db.gateway ? context.observe : undefined;
       const occupied = sessionChecks.get(db.gateway);
       if (!names.size || !occupied) return;
       const finished = (path?: string, workspace?: string) =>
@@ -302,6 +309,12 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
             continue;
           } finally {
             release?.();
+            if (
+              observation.files &&
+              observation.reason !== 'removed' &&
+              observation.reason !== 'retained_contents'
+            )
+              observation.reason = `partially_removed_${observation.reason}`;
             observe?.(observation);
           }
         }
