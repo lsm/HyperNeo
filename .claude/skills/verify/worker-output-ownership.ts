@@ -130,6 +130,7 @@ try {
   const sweep = async () => {
     const reply = await rpc('operation.invoke', { name: 'work.cleanup.sweep', input: {} });
     assert(!reply.error, JSON.stringify(reply));
+    return reply;
   };
   await sweep();
   assert.equal(readFileSync(backup, 'utf8'), 'draft');
@@ -344,7 +345,7 @@ try {
   } finally {
     closeSync(nativeFd);
   }
-  await sweep();
+  const nativeSweep = await sweep();
   const unchanged = (root: string, names: string[]) =>
     names.filter(name => readFileSync(join(root, name), 'utf8') === name).length;
   evidence.native = {
@@ -358,6 +359,7 @@ try {
     removed: generated.length, protected: protectedFiles.length, live: generated.length,
     linkKept: true, receiptKept: true,
   });
+  assert(JSON.stringify(nativeSweep).includes(nativeBuilds), 'sweep reports the native output root');
   state.close();
   const sandbox = join(run, 'sandbox');
   mkdirSync(join(sandbox, '.git'), { recursive: true });
