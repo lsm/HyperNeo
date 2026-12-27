@@ -234,13 +234,17 @@ fn without(text: &str, drop: impl Fn(&str) -> bool) -> String {
 
 /// Replaces the driver's foreground advice on an action, which the model cannot act on.
 /// Window reads keep their own text.
-pub(super) fn reword(tool: &str, body: &mut Value) {
+pub(super) fn reword(tool: &str, body: &mut Value, panel: bool) {
     if !chosen(tool) {
         return;
     }
     let hint = body.get_mut("structuredContent").and_then(|structured| {
         let hint = escalates(structured).then(|| {
-            if structured["effect"] == "refused" {
+            if panel {
+                "A modal panel may cover the requested point even when the window is frontmost. \
+                 HyperNeo did not bring the window forward. Report the panel to Neo for human help, \
+                 then read the window again before retrying."
+            } else if structured["effect"] == "refused" {
                 KEPT
             } else {
                 MISSED
@@ -343,7 +347,7 @@ mod tests {
                 "next_call": {"tool": "get_window_state", "arguments": {"pid": 42, "window_id": 7,
                     "delivery_mode": "foreground"}}},
         });
-        reword("click", &mut body);
+        reword("click", &mut body, false);
         assert!(!body.to_string().contains("foreground"), "{body}");
         assert_eq!(
             body["content"][0]["text"],
@@ -367,7 +371,7 @@ mod tests {
             "next_call": {"tool": "get_window_state", "arguments": {"pid": 42, "window_id": 7,
                 "delivery_mode": "background"}}
         }});
-        reword("press_key", &mut body);
+        reword("press_key", &mut body, false);
         assert_eq!(body["structuredContent"]["summary"], "No input sent.");
         assert_eq!(
             body["structuredContent"]["error"],
@@ -386,7 +390,7 @@ mod tests {
             "delivery": {"mode": "foreground"},
             "summary": "Pressed Return on pid 42 (delivery_mode:foreground)."
         }});
-        reword("press_key", &mut body);
+        reword("press_key", &mut body, false);
         assert_eq!(body["structuredContent"]["delivery"]["mode"], "foreground");
         assert_eq!(
             body["structuredContent"]["summary"],
@@ -427,7 +431,7 @@ mod tests {
         assert!(!foreground(&contract("unverifiable", "delivery_failed")));
         let mut noop = contract("suspected_noop", "suspected_noop");
         assert!(!foreground(&noop));
-        reword("click", &mut noop);
+        reword("click", &mut noop, false);
         assert_eq!(
             noop["structuredContent"],
             json!({"effect": "suspected_noop", "hint": MISSED})
@@ -439,18 +443,18 @@ mod tests {
         pixel["structuredContent"]["escalation"]["target"] = json!("pixel");
         assert!(!foreground(&pixel));
         let unchanged = pixel.clone();
-        reword("click", &mut pixel);
+        reword("click", &mut pixel, false);
         assert_eq!(pixel, unchanged);
         let mut body = refused("refused");
-        reword("click", &mut body);
+        reword("click", &mut body, false);
         assert_eq!(body["content"][0]["text"], KEPT);
         let mut px = json!({"structuredContent": {"effect": "suspected_noop",
             "escalation": {"recommended": "px"}}});
         let before = px.clone();
-        reword("click", &mut px);
+        reword("click", &mut px, false);
         let mut read = contract("refused", "ax_window_unresolved");
         let unchanged = read.clone();
-        reword("get_window_state", &mut read);
+        reword("get_window_state", &mut read, false);
         assert_eq!(read, unchanged);
         assert_eq!(px, before);
     }
@@ -461,7 +465,7 @@ mod tests {
         let mut body = json!({"content": [image],
             "structuredContent": {"effect": "suspected_noop",
                 "escalation": {"target": "foreground", "reason": "suspected_noop"}}});
-        reword("click", &mut body);
+        reword("click", &mut body, false);
         assert_eq!(
             body["content"],
             json!([image, {"type": "text", "text": MISSED}])

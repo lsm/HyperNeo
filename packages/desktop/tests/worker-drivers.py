@@ -3519,6 +3519,36 @@ if CommandLine.arguments.count == 2 {
                                            'action': 'focus', 'delivery_mode': 'background'})
         print('on_control=pressed_by_token in_field=focused')
 
+    def test_a_modal_panel_blocks_only_the_covered_point(self):
+        pid = finder()
+        window = owned_window(pid)
+        target = {'pid': pid, 'window_id': window}
+        self.call('fixture-admit', tool='click', arguments=target)
+        self.dispatch('get_window_state', dict(target, fixture_frame=True), workDir=str(self.work))
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        (self.work / 'windows.json').write_text(json.dumps([
+            dict(target, layer=0, z_index=4, is_on_screen=True,
+                 bounds={'x': 100, 'y': 50, 'width': 800, 'height': 600}),
+            dict(pid=pid + 1, window_id=window + 1, layer=8, z_index=5, is_on_screen=True,
+                 title='Private panel', bounds={'x': 450, 'y': 240, 'width': 100, 'height': 80})]))
+
+        def click(x):
+            return self.dispatch('click', dict(target, x=x, y=440, fixture_effect='refused',
+                                                fixture_away=True), workDir=str(self.work))['result']
+
+        refused = click(800)
+        self.assertIn('panel', refused['structuredContent']['hint'])
+        self.assertIn('panel', json.dumps(refused['content']))
+        self.assertNotIn('Private panel', json.dumps(refused))
+        self.assertEqual(click(680)['structuredContent']['delivery']['mode'], 'foreground')
+        home = next(self.work.glob('d-*'))
+        calls = [json.loads(line[len('call click '):])
+                 for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                 if line.startswith('call click ')]
+        self.assertEqual([(c['x'], c['delivery_mode']) for c in calls],
+                         [(800, 'background'), (680, 'background'), (680, 'foreground')])
+        print('covered_retries=0 clear_retries=1 panel_details=0')
+
     def test_a_browser_button_without_a_press_is_not_clicked_in_the_background(self):
         pid = finder()
         window = owned_window(pid)

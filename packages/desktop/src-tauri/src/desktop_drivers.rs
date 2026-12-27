@@ -1487,6 +1487,7 @@ impl Drivers {
                             .ok()
                             .and_then(|result| result.as_ref().ok()),
                     );
+                    let mut panel = false;
                     let point = arguments
                         .as_ref()
                         .and_then(|args| {
@@ -1509,7 +1510,9 @@ impl Drivers {
                                 .ok()
                                 .and_then(|listing| listing.ok())
                                 .is_some_and(|listing| {
-                                    aim::uncovered(&listing, window, frame, &pixels)
+                                    let clearance = aim::clearance(&listing, window, frame, &pixels);
+                                    panel = clearance == aim::Clearance::Panel;
+                                    clearance == aim::Clearance::Clear
                                 }),
                                 Some(_) => false,
                                 None => true,
@@ -1660,7 +1663,7 @@ impl Drivers {
                         body = scoped_windows(body, request.apps.as_deref().unwrap_or_default(), dialog);
                     }
                     reads::trim(&bundle, tool, &mut body);
-                    delivery::reword(tool, &mut body);
+                    delivery::reword(tool, &mut body, panel);
                     delivery::drop_hidden_tools(tool, &mut body);
                     if delivery::chosen(tool) && sent && reason != "screen_locked" {
                         let requested = arguments.as_ref().is_some_and(|args| args["delivery_mode"] == "foreground");
