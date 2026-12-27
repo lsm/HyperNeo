@@ -10,8 +10,10 @@ turn's inputs, so the turn gives its todo.
 ```bash
 RUN=$(mktemp -d /private/tmp/hn-codex-queued-XXXXXX)
 mkdir -p "$RUN/home" "$RUN/bin"
+printf '#!/bin/sh\nexit 2\n' > "$RUN/bin/codex"
+chmod 700 "$RUN/bin/codex"
 env -i HOME="$RUN/home" PATH="$RUN/bin:$(dirname "$(command -v bun)"):/usr/bin:/bin:/usr/sbin" \
-  NODE_ENV=test HYPERNEO_DATA_DIR="$RUN/data" \
+  NODE_ENV=test HYPERNEO_DATA_DIR="$RUN/data" CODEX_CLI_PATH="$RUN/bin/codex" \
   bun .claude/skills/verify/codex-queued-receipt.ts 9392 "$RUN"
 ```
 
