@@ -49,6 +49,7 @@ const threadAccess = {
         BUN_INSTALL_CACHE_DIR: expect.stringMatching(/\/work\/builds\/.*\/bun-install-cache$/),
         HYPERNEO_WORKTREES: expect.stringMatching(/worktrees$/),
         HYPERNEO_BUILDS: expect.stringContaining('/work/builds/'),
+        CARGO_BUILD_BUILD_DIR: expect.stringMatching(/\/work\/builds\/.*\/cargo-build$/),
       },
     },
   },
@@ -1276,6 +1277,7 @@ describe('codex-desktop start', () => {
           set: {
             HYPERNEO_WORKTREES: expect.stringMatching(/worktrees$/),
             HYPERNEO_BUILDS: expect.stringContaining('/work/builds/'),
+            CARGO_BUILD_BUILD_DIR: expect.stringMatching(/\/work\/builds\/.*\/cargo-build$/),
           },
         },
       },

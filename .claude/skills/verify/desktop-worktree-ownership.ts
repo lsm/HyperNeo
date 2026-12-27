@@ -592,7 +592,8 @@ try {
   }
 
   mkdirSync(join(recovered, '.claude'));
-  writeFileSync(join(recovered, '.claude/settings.local.json'), JSON.stringify({ env: workerWorkEnvironment(recovered) }));
+  const { HYPERNEO_WORKTREES, HYPERNEO_BUILDS } = workerWorkEnvironment(recovered);
+  writeFileSync(join(recovered, '.claude/settings.local.json'), JSON.stringify({ env: { HYPERNEO_WORKTREES, HYPERNEO_BUILDS } }));
   process.env.VERIFY_REAL_GIT = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
   process.env.VERIFY_REFUSE_REMOVAL = recovered;
   const gitWrapper = join(run, 'bin/git');

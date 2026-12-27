@@ -154,6 +154,7 @@ test('installed Claude worker settings export the worker-root work locations', a
   expect(env.HYPERNEO_WORKTREES).toBe(join(workers, 'worktrees'));
   expect(env.HYPERNEO_EVIDENCE).toBeUndefined();
   expect(env.HYPERNEO_BUILDS.startsWith(join(workers, 'work', 'builds'))).toBe(true);
+  expect(env.CARGO_BUILD_BUILD_DIR).toBe(join(env.HYPERNEO_BUILDS, 'cargo-build'));
   expect(env.TMPDIR.startsWith(join(workers, 'work', 'scratch'))).toBe(true);
   expect(env.BUN_INSTALL_CACHE_DIR).toBe(join(env.HYPERNEO_BUILDS, 'bun-install-cache'));
 });
@@ -248,6 +249,7 @@ test('disabled persisted sandbox does not prepare or recreate its runtime', asyn
     BUN_INSTALL_CACHE_DIR: current.BUN_INSTALL_CACHE_DIR,
     HYPERNEO_WORKTREES: current.HYPERNEO_WORKTREES,
     HYPERNEO_BUILDS: current.HYPERNEO_BUILDS,
+    CARGO_BUILD_BUILD_DIR: current.CARGO_BUILD_BUILD_DIR,
   });
   expect(settings().env).toEqual(resumed?.env);
   const normalized = readFileSync(settingsPath, 'utf8');
@@ -287,6 +289,7 @@ test('disabled sparse settings normalize SDK fields and remove obsolete runtime 
     CUSTOM_WORKER_VALUE: 'retain',
     HYPERNEO_WORKTREES: current.HYPERNEO_WORKTREES,
     HYPERNEO_BUILDS: current.HYPERNEO_BUILDS,
+    CARGO_BUILD_BUILD_DIR: current.CARGO_BUILD_BUILD_DIR,
   });
   expect(settings().env).not.toHaveProperty('HYPERNEO_EVIDENCE');
   expect(result?.permissions.disableBypassPermissionsMode).toBe('disable');

@@ -762,6 +762,7 @@ For a finished job sharing its output root with retained files, check
 For Xcode and AAPT2 intermediates, check [native worker output](journeys/native-worker-output.md).
 For output sweep observations, check [the output sweep receipt](journeys/output-sweep-receipt.md).
 For cleanup at the end of an individual job, check [the worker startup brief](journeys/worker-job-output-cleanup.md).
+For Cargo intermediate output, check [the Cargo worker journey](journeys/worker-cargo-output.md).
 Unverified work folders retain nonempty contents. The
 [archive preservation journey](journeys/worker-work-folders.md) checks actual
 archive and deletion with synthetic checkouts and runtimes.
