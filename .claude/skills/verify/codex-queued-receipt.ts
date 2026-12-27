@@ -30,6 +30,37 @@ writeFileSync(join(run, 'bin/gh'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
 writeFileSync(join(run, 'bin/ps'), '#!/bin/sh\nexit 0\n', { mode: 0o700 });
 writeFileSync(join(run, 'bin/open'), '#!/bin/sh\nexit 2\n', { mode: 0o700 });
 
+const identity = { provider: 'openai', model: 'synthetic-model', effort: 'medium' };
+const catalog = {
+  data: [
+    {
+      id: identity.model,
+      model: identity.model,
+      displayName: 'Synthetic model',
+      isDefault: true,
+      supportedReasoningEfforts: [{ reasoningEffort: identity.effort }],
+    },
+  ],
+  nextCursor: null,
+};
+const codexCli = join(run, 'bin/codex');
+writeFileSync(
+  codexCli,
+  `#!/usr/bin/env bun
+for await (const line of console) {
+  if (!line.trim()) continue;
+  const { id, method } = JSON.parse(line);
+  if (id === undefined) continue;
+  const reply = method === 'initialize' ? { result: {} }
+    : method === 'model/list' ? { result: ${JSON.stringify(catalog)} }
+    : { error: { code: -32601, message: 'Unexpected method: ' + method } };
+  console.log(JSON.stringify({ jsonrpc: '2.0', id, ...reply }));
+}
+`,
+  { mode: 0o700 }
+);
+process.env.CODEX_CLI_PATH = codexCli;
+
 const base = Date.now() - 600_000;
 const stamp = (second: number) => new Date(base + second * 1000).toISOString();
 const line = (second: number, type: string, payload: object) =>
@@ -54,7 +85,13 @@ const ran = (second: number, turn: string, text: string, clientId?: string) =>
   });
 
 const rollout = join(run, 'data-rollout.jsonl');
-writeFileSync(rollout, started(1, 'earlier') + said(2, 'msg_earlier', 'Earlier work') + completed(3, 'earlier', 'Done.'));
+writeFileSync(
+  rollout,
+  started(1, 'earlier') +
+    line(1, 'turn_context', { turn_id: 'earlier', model: identity.model, effort: identity.effort }) +
+    said(2, 'msg_earlier', 'Earlier work') +
+    completed(3, 'earlier', 'Done.')
+);
 const codex = new Database(join(codexHome, 'state_5.sqlite'));
 codex.exec(
   'CREATE TABLE projects (id TEXT PRIMARY KEY,name TEXT,updated_at_ms INTEGER); CREATE TABLE project_roots (project_id TEXT,position INTEGER,path TEXT); CREATE TABLE threads (id TEXT PRIMARY KEY,name TEXT,title TEXT,first_user_message TEXT,cwd TEXT,source TEXT,archived INTEGER,updated_at_ms INTEGER,rollout_path TEXT,git_branch TEXT)'
@@ -63,10 +100,7 @@ codex.prepare("INSERT INTO projects VALUES ('p','synthetic',1)").run();
 codex.prepare("INSERT INTO project_roots VALUES ('p',0,?)").run(join(run, 'project'));
 codex
   .prepare("INSERT INTO threads VALUES ('synthetic','synthetic','','',?,'vscode',0,?,?,NULL)")
-  .run(join(run, 'project'), Date.now(), rollout);
-const touch = () =>
-  codex.prepare("UPDATE threads SET updated_at_ms = ? WHERE id = 'synthetic'").run(Date.now());
-
+  .run(join(run, 'project'), Date.parse(stamp(3)), rollout);
 const evidence: Record<string, unknown> = { peer: [] as unknown[] };
 const queued: { clientUserMessageId: string; text: string }[] = [];
 const shared = Bun.serve({
@@ -103,8 +137,8 @@ const app = await createDaemonApp({
   config: getConfig({ port, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') }),
   verbose: false,
 });
-const sweep = async () => {
-  const job = app.jobQueue.enqueue({ queue: 'neo.pack.sweep', payload: { scope: 'neo' }, runAt: Date.now() });
+const runJob = async (queue: string, payload: Record<string, string>) => {
+  const job = app.jobQueue.enqueue({ queue, payload, runAt: Date.now() });
   const deadline = performance.now() + 25000;
   while (performance.now() < deadline) {
     const current = app.jobQueue.getJob(job.id)!;
@@ -112,7 +146,7 @@ const sweep = async () => {
     assert.notEqual(current.status, 'dead', JSON.stringify(current));
     await new Promise((done) => setTimeout(done, 20));
   }
-  throw new Error('pack sweep did not complete');
+  throw new Error(`${queue} did not complete`);
 };
 try {
   await app.spaceRuntimeService.ready();
@@ -162,7 +196,7 @@ try {
     plan: false,
     after: [], askId: 'synthetic-ask', title: 'First queued work', doneWhen: 'Facts retained',
     check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'missing-proof') } },
-    instruction: 'First queued instruction', target: { verb: 'send', ref },
+    instruction: 'First queued instruction', target: { verb: 'send', ref, ...identity },
   });
   assert.equal(first.todo.state, 'doing', JSON.stringify(first.todo));
   await sent(1);
@@ -193,8 +227,9 @@ try {
       ran(20, 'turn-second', queued[1].text, queued[1].clientUserMessageId) +
       completed(21, 'turn-second', 'Second done.')
   );
-  touch();
-  await sweep();
+  codex.prepare("UPDATE threads SET updated_at_ms = ? WHERE id = 'synthetic'").run(Date.parse(stamp(21)));
+  await runJob('work.sessions.sync.adapter', { adapter: ref.adapter });
+  await runJob('neo.pack.sweep', { scope: 'neo' });
   const recorded = new WorkTurnRepository(db).list(ref);
   evidence.recorded = recorded.map(({ id, inputs }) => ({ id, inputs }));
   assert.deepEqual(
