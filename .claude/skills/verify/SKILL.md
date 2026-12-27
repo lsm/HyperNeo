@@ -119,6 +119,7 @@ For legacy repository ownership, check [nightly backfill](journeys/nightly-repos
 For archived Claude checkouts, verify [the sweep retry](journeys/claude-checkout-retry.md).
 
 For project cleanup access, check [cleanup session bindings](journeys/cleanup-session-bindings.md).
+For Cargo output shared by workers without a todo, check [the last owner archive](journeys/worker-cargo-output-without-todo.md).
 
 For the nightly Desktop sweep, check [the sweep line in review delivery](journeys/nightly-desktop-sweep.md).
 
