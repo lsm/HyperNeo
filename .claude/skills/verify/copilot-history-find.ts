@@ -82,6 +82,41 @@ try {
     assert.deepEqual(found.places, []);
     assert(found.unreachable.some(source => source.reason.includes('Copilot runtime is still downloading')), JSON.stringify(found));
     observations.push({ boundedRuntimeWait: true, found });
+  } else if (mode === 'slow-cli') {
+    const { mock } = await import('bun:test');
+    const fs = await import('node:fs');
+    const { existsSync: exists } = fs;
+    let probes = 0;
+    mock.module('node:fs', () => ({ ...fs, existsSync(path: string) {
+      if (path === process.env.COPILOT_CLI_PATH) { probes++; Bun.sleepSync(800); }
+      return exists(path);
+    } }));
+    writeFileSync(join(run, 'home/copilot-list.json'), JSON.stringify([
+      { sessionId: 'external', cwd: '/synthetic/project', title: 'External', updatedAt: new Date().toISOString() },
+    ]));
+    let last = performance.now();
+    let gap = 0;
+    const tick = () => {
+      const now = performance.now();
+      gap = Math.max(gap, now - last);
+      last = now;
+    };
+    const timer = setInterval(tick, 5);
+    try {
+      const found = await rpc('work.find', { adapters: ['copilot-cli'], localOnly: true }) as { places: { work: { title: string }[] }[] };
+      tick();
+      assert.deepEqual(found.places.flatMap(p => p.work.map(w => w.title)), ['External']);
+      observations.push({ action: 'find', probes, gap });
+      const findGap = gap;
+      gap = probes = 0;
+      await start('history');
+      tick();
+      observations.push({ action: 'start', probes, gap });
+      assert(Math.max(findGap, gap) < 400);
+    } finally {
+      clearInterval(timer);
+      mock.restore();
+    }
   } else if (mode === 'slow-ownership') {
     const { mock } = await import('bun:test');
     const fs = await import('node:fs');
