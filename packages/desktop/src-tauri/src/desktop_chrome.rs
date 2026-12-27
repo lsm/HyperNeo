@@ -404,6 +404,12 @@ mod fixture {
                 .unwrap();
             stream.read_exact(&mut [0]).unwrap();
         }
+        if let Ok(errors) = fs::read(windows.with_file_name("chrome-errors.json")) {
+            let errors: BTreeMap<String, i32> = serde_json::from_slice(&errors).unwrap();
+            if let Some(status) = errors.get(entry[2].as_str().unwrap()) {
+                return Some(Err(error(*status as isize)));
+            }
+        }
         Some(match entry[3].as_str() {
             Some("hn-denied") => Err(error(-1743)),
             Some("hn-failed") => Err(error(-1719)),
