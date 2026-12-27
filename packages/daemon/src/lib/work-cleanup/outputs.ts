@@ -30,6 +30,38 @@ async function missing(path: string) {
 
 const protectedName =
   /^(\.|.*(?:backup|draft|source|model|evidence|fixture|rollback|archive|snapshot|\.bak|\.keep|\.app))/i;
+const protectedDirectory =
+  /\.(?:xcresult|xcframework|framework|dsym|xctest|bundle|pkg|ipa|apk|aab)$/i;
+const compilerFile =
+  /\.(?:o|pcm|swiftmodule|swiftdoc|swiftsourceinfo|rmeta|rlib|class|pyc|tsbuildinfo)$/;
+const generatedFiles = {
+  modules: /(?:\.pcm$|^(?:modules)?\.timestamp$)/,
+  stats: /\.sdkstatcache$/,
+  intermediates: /\.(?:o|pcm|d|dia|swiftdeps|swiftmodule|swiftdoc|swiftsourceinfo)$/,
+  resources: /\.flat$/,
+};
+type GeneratedFiles = keyof typeof generatedFiles;
+
+function generatedFilesIn(path: string): GeneratedFiles | undefined {
+  const name = basename(path);
+  const parent = dirname(path);
+  if (name === 'SDKExplicitPrecompiledModules' || name === 'ModuleCache.noindex') return 'modules';
+  if (name === 'SDKStatCaches.noindex') return 'stats';
+  if (name === 'Intermediates.noindex' && basename(parent) === 'Build') return 'intermediates';
+  if (
+    name === 'merged_res' &&
+    basename(parent) === 'intermediates' &&
+    basename(dirname(parent)) === 'build'
+  )
+    return 'resources';
+}
+
+async function outsideCheckout(root: string, path: string) {
+  for (let directory = path; ; directory = dirname(directory)) {
+    if (!(await missing(join(directory, '.git')))) return false;
+    if (directory === root) return true;
+  }
+}
 
 async function compileCache(path: string, name: string, original: string) {
   if (
@@ -53,57 +85,85 @@ async function disposable(
   files: Map<string, string>,
   directories: string[],
   device: bigint,
-  original = path
+  original = path,
+  generated?: GeneratedFiles
 ): Promise<boolean> {
   const dir = await lstat(path, { bigint: true });
   if (
     dir.dev !== device ||
     Number(dir.uid) !== process.getuid?.() ||
     !dir.isDirectory() ||
-    (await realpath(path)) !== path
+    (await realpath(path)) !== path ||
+    (generated && !(await missing(join(path, '.git'))))
   )
     return false;
+  let whole = true;
+  const start = files.size;
   for (const entry of await readdir(path, { withFileTypes: true })) {
     const child = join(path, entry.name);
-    const name = entry.isFile() ? entry.name.replace(/\.swiftsourceinfo$/, '') : entry.name;
-    if (protectedName.test(name)) return false;
     if (entry.isDirectory()) {
-      if (!(await disposable(child, files, directories, device, join(original, name))))
-        return false;
-    } else if (
-      entry.isFile() &&
-      (/\.(?:o|pcm|swiftmodule|swiftdoc|swiftsourceinfo|rmeta|rlib|class|pyc|tsbuildinfo)$/.test(
-        entry.name
-      ) ||
-        (await compileCache(child, entry.name, original)))
-    ) {
-      const file = await lstat(child, { bigint: true });
-      if (!file.isFile() || file.nlink !== 1n || file.uid !== dir.uid || file.dev !== device)
-        return false;
-      files.set(child, [file.dev, file.ino, file.size, file.mtimeNs, file.ctimeNs].join(':'));
-    } else return false;
+      const name =
+        generated === 'resources' ? entry.name.replace(/^(merge\w+)Resources$/, '$1') : entry.name;
+      if (
+        !protectedName.test(name) &&
+        !protectedDirectory.test(name) &&
+        (await disposable(child, files, directories, device, join(original, entry.name), generated))
+      )
+        continue;
+    } else if (entry.isFile()) {
+      const name = entry.name.replace(/\.swiftsourceinfo$/, '');
+      const marker = generated === 'modules' && name === '.timestamp';
+      if (
+        (marker || !protectedName.test(name)) &&
+        (generated
+          ? generatedFiles[generated].test(entry.name)
+          : compilerFile.test(entry.name) || (await compileCache(child, entry.name, original)))
+      ) {
+        const file = await lstat(child, { bigint: true });
+        if (file.isFile() && file.nlink === 1n && file.uid === dir.uid && file.dev === device) {
+          files.set(child, [file.dev, file.ino, file.size, file.mtimeNs, file.ctimeNs].join(':'));
+          continue;
+        }
+      }
+    }
+    if (!generated) return false;
+    whole = false;
   }
+  if (!whole || (generated && files.size === start)) return false;
   directories.push(path);
   return true;
 }
 
-async function* candidates(root: string, device: bigint) {
-  const pending = [root];
-  for (const path of pending) {
+async function* candidates(root: string, device: bigint, perJob: boolean) {
+  const pending = [{ path: root, ordinary: true }];
+  for (const { path, ordinary } of pending) {
     const { dev, ino, uid } = await lstat(path, { bigint: true });
     if (dev !== device || Number(uid) !== process.getuid?.() || (await realpath(path)) !== path)
       continue;
-    const files = new Map<string, string>();
-    const directories: string[] = [];
-    if (await disposable(path, files, directories, dev)) {
-      if (path === root || files.size) yield { canonical: path, files, directories, ino };
-      continue;
+    const generated = perJob ? generatedFilesIn(path) : undefined;
+    if (ordinary || generated) {
+      const files = new Map<string, string>();
+      const directories: string[] = [];
+      const whole = await disposable(path, files, directories, dev, path, generated);
+      if (whole || (generated && files.size)) {
+        if (path === root || files.size)
+          yield { canonical: path, files, directories, ino, generated, whole };
+        continue;
+      }
     }
-    if (!(await missing(join(path, '.git')))) continue;
+    if (generated || !(await missing(join(path, '.git')))) continue;
+    const discoverGenerated = perJob && basename(path) !== 'node_modules';
     for (const entry of await readdir(path, { withFileTypes: true })) {
-      if (!entry.isDirectory() || protectedName.test(entry.name)) continue;
-      if (path === root || (dirname(path) === root && entry.name === 'node-compile-cache'))
-        pending.push(join(path, entry.name));
+      if (
+        !entry.isDirectory() ||
+        protectedName.test(entry.name) ||
+        protectedDirectory.test(entry.name)
+      )
+        continue;
+      const direct =
+        path === root || (dirname(path) === root && entry.name === 'node-compile-cache');
+      if (direct || (discoverGenerated && entry.name !== 'node_modules'))
+        pending.push({ path: join(path, entry.name), ordinary: direct });
     }
   }
 }
@@ -148,8 +208,8 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
               );
             const inSession = (candidate: string, original?: string) =>
               occupied(candidate, job ? undefined : folder, original, job ? owners : undefined);
-            const jobs = candidates(root, present.dev);
-            for await (const { canonical, files, directories, ino } of jobs) {
+            const jobs = candidates(root, present.dev, Boolean(job));
+            for await (const { canonical, files, directories, ino, generated, whole } of jobs) {
               if ((await folderInUse(root, true)) || (await inSession(root))) break;
               release = tryOutputRemoval();
               if (!release) break;
@@ -158,8 +218,7 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
                 owner !== (await identity(key, path)) ||
                 owner !== (await readFile(receipt(path), 'utf8')) ||
                 (await realpath(canonical)) !== canonical ||
-                !(await missing(join(root, '.git'))) ||
-                (canonical !== root && !(await missing(join(dirname(canonical), '.git'))))
+                !(await outsideCheckout(root, canonical))
               )
                 break;
               const isolated = join(
@@ -179,7 +238,8 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
                 const current = new Map<string, string>();
                 const dirs: string[] = [];
                 if (
-                  !(await disposable(isolated, current, dirs, moved.dev, canonical)) ||
+                  (await disposable(isolated, current, dirs, moved.dev, canonical, generated)) !==
+                    whole ||
                   current.size !== files.size ||
                   dirs.length !== directories.length ||
                   [...current].some(
