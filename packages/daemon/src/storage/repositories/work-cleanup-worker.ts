@@ -148,7 +148,8 @@ class WorkCleanupRepository {
           BOUND_ID,
           `CASE WHEN ${BOUND_ADAPTER} = 'hyperneo' THEN
               (SELECT ${sessionCheckout('h')} FROM sessions h WHERE h.id = ${BOUND_ID})
-            ELSE ${removedDirectory} END`
+            ELSE (SELECT w.checkout FROM work_started_sessions w
+              WHERE w.adapter = ${BOUND_ADAPTER} AND w.id = ${BOUND_ID} AND w.kind = 'worker') END`
         )}
           OR (json_extract(s.ref, '$.adapter') = 'claude-desktop' AND EXISTS (
             SELECT 1 FROM work_started_sessions w WHERE w.adapter = 'claude-desktop'
