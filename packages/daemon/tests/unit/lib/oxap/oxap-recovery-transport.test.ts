@@ -341,6 +341,37 @@ describe('OAP recovery claim transport', () => {
     }
   );
 
+  test('preserves the refusal and prevents replay when restoring the claim fails', async () => {
+    const host = fixture(recovery());
+    const hub = await host.bind(host.current).hub;
+    const refusal = new OxapHubRequestError('unsupported_feature', 'refused', 'run.tool_selection');
+    host.submit.mockImplementationOnce(async () => {
+      expect(host.getStored().metadata.oapRecovery?.claim).toBe('message-1');
+      host.db.updateSession.mockRejectedValueOnce(new Error('synthetic restore failure'));
+      throw refusal;
+    });
+
+    await expect(hub.submit('session-a', prompt('message-1'))).rejects.toMatchObject({
+      code: refusal.code,
+      feature: refusal.feature,
+      message: 'refused; could not restore recovery context',
+    });
+    expect(host.db.updateSession).toHaveBeenCalledTimes(2);
+    expect(host.db.updateSession).toHaveBeenLastCalledWith('session-a', {
+      metadata: { messageCount: 2, oapRecovery: recovery() },
+    });
+    expect(host.getStored().metadata.oapRecovery?.claim).toBe('message-1');
+    expect(host.messageHub.event).not.toHaveBeenCalled();
+
+    const restarted = await host.restart().hub;
+    await expect(restarted.submit('session-a', prompt('message-1'))).rejects.toMatchObject({
+      code: 'outcome_unknown',
+    });
+    expect(host.submit).toHaveBeenCalledTimes(1);
+    expect(host.db.saveSDKMessage).toHaveBeenCalledTimes(1);
+    expect(host.messageHub.event).toHaveBeenCalledTimes(1);
+  });
+
   test('keeps an ambiguous submission claimed and does not repeat it', async () => {
     const host = fixture(recovery());
     const hub = await host.bind(host.current).hub;
