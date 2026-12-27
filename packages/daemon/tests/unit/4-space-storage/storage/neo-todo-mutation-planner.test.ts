@@ -202,6 +202,29 @@ describe('Read-only todo mutation plans', () => {
     expect(result.ok && result.patch?.state).toBeUndefined();
   });
 
+  test('unsupported URLs are recorded once in input order with or without a replacement check', async () => {
+    const check = {
+      pack: 'core',
+      kind: 'evidence',
+      params: { path: '/synthetic/planning/evidence' },
+    };
+    const edit = { kind: 'edit', todoId: 'first', addUrls: [url(3), url(2)] };
+    const records = [
+      `check_urls_unsupported: URLs recorded without changing the check: ${url(3)}, ${url(2)}`,
+    ];
+    expect(await plan({ ...edit, check })).toMatchObject({
+      ok: true,
+      patch: { check, doneWhen: 'File /synthetic/planning/evidence exists.' },
+      records,
+    });
+
+    store.updateTodo(store.getTodo('first')!, { check }, 2);
+    const unchanged = await plan(edit);
+    expect(unchanged).toMatchObject({ ok: true, todo: { check }, records });
+    expect(unchanged).not.toHaveProperty('patch.check');
+    expect(unchanged).not.toHaveProperty('patch.doneWhen');
+  });
+
   test.each(['edit'])('a %s completion plan refuses an unanswered todo card', async (kind) => {
     store.askQuestion(
       'reply',
