@@ -1,8 +1,13 @@
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { planWorkRelease, type WorkFolderFacts } from './plan.ts';
+import type { OutputObservation } from './outputs.ts';
 
-type Digest = { removed: { directory: string; reason: string }[]; kept: Record<string, string[]> };
+type Digest = {
+  removed: { directory: string; reason: string }[];
+  kept: Record<string, string[]>;
+  outputs?: Record<string, Omit<OutputObservation, 'reason'>[]>;
+};
 export type WorkCleanupDependencies = {
   list(): Promise<string[]>;
   read(folder: string): Promise<WorkFolderFacts>;

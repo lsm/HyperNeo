@@ -1770,13 +1770,28 @@ impl Drivers {
         let token = tabs::token();
         let event = tabs::open(pid, &token, url);
         let Some(mut record) = tabs::opened(todo, pid, &token, &event) else {
-            let code = if event == tabs::Event::Denied {
-                "automation_not_allowed"
-            } else {
-                "open_tab_failed"
+            let (details, message) = match event {
+                tabs::Event::OpenFailed {
+                    code,
+                    stage,
+                    os_status,
+                    elapsed_ms,
+                } => {
+                    let details = json!({"code": code, "stage": stage, "os_status": os_status, "elapsed_ms": elapsed_ms});
+                    log::warn!("Chrome open_tab: {details}");
+                    let status = os_status
+                        .map(|status| format!(" (OSStatus {status})"))
+                        .unwrap_or_default();
+                    let message = format!("Chrome returned {code} during {stage} after {elapsed_ms} ms{status}.");
+                    (details, message)
+                }
+                _ => (
+                    json!({"code": "open_tab_failed"}),
+                    "Chrome returned open_tab_failed.".to_owned(),
+                ),
             };
-            return json!({"isError": true, "structuredContent": {"code": code},
-                "content": [{"type": "text", "text": format!("Chrome returned {code}. List windows and read again before input. Do not repeat open_tab.")}]});
+            return json!({"isError": true, "structuredContent": details,
+                "content": [{"type": "text", "text": format!("{message} List windows and read again before input. Do not repeat open_tab.")}]});
         };
         record.instance = Some(instance.clone());
         let failed = |code| {

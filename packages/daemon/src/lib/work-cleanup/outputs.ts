@@ -2,6 +2,7 @@ import { bunCacheDirectory, outputOwner } from '../work-locations.ts';
 import { tryOutputRemoval } from './output-lease.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { constants } from 'node:fs';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { open, rename, lstat, readFile, readdir, realpath, rmdir, unlink } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { identity, registry, receipt, outputs } from './output-ownership.ts';
@@ -16,6 +17,12 @@ type SessionCheck = (
   originalRoot?: string,
   owners?: WorkRef[]
 ) => Promise<boolean>;
+export type OutputObservation = { directory: string; files: number; bytes: number; reason: string };
+type ObserveOutput = (observation: OutputObservation) => void;
+const outputObservation = new AsyncLocalStorage<{ db: Database; observe: ObserveOutput }>();
+export function withOutputObservation<T>(db: Database, observe: ObserveOutput, run: () => T): T {
+  return outputObservation.run({ db, observe }, run);
+}
 const sessionChecks = new WeakMap<Database['gateway'], SessionCheck>();
 export function setOutputSessionCheck(db: Database, check: SessionCheck) {
   sessionChecks.set(db.gateway, check);
@@ -186,10 +193,12 @@ async function* candidates(root: string, device: bigint, perJob: boolean) {
 }
 
 export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as PipelineAPI)
-  .input(['db', 'ref'])
+  .input(['db', 'ref', 'observe'])
   .pipe(async () => new Set(await readdir(registry()).catch(() => [])), undefined, 'names')
   .pipe(
-    async (db: Database, ref: WorkRef | undefined, names: Set<string>) => {
+    async (db: Database, ref: WorkRef | undefined, names: Set<string>, observe?: ObserveOutput) => {
+      const context = outputObservation.getStore();
+      observe ??= context?.db.gateway === db.gateway ? context.observe : undefined;
       const occupied = sessionChecks.get(db.gateway);
       if (!names.size || !occupied) return;
       const finished = (path?: string, workspace?: string) =>
@@ -197,11 +206,23 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
       for (const { folder, job, owners } of await finished()) {
         const key = outputOwner(folder, job);
         for (const path of outputs(folder, job)) {
-          if (!names.has(basename(receipt(path)))) continue;
+          if (!names.has(basename(receipt(path)))) {
+            observe?.({ directory: path, files: 0, bytes: 0, reason: 'no_receipt' });
+            continue;
+          }
           let release: (() => void) | undefined;
+          const observation = {
+            directory: path,
+            files: 0,
+            bytes: 0,
+            reason: 'no_disposable_files',
+          };
           try {
             const owner = await readFile(receipt(path), 'utf8');
-            if (!owner.startsWith(key + '\n')) continue;
+            if (!owner.startsWith(key + '\n')) {
+              observation.reason = 'receipt_owner_mismatch';
+              continue;
+            }
             const present = await lstat(path, { bigint: true }).catch(
               (error: NodeJS.ErrnoException) => {
                 if (error.code === 'ENOENT') return null;
@@ -209,12 +230,16 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
               }
             );
             if (!present) {
+              observation.reason = 'missing';
               release = tryOutputRemoval();
               if (!release) continue;
               if (owner === (await readFile(receipt(path), 'utf8'))) await unlink(receipt(path));
               continue;
             }
-            if (owner !== (await identity(key, path))) continue;
+            if (owner !== (await identity(key, path))) {
+              observation.reason = 'identity_mismatch';
+              continue;
+            }
             const root = await realpath(path);
             const stillFinished = async () =>
               (await finished(path, folder)).some(
@@ -227,17 +252,25 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
               occupied(candidate, job ? undefined : folder, original, job ? owners : undefined);
             const jobs = candidates(root, present.dev, Boolean(job));
             for await (const { canonical, files, directories, ino, generated, whole } of jobs) {
-              if ((await folderInUse(root, true)) || (await inSession(root))) break;
+              if ((await folderInUse(root, true)) || (await inSession(root))) {
+                observation.reason = 'in_use';
+                break;
+              }
               release = tryOutputRemoval();
-              if (!release) break;
+              if (!release) {
+                observation.reason = 'removal_busy';
+                break;
+              }
               if (
                 !(await stillFinished()) ||
                 owner !== (await identity(key, path)) ||
                 owner !== (await readFile(receipt(path), 'utf8')) ||
                 (await realpath(canonical)) !== canonical ||
                 !(await outsideCheckout(root, canonical))
-              )
+              ) {
+                observation.reason = 'changed_or_referenced';
                 break;
+              }
               const isolated = join(
                 dirname(root),
                 '.' + basename(path) + '-' + crypto.randomUUID()
@@ -250,8 +283,10 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
                   moved.dev !== present.dev ||
                   moved.ino !== ino ||
                   (await folderInUse(isolated, true))
-                )
+                ) {
+                  observation.reason = 'changed_or_in_use';
                   continue;
+                }
                 const current = new Map<string, string>();
                 const dirs: string[] = [];
                 if (
@@ -263,12 +298,23 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
                     ([file, stamp]) => files.get(canonical + file.slice(isolated.length)) !== stamp
                   ) ||
                   !(await stillFinished())
-                )
+                ) {
+                  observation.reason = 'changed_or_referenced';
                   continue;
-                if (await inSession(isolated, root)) break;
-                for (const file of current.keys()) await unlink(file);
+                }
+                if (await inSession(isolated, root)) {
+                  observation.reason = 'in_use';
+                  break;
+                }
+                for (const [file, stamp] of current) {
+                  await unlink(file);
+                  observation.files++;
+                  observation.bytes += Number(stamp.split(':')[2]);
+                }
                 for (const directory of dirs) await rmdir(directory);
                 if (root === canonical) await unlink(receipt(path));
+                if (['no_disposable_files', 'retained_contents'].includes(observation.reason))
+                  observation.reason = root === canonical ? 'removed' : 'retained_contents';
               } finally {
                 if ((await missing(canonical)) && !(await missing(isolated)))
                   await rename(isolated, canonical);
@@ -277,14 +323,22 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
               }
             }
           } catch {
+            observation.reason = 'error';
             continue;
           } finally {
             release?.();
+            if (
+              observation.files &&
+              observation.reason !== 'removed' &&
+              observation.reason !== 'retained_contents'
+            )
+              observation.reason = `partially_removed_${observation.reason}`;
+            observe?.(observation);
           }
         }
       }
     },
-    ['db', 'ref', 'names'],
+    ['db', 'ref', 'names', 'observe'],
     'released'
   )
-  .endAsync('released') as (db: Database, ref?: WorkRef) => Promise<void>;
+  .endAsync('released') as (db: Database, ref?: WorkRef, observe?: ObserveOutput) => Promise<void>;

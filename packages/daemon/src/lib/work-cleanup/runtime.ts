@@ -1,4 +1,4 @@
-import { releaseWorkerOutputs } from './outputs.ts';
+import { releaseWorkerOutputs, withOutputObservation, type OutputObservation } from './outputs.ts';
 import { jobEnqueueWrites } from '../../storage/repositories/job-enqueue-writes.ts';
 import { access, lstat, readdir, realpath, rm, statfs } from 'node:fs/promises';
 import {
@@ -142,6 +142,33 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
     reportWithoutRemovals: boolean
   ): WorkCleanupDependencies => {
     const errors = new Set<string>();
+    const outputResults = new Map<string, OutputObservation>();
+    const recordOutput = (result: OutputObservation) => {
+      const previous = outputResults.get(result.directory);
+      if (!previous && !result.files) return;
+      const files = (previous?.files ?? 0) + result.files;
+      let reason = result.reason;
+      if (
+        previous &&
+        !result.files &&
+        ((previous.files && ['missing', 'no_receipt', 'no_disposable_files'].includes(reason)) ||
+          (previous.reason === 'removed' && reason === 'error'))
+      )
+        reason = previous.reason;
+      else if (
+        files &&
+        reason !== 'removed' &&
+        reason !== 'retained_contents' &&
+        !reason.startsWith('partially_removed_')
+      )
+        reason = `partially_removed_${reason}`;
+      outputResults.set(result.directory, {
+        ...result,
+        files,
+        bytes: (previous?.bytes ?? 0) + result.bytes,
+        reason,
+      });
+    };
     const list = (root: string) => children(root, errors);
     const selected = new Map<string, { ref: WorkRef; owner: WorkOwner; retry?: boolean }>();
     const todos = new Map<string, string[]>();
@@ -335,7 +362,26 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
     };
     return {
       list: async () => {
-        await releaseWorkerOutputs(db);
+        for (const kind of ['builds', 'scratch']) {
+          const root = join(workerRoot(), 'work', kind);
+          const entries = await readdir(root, { withFileTypes: true }).catch(
+            (error: NodeJS.ErrnoException) => {
+              if (error.code !== 'ENOENT')
+                outputResults.set(root, {
+                  directory: root,
+                  files: 0,
+                  bytes: 0,
+                  reason: 'scan_error',
+                });
+              return [];
+            }
+          );
+          for (const entry of entries) {
+            const directory = join(root, entry.name);
+            outputResults.set(directory, { directory, files: 0, bytes: 0, reason: 'not_eligible' });
+          }
+        }
+        await releaseWorkerOutputs(db, undefined, recordOutput);
         finished = await readFinished();
         const owned = await resolveOwners(
           await readOwners(undefined, undefined, finished),
@@ -448,7 +494,9 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
           session.metadata.worktreeCleanup?.removed === false &&
           (todos.get(folder)?.length ?? 0) === 0
         ) {
-          const receipt = await sessionManager.cleanupArchivedWorktree(ref.id);
+          const receipt = await withOutputObservation(db, recordOutput, () =>
+            sessionManager.cleanupArchivedWorktree(ref.id)
+          );
           return receipt?.removed ? true : { keep: receipt?.reason ?? 'archive_kept' };
         }
         const archiveCaller = retry ? { ...caller, releaseCheckout: folder } : caller;
@@ -473,12 +521,18 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
             );
             return result === 'not_started_by_us' ? result : result === 'fenced';
           },
-          () => invoke('neo.session.archive', { ref }, archiveCaller),
+          () =>
+            withOutputObservation(db, recordOutput, () =>
+              invoke('neo.session.archive', { ref }, archiveCaller)
+            ),
           (todoId, receipt) =>
             db.gateway.call(neoTodoSessionWrites, 'recordReleased', todoId, receipt)
         );
       },
       tell: async (digest) => {
+        digest.outputs = {};
+        for (const { reason, ...result } of outputResults.values())
+          (digest.outputs[reason] ??= []).push(result);
         const projects = await db.gateway.call(workCleanupReads, 'reclaimedProjects');
         for (let offset = 0; offset < projects.length; offset += 4)
           await Promise.allSettled(
@@ -604,6 +658,10 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       z.object({
         removed: z.array(z.object({ directory: z.string(), reason: z.string() })),
         kept: z.record(z.string(), z.array(z.string())),
+        outputs: z.record(
+          z.string(),
+          z.array(z.object({ directory: z.string(), files: z.number(), bytes: z.number() }))
+        ),
       }),
       z.object({ accepted: z.literal(false), reason: z.literal('human_or_neo_only') }),
     ]),

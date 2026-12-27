@@ -30,6 +30,12 @@ pub(super) enum Event {
     Done(String),
     Denied,
     Failed,
+    OpenFailed {
+        code: &'static str,
+        stage: &'static str,
+        os_status: Option<isize>,
+        elapsed_ms: u64,
+    },
 }
 
 /// Todos whose dispatch reached the host, numbered so a sweep forgets only what it saw.
