@@ -38,6 +38,7 @@ type Block = { type?: string; text?: string };
 type PeerOrigin = { kind?: string; body?: unknown };
 type TranscriptLine = {
   type?: string;
+  sessionId?: string;
   uuid?: string;
   timestamp?: string;
   isMeta?: boolean;
@@ -52,11 +53,12 @@ export function claudeProjectsRoot(): string {
   return join(homedir(), '.claude', 'projects');
 }
 
-export function claudeTranscriptCwd(head: string): string {
+export function claudeTranscriptCwd(head: string, sessionId?: string): string {
   for (const line of head.split('\n')) {
     try {
-      const cwd = (JSON.parse(line) as TranscriptLine).cwd;
-      if (cwd) return cwd;
+      const row = JSON.parse(line) as TranscriptLine;
+      if (sessionId && (row.sessionId !== sessionId || row.isSidechain)) continue;
+      if (typeof row.cwd === 'string' && row.cwd) return row.cwd;
     } catch {}
   }
   return '';
