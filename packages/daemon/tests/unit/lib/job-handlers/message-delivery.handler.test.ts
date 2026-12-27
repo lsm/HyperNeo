@@ -11,9 +11,10 @@ import {
 } from '../../../../src/lib/job-handlers/message-delivery.handler';
 import { bindGateway, DbGateway } from '../../../../src/storage/db-gateway/db-gateway';
 import { parkDeliveryJob } from '../../../../src/storage/repositories/job-delivery-parking';
-import type {
-  Job,
-  JobQueueRepository,
+import {
+  type Job,
+  type JobQueueRepository,
+  jobQueueWrites,
 } from '../../../../src/storage/repositories/job-queue-repository';
 import type { Database as RawDatabase } from '../../../../src/storage/sqlite-compat';
 
@@ -150,6 +151,49 @@ describe('Delivery parking writer boundary', () => {
       expect(await h.handler(h.job, {})).toEqual({ outcome: 'stale_attempt' });
       expect(h.jobQueue.requeueParked).toHaveBeenCalledTimes(1);
       expect(h.session.settleCalls).toEqual([]);
+    }
+  );
+
+  it.each(['no_network', 'no_provider'] as const)(
+    'leaves the newer claim untouched when a %s wait loses ownership at the writer',
+    async (reason) => {
+      const db = await createTestDb();
+      try {
+        const jobs = db.getJobQueueRepo();
+        jobs.enqueue({
+          queue: 'message_delivery',
+          payload: { ...CHAT_PAYLOAD, __parkCount: 3, __parkedSince: 100 },
+        });
+        const [job] = jobs.dequeue('message_delivery');
+        const writer = db.gateway;
+        let replacement: Job | null = null;
+        bindGateway(jobs.db, {
+          call: async (op: unknown, method: string, id: string, runAt: number, token: string) => {
+            expect(replacement).toBeNull();
+            expect(op).toBe(jobQueueWrites);
+            expect(id).toBe(job.id);
+            expect(method).toBe('requeueWaiting');
+            expect(job.claimToken).toBe(token);
+            jobs.requeue(job.id, 0, job.claimToken);
+            [replacement] = jobs.dequeue('message_delivery');
+            expect(replacement.claimToken).not.toBe(job.claimToken);
+            return writer.call(jobQueueWrites, 'requeueWaiting', id, runAt, token);
+          },
+        } as unknown as DbGateway);
+        const { handler, session } = makeHarness({
+          jobQueue: jobs,
+          getMessageContent: () => ({ content: 'hi', sendStatus: 'enqueued', inputKind: 'human' }),
+          prepareHumanSend: async () => (reason === 'no_network' ? 'wait' : 'recovered'),
+        });
+        session.driveResult = { outcome: 'blocked', reason: 'no_provider', retryAt: 1000 };
+        expect(await handler(job)).toEqual({ outcome: 'stale_attempt' });
+        expect(replacement).toMatchObject({ status: 'processing', id: job.id });
+        expect(jobs.getJob(job.id)).toEqual(replacement);
+        expect(session.driveCalls).toBe(reason === 'no_network' ? 0 : 1);
+        expect(session.settleCalls).toEqual([]);
+      } finally {
+        db.close();
+      }
     }
   );
 
