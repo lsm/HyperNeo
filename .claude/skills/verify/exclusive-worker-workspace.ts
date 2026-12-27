@@ -259,6 +259,8 @@ async function journey() {
     writeFileSync(join(repo, 'assets/item'), 'published');
     mkdirSync(join(repo, 'extra'));
     writeFileSync(join(repo, 'extra/item'), 'extra');
+    mkdirSync(join(repo, 'later'));
+    writeFileSync(join(repo, 'later/item'), 'later');
     writeFileSync(join(repo, '.gitignore'), 'assets/local\n');
     git(repo, 'add', '.');
     git(repo, 'commit', '-m', 'Published assets');
@@ -375,6 +377,28 @@ async function journey() {
     assert(!existsSync(item), JSON.stringify(evidence));
     assert(!existsSync(join(folder, 'extra/item')));
     evidence.updatedExclusions = true;
+    unlinkSync(join(gitRace, 'sparse'));
+    await app.sessionManager.getCachedSession(ref.id)!.cleanup();
+    await app.sessionManager.unregisterSession(ref.id);
+    await (await prepareClaudeWorkEnvironment(folder))();
+    const record = sparseRecord(folder);
+    const pending = readFileSync(record + '.pending', 'utf8');
+    assert(!existsSync(record));
+    await sweep();
+    assert.equal(readFileSync(record, 'utf8'), pending);
+    assert(!existsSync(record + '.pending'));
+    evidence.recoveredPending = true;
+    git(repo, 'config', 'hyperneo.workerExclude', 'assets/,extra/,later/');
+    const later = join(folder, 'later/item');
+    writeFileSync(later, 'edited');
+    await sweep();
+    assert.equal(readFileSync(later, 'utf8'), 'edited');
+    assert.equal(readFileSync(record, 'utf8'), pending);
+    git(folder, 'restore', '--', 'later/item');
+    await sweep();
+    assert(!existsSync(later));
+    assert.equal(readFileSync(record, 'utf8'), pending + ',later/');
+    evidence.extendedExclusions = true;
     assert.equal(git(folder, 'ls-files', '-v', 'assets/item'), 'S assets/item');
     assert.equal(git(repo, 'ls-files', '-v', 'assets/item'), 'H assets/item');
     assert(existsSync(join(folder, '.gitignore')));
@@ -390,7 +414,6 @@ async function journey() {
     assert.equal(archive.value?.worktree?.removed, true, JSON.stringify(archive));
     assert(!existsSync(folder));
     assert(!existsSync(sparseRecord(folder) + '.pending'));
-    unlinkSync(join(gitRace, 'sparse'));
     const narrowed: boolean[] = [];
     for (const exclusive of [false, true]) {
       if (exclusive) {
@@ -440,7 +463,7 @@ async function journey() {
     }
     evidence.namedAndLinked = narrowed;
     assert.deepEqual(narrowed, [true, true]);
-    console.log('PASS: 22 protected sweeps, 3 narrowed checkouts, 1 resume brief, 1 archive');
+    console.log('PASS: 23 protected sweeps, 3 narrowed checkouts, 1 resume brief, 1 archive');
     return;
   }
   const beforeFailure = git(source, 'worktree', 'list', '--porcelain');

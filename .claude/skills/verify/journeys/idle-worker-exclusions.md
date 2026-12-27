@@ -46,3 +46,9 @@ Require `updatedExclusions: true` and verify both assets disappear.
 Run the [session hooks journey](session-space-hooks.md) as well. With Space
 enabled, deleting during an idle workspace update must remove the session
 from the Space and announce the change.
+
+Unload the worker after Git loses its success response. The next sweep must
+publish the matching pending record. Add another directory to the setting.
+An edit must block the update until restored, then the next sweep must omit
+the added directory and update the record. Require `recoveredPending` and
+`extendedExclusions` to be true.
