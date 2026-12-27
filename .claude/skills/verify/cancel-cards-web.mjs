@@ -29,14 +29,14 @@ try {
   assert.equal(ids.length, 22);
   for (const id of ids) {
     const card = page.locator(`[data-human-queue]:visible [data-ask-question="${id}"]`);
-    const cancel = card.getByRole('button', { name: 'Cancel card', exact: true });
+    const cancel = card.getByRole('button', { name: 'Cancel', exact: true });
     await cancel.click();
-    const dialog = page.getByRole('dialog', { name: 'Cancel card' });
+    const dialog = page.getByRole('dialog', { name: 'Cancel' });
     if (id === ids[0]) {
-      await dialog.getByRole('button', { name: 'Keep card' }).click();
+      await dialog.getByRole('button', { name: 'Keep' }).click();
       await cancel.click();
     }
-    await dialog.getByRole('button', { name: 'Cancel card', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
     await card.waitFor({ state: 'detached' });
   }
 } finally {

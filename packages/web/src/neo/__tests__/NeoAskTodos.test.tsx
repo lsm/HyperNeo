@@ -1529,7 +1529,7 @@ describe('combined delete approval', () => {
     fireEvent.click(approve);
     await waitFor(() =>
       expect(toastsSignal.value.map((toast) => toast.message)).toEqual([
-        'Update HyperNeo Desktop or open this card in a browser to approve both clicks.',
+        'Update HyperNeo Desktop or open this question in a browser to approve both clicks.',
       ])
     );
     expect(confirm).not.toHaveBeenCalled();

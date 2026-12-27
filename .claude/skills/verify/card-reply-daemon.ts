@@ -62,7 +62,7 @@ try {
   const first = await ask({}); assert(first.ok); assert.equal(rows().length, 1);
   assert.equal(rows()[0].replyTo, undefined);
   assert.deepEqual(rows()[0].cardReply?.sourceMessageIds, [human1]);
-  assert(rows()[0].shortText.startsWith('I replied · View card'));
+  assert(rows()[0].shortText.startsWith('I replied · View question'));
   assert(!rows()[0].fullText.includes('Keep'));
   const firstSequence = rows()[0].sequence;
   assert.equal((await ask({})).question.id, first.question.id);
@@ -73,7 +73,7 @@ try {
   await app.cleanup();
   app = await createDaemonApp({ config: config(), verbose: false }); await app.jobProcessor.stop();
   assert.equal((await ask(replacement)).question.id, next.question.id); assert.equal(rows().length, 1);
-  const manual = await handler()({ name: 'neo.publication.publish', input: { requestId: 'same-card-manual', text: 'I replied · View card · Revised sign-off', cardReply: rows()[0].cardReply } });
+  const manual = await handler()({ name: 'neo.publication.publish', input: { requestId: 'same-card-manual', text: 'I replied · View question · Revised sign-off', cardReply: rows()[0].cardReply } });
   assert(JSON.parse(manual.content[0].text).accepted); assert.equal(rows().length, 1);
   consumedInputId = human2;
   assert((await ask({ text: 'A distinct later reply' })).ok); assert.equal(rows().length, 2);

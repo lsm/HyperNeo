@@ -91,7 +91,7 @@ it.each([
   ['unreadable', "This computer doesn't let HyperNeo read this file."],
   [
     'source_unavailable',
-    "The message or card that named this file changed or is gone, so it can't open from here.",
+    "The message or question that named this file changed or is gone, so it can't open from here.",
   ],
 ])('shows a clear %s refusal without falling back to a captured file', async (reason, message) => {
   request.mockResolvedValue({ accepted: false, reason });

@@ -406,7 +406,7 @@ describe('the Neo attention round and one-day card', () => {
         id: expect.any(String),
         cardId: 'other-card',
         status:
-          '"Ship it" has not moved for a day; it has no instruction yet; this card is still waiting on you',
+          '"Ship it" has not moved for a day; it has no instruction yet; this question still needs your answer',
         statusCodes: [
           { code: 'question.overdueStep', params: { title: 'Ship it' } },
           { code: 'question.stuck.work_missing', params: {} },

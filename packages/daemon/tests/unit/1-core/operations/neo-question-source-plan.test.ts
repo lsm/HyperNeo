@@ -61,7 +61,7 @@ test.each([undefined, null])(
       value: {
         items: [
           {
-            shortText: expect.stringContaining('I replied · View card'),
+            shortText: expect.stringContaining('I replied · View question'),
             cardReply: { sourceMessageIds: [input], questionId: card.id },
           },
         ],

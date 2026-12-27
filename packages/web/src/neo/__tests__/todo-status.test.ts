@@ -65,12 +65,12 @@ describe('neoQuestionText', () => {
       optionCodes: [{ code: 'question.mergePress', params: {} }],
     };
     expect(neoQuestionText(card)).toBe(
-      'Merge https://github.com/o/r/pull/7?\n- Required checks pass on head aaaaaaaaaaaa (3).\n- Review approved and every thread resolved.\n- Press Merge and the daemon merges this head. A new push replaces this card.'
+      'Merge https://github.com/o/r/pull/7?\n- Required checks pass on head aaaaaaaaaaaa (3).\n- Review approved and every thread resolved.\n- Press Merge and the daemon merges this head. A new push replaces this question.'
     );
     expect(neoQuestionOption(card, 'Merge')).toBe('Merge');
     locale.value = 'zh-Hans';
     expect(neoQuestionText(card)).toBe(
-      '合并 https://github.com/o/r/pull/7 吗？\n- 提交 aaaaaaaaaaaa 的必需检查已通过（3 项）。\n- 评审已批准，讨论都已解决。\n- 按“合并”后，HyperNeo 会合并这个提交。有新的推送时，会换成一张新卡。'
+      '合并 https://github.com/o/r/pull/7 吗？\n- 提交 aaaaaaaaaaaa 的必需检查已通过（3 项）。\n- 评审已批准，讨论都已解决。\n- 按“合并”后，HyperNeo 会合并这个提交。有新的推送时，会重新询问。'
     );
     expect(neoQuestionOption(card, 'Merge')).toBe('合并');
     const plain = { ...card, textCodes: [{ code: 'question.mergeSignoff', params }] };

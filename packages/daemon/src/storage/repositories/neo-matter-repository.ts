@@ -728,7 +728,7 @@ export class NeoMatterRepository {
           context.language === 'zh-Hans' ||
           ((!context.language || context.language === 'system') &&
             Intl.DateTimeFormat().resolvedOptions().locale.startsWith('zh'));
-        const shortText = `${zh ? '我给你回了 · 查看卡片' : 'I replied · View card'} · ${question.text.slice(0, 120)}`;
+        const shortText = `${zh ? '我给你回了 · 查看问题' : 'I replied · View question'} · ${question.text.slice(0, 120)}`;
         const result = new NeoPublicationRepository(this.db).append({
           conversationId: context.conversationId,
           publicationId: neoDerivedId(`card-reply:${context.conversationId}:${mutationId}`),

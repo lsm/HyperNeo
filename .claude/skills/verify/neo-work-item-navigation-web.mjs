@@ -53,7 +53,7 @@ export async function verifyWorkReferenceRecovery(page, fixture, { evidence, tou
   const back = page.getByRole('button', { name: 'Back to chat', exact: true });
   await page.goto(fixture.url);
   await use(link);
-  await page.getByText('This card is no longer available.', { exact: true }).waitFor();
+  await page.getByText('This question is no longer available.', { exact: true }).waitFor();
   if (!touch) assert.equal(await back.count(), 0, 'Back to chat shows beside a visible chat');
   if (touch) {
     await use(back);
@@ -103,7 +103,7 @@ export async function verifyWorkItemNavigation(page, fixture, { phase, evidence,
     await control.waitFor();
     await use(control);
     if (phase === 'before') {
-      if (item.kind === 'question') await page.getByText('This card is no longer available.', { exact: true }).waitFor();
+      if (item.kind === 'question') await page.getByText('This question is no longer available.', { exact: true }).waitFor();
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       assert.equal(await page.getByRole('dialog', { name: item.title, exact: true }).count(), 0);
     } else {

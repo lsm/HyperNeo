@@ -726,8 +726,8 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
     const notices = page.items.filter((item) => item.cardReply);
     expect(notices).toHaveLength(1);
     expect(notices[0]).toMatchObject({
-      shortText: 'I replied · View card · Which synthetic flower?',
-      fullText: 'I replied · View card · Which synthetic flower?',
+      shortText: 'I replied · View question · Which synthetic flower?',
+      fullText: 'I replied · View question · Which synthetic flower?',
       cardReply: {
         sourceMessageIds: [requestId],
         askId: question.askId,

@@ -319,7 +319,7 @@ export const en = {
   'question.actionReviewOnly':
     'These buttons record your decision. To carry out the action, use the app directly.',
   'question.updateDesktop':
-    'Update HyperNeo Desktop or open this card in a browser to approve both clicks.',
+    'Update HyperNeo Desktop or open this question in a browser to approve both clicks.',
   'question.confirm': 'Confirm',
   'question.cancel': 'Cancel',
   'question.none': 'None',
@@ -369,8 +369,8 @@ export const en = {
   'queue.more': 'More',
   'queue.wholeAsk': 'The whole matter',
   'queue.hold': 'Hold',
-  'queue.refreshing': 'Refreshing this card…',
-  'queue.loadFailed': 'Couldn’t load the full card.',
+  'queue.refreshing': 'Refreshing…',
+  'queue.loadFailed': 'Couldn’t load the full question.',
   'queue.stepFailed': 'Couldn’t load this step.',
   'queue.refreshFailed': 'Couldn’t refresh the queue.',
   'queue.takeBack': 'Take back',
@@ -466,7 +466,7 @@ export const en = {
   'chat.cardReplyHeld': 'Set aside',
   'chat.cardReplyWithdrawn': 'Withdrawn',
   'chat.cardOpening': 'Opening work…',
-  'chat.cardUnavailable': 'This card is no longer available.',
+  'chat.cardUnavailable': 'This question is no longer available.',
   'chat.backToChat': 'Back to chat',
   'chat.scenes': 'Related Neo scenes',
   'chat.editResend': 'Edit and send again',
@@ -581,9 +581,9 @@ export const en = {
   'question.proposalNoSourcePlanApps':
     '{request}\n\nNo source plan.\n\n🖥 {appNames}. The worker and its model will see everything these apps show, on every page.',
   'question.mergeSignoff':
-    'Merge {url}?\n- Required checks pass on head {head} ({checks}).\n- Press Merge and the daemon merges this head. A new push replaces this card.',
+    'Merge {url}?\n- Required checks pass on head {head} ({checks}).\n- Press Merge and the daemon merges this head. A new push replaces this question.',
   'question.mergeSignoffReviewed':
-    'Merge {url}?\n- Required checks pass on head {head} ({checks}).\n- Review approved and every thread resolved.\n- Press Merge and the daemon merges this head. A new push replaces this card.',
+    'Merge {url}?\n- Required checks pass on head {head} ({checks}).\n- Review approved and every thread resolved.\n- Press Merge and the daemon merges this head. A new push replaces this question.',
   'question.mergePress': 'Merge',
   'question.prAdrift':
     'Nobody is moving {url} "{title}" on. Neo was reminded three times over a day.',
@@ -593,7 +593,7 @@ export const en = {
   'question.issuesUnclaimed':
     'Nobody took {count} issues agents filed in {name}: {numbers}. Neo was reminded twice about each.',
   'question.issuesUnclaimedMore':
-    'Nobody took {count} issues agents filed in {name}: {numbers}. Neo was reminded twice about each. {more} more wait for the next card.',
+    'Nobody took {count} issues agents filed in {name}: {numbers}. Neo was reminded twice about each. The next question will cover {more} more.',
   'question.issuesUnclaimedTake': 'Let Neo take them',
   'question.issuesUnclaimedAside': 'Set them aside',
   'question.overdueStep': '"{title}" has not moved for a day',
@@ -623,7 +623,7 @@ export const en = {
   'question.stuck.needs_you': 'its worker needs you',
   'question.overdueNeo': 'let Neo take it up now',
   'question.overdueDone': 'do that, then let the work continue',
-  'question.overdueWaiting': 'this card is still waiting on you',
+  'question.overdueWaiting': 'this question still needs your answer',
   'question.overdueNeoPress': 'Let Neo handle it now',
   'question.overdueDonePress': 'Done, continue',
   'question.ruleChange': 'Change your standing rules?{changes}',
@@ -634,8 +634,8 @@ export const en = {
     'HyperNeo can share the Codex app server. Setup restarts Codex Desktop and may restart its managed server. Restarting Desktop interrupts any work in its private server. HyperNeo waits for managed turns, but a turn started from Desktop or phone during the cutover may still be interrupted. Set up the shared server?',
   'question.codexSetupApprove': 'Set up Codex',
   'question.codexSetupKeep': 'Keep current setup',
-  'question.cancelCard': 'Cancel card',
-  'question.keepCard': 'Keep card',
+  'question.cancelCard': 'Cancel',
+  'question.keepCard': 'Keep',
   'question.no': 'No',
   'question.cancelMessage': 'Close “{question}” without answering or approving anything?',
   'session.back': 'Back to Neo',
@@ -720,7 +720,7 @@ export const en = {
   'artifact.workerFile': 'Worker file',
   'artifact.openNamed': 'Open preview: {name}',
   'artifact.checkAgain': 'Check again',
-  'artifact.workerUnlisted': 'The card no longer lists this file.',
+  'artifact.workerUnlisted': 'The question no longer lists this file.',
   'artifact.workerUnreadable': "The saved copy of this worker file can't be read.",
   'artifact.legacyOwner':
     "This file is on another computer, or its path doesn't say which folder it is in.",
@@ -757,7 +757,7 @@ export const en = {
   'artifact.unknownFolder': "This path doesn't say which folder it is in, so it can't be found.",
   'artifact.unreadable': "This computer doesn't let HyperNeo read this file.",
   'artifact.sourceUnavailable':
-    "The message or card that named this file changed or is gone, so it can't open from here.",
+    "The message or question that named this file changed or is gone, so it can't open from here.",
   'artifact.fileChanged': 'This file changed while loading. Reopen it to read the current version.',
   'artifact.downloadSafeHtml': 'Download safe HTML',
   'artifact.daemonUnavailable': 'The daemon that owns this file is not reachable.',

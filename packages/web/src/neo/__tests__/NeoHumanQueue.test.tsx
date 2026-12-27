@@ -318,7 +318,7 @@ describe('NeoHumanQueue', () => {
       onLoadDetails,
     };
     const view = render(<NeoHumanQueue {...props} entries={[summarised]} />);
-    expect(await view.findByText('Couldn’t load the full card.')).toBeTruthy();
+    expect(await view.findByText('Couldn’t load the full question.')).toBeTruthy();
     expect(view.queryByRole('button', { name: 'Agree' })).toBeNull();
     view.rerender(<NeoHumanQueue {...props} entries={[{ ...summarised }]} />);
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -327,11 +327,11 @@ describe('NeoHumanQueue', () => {
       <NeoHumanQueue {...props} queue={{ ...props.queue }} entries={[{ ...summarised }]} />
     );
     await waitFor(() => expect(onLoadDetails).toHaveBeenCalledTimes(2));
-    expect(await view.findByText('Couldn’t load the full card.')).toBeTruthy();
+    expect(await view.findByText('Couldn’t load the full question.')).toBeTruthy();
     fireEvent.click(view.getByRole('button', { name: 'Retry' }));
     expect(await view.findByRole('button', { name: 'Agree' })).toBeTruthy();
     expect(onLoadDetails).toHaveBeenCalledTimes(3);
-    expect(view.queryByText('Couldn’t load the full card.')).toBeNull();
+    expect(view.queryByText('Couldn’t load the full question.')).toBeNull();
   });
 
   it.each([
@@ -847,7 +847,7 @@ describe('NeoHumanQueue', () => {
     );
     expect(view.queryByText('Summary ask')).toBeNull();
     settle.reject(new Error('offline'));
-    expect(await view.findByText('Couldn’t load the full card.')).toBeTruthy();
+    expect(await view.findByText('Couldn’t load the full question.')).toBeTruthy();
     expect(view.queryByText('Summary ask')).toBeNull();
     fireEvent.click(view.getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(onLoadDetails).toHaveBeenCalledTimes(2));
@@ -897,7 +897,7 @@ describe('NeoHumanQueue', () => {
       };
       const view = render(<NeoHumanQueue {...props} entries={[at(1, true)]} />);
       const trip = within(view.getByRole('region', { name: 'Plan the trip' }));
-      const refreshing = () => trip.queryByText('Refreshing this card…');
+      const refreshing = () => trip.queryByText('Refreshing…');
       await waitFor(() => expect(reads).toHaveLength(1));
       expect(refreshing()).toBeNull();
       reads[0].resolve(at(1, false));
@@ -922,7 +922,7 @@ describe('NeoHumanQueue', () => {
       if (failing) {
         reads[1].reject(new Error('offline'));
         expect((await trip.findByRole('alert')).textContent).toContain(
-          'Couldn’t load the full card.'
+          'Couldn’t load the full question.'
         );
         expect(refreshing()).toBeNull();
         expect(pick().checked).toBe(true);

@@ -19,7 +19,7 @@ card the old Cancel button answered no. It now says No.
 | Yes/no | Ordinary confirmation, matter proposal and desktop proposal |
 | Reply | Free text |
 
-Keep card leaves the first card open. Cancel card retires each without a selection,
+Keep leaves the first card open. Cancel retires each without a selection,
 answer, approval or desktop outcome. Expect one owner notice per card, one worker
 notice across two delivery passes and a hold on the unstarted task.
 [Protected and standalone cards](remove-open-question.md) also cover stale requests.

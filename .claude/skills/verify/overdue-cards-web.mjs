@@ -34,8 +34,8 @@ const expected = {
   },
 };
 const raised = {
-  en: '"Stored step" has not moved for a day; it failed; this card is still waiting on you',
-  'zh-Hans': '“Stored step”已经一天没有进展；这一步失败了；这张卡片还在等你',
+  en: '"Stored step" has not moved for a day; it failed; this question still needs your answer',
+  'zh-Hans': '“Stored step”已经一天没有进展；这一步失败了；这个问题还在等你回答',
 };
 const texts = {};
 try {
