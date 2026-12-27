@@ -3455,6 +3455,7 @@ if CommandLine.arguments.count == 2 {
             ('press_key', {'key': 'Return', 'fixture_key': pay}),
             ('type_text', {'text': 'hello\r\n', 'fixture_key': pay}),
             ('double_click', {'x': 900, 'y': 520, 'fixture_point': {'role': 'AXButton', 'title': 'Delete'}}),
+            ('double_click', {'x': 900, 'y': 520, 'fixture_point': {'role': 'AXButton', 'title': 'Submit'}}),
         ]
         for tool, args in needs_card:
             result = send(tool, args)
@@ -3466,7 +3467,6 @@ if CommandLine.arguments.count == 2 {
         self.assertTrue(send('get_window_state', {}, effect='account')['dispatched'])
         ordinary = [
             ('click', {'x': 900, 'y': 520}),
-            ('double_click', {'x': 900, 'y': 520, 'fixture_point': {'role': 'AXButton', 'title': 'Submit'}}),
             ('type_text', {'text': 'hello'}),
             ('type_text', {'text': 'https://example.com\n'}),
             ('press_key', {'key': 'Return'}),
@@ -3499,7 +3499,7 @@ if CommandLine.arguments.count == 2 {
         for tool, args in [('press_key', {'key': 'Return'}), ('double_click', {'x': 900, 'y': 520})]:
             unread = send(tool, args)
             self.assertEqual((unread['reason'], unread['dispatched']), ('target_unverified', False), unread)
-        print('committing_inputs_refused=7 ordinary_inputs_dispatched=7 approved_inputs_dispatched=1 unread_inputs_refused=4 unfocused_keys_refused=3 stated_code=card')
+        print('committing_inputs_refused=8 ordinary_inputs_dispatched=6 approved_inputs_dispatched=1 unread_inputs_refused=4 unfocused_keys_refused=3 stated_code=card')
 
     def test_a_suggestion_clipped_by_its_popup_is_not_pressed(self):
         pid = finder()

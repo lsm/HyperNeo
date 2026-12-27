@@ -156,26 +156,35 @@ fn label_card(row: &Value, label: &str) -> Option<Card> {
     let accepts = starts(agreement, AGREES)
         || (starts(agreement, ACCEPTS) && any(TERMS, agreement));
     if accepts && row["role"] == "AXCheckBox" {
-        let commits = phrase.split_once(" and ").is_some_and(|(_, action)| {
-            starts(action, SUBMITS) || starts(action, PAYS) || starts(action, SENDS)
-        });
-        if !commits {
-            return None;
-        }
+        return phrase
+            .split(" and ")
+            .skip(1)
+            .filter_map(|clause| {
+                let action = clause.strip_prefix("then ").unwrap_or(clause);
+                action_card(row, action, action)
+                    .or_else(|| starts(action, "cancel").then_some(Card::Delete))
+                    .or_else(|| (starts(action, FINISHES) || starts(action, SENDS)).then_some(Card::Account))
+            })
+            .max_by_key(|card| match card {
+                Card::Payment => 2,
+                Card::Send | Card::Delete => 1,
+                _ => 0,
+            });
     }
-    let pays = words.iter().any(|word| one_of(PAYS, word))
+    action_card(row, label, &phrase).or(accepts.then_some(Card::Account))
+}
+
+fn action_card(row: &Value, label: &str, phrase: &str) -> Option<Card> {
+    let pays = phrase.split_whitespace().any(|word| one_of(PAYS, word))
         || list(PAY_PHRASES).any(|start| phrase.starts_with(start))
         || (any(PAYS_ZH, label) && !any(PAYS_NOT_ZH, label));
     if pays && row["role"] != "AXLink" {
         Some(Card::Payment)
-    } else if starts(label, SENDS) && !any(CODES, label) && !sends_link(&phrase) {
+    } else if starts(label, SENDS) && !any(CODES, label) && !sends_link(phrase) {
         Some(Card::Send)
     } else if starts(label, DELETES) || phrase.starts_with("cancel order") {
         Some(Card::Delete)
-    } else if starts(label, ACCOUNT_ZH)
-        || accepts
-        || list(ACCOUNT_PHRASES).any(|start| phrase.starts_with(start))
-    {
+    } else if starts(label, ACCOUNT_ZH) || list(ACCOUNT_PHRASES).any(|start| phrase.starts_with(start)) {
         Some(Card::Account)
     } else {
         None
@@ -325,10 +334,10 @@ fn submits(row: &Value) -> bool {
 
 /// Whether pressing some control in the window would need a card.
 pub(super) fn commits(read: &Value) -> bool {
-    payment_page(read)
-        || rows(read)
-            .into_iter()
-            .any(|row| has(row, BUTTONS) && (pressed(row, None).is_some() || submits(row)))
+    payment_page(read) || rows(read).into_iter().any(|row| {
+        (has(row, BUTTONS) || row["role"] == "AXCheckBox")
+            && (pressed(row, None).is_some() || submits(row))
+    })
 }
 
 /// The commitment gate: no card, or the one kind of card an input needs. Everything goes except
@@ -485,8 +494,20 @@ mod tests {
         let mut checkbox = json!({"role":"AXCheckBox","label":"I agree to the terms before I pay"});
         assert_eq!(press(&checkbox, Effect::Continue, &due()), None);
         assert_eq!(press(&checkbox, Effect::Account, &plain()), Some(Card::Account));
-        checkbox["label"] = json!("Accept terms and submit");
-        assert_eq!(press(&checkbox, Effect::Continue, &plain()), Some(Card::Account));
+        checkbox["label"] = json!("I agree to the terms and conditions");
+        assert!(!commits(&page(std::slice::from_ref(&checkbox))));
+        for (label, card) in [
+            ("Accept terms and submit", Card::Account),
+            ("Accept terms and confirm order", Card::Payment),
+            ("Accept terms and cancel order", Card::Delete),
+            ("Accept terms and then cancel booking", Card::Delete),
+            ("Accept terms and send application", Card::Send),
+            ("Accept terms and submit and pay", Card::Payment),
+        ] {
+            checkbox["label"] = json!(label);
+            assert_eq!(press(&checkbox, Effect::Continue, &plain()), Some(card), "{label}");
+            assert!(commits(&page(std::slice::from_ref(&checkbox))), "{label}");
+        }
     }
 
     #[test]

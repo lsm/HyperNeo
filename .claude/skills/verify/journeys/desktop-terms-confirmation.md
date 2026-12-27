@@ -4,7 +4,9 @@ Use the [stated effect journey](desktop-stated-effect.md) to drive the worker's
 desktop tools against the mock host. Three terms or consent checkboxes are sent
 under the approved task. A standalone “I agree” button, final Submit, Pay, Send,
 Delete and Cancel order each return `action_needs_card`. A checkbox whose stated
-effect is accepting terms immediately also needs a card.
+effect is accepting terms immediately also needs a card. An “Accept terms and
+confirm order” checkbox needs a payment card and an “Accept terms and cancel
+order” checkbox needs a delete card, even when the worker states `continue`.
 
 Run the [payment card journey](desktop-payment-card.md) to check the visible card
 in the isolated web client. Three clicks change the mock checkout's checkbox
