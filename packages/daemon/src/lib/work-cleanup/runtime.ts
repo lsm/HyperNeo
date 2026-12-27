@@ -196,6 +196,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       if ('keep' in planWorkRelease(facts, Date.now())) return facts;
       return { ...facts, inUse: await folderInUse(folder).catch(() => 'unreadable' as const) };
     };
+    const codexLive = new Set<string>();
     const unreadable = new Set<string>();
     const readFolder = async (folder: string): Promise<WorkFolderFacts> => {
       if (errors.has(folder)) throw new Error('Folder listing failed');
@@ -203,10 +204,18 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       const matched = initial.filter((row) => row.path === folder);
       const fresh = read.has(folder);
       const retry = matched.find((row) => row.retry);
+      const explain =
+        retry ||
+        matched.some(
+          ({ ref, owner }) =>
+            ref.adapter === 'codex-desktop' &&
+            (owner.kind === 'finished_worker' ||
+              (owner.kind === 'todo' && (owner.state === 'done' || owner.state === 'removed')))
+        );
       const bound = fresh ? await db.gateway.call(workCleanupReads, 'liveBindings') : [];
       const unknownOwner = (veto: WorkFolderFacts['veto']): WorkFolderFacts => ({
         owner: 'unreadable',
-        veto: retry ? veto : undefined,
+        veto: explain ? veto : undefined,
         inUse: false,
         unsaved: false,
       });
@@ -262,7 +271,10 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       );
       if (!row.readable) return unknownOwner(`unreadable_${row.ref.adapter}`);
       const facts: WorkFolderFacts = { owner: row.owner, inUse: false, unsaved: false };
-      if (retry && isLive(row)) facts.veto = `live_${row.owner.kind}_${row.ref.adapter}`;
+      if (explain && isLive(row)) {
+        facts.veto = `live_${row.owner.kind}_${row.ref.adapter}`;
+        if (!retry) codexLive.add(folder);
+      }
       if ('keep' in planWorkRelease(facts, Date.now()) || !(await exists(folder))) return facts;
       if (row.ref.adapter === 'hyperneo' && isExclusiveWorkerPath(folder)) {
         const claim = await db.gateway.call(
@@ -378,7 +390,11 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
             outcome.kind === 'completed'
               ? z.object({ ok: z.literal(true), value: WorkSummarySchema }).safeParse(outcome.value)
               : null;
-          if (!status?.success || status.data.value.archived !== true) return { keep: 'live' };
+          if (!status?.success || status.data.value.archived !== true) {
+            if (ref.adapter !== 'codex-desktop') return { keep: 'live' };
+            codexLive.add(folder);
+            return { keep: status?.success ? 'codex_not_archived' : 'unreadable_codex-desktop' };
+          }
         }
         if (
           session?.status === 'archived' &&
@@ -436,6 +452,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
           worktreeKeptUnsaved(reason) ? folders : []
         );
         const settled = new Set([
+          ...codexLive,
           ...digest.removed.map(({ directory }) => directory),
           ...(digest.kept.live ?? []).filter((folder) => !unreadable.has(folder)),
         ]);

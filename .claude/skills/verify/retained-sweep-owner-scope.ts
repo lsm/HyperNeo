@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -117,7 +118,7 @@ try {
   const expectGlobalKeep = async (name: string) => {
     const reply = await sweep(name);
     assert.equal(reply.removed.length, 0, JSON.stringify(reply));
-    assert(reply.kept.live.includes(eligible) && reply.kept.live.includes(occupied), JSON.stringify(reply));
+    assert(reply.kept['unreadable_claude-code']?.includes(eligible) && reply.kept['unreadable_claude-code'].includes(occupied), JSON.stringify(reply));
     assert(existsSync(eligible) && existsSync(occupied));
     console.log(`${name}: removed=0 protected=2`);
   };
@@ -134,9 +135,25 @@ try {
   moveWorker.run('claude-desktop', 'claude-code', peer.ref.id);
   await expectGlobalKeep('different-adapter');
   moveWorker.run('claude-code', 'claude-desktop', peer.ref.id);
+  const config = git(eligible, 'rev-parse', '--path-format=absolute', '--git-path', 'codex-archive.config');
+  const hash = createHash('sha1').update(eligible).digest('hex');
+  const id = hash + '/' + crypto.randomUUID();
+  const archive = 'refs/codex/archives/' + id;
+  const snapshot = 'refs/codex/snapshots/' + hash;
+  git(source, 'update-ref', archive, 'HEAD');
+  git(source, 'symbolic-ref', snapshot, archive);
+  const setId = (value: string) => git(eligible, 'config', '--file', config, 'codex.archiveid', value);
+  setId(createHash('sha1').update(occupied).digest('hex') + '/' + crypto.randomUUID());
+  assert.equal((await sweep('wrong-checkout')).removed.length, 0);
+  setId(id);
+  git(eligible, 'config', '--file', config, '--add', 'codex.archiveid', id);
+  assert.equal((await sweep('duplicate')).removed.length, 0);
+  git(eligible, 'config', '--file', config, '--replace-all', 'codex.archiveid', id);
   const reply = await sweep('verified');
+  assert(!existsSync(config));
+  assert.equal(git(source, 'rev-parse', snapshot + '^{commit}'), git(source, 'rev-parse', 'HEAD'));
   assert.deepEqual(reply.removed.map(({ directory }: { directory: string }) => directory), [eligible], JSON.stringify(reply));
-  assert(reply.kept.live.includes(occupied), JSON.stringify(reply));
+  assert(reply.kept['live_todo_claude-code']?.includes(occupied), JSON.stringify(reply));
   assert(!existsSync(eligible) && existsSync(occupied));
   const registrations = git(source, 'worktree', 'list', '--porcelain');
   assert(!registrations.split('\n').includes(`worktree ${eligible}`));
