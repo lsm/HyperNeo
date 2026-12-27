@@ -152,11 +152,15 @@ export async function readGeneratedPaths(
     if (exclusive) {
       if ((await lstat(absolute)).size > 2 * 1024 * 1024) return null;
       const bytes = await readFile(absolute);
+      const env = workerWorkEnvironment(directory, job);
       const generated =
         path === CLAUDE_SETTINGS
-          ? isDeepStrictEqual(JSON.parse(bytes.toString('utf8')), {
-              env: workerWorkEnvironment(directory, job),
-            })
+          ? [
+              env,
+              { HYPERNEO_WORKTREES: env.HYPERNEO_WORKTREES, HYPERNEO_BUILDS: env.HYPERNEO_BUILDS },
+            ].some((candidate) =>
+              isDeepStrictEqual(JSON.parse(bytes.toString('utf8')), { env: candidate })
+            )
           : isFinderMetadata(bytes);
       if (!generated) return null;
     }
