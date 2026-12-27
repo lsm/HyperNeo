@@ -15,3 +15,7 @@ Run the [Desktop journey](desktop-worktree-ownership.md) to compare the
 imported settings with the job's build folder and verify checkout release.
 Run `todo-release-probe-sessions.ts` with the same wrapper in a fresh evidence
 directory. Both the legacy and job-specific probe must be archived.
+
+A rejected mailbox handoff must leave a released worker and zero roles.
+For a session with only a sandbox marker, check that the generated prompt
+and environment point to the same job output directories.

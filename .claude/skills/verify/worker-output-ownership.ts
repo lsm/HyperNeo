@@ -316,7 +316,7 @@ try {
   const prompt = JSON.stringify(options.systemPrompt);
   const expected = workerWorkLocations(sandbox, 'two');
   evidence.markerMatches = options.env?.HYPERNEO_BUILDS === expected.builds &&
-    prompt.includes(expected.builds) && prompt.includes(expected.scratch);
+    options.env?.TMPDIR === expected.scratch && prompt.includes(expected.builds) && prompt.includes(expected.scratch);
   todos.addTodo('failed', ask.id, { title: 'Rejected', doneWhen: 'Done', instruction: null, named: null, check: null }, Date.now());
   target = 'rejected';
   await app.db.createSession({

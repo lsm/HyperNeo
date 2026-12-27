@@ -1740,7 +1740,7 @@ export async function resumeIdleClaudeSession(
         '--settings',
         join(folder, '.claude/settings.local.json'),
         '--append-system-prompt',
-        workerWorkLocationsBrief(folder, job),
+        workerWorkLocationsBrief(folder, policy.value.job),
       ]
     : worker
       ? [

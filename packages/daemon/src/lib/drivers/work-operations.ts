@@ -1033,16 +1033,19 @@ export async function startWork(
       owned &&
       !input.exclusiveWorkspace &&
       supportsExclusiveWorkspace(input, usesDesktopWorkerSettings(input, caller));
-    let recorded = false;
+    let provisional: WorkStarted | undefined;
     const beforeHandoff = async (value: WorkStarted) => {
-      await recordStart({ ok: true, value }, route, input, from, owned, deps.recordStarted);
-      recorded = true;
+      await recordStart({ ok: true, value }, route, input, from, false, deps.recordStarted);
+      provisional = value;
     };
     const result = await route.local(
       preferExclusive ? { ...request, exclusiveWorkspace: 'auto' } : request,
       { from, caller, beforeHandoff }
     );
-    if (!recorded) await recordStart(result, route, input, from, owned, deps.recordStarted);
+    if (!provisional || owned || !result.ok) {
+      const final = provisional && !result.ok ? { ...result, prepared: provisional } : result;
+      await recordStart(final, route, input, from, owned, deps.recordStarted);
+    }
     return result;
   }
   const { daemon: _daemon, ...place } = input.place;

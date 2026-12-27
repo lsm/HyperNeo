@@ -484,12 +484,13 @@ export class QueryOptionsBuilder {
     const neoCompactPercent = neoSessionCompactPercent(this.ctx.db, session);
     const config = { ...this.admittedConfig(session), autoCompactPercent: neoCompactPercent };
     const toolInputs = this.canonicalToolInputs(session);
-    this.outputJob = await this.ctx.db?.gateway?.call(workStartedSessionReads, 'outputJob', {
+    const owner = await this.ctx.db?.gateway?.call(workStartedSessionReads, 'outputJob', {
       adapter: 'hyperneo',
       id: session.id,
     });
 
-    const workerSandbox = await readClaudeWorkerSandbox(this.getCwd(), true, this.outputJob);
+    const workerSandbox = await readClaudeWorkerSandbox(this.getCwd(), true, owner);
+    this.outputJob = workerSandbox?.job ?? owner;
     await this.ctx.settingsManager.prepareSDKOptions();
 
     initializeProviders();

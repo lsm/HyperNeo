@@ -282,7 +282,7 @@ export async function readClaudeWorkerSandbox(
   }
   const normalized = { ...upgraded, env };
   if (before !== JSON.stringify(normalized)) await writeAtomic(path, normalized);
-  return normalized;
+  return { ...normalized, ...(job && { job }) };
 }
 
 async function readClaudeWorkSettings(directory: string) {
