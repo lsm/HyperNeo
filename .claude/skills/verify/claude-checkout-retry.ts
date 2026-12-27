@@ -7,6 +7,7 @@ import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
+import { recordStartedWork, recordWorkerStarted, recordWorkArchived } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
 
 const run = resolve(process.argv.at(-1)!);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -20,10 +21,9 @@ git(source, 'init', '-q', '-b', 'dev');
 const imported = spawnSync('git', ['fast-import', '--quiet'], { cwd: source, encoding: 'utf8',
   input: 'commit refs/heads/dev\ncommitter Proof <proof@example.com> 1700000000 +0000\ndata 7\nfixture\n\ndone\n' });
 assert.equal(imported.status, 0, imported.stderr);
-git(run, 'clone', '-q', '--bare', source, join(run, 'origin.git'));
+git(run, 'init', '-q', '--bare', '-b', 'dev', join(run, 'origin.git'));
 git(source, 'remote', 'add', 'origin', join(run, 'origin.git'));
-import { recordStartedWork, recordWorkerStarted, recordWorkArchived } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
-git(source, 'fetch', '-q', 'origin');
+git(source, 'push', '-qu', 'origin', 'dev');
 writeFileSync(join(run, "bin/claude"), "#!/bin/sh\necho '[]'\n", { mode: 0o700 });
 const app = await createDaemonApp({ config: { ...getConfig({ host: '127.0.0.1', port: 0,
   dbPath: join(run, 'data/daemon.db'), workspaceRoot: join(run, 'home') }), disableGoalProcessing: true }, verbose: false });
@@ -40,7 +40,7 @@ try {
   const records = join(run, 'home/Library/Application Support/Claude/claude-code-sessions/account/scope');
   mkdirSync(records, { recursive: true });
   const tree = (key: string) => join(source, '.claude/worktrees', key);
-  for (const key of ['saved', 'parent', 'legacy', 'locked', 'peer']) {
+  for (const key of ['saved', 'parent', 'legacy', 'locked', 'conflict', 'occupied', 'removed', 'dirty', 'peer']) {
     const cliSessionId = crypto.randomUUID();
     const adapter = key === 'peer' ? 'claude-code' : 'claude-desktop';
     const ref = { adapter, id: key === 'peer' ? cliSessionId : 'local_' + cliSessionId };
@@ -48,7 +48,7 @@ try {
     sessions.create(key, { verb: 'start', adapter, place: { machine: hostname(), folder: source, name: 'source' } });
     sessions.recordRef(key, ref);
     if (key === 'peer') {
-      recordWorkerStarted(raw, ref, { startedBy: root, machine: hostname(), folder: source, harness: adapter });
+      recordWorkerStarted(raw, ref, { startedBy: root, machine: hostname(), folder: tree('occupied'), harness: adapter });
       todos.updateTodo(todo, { state: 'blocked' }, Date.now());
       continue;
     }
@@ -57,12 +57,14 @@ try {
     git(source, 'worktree', 'add', '-q', '--detach', cwd, 'HEAD');
     if (key === 'locked') git(source, 'worktree', 'lock', cwd);
     writeFileSync(join(records, ref.id + '.json'), JSON.stringify({ sessionId: ref.id, cliSessionId, cwd, originCwd: source, title: key, isArchived: true }));
-    if (key === 'legacy') {
+    if (key === 'dirty') writeFileSync(join(cwd, 'draft'), 'keep');
+    if (key === 'saved') raw.prepare('INSERT INTO work_cleanup_gone (key, gone_at) VALUES (?, ?)').run(`keep:${cwd}`, Date.now());
+    if (key === 'legacy' || key === 'removed') {
       recordStartedWork(raw, ref, Date.now(), false, true);
-      sessions.recordReleased(key, { ok: true, value: { archived: true, worktree: { directory: tree('previous'), removed: true } } });
+      sessions.recordReleased(key, { ok: true, value: { archived: true, worktree: { directory: key === 'removed' ? cwd : tree('previous'), removed: true } } });
     } else {
       recordWorkerStarted(raw, ref, { startedBy: root, machine: hostname(), folder: key === 'parent' ? source : cwd,
-        ...(key === 'parent' ? {} : { checkout: cwd }), harness: adapter, released: true });
+        ...(key === 'parent' ? {} : { checkout: key === 'conflict' ? tree('previous') : cwd }), harness: adapter, released: true });
       recordWorkArchived(raw, ref, 'fixture');
     }
   }
@@ -76,7 +78,11 @@ try {
   console.log(reply);
   assert.equal(reply.removed.length, 3);
   for (const key of ['saved', 'parent', 'legacy']) assert(!existsSync(tree(key)), key);
-  assert(existsSync(tree('locked')));
+  for (const key of ['locked', 'conflict', 'occupied', 'removed', 'dirty']) assert(existsSync(tree(key)), key);
+  assert(reply.kept.checkout_mismatch.includes(tree('conflict')));
+  assert(reply.kept.checkout_mismatch.includes(tree('removed')));
+  assert(reply.kept['live_todo_claude-code'].includes(tree('occupied')));
+  assert(existsSync(join(tree('dirty'), 'draft')));
   assert(reply.kept['The worktree is locked; kept.'].includes(tree('locked')));
   assert.equal(git(source, 'rev-parse', 'dev'), git(source, 'rev-parse', 'origin/dev'));
 } finally {

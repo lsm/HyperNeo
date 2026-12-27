@@ -1,7 +1,8 @@
+import superpipe, { type PipelineAPI } from 'superpipe';
 import { worktreeKeepMarker } from '../../lib/drivers/work-placement.ts';
 import { realpathSync } from 'node:fs';
 import { hostname } from 'node:os';
-import { relative, isAbsolute, sep } from 'node:path';
+import { dirname, join, relative, isAbsolute, sep } from 'node:path';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { WorkRef } from '../../lib/drivers/types.ts';
 import type { WorkOwner } from '../../lib/work-cleanup/plan.ts';
@@ -47,13 +48,59 @@ const TODO_COLUMNS = [
 const BOUND_WORKER = "json_array(json_extract(s.ref, '$.adapter'), json_extract(s.ref, '$.id'))";
 const workerKeys = (refs: string) =>
   `(SELECT json_array(json_extract(value, '$.adapter'), json_extract(value, '$.id')) FROM json_each(${refs}))`;
-const worktreeRemoved = (adapter: string, id: string) =>
+const worktreeRemoved = (adapter: string, id: string, path = 'NULL') =>
   `EXISTS (SELECT 1 FROM neo_todo_sessions gone JOIN pack_facts f ON f.todo_id = gone.todo_id
     WHERE json_extract(gone.ref, '$.adapter') = ${adapter} AND json_extract(gone.ref, '$.id') = ${id}
       AND json_extract(gone.ref, '$.daemon') IS NULL
       AND f.pack = 'core' AND f.key = 'released'
       AND json_extract(f.value_json, '$.ok') = 1
-      AND json_extract(f.value_json, '$.value.worktree.removed') = 1)`;
+      AND json_extract(f.value_json, '$.value.worktree.removed') = 1
+      AND (${path} IS NULL OR COALESCE(json_extract(f.value_json, '$.value.worktree.directory'), ${path}) = ${path}))`;
+
+const reconcile = (superpipe({})('work.cleanup.reconcileClaudeCheckout') as PipelineAPI)
+  .input(['db', 'id', 'directory'])
+  .pipe(
+    (db: Database, id: string) =>
+      db
+        .prepare(
+          "SELECT checkout FROM work_started_sessions WHERE adapter = 'claude-desktop' AND id = ? AND kind = 'worker' AND machine = ?"
+        )
+        .get(id, hostname()) as { checkout: string | null } | null,
+    ['db', 'id'],
+    'saved'
+  )
+  .pipe(
+    (row: { checkout: string | null } | null, directory: string) => {
+      if (row?.checkout) return { reason: row.checkout === directory };
+      const project = dirname(dirname(dirname(directory)));
+      return isAbsolute(directory) && dirname(directory) === join(project, '.claude', 'worktrees')
+        ? { value: project }
+        : { reason: false };
+    },
+    ['saved', 'directory'],
+    'result:outcome'
+  )
+  .pipe(
+    (db: Database, id: string, directory: string, project: string) =>
+      db
+        .prepare(`UPDATE work_started_sessions SET checkout = ?1, folder = ?1, machine = ?2, kind = 'worker'
+      WHERE adapter = 'claude-desktop' AND id = ?3 AND released_at IS NOT NULL
+        AND checkout IS NULL AND claimed_by IS NULL
+        AND NOT ${worktreeRemoved("'claude-desktop'", '?3', '?1')}
+        AND ((kind = 'worker' AND machine = ?2 AND folder IN (?1, ?4) AND archived_at IS NOT NULL)
+          OR (kind IS NULL AND machine IS NULL AND folder IS NULL AND EXISTS (
+            SELECT 1 FROM neo_todo_sessions s JOIN neo_todos t ON t.id = s.todo_id
+            WHERE json_extract(s.ref, '$.adapter') = 'claude-desktop' AND json_extract(s.ref, '$.id') = ?3
+              AND json_extract(s.ref, '$.daemon') IS NULL AND t.state IN ('done', 'removed')
+              AND json_extract(s.target, '$.verb') = 'start' AND json_extract(s.target, '$.adapter') = 'claude-desktop'
+              AND COALESCE(json_extract(s.target, '$.name'), '') = ''
+              AND json_extract(s.target, '$.place.machine') = ?2 AND json_extract(s.target, '$.place.folder') = ?4
+          )))`)
+        .run(directory, hostname(), id, project).changes === 1,
+    ['db', 'id', 'directory', 'outcome'],
+    'outcome'
+  )
+  .end('outcome') as (db: Database, id: string, directory: string) => boolean;
 
 class WorkCleanupRepository {
   constructor(private db: Database) {}
@@ -90,7 +137,10 @@ class WorkCleanupRepository {
         ) AS live
       FROM ${requested} JOIN neo_todos t ON t.id = s.todo_id
       WHERE s.ref IS NOT NULL AND json_extract(s.ref, '$.daemon') IS NULL
-        AND NOT ${worktreeRemoved("json_extract(s.ref, '$.adapter')", "json_extract(s.ref, '$.id')")}
+        AND (NOT ${worktreeRemoved("json_extract(s.ref, '$.adapter')", "json_extract(s.ref, '$.id')")}
+          OR (json_extract(s.ref, '$.adapter') = 'claude-desktop' AND EXISTS (
+            SELECT 1 FROM work_started_sessions w WHERE w.adapter = 'claude-desktop'
+            AND w.id = json_extract(s.ref, '$.id') AND w.released_at IS NOT NULL AND w.checkout IS NULL)))
         AND json_extract(s.target, '$.verb') = 'start'
         AND COALESCE(json_extract(s.target, '$.name'), '') = ''
       ORDER BY s.rowid`)
@@ -374,15 +424,27 @@ class WorkCleanupRepository {
     for (const key of keys) forget.run(key, expectedAt);
   }
 
-  liveBindings(): { ref: WorkRef | null; todoId: string; state: NeoTodo['state'] }[] {
+  reconcileClaudeCheckout(id: string, directory: string): boolean {
+    return reconcile(this.db, id, directory);
+  }
+
+  liveBindings() {
     return (
       this.db
-        .prepare(`SELECT COALESCE(s.ref, json_extract(s.target, '$.ref')) AS ref, t.id AS todoId, t.state
+        .prepare(`SELECT COALESCE(s.ref, json_extract(s.target, '$.ref')) AS ref, t.id AS todoId, t.state, w.folder
         FROM neo_todo_sessions s JOIN neo_todos t ON t.id = s.todo_id
+        LEFT JOIN work_started_sessions w ON w.adapter = 'claude-code' AND w.kind = 'worker'
+          AND w.machine = ? AND w.adapter = COALESCE(json_extract(s.ref, '$.adapter'), json_extract(s.target, '$.ref.adapter'))
+          AND w.id = COALESCE(json_extract(s.ref, '$.id'), json_extract(s.target, '$.ref.id'))
         WHERE t.state IN ('todo', 'doing', 'blocked')
           AND COALESCE(json_extract(s.ref, '$.daemon'), json_extract(s.target, '$.ref.daemon')) IS NULL
           AND (COALESCE(s.ref, json_extract(s.target, '$.ref')) IS NOT NULL OR t.state = 'doing')`)
-        .all() as { ref: string | null; todoId: string; state: NeoTodo['state'] }[]
+        .all(hostname()) as {
+        folder: string | null;
+        ref: string | null;
+        todoId: string;
+        state: NeoTodo['state'];
+      }[]
     ).map((row) => ({ ...row, ref: row.ref ? (JSON.parse(row.ref) as WorkRef) : null }));
   }
 }
@@ -418,5 +480,5 @@ export const workCleanupWrites = defineRepositoryOp(
   'work.cleanup.writes',
   'write',
   WorkCleanupRepository,
-  ['markGone', 'forgetGone']
+  ['markGone', 'forgetGone', 'reconcileClaudeCheckout']
 );

@@ -14,7 +14,7 @@ export async function releaseWorkCleanup(
 ): Promise<true | { keep: string }> {
   const fenced = await fence();
   if (fenced === 'not_started_by_us') return { keep: fenced };
-  if (!fenced) return { keep: 'live' };
+  if (!fenced) return { keep: 'release_fence' };
   const result = await archive();
   if (result.kind !== 'completed') return { keep: 'archive_failed' };
   const parsed = Archived.safeParse(result.value);

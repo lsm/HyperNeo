@@ -6,7 +6,10 @@ export type WorkOwner =
   | { kind: 'finished_worker'; wasArchived: boolean }
   | { kind: 'worktree'; present: boolean };
 
+type LiveVeto = 'archive_changed' | 'unresolved_start' | `unreadable_${string}` | `live_${string}`;
+
 export type WorkFolderFacts = {
+  veto?: LiveVeto;
   owner: WorkOwner | null | 'unreadable';
   inUse: boolean | 'unreadable';
   unsaved: boolean | 'unreadable';
@@ -22,7 +25,7 @@ export type WorkRelease =
         | 'worker finished'
         | 'worktree gone';
     }
-  | { keep: 'unknown' | 'live' | 'in_use' | 'unsaved' | 'evidence' };
+  | { keep: 'unknown' | 'live' | 'in_use' | 'unsaved' | 'evidence' | LiveVeto };
 
 const DAY = 24 * 60 * 60 * 1000;
 const LIVE: readonly NeoTodo['state'][] = ['todo', 'doing', 'blocked'];
@@ -40,7 +43,7 @@ export function planWorkRelease(
     (owner.kind === 'session' && !owner.archived) ||
     (owner.kind === 'worktree' && owner.present)
   )
-    return { keep: 'live' };
+    return { keep: facts.veto ?? 'live' };
   if (facts.inUse !== false) return { keep: 'in_use' };
   if (facts.unsaved !== false) return { keep: 'unsaved' };
   if (

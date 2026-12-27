@@ -47,7 +47,7 @@ describe('releaseWorkCleanup', () => {
         },
         async () => {}
       )
-    ).toEqual({ keep: 'live' });
+    ).toEqual({ keep: 'release_fence' });
     expect(archives).toBe(0);
   });
 

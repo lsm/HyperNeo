@@ -110,6 +110,8 @@ For workspace identity writes, check [identity persistence](journeys/nightly-ide
 
 For legacy repository ownership, check [nightly backfill](journeys/nightly-repository-backfill.md).
 
+For archived Claude checkouts, verify [the sweep retry](journeys/claude-checkout-retry.md).
+
 For project cleanup access, check [cleanup session bindings](journeys/cleanup-session-bindings.md).
 
 For the nightly Desktop sweep, check [the sweep line in review delivery](journeys/nightly-desktop-sweep.md).

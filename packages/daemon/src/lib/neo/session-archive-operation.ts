@@ -232,6 +232,9 @@ async function archiveSession(
       ref.adapter === 'claude-desktop' || ref.adapter === 'codex-desktop'
         ? await gatewayFor(raw).call(workStartedSessionReads, 'workerCheckout', ref)
         : null;
+    const retry =
+      isRelease(caller) && ref.adapter === 'claude-desktop' ? caller.releaseCheckout : undefined;
+    if (retry && retry !== checkout) return reject('busy', 'The saved checkout changed.');
     const protect = protectWorktree(deps.db, ref);
     const result = await route.local(
       ref,
@@ -246,7 +249,8 @@ async function archiveSession(
           : undefined),
       isRelease(caller) && started ? admitRelated : undefined,
       checkInput,
-      isArchiveHuman(caller)
+      isArchiveHuman(caller),
+      retry
     );
     if (result.ok) {
       try {
