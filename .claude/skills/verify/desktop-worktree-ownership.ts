@@ -128,7 +128,7 @@ const codex = createCodexDesktopAdapter({
   readApprovalReviews: async () => approvalReviews,
   prepareDesktopProject: async () => 'project-proof',
   startDesktopTurn: async () => {
-    const { builds, scratch } = workerWorkLocations(codexDirectory);
+    const { builds, scratch } = workerWorkLocations(codexDirectory, 'opening');
     const claimed = [builds, scratch].every(path => existsSync(path) &&
       existsSync(join(run, 'data/work/output-owners', basename(path) + '.' + basename(dirname(path)))));
     const previous = { adapter: 'codex-desktop', id: 'previous-worker' };
@@ -136,7 +136,7 @@ const codex = createCodexDesktopAdapter({
       startedBy: 'fixture', machine, folder: codexDirectory, harness: previous.adapter,
     });
     await app.db.gateway.call(workStartedSessionWrites, 'recordArchived', previous, 'fixture');
-    if (!claimed) await prepareWorkerOutputs(codexDirectory);
+    if (!claimed) await prepareWorkerOutputs(codexDirectory, 'opening');
     const object = join(builds, 'compiled.o');
     writeFileSync(object, 'opening turn');
     await releaseWorkerOutputs(app.db, previous);

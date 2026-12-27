@@ -1,3 +1,4 @@
+import { workStartedSessionReads } from '../../storage/repositories/work-started-sessions-worker.ts';
 import { deepSeekThinking, usesDeepSeekThinking } from '@hyperneo/shared/types/oxap-harnesses';
 import {
   fitThinking,
@@ -379,6 +380,7 @@ export function liveThinkingUpdate(
 }
 
 export class QueryOptionsBuilder {
+  private outputJob?: string;
   private operationServer?: SdkMcpServerConfig;
   private effectiveFallbackCaptured = false;
   private effectiveFallbackModel?: string;
@@ -483,6 +485,12 @@ export class QueryOptionsBuilder {
     const config = { ...this.admittedConfig(session), autoCompactPercent: neoCompactPercent };
     const toolInputs = this.canonicalToolInputs(session);
     const workerSandbox = await readClaudeWorkerSandbox(this.getCwd(), true);
+    this.outputJob = workerSandbox
+      ? undefined
+      : await this.ctx.db?.gateway?.call(workStartedSessionReads, 'outputJob', {
+          adapter: 'hyperneo',
+          id: session.id,
+        });
 
     await this.ctx.settingsManager.prepareSDKOptions();
 
@@ -700,7 +708,7 @@ export class QueryOptionsBuilder {
         ...compactEnv,
         ...windowEnv,
         HYPERNEO_HANDOFF_DIR: handoffDirectory,
-        ...(!neo && this.getCwd() ? workerWorkEnvironment(this.getCwd()!) : {}),
+        ...(!neo && this.getCwd() ? workerWorkEnvironment(this.getCwd()!, this.outputJob) : {}),
         ...workerSandbox?.env,
         ...readAccess?.env,
         ...(rootNeo ? NEO_BASH_TIMEOUT_ENV : {}),
@@ -1037,7 +1045,7 @@ export class QueryOptionsBuilder {
     return [
       ...parts,
       !neoRuntimeBinding(this.ctx.db, this.ctx.session.id) && this.getCwd()
-        ? workerWorkLocationsBrief(this.getCwd()!)
+        ? workerWorkLocationsBrief(this.getCwd()!, this.outputJob)
         : undefined,
     ]
       .map((part) => part?.trim())

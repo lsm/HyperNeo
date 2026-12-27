@@ -1,3 +1,4 @@
+import { prepareWorkerOutputs } from '../work-cleanup/output-ownership.ts';
 import { cleanupOwnedWorktree, type WorktreeProtection } from './work-placement.ts';
 import {
   ClaudeDesktopRecordSchema,
@@ -205,6 +206,7 @@ export interface ClaudeDesktopAdapterDeps {
     checkInput?: ArchiveInputCheck
   ) => Promise<Result<unknown>>;
   unarchiveInApp?: (target: { sessionId: string; title: string }) => Promise<Result<unknown>>;
+  outputJob?: (sessionId: string) => Promise<string | undefined>;
   trustedWorker?: (sessionId: string) => Promise<boolean>;
   startedIdentity?: (sessionId: string) => Promise<{ model?: string; effort?: string } | null>;
   processCap?: number;
@@ -1740,7 +1742,12 @@ export async function resumeIdleClaudeSession(
         workerWorkLocationsBrief(folder),
       ]
     : worker
-      ? ['--settings', JSON.stringify({ env: workerWorkEnvironment(folder) })]
+      ? [
+          '--settings',
+          JSON.stringify({
+            env: workerWorkEnvironment(folder, await deps.outputJob?.(record.sessionId)),
+          }),
+        ]
       : [];
   const choice = claudeResumeChoice(
     record,
@@ -2111,6 +2118,8 @@ export async function startClaudeSession(
     placement.kind === 'worktree' && worktree
       ? join(placement.repo, '.claude', 'worktrees', worktree)
       : (prepared?.value.directory ?? folder);
+  const job = sandboxed ? undefined : request.todoId;
+  if (job) await prepareWorkerOutputs(cwd, job);
   let writeEnvironment: (() => Promise<void>) | null = null;
   if (!worktree) {
     try {
@@ -2144,9 +2153,9 @@ export async function startClaudeSession(
       '--settings',
       sandboxed
         ? join(cwd, '.claude/settings.local.json')
-        : JSON.stringify({ env: workerWorkEnvironment(cwd) }),
+        : JSON.stringify({ env: workerWorkEnvironment(cwd, job) }),
       '--append-system-prompt',
-      `${workerWorkLocationsBrief(cwd)}\nOpen the PR on the session's own branch; if it was opened on another branch, immediately attach it by its URL with ccd_pr bind_pr. Then call ccd_pr set_monitor with that URL and auto_fix and address_comments set to true.`,
+      `${workerWorkLocationsBrief(cwd, job)}\nOpen the PR on the session's own branch; if it was opened on another branch, immediately attach it by its URL with ccd_pr bind_pr. Then call ccd_pr set_monitor with that URL and auto_fix and address_comments set to true.`,
       '--',
       CLAUDE_DESKTOP_PREPARE,
     ],

@@ -35,6 +35,7 @@ type Worker = Awaited<ReturnType<typeof openCopilotThread>>;
 type InputMode = NonNullable<Parameters<Worker['submit']>[1]>;
 type Snapshot = Awaited<ReturnType<Worker['snapshot']>>;
 type Record = {
+  todoId?: string;
   work: W.WorkStarted;
   snapshot: Snapshot;
   directory: string;
@@ -112,6 +113,7 @@ export function createCopilotAdapter(
       cliPath: await deps.resolveCliPath(),
       sessionId: record.work.ref.id,
       cwd: record.directory,
+      todoId: record.todoId,
       stateDirectory: join(deps.directory, record.work.ref.id),
       model: record.work.model!,
       effort: record.work.effort,
@@ -198,6 +200,7 @@ export function createCopilotAdapter(
     request: W.StartRequest
   ): Promise<W.Result<W.WorkStarted>> => {
     const record: Record = {
+      todoId: request.todoId,
       work: {
         ref: { adapter: discovery.id, id: location.id },
         copilotClient: 'cli',

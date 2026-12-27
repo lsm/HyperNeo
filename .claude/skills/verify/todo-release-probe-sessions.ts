@@ -22,7 +22,7 @@ const evidence: Record<string, unknown> = {};
 try {
   const now = new Date().toISOString();
   const folder = join(run, 'worker');
-  const places = { worker: folder, probe: join(workerWorkLocations(folder).scratch, 'rcprobe'), other: join(run, 'elsewhere'), orphan: join(run, 'orphan'), bound: join(run, 'bound') };
+  const places = { worker: folder, probe: join(workerWorkLocations(folder, 'todo-probe').scratch, 'rcprobe'), other: join(run, 'elsewhere'), orphan: join(run, 'orphan'), bound: join(run, 'bound') };
   const ids = { worker: crypto.randomUUID(), probe: crypto.randomUUID(), other: crypto.randomUUID(), orphan: crypto.randomUUID(), bound: crypto.randomUUID() };
   for (const key of ['worker', 'probe', 'other', 'orphan', 'bound'] as const) {
     mkdirSync(places[key], { recursive: true });

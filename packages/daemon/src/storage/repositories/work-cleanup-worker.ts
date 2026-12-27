@@ -338,7 +338,7 @@ class WorkCleanupRepository {
       return 'referenced';
   }
 
-  finishedOutputs(ref?: WorkRef, path?: string): string[] {
+  finishedOutputs(ref?: WorkRef, path?: string, workspace?: string) {
     if (path && this.referenced([path]).length) return [];
     const rows = this.db
       .prepare(`WITH local AS (
@@ -356,23 +356,35 @@ class WorkCleanupRepository {
       FROM neo_todo_sessions n JOIN neo_todos t ON t.id = n.todo_id
       WHERE t.state IN ('todo','doing','blocked')
     )
-    SELECT w.folder FROM local w
+    SELECT w.folder, w.job, json_group_array(json_object('adapter', w.adapter, 'id', w.id)) owners
+    FROM (
+      SELECT *, NULL job FROM local
+      UNION ALL SELECT *, todo_id job FROM local WHERE todo_id <> ''
+    ) w
     LEFT JOIN live l ON l.adapter = w.adapter AND l.id = w.id
     LEFT JOIN neo_todos t ON t.id = w.todo_id
-    WHERE w.folder NOT IN (SELECT COALESCE(worktree_path, workspace_path) FROM sessions
-      WHERE status <> 'archived' AND COALESCE(worktree_path, workspace_path) IS NOT NULL)
+    WHERE (?5 IS NULL OR w.folder = ?5) AND (w.job IS NOT NULL OR w.folder NOT IN (SELECT COALESCE(worktree_path, workspace_path) FROM sessions
+      WHERE status <> 'archived' AND COALESCE(worktree_path, workspace_path) IS NOT NULL))
       AND NOT EXISTS (SELECT 1 FROM sessions s WHERE ?4 IS NOT NULL AND s.status <> 'archived'
         AND (COALESCE(s.worktree_path,s.workspace_path) = ?4 OR
           instr(COALESCE(s.worktree_path,s.workspace_path), ?4 || '/') = 1))
       AND NOT EXISTS (SELECT 1 FROM local peer WHERE ?4 IS NOT NULL AND peer.archived_at IS NULL
         AND (peer.folder = ?4 OR instr(peer.folder, ?4 || '/') = 1))
-    GROUP BY w.folder HAVING MAX(?2 IS NULL OR (w.adapter = ?2 AND w.id = ?3))
+    GROUP BY w.folder, w.job HAVING MAX(?2 IS NULL OR (w.adapter = ?2 AND w.id = ?3))
       AND MIN(CASE WHEN w.kind = 'worker' AND l.id IS NULL
         AND (w.todo_id IS NULL OR t.state IN ('done', 'removed'))
         AND CASE WHEN w.adapter = 'hyperneo' THEN w.released
           ELSE w.archived_at IS NOT NULL END THEN 1 ELSE 0 END)`)
-      .all(hostname(), ref?.adapter ?? null, ref?.id ?? null, path ?? null) as { folder: string }[];
-    return rows.map((row) => row.folder);
+      .all(hostname(), ref?.adapter ?? null, ref?.id ?? null, path ?? null, workspace ?? null) as {
+      folder: string;
+      job: string | null;
+      owners: string;
+    }[];
+    return rows.map(({ folder, job, owners }) => ({
+      folder,
+      job: job ?? undefined,
+      owners: JSON.parse(owners) as WorkRef[],
+    }));
   }
 
   workerFolders(): string[] {

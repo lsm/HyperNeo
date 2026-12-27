@@ -1856,10 +1856,11 @@ export async function startCodexThread(
         request.preparation && workerSandboxOn(request.preparation.sandbox)
           ? codexWorkerSandbox(workFolder.cwd)
           : null;
+      const job = sandbox ? undefined : request.todoId;
       if (sandbox) {
         await prepareWorkerSandbox(workFolder.cwd);
         await persistCodexWorkerProfile(workFolder.cwd);
-      } else if (request.todoId) await prepareWorkerOutputs(workFolder.cwd);
+      } else if (request.todoId) await prepareWorkerOutputs(workFolder.cwd, job);
       const projectFolder = request.inPlace
         ? folder
         : ((await deps.gitCheckout(folder))?.repo ?? folder);
@@ -1875,7 +1876,7 @@ export async function startCodexThread(
       const appliedSandbox = sandbox?.permissions ?? access.sandbox;
       const compaction = resolveCompactionPolicy('todoWorker', undefined);
       const config = {
-        shell_environment_policy: { set: workerWorkEnvironment(workFolder.cwd) },
+        shell_environment_policy: { set: workerWorkEnvironment(workFolder.cwd, job) },
         ...(compaction.ok
           ? { model_auto_compact_token_limit: compaction.value.hardLimitTokens }
           : {}),
@@ -1887,7 +1888,7 @@ export async function startCodexThread(
       exposedWorkFolder = true;
       const started = await server.call('thread/start', {
         projectId,
-        developerInstructions: workerWorkLocationsBrief(workFolder.cwd),
+        developerInstructions: workerWorkLocationsBrief(workFolder.cwd, job),
         cwd: workFolder.cwd,
         approvalPolicy: access.approvalPolicy,
         ...(reviewer ? { approvalsReviewer: reviewer } : {}),

@@ -426,6 +426,15 @@ class WorkStartedSessionReads {
     return readStartedIdentity(this.db, ref);
   }
 
+  outputJob(ref: StartedWork) {
+    const row = this.db
+      .prepare(
+        "SELECT todo_id FROM work_started_sessions WHERE adapter = ? AND id = ? AND kind = 'worker'"
+      )
+      .get(ref.adapter, ref.id) as { todo_id: string | null } | null;
+    return row?.todo_id ?? undefined;
+  }
+
   trustedWorker(ref: StartedWork): boolean {
     return readTrustedWorkers(this.db, [ref]).size > 0;
   }
@@ -611,6 +620,7 @@ export const workStartedSessionReads = defineRepositoryOp(
     'startedByUs',
     'archiveInputSince',
     'trustedWorker',
+    'outputJob',
     'linkedClaudeSession',
     'attachedClaudeLinks',
     'openClaudeCard',

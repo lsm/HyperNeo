@@ -204,6 +204,18 @@ try {
     closeSync(busy);
   }
   const jobRestored = await reopenDuringRemoval(builds, job);
+  evidence.reopening = { scratchRestored, jobRestored };
+  assert.deepEqual(evidence.reopening, { scratchRestored: true, jobRestored: true });
+  assert.equal(readFileSync(join(job, 'file.o'), 'utf8'), 'compile');
+  await sweep();
+  const mixedClaim = join(run, 'data/work/output-owners', basename(builds) + '.builds');
+  for (const name of retained) assert.equal(readFileSync(join(builds, name, 'file.o'), 'utf8'), name);
+  assert.equal(readFileSync(join(builds, 'verify/result.md'), 'utf8'), 'proof');
+  assert.equal(readFileSync(imitation, 'utf8'), 'notes');
+  evidence.mixed = { occupiedKept, jobRemoved: !existsSync(job), scratchRemoved: !existsSync(scratch),
+    cacheRemoved: !existsSync(join(builds, 'verify', cache)), receiptKept: existsSync(mixedClaim), retained };
+  assert.deepEqual(evidence.mixed, { occupiedKept: true, jobRemoved: true, scratchRemoved: true,
+    cacheRemoved: true, receiptKept: true, retained });
   const shared = join(run, 'shared');
   mkdirSync(shared);
   const startJob = async (id: string) => {
@@ -247,18 +259,6 @@ try {
   for (const path of active.paths) assert.equal(readFileSync(join(path, 'file.o'), 'utf8'), 'peer');
   evidence.sharedJobs = { distinct, reopenedKept: true, occupiedKept: true, removed: 2, liveKept: 2 };
   state.close();
-  evidence.reopening = { scratchRestored, jobRestored };
-  assert.deepEqual(evidence.reopening, { scratchRestored: true, jobRestored: true });
-  assert.equal(readFileSync(join(job, 'file.o'), 'utf8'), 'compile');
-  await sweep();
-  const mixedClaim = join(run, 'data/work/output-owners', basename(builds) + '.builds');
-  for (const name of retained) assert.equal(readFileSync(join(builds, name, 'file.o'), 'utf8'), name);
-  assert.equal(readFileSync(join(builds, 'verify/result.md'), 'utf8'), 'proof');
-  assert.equal(readFileSync(imitation, 'utf8'), 'notes');
-  evidence.mixed = { occupiedKept, jobRemoved: !existsSync(job), scratchRemoved: !existsSync(scratch),
-    cacheRemoved: !existsSync(join(builds, 'verify', cache)), receiptKept: existsSync(mixedClaim), retained };
-  assert.deepEqual(evidence.mixed, { occupiedKept: true, jobRemoved: true, scratchRemoved: true,
-    cacheRemoved: true, receiptKept: true, retained });
   const replaced = join(run, 'replaced');
   mkdirSync(join(replaced, '.git'), { recursive: true });
   const legacy = workerWorkLocations(replaced);

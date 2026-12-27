@@ -1,3 +1,4 @@
+import { basename } from 'node:path';
 import { z } from 'zod';
 import { SESSION_REUSE_VALUES } from './session-reuse.ts';
 import { remoteDaemons } from '../remote-daemons/registry.ts';
@@ -25,7 +26,7 @@ import {
   WorkArchivedSchema,
 } from '../drivers/types.ts';
 import type { Result, WorkAdapter, WorkDetail, WorkRef, WorkSummary } from '../drivers/types.ts';
-import { workerWorkKey, workerWorkLocations } from '../work-locations.ts';
+import { workerWorkLocations } from '../work-locations.ts';
 import type { OperationFailure, OperationOutcome } from '../operations/invoke.ts';
 import { errorMessage } from '../utils/error-message.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
@@ -225,12 +226,12 @@ async function archiveProbeSessions(
 ): Promise<{ value: Searched } | { reason: Pending }> {
   const searchedAt = lastProbeSearch(row, now);
   if (directory === undefined || searchedAt !== undefined) return { value: { ref, searchedAt } };
+  const { scratch, builds } = workerWorkLocations(directory, row.todoId);
   const outcome = await invoke(daemon, 'work.find', {
-    text: workerWorkKey(directory),
+    text: basename(scratch),
     localOnly: true,
     limit: 50,
   });
-  const { scratch, builds } = workerWorkLocations(directory);
   const found =
     outcome.kind === 'completed'
       ? (outcome.value as Parameters<typeof planProbeSessions>[0])
