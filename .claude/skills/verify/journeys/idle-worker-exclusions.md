@@ -21,6 +21,11 @@ restore command, and archive removes the checkout. Compare the daemon log
 entry `Narrowed idle worker worktree` with the remaining tracked files and
 free space before and after a sweep.
 
+Require both entries in `namedAndLinked` to be true. A titled worker and an
+exclusive worker under a symlinked worker root each keep their asset while
+detached or branch-locked. After unlocking, both omit the asset and retain
+the sparse record at the path used by the session.
+
 The sweep skips cached sessions, workers bound to live tasks, and external
 desktop sessions that can resume without the daemon's worker brief. Existing
 archive ownership requirements still apply.

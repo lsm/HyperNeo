@@ -77,23 +77,24 @@ export async function workerExclusions(folder: string) {
   return setting === '\n' ? [] : parseSkippedDirectories(setting.slice(0, -1));
 }
 
-async function populateWorkerCheckout(worktree: string, paths: string[], fresh: boolean) {
+async function populateWorkerCheckout(worktree: string, paths: string[], existing: string | null) {
+  const checkout = existing ?? worktree;
   const file = sparseRecord(worktree);
   await mkdir(dirname(file), { recursive: true });
-  const identity = await sparseCheckoutId(worktree);
+  const identity = await sparseCheckoutId(checkout);
   await readGit(
-    worktree,
+    checkout,
     [
-      ...(fresh ? [] : ['-c', 'core.ignoreCase=false']),
+      ...(existing ? ['-c', 'core.ignoreCase=false'] : []),
       'sparse-checkout',
       'set',
       '--no-cone',
       '/*',
       ...paths.map((path) => `!/${path}`),
     ],
-    fresh ? undefined : { timeoutMs: null }
+    existing ? { timeoutMs: null } : undefined
   );
-  if (fresh) await readGit(worktree, ['read-tree', '-mu', 'HEAD'], { timeoutMs: null });
+  if (!existing) await readGit(checkout, ['read-tree', '-mu', 'HEAD'], { timeoutMs: null });
   return identity;
 }
 
@@ -101,17 +102,21 @@ async function recordWorkerExclusions(
   worktree: string,
   paths: string[],
   identity: string,
-  fresh: boolean
+  existing: string | null
 ) {
   await writeFile(sparseRecord(worktree), `${identity}\n${paths.join(',')}`, { flag: 'wx' });
-  if (!fresh) log.info('Narrowed idle worker worktree', { directory: worktree, paths });
+  if (existing) log.info('Narrowed idle worker worktree', { directory: worktree, paths });
 }
 
 const applyWorkerExclusions = (superpipe({})('worker-checkout-exclusions') as PipelineAPI)
-  .input(['worktree', 'paths', 'fresh'])
-  .pipe(populateWorkerCheckout, ['worktree', 'paths', 'fresh'], 'identity')
-  .pipe(recordWorkerExclusions, ['worktree', 'paths', 'identity', 'fresh'], 'recorded')
-  .endAsync('recorded') as (worktree: string, paths: string[], fresh: boolean) => Promise<void>;
+  .input(['worktree', 'paths', 'existing'])
+  .pipe(populateWorkerCheckout, ['worktree', 'paths', 'existing'], 'identity')
+  .pipe(recordWorkerExclusions, ['worktree', 'paths', 'identity', 'existing'], 'recorded')
+  .endAsync('recorded') as (
+  worktree: string,
+  paths: string[],
+  existing: string | null
+) => Promise<void>;
 
 export async function prepareWorkerFolder(
   folder: string,
@@ -176,7 +181,7 @@ export async function prepareWorkerFolder(
   };
   if (paths.length) {
     try {
-      await applyWorkerExclusions(worktree, paths, true);
+      await applyWorkerExclusions(worktree, paths, null);
       recorded = true;
     } catch (error) {
       await release();
@@ -673,37 +678,43 @@ function directoryIdentity(path: string): string | undefined {
 export async function narrowIdleWorker(
   directory: string,
   project: string,
+  branch: string,
   claim: ExclusiveWorkspace | undefined,
   paths: string[],
   whileIdle: (update: () => Promise<void>) => Promise<void>
 ) {
   const identity = directoryIdentity(directory);
+  if (!identity) return;
+  const canonical = await realpath(directory);
+  const branchRef = `refs/heads/${branch}`;
   if (
-    !identity ||
-    (claim && (claim.folder !== directory || claim.identity !== identity)) ||
-    cleanupLeases.has(directory)
+    (claim && (claim.folder !== canonical || claim.identity !== identity)) ||
+    cleanupLeases.has(canonical)
   )
     return;
-  cleanupLeases.add(directory);
+  cleanupLeases.add(canonical);
   try {
     if (await lstat(sparseRecord(directory)).catch(absentPath)) return;
-    const git = cleanupGit(directory);
+    const git = cleanupGit(canonical);
     const own = (await git.raw(['rev-parse', '--absolute-git-dir'])).trim();
-    const common = join(project, '.git');
+    const common = join(await realpath(project), '.git');
+    const onWorkerBranch = async () =>
+      (await git.raw(['symbolic-ref', '--quiet', '--no-recurse', 'HEAD'])).trim() === branchRef &&
+      !(await lstat(join(common, branchRef + '.lock')).catch(absentPath));
     if (
       dirname(own) !== join(common, 'worktrees') ||
-      (await git.raw(['rev-parse', '--show-toplevel'])).trim() !== directory ||
-      !(await lstat(join(directory, '.git'))).isFile() ||
-      (await realpath(join(directory, '.git'))) !== join(directory, '.git') ||
+      (await git.raw(['rev-parse', '--show-toplevel'])).trim() !== canonical ||
+      !(await lstat(join(canonical, '.git'))).isFile() ||
+      (await realpath(join(canonical, '.git'))) !== join(canonical, '.git') ||
       (await realpath(own)) !== own ||
-      (await readFile(join(own, 'gitdir'), 'utf8')).trim() !== join(directory, '.git') ||
+      (await realpath((await readFile(join(own, 'gitdir'), 'utf8')).trim())) !==
+        join(canonical, '.git') ||
       (await git.raw(['rev-parse', '--path-format=absolute', '--git-common-dir'])).trim() !==
         common ||
-      (await git.raw(['symbolic-ref', 'HEAD'])).trim() !==
-        `refs/heads/session/${basename(directory)}` ||
-      (await workerWorktreeHasSubmodules(directory)) ||
+      !(await onWorkerBranch()) ||
+      (await workerWorktreeHasSubmodules(canonical)) ||
       !(await git.raw(['ls-files', '-z', '--', ...paths])) ||
-      (await folderInUse(directory, true).catch(() => true)) ||
+      (await folderInUse(canonical, true).catch(() => true)) ||
       (await folderInUse(own, true).catch(() => true)) ||
       !(await readExpandedWorktreeHistory(
         git,
@@ -712,16 +723,13 @@ export async function narrowIdleWorker(
         true
       )) ||
       (await readdir(common)).some((name) => name.endsWith('.lock')) ||
-      (await lstat(join(common, 'refs', 'heads', 'session', basename(directory) + '.lock')).catch(
-        absentPath
-      )) ||
       directoryIdentity(directory) !== identity
     )
       return;
     const generated = await readGeneratedPaths(
       git,
       directory,
-      await linkedCleanupStatus(directory),
+      await linkedCleanupStatus(canonical),
       true
     );
     if (
@@ -733,13 +741,17 @@ export async function narrowIdleWorker(
       return;
     if ((await workerExclusions(project)).join(',') !== paths.join(',')) return;
     await whileIdle(async () => {
-      if (directoryIdentity(directory) === identity)
-        await applyWorkerExclusions(directory, paths, false);
+      if (
+        directoryIdentity(directory) === identity &&
+        (await realpath(directory)) === canonical &&
+        (await onWorkerBranch())
+      )
+        await applyWorkerExclusions(directory, paths, canonical);
     });
   } catch (error) {
     log.warn('Kept idle worker worktree', error);
   } finally {
-    cleanupLeases.delete(directory);
+    cleanupLeases.delete(canonical);
   }
 }
 

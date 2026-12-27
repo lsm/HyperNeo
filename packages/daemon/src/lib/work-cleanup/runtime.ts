@@ -287,7 +287,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
           owners.length === 1
         ) {
           const { ref, repo } = row;
-          const idle = () => {
+          const idleBranch = () => {
             const session = sessionManager.getSessionFromDB(ref.id);
             if (
               !session ||
@@ -299,11 +299,12 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
               sessionManager.getCachedSession(ref.id) ||
               sessionManager.isRuntimeSettingsPreparing(ref.id)
             )
-              return false;
+              return;
             const state = JSON.parse(session.processingState ?? 'null');
-            return state?.status === 'idle' && !state.pendingQuestion;
+            if (state?.status === 'idle' && !state.pendingQuestion) return session.worktree.branch;
           };
-          if (!idle()) return facts;
+          const branch = idleBranch();
+          if (!branch?.startsWith('session/')) return facts;
           const paths = await workerExclusions(repo).catch(() => []);
           if (!paths.length) return facts;
           const claim = await db.gateway.call(
@@ -313,8 +314,10 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
           );
           const root = claim ? exclusiveWorkerRoot() : lookupWorktreeBaseDir(repo);
           if (folder === join(root, ref.id) && !(await protectWorktree(db, ref)(folder, repo)))
-            await narrowIdleWorker(folder, repo, claim, paths, (update) =>
-              sessionManager.getSessionLifecycle().updateIdleWorkspace(ref.id, idle, update)
+            await narrowIdleWorker(folder, repo, branch, claim, paths, (update) =>
+              sessionManager
+                .getSessionLifecycle()
+                .updateIdleWorkspace(ref.id, () => idleBranch() === branch, update)
             );
         }
         return facts;
