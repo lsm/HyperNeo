@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { Provider } from '@hyperneo/shared/provider';
 import { saveNeoPackPreference } from '../../../../src/lib/neo/preferences.ts';
-import { createModelRoutingPack } from '../../../../src/lib/neo/packs/model-routing/pack.ts';
+import { selectJudgeModel } from '../../../../src/lib/neo/packs/model-routing/judge.ts';
+import {
+  createModelRoutingPack,
+  type ModelRoutingDeps,
+} from '../../../../src/lib/neo/packs/model-routing/pack.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 
@@ -21,7 +25,14 @@ describe('rankStart for an adapter-only Codex start', () => {
   });
   afterEach(() => db.close());
 
-  const pack = (startModels: () => Promise<never[]> | undefined, check = async () => true) =>
+  const pack = (
+    startModels: ModelRoutingDeps['startModels'],
+    judge: ModelRoutingDeps['judge'] = async () => ({
+      line: 1,
+      reason: 'only line',
+      usage: { input: 1, output: 1 },
+    })
+  ) =>
     createModelRoutingPack({
       database: () => db,
       provider: () => provider,
@@ -38,9 +49,24 @@ describe('rankStart for an adapter-only Codex start', () => {
           },
         ],
       }),
-      check,
-      judge: async () => ({ line: 1, reason: 'only line', usage: { input: 1, output: 1 } }),
+      check: async () => true,
+      judge,
     });
+
+  test('a missing default falls back to Neo when the judge sees native Codex models', async () => {
+    const current = { provider: 'anthropic', model: 'opus' };
+    let picked: ReturnType<typeof selectJudgeModel> | undefined;
+    const routing = pack(
+      async () => [{ id: 'gpt-6.1-sol', efforts: ['medium'], isDefault: true }],
+      async ({ catalog }) => {
+        picked = selectJudgeModel({ model: 'sonnet' }, current, catalog);
+        return { line: 1, reason: 'native model', usage: { input: 1, output: 1 } };
+      }
+    );
+    const selected = await routing.rankStart!({ draft, target, scope: {} });
+    expect(picked).toEqual({ ...current, source: 'neo' });
+    expect(selected).toMatchObject({ provider: 'openai', model: 'gpt-6.1-sol' });
+  });
 
   test('an unreadable catalog says so instead of "no matching models"', async () => {
     const selected = await pack(() => new Promise<never[]>(() => {})).rankStart!({

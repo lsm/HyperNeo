@@ -646,6 +646,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
           .map((row) => ({
             provider: provider!,
             id: row.id,
+            alias: row.id,
             codexReasoning: { levels: [...row.efforts], defaultLevel: '' },
           }))
       : models;
@@ -666,6 +667,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
         .map((row) => ({
           provider: row.provider,
           id: row.id,
+          alias: row.id,
           tier: row.tier,
           codexReasoning: { levels: row.efforts, defaultLevel: '' },
         }));
