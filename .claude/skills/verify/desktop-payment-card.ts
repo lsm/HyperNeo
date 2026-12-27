@@ -38,6 +38,7 @@ const finder = 'com.apple.finder';
 const page = (change: string) => writeFileSync(join(work, 'click-revision'), change);
 writeFileSync(join(work, 'payment-page'), '');
 writeFileSync(join(work, 'payment-choices'), '');
+writeFileSync(join(work, 'button-label'), 'Submit invoice');
 page('');
 
 function send(input: unknown) {
@@ -60,7 +61,6 @@ const config = getConfig({ port: 0, host: '127.0.0.1', dbPath: join(dataDir, 'da
 const app = await createDaemonApp({ config, verbose: false });
 try {
   await app.spaceRuntimeService.ready();
-  await app.jobProcessor.stop();
   const checked = (await readDesktopAppBuild(dataDir))?.features.includes('paymentRead');
   assert(checked, 'the host lists paymentRead');
   const db = app.db.getDatabase();
@@ -84,12 +84,15 @@ try {
     const action = { kind, app: finder, summary: 'Pay invoice 7', call: { tool: 'click', args }, ...(payment && { payment }) };
     return send({ to: neo, kind: 'question', text: 'Ready to pay.', question: { todoId, title: 'Approve payment?', options: ['Approve', 'Decline'], language: 'en', action } });
   };
-  const card = async (todoId: string, kind = 'payment') => {
-    const reported = await report(todoId, kind === 'payment' ? stated : undefined, kind);
-    assert.equal((reported as { kind: string }).kind, 'accepted', JSON.stringify(reported));
+  const relayCard = async (todoId: string) => {
     const relay = await invokeOperation(app.sessionManager.getOperationRegistry(), 'neo.question.ask', { kind: 'relay', todoId, text: 'Approve payment?', options: ['Approve', 'Decline'] }, { source: 'mcp', sessionId: neo, role: 'neo' });
     assert(relay.kind === 'completed', JSON.stringify(relay));
     return (relay.value as { question: { id: string } }).question.id;
+  };
+  const card = async (todoId: string, kind = 'payment') => {
+    const reported = await report(todoId, kind === 'payment' ? stated : undefined, kind);
+    assert.equal((reported as { kind: string }).kind, 'accepted', JSON.stringify(reported));
+    return relayCard(todoId);
   };
   const outcome = async (id: string) => {
     for (let tries = 0; tries < 100; tries++) {
@@ -122,12 +125,31 @@ try {
   registration[3] = 'desktop';
   registerOperationMcpTools((name, _description, _schema, call) => tools.set(name, call), ...registration);
   const use = async (name: string, args: object) => (await tools.get(name)!(args)).content[0].text;
-  const summary = 'Pay invoice 7';
+  const terms = ['Accept the service terms', 'I agree to the privacy agreement', 'I consent to paperless delivery'];
+  const termsFile = join(work, 'payment-terms.json');
+  writeFileSync(termsFile, JSON.stringify(terms.map((label) => ({ label, value: '0' }))));
+  const summary = `Submit invoice 7 and pay $42.00. Checked: ${terms.join(', ')}.`;
   const early = await use('ask_permission', { summary });
   assert(early.startsWith('Nothing to approve'), early);
   const target = { pid: Number(pid), window_id: Number(windowId) };
-  const seen = JSON.parse(await use('get_window_state', target));
-  const pressed = JSON.parse(await use('click', { ...target, ui_tree_revision: seen.structuredContent.ui_tree_revision, element_token: 's00000001:0', effect: 'payment' }));
+  const read = async () => JSON.parse(await use('get_window_state', target)).structuredContent;
+  const click = async (seen: Awaited<ReturnType<typeof read>>, label: string, effect: string) => {
+    const { element_token } = seen.elements.find((row: { label?: string }) => row.label === label);
+    return JSON.parse(await use('click', { ...target, ui_tree_revision: seen.ui_tree_revision, element_token, effect }));
+  };
+  let seen = await read();
+  writeFileSync(join(work, 'view-unchanged'), '');
+  for (const label of terms) {
+    const ticked = await click(seen, label, 'continue');
+    assert.equal(ticked.dispatched, true, JSON.stringify(ticked));
+    assert.match(await use('ask_permission', { summary }), /^Nothing to approve/);
+    seen = await read();
+  }
+  rmSync(join(work, 'view-unchanged'));
+  assert.deepEqual(seen.elements.filter((row: { role: string }) => row.role === 'AXCheckBox').map((row: { label: string; value: string }) => [row.label, row.value]), terms.map((label) => [label, '1']));
+  assert.equal(store.listQuestions(askId).length, 0);
+  console.log(`terms_checked=${terms.length} checkbox_cards=0`);
+  const pressed = await click(seen, 'Submit invoice', 'payment');
   assert.equal(pressed.reason, 'action_needs_card', JSON.stringify(pressed));
   assert.equal(pressed.dispatched, false);
   assert.equal(await use('ask_permission', { summary }), 'Report received.');
@@ -136,17 +158,10 @@ try {
   assert.equal(staged?.action?.call.tool, 'click');
   assert(staged?.snapshot && 'window' in staged.snapshot);
   assert.deepEqual(staged.snapshot.payment?.amount, ['42.00', '$']);
-  console.log('the worker presses, is refused and asks with one line: payment request for 42.00 $');
-
-  start('open');
-  const open = await card('open');
-  writeFileSync(join(work, 'ui-moved'), '');
-  for (let tries = 0; store.getQuestion(open)?.state === 'open'; tries++) {
-    assert(tries < 100, 'the open card outlived the amount change');
-    await Bun.sleep(200);
-  }
-  rmSync(join(work, 'ui-moved'));
-  console.log(`the amount due changes while the card is open: card ${store.getQuestion(open)?.state}`);
+  const first = await relayCard('first');
+  assert.deepEqual(store.listQuestions(askId).map(({ id }) => id), [first]);
+  assert.match(await use('ask_permission', { summary }), /^Nothing to approve/);
+  console.log('submit_cards=1');
 
   const front = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(req, server) {
     const path = new URL(req.url).pathname;
@@ -161,7 +176,7 @@ try {
     const asset = Bun.file(join(dist, path === '/neo' ? 'neo/index.html' : path));
     return await asset.exists() ? new Response(asset) : new Response('Not found', { status: 404 });
   }, websocket: createWebSocketHandlers(app.transport, app.sessionManager) });
-  let sent = 0;
+  let sent = terms.length;
   try {
     const shown = ['https://example.org', 'Amount: 42.00 $', 'Payee: example.org', 'Method: visa ending in 4242'];
     for (const [name, todoId, change, refused, kind] of [
@@ -171,11 +186,11 @@ try {
     ] as const) {
       if (todoId !== 'first') start(todoId);
       page('');
-      const id = await card(todoId, kind);
+      const id = todoId === 'first' ? first : await card(todoId, kind);
       page(change);
       const pairing = Bun.spawn([process.execPath, join(import.meta.dir, 'rpc.ts'), 'device.pair.create', JSON.stringify({ kind: 'human', name: 'Synthetic payment browser' })], { env: { ...process.env, VERIFY_PORT: String(app.server.port) }, stdout: 'pipe', stderr: 'inherit' });
       const pair = JSON.parse(await new Response(pairing.stdout).text()).reply;
-      const fixture = { url: `http://127.0.0.1:${front.port}/neo`, pairBase: `http://127.0.0.1:${app.server.port}`, pairCode: pair.code, askId, id, shown, shot: join(evidence, `payment-card-${todoId}.png`) };
+      const fixture = { url: `http://127.0.0.1:${front.port}/neo`, pairBase: `http://127.0.0.1:${app.server.port}`, pairCode: pair.code, askId, id, shown: todoId === 'first' ? [...shown, summary] : shown, shot: join(evidence, `payment-card-${todoId}.png`) };
       const browser = Bun.spawn(['node', join(import.meta.dir, 'desktop-payment-card-web.mjs')], { stdin: new Blob([JSON.stringify(fixture)]), stdout: 'inherit', stderr: 'inherit' });
       assert.equal(await browser.exited, 0, 'Browser journey');
       const result = await outcome(id);
@@ -185,6 +200,16 @@ try {
       if (!refused) sent++;
     }
   } finally { front.stop(true); }
+  start('open');
+  page('');
+  const open = await card('open');
+  writeFileSync(join(work, 'ui-moved'), '');
+  for (let tries = 0; store.getQuestion(open)?.state === 'open'; tries++) {
+    assert(tries < 100, 'the open card outlived the amount change');
+    await Bun.sleep(200);
+  }
+  rmSync(join(work, 'ui-moved'));
+  console.log(`the amount due changes while the card is open: card ${store.getQuestion(open)?.state}`);
   console.log(`sent=${sent}`);
 } finally {
   await app.cleanup();

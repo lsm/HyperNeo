@@ -3,6 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Client } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js';
 import { InMemoryTransport } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/inMemory.js';
+import { readDesktopAppBuild } from '../../../packages/daemon/src/lib/desktop/app-build.ts';
 import { createDesktopCallOperation } from '../../../packages/daemon/src/lib/desktop/call-operation.ts';
 import { createOperationMcpServer } from '../../../packages/daemon/src/lib/operations/mcp-server.ts';
 import { createOperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
@@ -17,6 +18,7 @@ assert.equal(dataDir, process.env.HOME);
 assert.match(dataDir, /\/dh-[^/]+$/);
 assert.equal(process.env.NODE_ENV, 'test');
 writeFileSync(join(dataDir, 'runtime.json'), JSON.stringify({ pid: process.pid, startedAt: Date.now() }));
+assert((await readDesktopAppBuild(dataDir))?.features.includes('commitmentGate'), 'the host advertises commitmentGate');
 const workDir = join(dataDir, 'work');
 const site = 'https://example.org';
 const show = (label: string, role: string) => {
@@ -82,7 +84,7 @@ const read = (await worker.callTool({
 assert.equal(JSON.parse(read.content[0].text).dispatched, true, read.content[0].text);
 
 await click('Accept the terms of service', 'continue', undefined, 'AXCheckBox');
-await click('I agree to the privacy agreement', 'continue', undefined, 'AXCheckBox');
+await click('I agree to the privacy agreement before I pay', 'continue', undefined, 'AXCheckBox');
 await click('I consent to paperless delivery', 'continue', undefined, 'AXCheckBox');
 await click('Submit', 'continue', 'account');
 await click('I agree', 'continue', 'account');

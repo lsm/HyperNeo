@@ -70,6 +70,14 @@ with channel.makefile('rb') as stream:
             else:
                 result = {'isError': True, 'structuredContent': {'code': 'screen_locked', 'effect': 'refused'}}
         arguments = request.get('arguments') or {}
+        terms_file = os.path.join(os.path.dirname(home), 'payment-terms.json')
+        terms = json.load(open(terms_file)) if os.path.exists(terms_file) else []
+        token = arguments.get('element_token') or (arguments.get('locate') or {}).get('element_token') or ''
+        selected = next((row for at, row in enumerate(terms, 9) if token.endswith(f':{at}')), None)
+        if name == 'click' and selected is not None:
+            selected['value'] = '0' if selected['value'] == '1' else '1'
+            with open(terms_file, 'w') as file:
+                json.dump(terms, file)
         if name == 'bring_to_front':
             pid, window = arguments['pid'], arguments['window_id']
             result = {'structuredContent': {'pid': pid, 'window_id': window, 'activated': True,
@@ -153,7 +161,12 @@ with channel.makefile('rb') as stream:
             if change == 'retry' and os.path.exists(os.path.join(os.path.dirname(home), 'ui-moved')):
                 button['label'] = 'Remove'
             if arguments.get('locate') and change != 'replaced':
-                tree['located'] = 1
+                tree['located'] = terms.index(selected) + 9 if selected is not None else 1
+            tree['elements'] += [
+                dict(row, role='AXCheckBox', walk_order=at, depth=2, element_index=at,
+                     element_token=f's{revision:08x}:{at}', frame={'x': 110, 'y': 110 + (at - 9) * 40,
+                                                                  'w': 200, 'h': 30})
+                for at, row in enumerate(terms, 9)]
             if change == 'moved':
                 button['frame']['x'] += 5
             if change == 'scale':
@@ -172,7 +185,8 @@ with channel.makefile('rb') as stream:
                     'ui_tree_revision': revision, 'snapshot_id': f's{revision:08x}',
                     'text': '~ [5] AXStaticText = "Runs in the foreground"'}}}
         if name in ('click', 'type_text', 'set_value') and os.path.exists(scenario) and not escalated:
-            result = {'structuredContent': {'effect': 'confirmed' if arguments['ui_tree_revision'] == revision else 'refused'}}
+            result = {'structuredContent': {'effect': 'confirmed' if selected is not None
+                                            or arguments['ui_tree_revision'] == revision else 'refused'}}
         if name == 'get_window_state' and arguments.get('fixture_frame'):
             result = {'content': [{'type': 'text', 'text': 'tree'}], 'structuredContent': {
                 'window_id': arguments['window_id'], 'ui_tree_revision': 7, 'screenshot_frame_valid': True,

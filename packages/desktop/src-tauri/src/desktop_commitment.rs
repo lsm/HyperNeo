@@ -58,11 +58,13 @@ const CODES: &str = "code|otp|验证码|驗證碼";
 const LINKS: &str = "link|sign-in link|login link|magic link|reset link|verification link";
 const DELETES: &str = "delete|remove|删除|刪除|移除|取消订单|取消訂單";
 const ACCOUNT_PHRASES: &str = "change password|update password|reset password|close account";
-const ACCEPTS: &str = "accept|agree|同意|接受";
+const AGREES: &str = "agree|consent|同意";
+const ACCEPTS: &str = "accept|接受";
 const TERMS: &str = "terms|conditions|agreement|条款|條款|协议|協議";
 const ACCOUNT_ZH: &str = "更改密码|修改密码|更改密碼|修改密碼|注销账户|註銷帳戶";
 const FILLERS: &str = "a|an|the|my|your|this";
 const FINISHES: &str = "confirm|submit|complete|确认|確認|提交|完成";
+const SUBMITS: &str = "submit|提交";
 const CONTACTS: &str = "email|e-mail|phone|mobile|address|邮箱|郵箱|手机|手機|地址";
 const FIELDS: &str = "AXTextField|AXTextArea|AXComboBox";
 const CHOICES: &str = "AXRadioButton|AXCheckBox|AXPopUpButton";
@@ -150,6 +152,17 @@ fn label_card(row: &Value, label: &str) -> Option<Card> {
     let mut words = words(label);
     words.retain(|word| !one_of(FILLERS, word));
     let phrase = words.join(" ");
+    let agreement = label.strip_prefix("i ").unwrap_or(label);
+    let accepts = starts(agreement, AGREES)
+        || (starts(agreement, ACCEPTS) && any(TERMS, agreement));
+    if accepts && row["role"] == "AXCheckBox" {
+        let commits = phrase.split_once(" and ").is_some_and(|(_, action)| {
+            starts(action, SUBMITS) || starts(action, PAYS) || starts(action, SENDS)
+        });
+        if !commits {
+            return None;
+        }
+    }
     let pays = words.iter().any(|word| one_of(PAYS, word))
         || list(PAY_PHRASES).any(|start| phrase.starts_with(start))
         || (any(PAYS_ZH, label) && !any(PAYS_NOT_ZH, label));
@@ -160,7 +173,7 @@ fn label_card(row: &Value, label: &str) -> Option<Card> {
     } else if starts(label, DELETES) || phrase.starts_with("cancel order") {
         Some(Card::Delete)
     } else if starts(label, ACCOUNT_ZH)
-        || (starts(label, ACCEPTS) && any(TERMS, label))
+        || accepts
         || list(ACCOUNT_PHRASES).any(|start| phrase.starts_with(start))
     {
         Some(Card::Account)
@@ -306,25 +319,32 @@ fn pressed(row: &Value, read: Option<&Value>) -> Option<Card> {
     })
 }
 
+fn submits(row: &Value) -> bool {
+    has(row, BUTTONS) && names(row).iter().any(|name| starts(name, SUBMITS))
+}
+
 /// Whether pressing some control in the window would need a card.
 pub(super) fn commits(read: &Value) -> bool {
     payment_page(read)
-        || rows(read).into_iter().any(|row| has(row, BUTTONS) && pressed(row, None).is_some())
+        || rows(read)
+            .into_iter()
+            .any(|row| has(row, BUTTONS) && (pressed(row, None).is_some() || submits(row)))
 }
 
 /// The commitment gate: no card, or the one kind of card an input needs. Everything goes except
 /// what a control's name, the worker's own statement or a payment on this page says commits.
 pub(super) fn gate(input: &Input, effect: Option<Effect>, read: Option<&Value>) -> Option<Card> {
-    let named = match input {
-        Input::Press(row) => pressed(row, read),
+    let (named, target) = match input {
+        Input::Press(row) => (pressed(row, read), *row),
         Input::Return { field, default } => {
-            default.and_then(|row| pressed(row, read)).or_else(|| {
+            let named = default.and_then(|row| pressed(row, read)).or_else(|| {
                 if !has(field, FIELDS) {
                     return pressed(field, read);
                 }
                 let submits = field["in_web_content"] == true && field["subrole"] != "AXSearchField";
                 (submits && read.is_some_and(payment_page)).then_some(Card::Payment)
-            })
+            });
+            (named, default.unwrap_or(field))
         }
     };
     named.or(match effect {
@@ -334,6 +354,7 @@ pub(super) fn gate(input: &Input, effect: Option<Effect>, read: Option<&Value>) 
         Some(Effect::Delete) => Some(Card::Delete),
         Some(Effect::Account) => Some(Card::Account),
     })
+    .or_else(|| submits(target).then_some(Card::Account))
 }
 
 /// The commitment gate's answer for one input, judged on a read of its window.
@@ -420,7 +441,9 @@ mod tests {
             ("Send link to Bob", Card::Send),
             ("Accept terms", Card::Account),
             ("Agree to the terms and continue", Card::Account),
+            ("I agree", Card::Account),
             ("同意条款", Card::Account),
+            ("Submit", Card::Account),
         ] {
             assert_eq!(press(&button(label), Effect::Continue, &plain()), Some(card), "{label}");
         }
@@ -433,7 +456,7 @@ mod tests {
     #[test]
     fn an_ordinary_control_needs_no_card() {
         for label in [
-            "Next", "Continue", "Confirm", "Submit", "Book now", "Checkout", "Save", "Accept all cookies",
+            "Next", "Continue", "Confirm", "Book now", "Checkout", "Save", "Accept all cookies",
             "Orders", "Order history", "Payment methods", "付款方式", "Send code", "Send me a sign-in link", "发送验证码", "Sign in", "确认", "",
         ] {
             for effect in [Some(Effect::Continue), None] {
@@ -454,6 +477,16 @@ mod tests {
         ] {
             assert_eq!(press(&button("Next"), effect, &plain()), Some(card));
         }
+        assert_eq!(press(&button("Submit"), Effect::Payment, &plain()), Some(Card::Payment));
+    }
+
+    #[test]
+    fn a_terms_checkbox_only_needs_a_card_when_it_commits() {
+        let mut checkbox = json!({"role":"AXCheckBox","label":"I agree to the terms before I pay"});
+        assert_eq!(press(&checkbox, Effect::Continue, &due()), None);
+        assert_eq!(press(&checkbox, Effect::Account, &plain()), Some(Card::Account));
+        checkbox["label"] = json!("Accept terms and submit");
+        assert_eq!(press(&checkbox, Effect::Continue, &plain()), Some(Card::Account));
     }
 
     #[test]
@@ -476,6 +509,8 @@ mod tests {
         };
         let pay = button("Pay $4.00");
         assert_eq!(returns(&field("Name"), Some(&pay), &plain()), Some(Card::Payment));
+        let submit = button("Submit");
+        assert_eq!(returns(&field("Name"), Some(&submit), &plain()), Some(Card::Account));
         assert_eq!(returns(&button("Delete"), None, &plain()), Some(Card::Delete));
         assert_eq!(returns(&field("Name"), None, &due()), Some(Card::Payment));
         assert_eq!(returns(&field("Name"), None, &plain()), None);

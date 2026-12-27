@@ -4,7 +4,7 @@ import catalog from './tool-catalog.json' with { type: 'json' };
 export const DesktopEffect = z
   .enum(['continue', 'payment', 'send', 'delete', 'account'])
   .describe(
-    'The effect you expect from this click, key press or code entry. Accepting terms is account; cancelling an order is delete.'
+    'The effect you expect from this input. Preparing a terms checkbox is continue. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.'
   );
 const arm = (tool: { name: string; description: string; inputSchema: unknown }) =>
   z

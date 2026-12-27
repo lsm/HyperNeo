@@ -79,6 +79,7 @@ payment facts](journeys/desktop-payment-facts.md).
 For input that carries a window revision, check [a fresh revision](journeys/desktop-fresh-revision.md).
 For a window state returned with an input's reply, check [the next input](journeys/desktop-reply-window-state.md).
 For an ordinary press under Whole task, check [the stated effect](journeys/desktop-stated-effect.md).
+For consent checkboxes and a final submission, check [the submission card](journeys/desktop-terms-confirmation.md).
 For shared desktop grants and input checks, follow [app scope and input](journeys/desktop-shared-input.md).
 For host recovery and cancellation, check the [desktop request loop](journeys/desktop-request-loop.md).
 For Windows and Linux host startup, check the [control endpoint](journeys/portable-control.md).

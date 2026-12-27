@@ -8,6 +8,7 @@ and no provider or model port is used.
 
 ```sh
 (cd packages/web && bunx vite build --outDir "$VERIFY_WEB_DIST" --emptyOutDir) &&
+  HYPERNEO_BUILD_COMMIT="$(git rev-parse HEAD)" \
   cargo rustc --locked --manifest-path packages/desktop/tests/driver-host/Cargo.toml \
     --bin desktop-driver-fixture -- --cfg test &&
   python3 .claude/skills/verify/desktop-approved-click.py \
@@ -23,12 +24,14 @@ refused as `payment_left_to_human`. The script then sets `payment: confirmed`.
 A payment card that states an amount the page does not show, or a method that is
 not the selected one, opens no card. The worker then presses the button, is
 refused with `action_needs_card`, and calls `ask_permission` with one line. The
-request carries the refused press and the amount read from the page. When the amount due changes while a card is open, that card
+request carries the refused press and the amount read from the page. Its one
+card also names the invoice and three checked terms and consents. When the amount due changes while a card is open, that card
 closes by itself. With the amount on the page, the card shows the site,
 amount, payee and method. Approve it in the browser after other text on the page
 changed: the input is sent. Approve a second card after the amount due changed:
 nothing is sent and the card ends as `payment_changed`. Approve a third after a
 text field's value changed: nothing is sent.
 
-Expect exit zero, `sent=1` and `driver_clicks=1`. Keep the `payment-card-*.png`
+Expect exit zero, `terms_checked=3 checkbox_cards=0`, `submit_cards=1`, `sent=4`
+and `driver_clicks=4`. Keep the `payment-card-*.png`
 screenshots from `EVIDENCE`.

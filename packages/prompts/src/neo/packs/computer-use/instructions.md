@@ -64,6 +64,12 @@ Have the worker check the app before repeating the input.
 An approval with an unknown outcome may have acted before the daemon restarted.
 Have the worker inspect the app before taking another action.
 
+On an approved desktop task, the worker can tick terms and consent checkboxes
+that prepare a later submission. Relay one action card for the final submission
+with what is being submitted, the terms and consents checked, and any amount.
+An action that commits on its own still needs its own card, including pay, send,
+delete, cancel, or an “I agree” control that accepts terms immediately.
+
 Run todos that need the same window or its dialogs one at a time. In the
 same matter, put the previous todo's ID in the next todo's after list.
 Across matters, wait for the current todo to finish before starting the
