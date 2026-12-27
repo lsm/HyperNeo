@@ -112,7 +112,12 @@ export async function prepareWorkerSandbox(root: string, job?: string) {
   await prepareWorkerOutputs(root, job);
   const env = workerSandboxPaths(root, job);
   const runtime = workerWorkLocations(root, job).scratch;
-  for (const path of new Set([runtime, ...Object.values(env)])) {
+  for (const path of new Set([
+    runtime,
+    ...Object.entries(env)
+      .filter(([key]) => key !== 'CARGO_BUILD_BUILD_DIR')
+      .map(([, value]) => value),
+  ])) {
     await mkdir(path, { recursive: true, mode: 0o700 });
     if (path !== runtime && path !== env.XDG_CACHE_HOME && path !== env.GH_CONFIG_DIR) continue;
     const entry = await lstat(path);

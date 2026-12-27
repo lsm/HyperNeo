@@ -86,6 +86,7 @@ test('worker output locations are derived from the worker root', async () => {
 test('runtime preparation creates every work location on demand', async () => {
   fixture('darwin', false);
   const env = (await prepareWorkerSandbox(root)) as Record<string, string>;
+  expect(existsSync(env.CARGO_BUILD_BUILD_DIR)).toBe(false);
   for (const path of [
     env.HYPERNEO_WORKTREES,
     env.HYPERNEO_BUILDS,
