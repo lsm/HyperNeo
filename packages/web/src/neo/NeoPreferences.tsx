@@ -251,7 +251,7 @@ export function NeoPreferences({
         <NeoModelMenu
           align={drawer ? 'drawer' : 'left'}
           id={menuId}
-          models={chain?.models ?? models}
+          models={drawer && chain ? drawerModels(chain.models, models) : (chain?.models ?? models)}
           roles={chain?.roles}
           current={current}
           level={level}
@@ -307,13 +307,24 @@ export function NeoPreferences({
 const isEntry = (item: ModelInfo, entry: { model: string; provider: string }) =>
   (item.id === entry.model || item.alias === entry.model) && item.provider === entry.provider;
 
+function drawerModels(configured: ModelInfo[], catalog: ModelInfo[]): ModelInfo[] {
+  return [
+    ...configured,
+    ...catalog.filter(
+      (item) =>
+        item.available !== false &&
+        !configured.some((entry) => entry.provider === item.provider && entry.id === item.id)
+    ),
+  ];
+}
+
 function neoChain(
   neo: (NeoModelPreference & { saved?: boolean }) | null | undefined,
   live: ModelInfo | null,
   listed: ModelInfo[],
   runnable: ModelInfo[]
 ): { models: ModelInfo[]; roles: string[] } {
-  if (!neo) return { models: live ? [live] : [], roles: [t('neo.models.default')] };
+  if (!neo) return { models: live ? [live] : [], roles: live ? [t('neo.models.default')] : [] };
   const entries = [neo, ...(neo.fallbacks ?? [])].filter(
     (entry, index, all) =>
       all.findIndex((other) => other.model === entry.model && other.provider === entry.provider) ===

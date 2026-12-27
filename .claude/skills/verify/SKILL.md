@@ -195,6 +195,7 @@ For a waiting message in chat, check [Add a provider](journeys/chat-add-provider
 For provider sign-in in Neo’s drawer, check [codes and local callbacks](journeys/drawer-provider-sign-in.md).
 
 For Neo’s model in the drawer, check [the chat picker and next reply](journeys/drawer-neo-model.md).
+For a new provider without fallbacks, check [all drawer choices](journeys/drawer-model-catalog.md).
 
 For provider keys in Neo’s drawer, check [key entry and reconnect](journeys/drawer-provider-keys.md).
 For the drawer’s localized copy and region changes, check [the provider review](journeys/drawer-provider-review.md).

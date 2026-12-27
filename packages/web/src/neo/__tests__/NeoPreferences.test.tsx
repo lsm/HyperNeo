@@ -84,6 +84,35 @@ describe('Neo preferences', () => {
     expect(screen.getByText('Add a provider first')).toBeTruthy();
   });
 
+  it('lets the drawer pick an unconfigured model without duplicating the default', async () => {
+    const store = makeStore();
+    alignOnSave(store);
+    render(
+      <NeoPreferences
+        drawer
+        sessionId="neo"
+        store={store}
+        onError={vi.fn()}
+        preference={{ model: 'sonnet', provider: 'anthropic', thinkingLevel: 'high', saved: false }}
+      />
+    );
+    fireEvent.click(screen.getByText(t('drawer.model')));
+    const rows = screen.getByRole('group', { name: 'Models' }).querySelectorAll('button');
+    expect([...rows].map((row) => row.getAttribute('aria-label'))).toEqual([
+      'Sonnet · Anthropic',
+      'Haiku · Anthropic',
+      'GPT · openai',
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: 'Haiku · Anthropic' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Neo’s model Haiku' })).toBeTruthy()
+    );
+    expect(api.request).toHaveBeenCalledWith('operation.invoke', {
+      name: 'neo.preferences.set',
+      input: { model: 'haiku', provider: 'anthropic', thinkingLevel: 'high' },
+    });
+  });
+
   it('links from the drawer to the full model settings page', () => {
     render(<NeoPreferences drawer sessionId="neo" store={makeStore()} onError={vi.fn()} />);
     fireEvent.click(screen.getByText(t('drawer.model')));
