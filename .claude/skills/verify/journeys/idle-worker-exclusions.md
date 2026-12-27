@@ -11,6 +11,10 @@ and configures the repository after checkout. Fourteen sweeps must preserve the
 file with no setting, active or waiting work, open files, Git operations or locks,
 and local changes including ignored files and a hidden edit.
 
+A refused Git update must leave the asset intact and publish no sparse record.
+On retry the Git wrapper requests a session load during checkout. Require
+`prematureRecord: false` and `loadedAfterCheckout: true` in the evidence.
+
 Check the zero exit code and `observed.json`. The sweep keeps the checkout,
 only the linked index skips the asset, the resumed SDK request includes its
 restore command, and archive removes the checkout. Compare the daemon log

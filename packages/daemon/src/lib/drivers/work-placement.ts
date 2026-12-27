@@ -77,53 +77,41 @@ export async function workerExclusions(folder: string) {
   return setting === '\n' ? [] : parseSkippedDirectories(setting.slice(0, -1));
 }
 
-async function recordWorkerExclusions(worktree: string, paths: string[]) {
+async function populateWorkerCheckout(worktree: string, paths: string[], fresh: boolean) {
   const file = sparseRecord(worktree);
   await mkdir(dirname(file), { recursive: true });
-  await writeFile(file, `${await sparseCheckoutId(worktree)}\n${paths.join(',')}`, { flag: 'wx' });
-  return file;
+  const identity = await sparseCheckoutId(worktree);
+  await readGit(
+    worktree,
+    [
+      ...(fresh ? [] : ['-c', 'core.ignoreCase=false']),
+      'sparse-checkout',
+      'set',
+      '--no-cone',
+      '/*',
+      ...paths.map((path) => `!/${path}`),
+    ],
+    fresh ? undefined : { timeoutMs: null }
+  );
+  if (fresh) await readGit(worktree, ['read-tree', '-mu', 'HEAD'], { timeoutMs: null });
+  return identity;
 }
 
-async function populateWorkerCheckout(
+async function recordWorkerExclusions(
   worktree: string,
   paths: string[],
-  file: string,
-  idle: (() => boolean) | null
+  identity: string,
+  fresh: boolean
 ) {
-  try {
-    if (idle && !idle()) {
-      await unlink(file);
-      return;
-    }
-    await readGit(
-      worktree,
-      [
-        ...(idle ? ['-c', 'core.ignoreCase=false'] : []),
-        'sparse-checkout',
-        'set',
-        '--no-cone',
-        '/*',
-        ...paths.map((path) => `!/${path}`),
-      ],
-      idle ? { timeoutMs: null } : undefined
-    );
-    if (!idle) await readGit(worktree, ['read-tree', '-mu', 'HEAD'], { timeoutMs: null });
-    else log.info('Narrowed idle worker worktree', { directory: worktree, paths });
-  } catch (error) {
-    await unlink(file).catch(absentPath);
-    throw error;
-  }
+  await writeFile(sparseRecord(worktree), `${identity}\n${paths.join(',')}`, { flag: 'wx' });
+  if (!fresh) log.info('Narrowed idle worker worktree', { directory: worktree, paths });
 }
 
 const applyWorkerExclusions = (superpipe({})('worker-checkout-exclusions') as PipelineAPI)
-  .input(['worktree', 'paths', 'idle'])
-  .pipe(recordWorkerExclusions, ['worktree', 'paths'], 'file')
-  .pipe(populateWorkerCheckout, ['worktree', 'paths', 'file', 'idle'], 'applied')
-  .endAsync('applied') as (
-  worktree: string,
-  paths: string[],
-  idle: (() => boolean) | null
-) => Promise<void>;
+  .input(['worktree', 'paths', 'fresh'])
+  .pipe(populateWorkerCheckout, ['worktree', 'paths', 'fresh'], 'identity')
+  .pipe(recordWorkerExclusions, ['worktree', 'paths', 'identity', 'fresh'], 'recorded')
+  .endAsync('recorded') as (worktree: string, paths: string[], fresh: boolean) => Promise<void>;
 
 export async function prepareWorkerFolder(
   folder: string,
@@ -188,7 +176,7 @@ export async function prepareWorkerFolder(
   };
   if (paths.length) {
     try {
-      await applyWorkerExclusions(worktree, paths, null);
+      await applyWorkerExclusions(worktree, paths, true);
       recorded = true;
     } catch (error) {
       await release();
@@ -687,14 +675,13 @@ export async function narrowIdleWorker(
   project: string,
   claim: ExclusiveWorkspace | undefined,
   paths: string[],
-  idle: () => boolean
+  whileIdle: (update: () => Promise<void>) => Promise<void>
 ) {
   const identity = directoryIdentity(directory);
   if (
     !identity ||
     (claim && (claim.folder !== directory || claim.identity !== identity)) ||
-    cleanupLeases.has(directory) ||
-    !idle()
+    cleanupLeases.has(directory)
   )
     return;
   cleanupLeases.add(directory);
@@ -728,8 +715,7 @@ export async function narrowIdleWorker(
       (await lstat(join(common, 'refs', 'heads', 'session', basename(directory) + '.lock')).catch(
         absentPath
       )) ||
-      directoryIdentity(directory) !== identity ||
-      !idle()
+      directoryIdentity(directory) !== identity
     )
       return;
     const generated = await readGeneratedPaths(
@@ -746,11 +732,10 @@ export async function narrowIdleWorker(
     )
       return;
     if ((await workerExclusions(project)).join(',') !== paths.join(',')) return;
-    await applyWorkerExclusions(
-      directory,
-      paths,
-      () => directoryIdentity(directory) === identity && idle()
-    );
+    await whileIdle(async () => {
+      if (directoryIdentity(directory) === identity)
+        await applyWorkerExclusions(directory, paths, false);
+    });
   } catch (error) {
     log.warn('Kept idle worker worktree', error);
   } finally {

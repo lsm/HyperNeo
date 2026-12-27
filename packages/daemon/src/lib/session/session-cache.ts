@@ -10,6 +10,8 @@ export class SessionCache {
 
   private sessionLoadLocks = new Map<string, Promise<AgentSession | null>>();
 
+  private workspaceUpdates = new Map<string, Promise<void>>();
+
   private removedWhileLoading = new Set<Promise<AgentSession | null>>();
 
   constructor(
@@ -18,7 +20,18 @@ export class SessionCache {
   ) {}
 
   isLoading(sessionId: string): boolean {
-    return this.sessionLoadLocks.has(sessionId);
+    return this.sessionLoadLocks.has(sessionId) || this.workspaceUpdates.has(sessionId);
+  }
+
+  async updateUnloadedWorkspace(sessionId: string, update: () => Promise<void>) {
+    if (this.has(sessionId) || this.isLoading(sessionId)) return;
+    const pending = Promise.resolve().then(update);
+    this.workspaceUpdates.set(sessionId, pending);
+    try {
+      await pending;
+    } finally {
+      this.workspaceUpdates.delete(sessionId);
+    }
   }
 
   get(sessionId: string): AgentSession | null {
@@ -26,8 +39,7 @@ export class SessionCache {
       return this.sessions.get(sessionId)!;
     }
 
-    const loadInProgress = this.sessionLoadLocks.get(sessionId);
-    if (loadInProgress) {
+    if (this.isLoading(sessionId)) {
       throw new Error(
         `Session ${sessionId} is being loaded. Use getAsync() for concurrent access.`
       );
@@ -43,6 +55,11 @@ export class SessionCache {
   }
 
   async getAsync(sessionId: string): Promise<AgentSession | null> {
+    const update = this.workspaceUpdates.get(sessionId);
+    if (update) {
+      await update.catch(() => {});
+      return this.getAsync(sessionId);
+    }
     if (this.sessions.has(sessionId)) {
       return this.sessions.get(sessionId)!;
     }
@@ -84,6 +101,7 @@ export class SessionCache {
   }
 
   set(sessionId: string, agentSession: AgentSession): void {
+    if (this.workspaceUpdates.has(sessionId)) throw new Error('The worker checkout is updating.');
     this.sessions.set(sessionId, agentSession);
     this.sessionLoadLocks.delete(sessionId);
   }

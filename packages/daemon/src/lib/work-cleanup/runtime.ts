@@ -313,7 +313,9 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
           );
           const root = claim ? exclusiveWorkerRoot() : lookupWorktreeBaseDir(repo);
           if (folder === join(root, ref.id) && !(await protectWorktree(db, ref)(folder, repo)))
-            await narrowIdleWorker(folder, repo, claim, paths, idle);
+            await narrowIdleWorker(folder, repo, claim, paths, (update) =>
+              sessionManager.getSessionLifecycle().updateIdleWorkspace(ref.id, idle, update)
+            );
         }
         return facts;
       }
