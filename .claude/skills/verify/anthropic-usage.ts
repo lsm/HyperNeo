@@ -1,3 +1,4 @@
+import { mock } from 'bun:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -12,6 +13,23 @@ assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 assert.equal(process.env.ANTHROPIC_API_KEY, undefined);
 assert.equal(process.env.CLAUDE_CODE_OAUTH_TOKEN, undefined);
 mkdirSync(join(run, 'evidence'), { recursive: true });
+
+let usageRequests = 0;
+let closedQueries = 0;
+const sdk = await import('../../../packages/daemon/node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs');
+mock.module('@anthropic-ai/claude-agent-sdk', () => ({
+  ...sdk,
+  query: () => ({
+    usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: async (options: unknown) => {
+      assert.deepEqual(options, { skipBehaviors: true });
+      usageRequests++;
+      return null;
+    },
+    close: () => {
+      closedQueries++;
+    },
+  }),
+}));
 
 const now = Date.now();
 const resetsSevenDay = Math.floor(now / 1000) + 86_400;
@@ -137,10 +155,13 @@ try {
     input: { providerId: 'anthropic' },
   });
 
+  assert.equal(usageRequests, 1);
+  assert.equal(closedQueries, 1);
   assert.deepEqual(usage, {
     supported: false,
     provider: 'anthropic',
     reason: 'not_supported',
+    detail: 'Claude returned no plan usage for this sign-in.',
   });
   assert(!JSON.stringify(usage).includes('synthetic-subscription-token'));
   writeFileSync(
