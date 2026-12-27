@@ -1,9 +1,9 @@
-import { workerWorkLocations } from '../../../packages/daemon/src/lib/work-locations.ts';
+import { workerWorkEnvironment, workerWorkLocations } from '../../../packages/daemon/src/lib/work-locations.ts';
 import { prepareWorkerOutputs } from '../../../packages/daemon/src/lib/work-cleanup/output-ownership.ts';
 import { releaseWorkerOutputs } from '../../../packages/daemon/src/lib/work-cleanup/outputs.ts';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
@@ -46,7 +46,7 @@ git(run, 'init', '-q', '--bare', '-b', 'dev', origin);
 git(source, 'init', '-q', '-b', 'dev');
 git(source, 'config', 'user.name', 'Proof');
 git(source, 'config', 'user.email', 'proof@example.com');
-writeFileSync(join(source, '.gitignore'), '/.claude/\n');
+writeFileSync(join(source, '.gitignore'), '/.claude/\n/ignored.local\n');
 git(source, 'add', '.gitignore');
 git(source, 'commit', '-qm', 'published');
 git(source, 'remote', 'add', 'origin', origin);
@@ -561,6 +561,66 @@ try {
     { id: 'related-refusal', rejection: 'busy', sent: true, locked: true, archived: true },
   ]);
   assert.equal(lockedAtArchive.get('guardian-review'), true);
+  const recovered = archiveFolders.get('dirty')!;
+  const unpublished = archiveFolders.get('unpushed')!;
+  const manual = archiveFolders.get('locked')!;
+  git(recovered, 'reset', '--hard', 'HEAD');
+  rmSync(join(recovered, 'draft.txt'));
+  const unpublishedHead = git(unpublished, 'rev-parse', 'HEAD').toString().trim();
+  git(unpublished, 'reset', '--hard', 'origin/dev');
+  const lock = worktreeEntry(recovered).split('\n').find((line) => line.startsWith('locked '));
+  assert.equal(lock, 'locked HyperNeo retained this worktree during Codex archive');
+
+  const ignored = join(recovered, 'ignored.local');
+  writeFileSync(ignored, 'ignored draft');
+  await runtime.execute({}, caller);
+  assert.equal(readFileSync(ignored, 'utf8'), 'ignored draft');
+  rmSync(ignored);
+  const descriptor = openSync(join(recovered, '.gitignore'), 'r');
+  try {
+    await runtime.execute({}, caller);
+    assert(existsSync(recovered));
+    assert(worktreeEntry(recovered).includes(lock));
+  } finally {
+    closeSync(descriptor);
+  }
+
+  mkdirSync(join(recovered, '.claude'));
+  writeFileSync(join(recovered, '.claude/settings.local.json'), JSON.stringify({ env: workerWorkEnvironment(recovered) }));
+  process.env.VERIFY_REAL_GIT = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+  process.env.VERIFY_REFUSE_REMOVAL = recovered;
+  const gitWrapper = join(run, 'bin/git');
+  writeFileSync(gitWrapper, [
+    '#!/bin/sh',
+    'if [ "$1 $2 $3" = "worktree remove --" ] && [ "$4" = "$VERIFY_REFUSE_REMOVAL" ]; then',
+    '  echo "synthetic worktree remove refusal" >&2; exit 74',
+    'fi',
+    'exec "$VERIFY_REAL_GIT" "$@"',
+  ].join('\n'), { mode: 0o755 });
+  try {
+    const refused = await runtime.execute({}, caller);
+    sweepEvidence.retainedRemovalRefused = refused;
+    assert(JSON.stringify(refused).includes('synthetic worktree remove refusal'), JSON.stringify(refused));
+    assert(worktreeEntry(recovered).includes(lock));
+  } finally {
+    rmSync(gitWrapper);
+    delete process.env.VERIFY_REAL_GIT;
+    delete process.env.VERIFY_REFUSE_REMOVAL;
+  }
+  const after = await runtime.execute({}, caller);
+  sweepEvidence.retainedRecheck = after;
+  assert(!existsSync(recovered), JSON.stringify(after));
+  assert.equal(worktreeEntry(recovered), '');
+  assert(existsSync(unpublished));
+  assert(worktreeEntry(unpublished).includes(lock));
+  assert(worktreeEntry(manual).includes('locked human lock'));
+
+  git(source, 'push', '-q', 'origin', `${unpublishedHead}:refs/heads/published-later`);
+  const published = await runtime.execute({}, caller);
+  sweepEvidence.retainedPublished = published;
+  assert(!existsSync(unpublished), JSON.stringify(published));
+  assert.equal(worktreeEntry(unpublished), '');
+  console.log('PASS: sweeps reclaimed 2 retained worktrees and preserved the ignored draft, open file, unpublished history, and human lock until eligible.');
   const metadataCases = [];
   for (const id of ['moved-repository', 'plain-folder', 'invalid-lock']) {
     const directory = join(run, 'codex-worktrees', id);
@@ -600,7 +660,7 @@ try {
     { id: 'invalid-lock', outcome: 'unreachable', sent: false, archived: false, removed: null, draftPreserved: true },
   ]);
   sweepEvidence.loggedRemovals = removals;
-  assert.equal(removals.length, 2);
+  assert.equal(removals.length, 4);
   for (const { directory } of evidence)
     assert(removals.some((message) => message.includes(directory) && message.includes('verified published Desktop worktree')));
   console.log(

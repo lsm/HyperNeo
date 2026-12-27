@@ -12,13 +12,15 @@ import {
 import type { WorkArchived, WorkRef } from '../drivers/types.ts';
 
 export const protectWorktree =
-  (db: Database, ref: WorkRef) => async (directory: string, project?: string) => {
+  (db: Database, ref: WorkRef) =>
+  async (directory: string, project?: string, recheckKept = false) => {
     const protection = await db.gateway.call(
       workCleanupReads,
       'protection',
       directory,
       ref,
-      project
+      project,
+      recheckKept
     );
     if (protection === 'unowned') return 'The daemon does not own this worktree; kept.';
     if (protection === 'referenced') return WORKTREE_REFERENCED;

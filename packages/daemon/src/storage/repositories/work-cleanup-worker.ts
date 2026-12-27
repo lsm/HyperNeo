@@ -201,7 +201,8 @@ class WorkCleanupRepository {
   protection(
     directory: string,
     ref: WorkRef,
-    project?: string
+    project?: string,
+    recheckKept = false
   ): 'unowned' | 'referenced' | 'marked' | undefined {
     const canonical = (path: string) => {
       try {
@@ -242,20 +243,23 @@ class WorkCleanupRepository {
     )
       return 'unowned';
     if (
+      !recheckKept &&
       this.db
         .prepare('SELECT 1 FROM work_cleanup_gone WHERE key IN (?, ?)')
         .get(`keep:${directory}`, `keep:${root}`)
     )
       return 'marked';
 
-    const prior = this.db
-      .prepare(`SELECT json_extract(value_json, '$.value.worktree.reason') AS reason
+    const prior = recheckKept
+      ? []
+      : (this.db
+          .prepare(`SELECT json_extract(value_json, '$.value.worktree.reason') AS reason
       FROM pack_facts f LEFT JOIN neo_todo_sessions t ON t.todo_id = f.todo_id
       WHERE f.pack = 'core' AND f.key = 'released' AND json_extract(t.ref, '$.daemon') IS NULL
       AND json_extract(value_json, '$.value.worktree.directory') IN (?, ?)
       UNION ALL SELECT json_extract(metadata, '$.worktreeCleanup.reason')
       FROM sessions WHERE json_extract(metadata, '$.worktreeCleanup.directory') IN (?, ?)`)
-      .all(directory, root, directory, root) as { reason: string | null }[];
+          .all(directory, root, directory, root) as { reason: string | null }[]);
     if (prior.some(({ reason }) => reason && worktreeKeepMarker(reason))) return 'marked';
     const sessions = this.db
       .prepare(`SELECT id, workspace_path AS workspace, worktree_path AS tree

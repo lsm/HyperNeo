@@ -3,7 +3,8 @@ import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpe
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Client } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js';
 import { InMemoryTransport } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/inMemory.js';
@@ -25,7 +26,8 @@ import { NeoRepository } from '../../../packages/daemon/src/storage/repositories
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
 import { sdkMessageBodyAt } from '../../../packages/daemon/src/storage/repositories/sdk-message-body-read.ts';
 import { hyperneoInputText } from '../../../packages/daemon/src/storage/repositories/hyperneo-work-detail-read.ts';
-import { recordWorkerStarted } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
+import { recordWorkArchived, recordWorkerStarted } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
+import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
 const run = resolve(process.argv.at(-1)!);
@@ -45,6 +47,10 @@ const compact = selectWorker || process.argv.includes('--compact');
 const deliveryId = compact ? 'compact-worker' : 'doing';
 const todoRelease = process.argv.includes('--todo-release');
 const desktopUnarchive = process.argv.includes('--desktop-unarchive');
+const retainedCodex = process.argv.includes('--retained-codex');
+const codexRef = { adapter: 'codex-desktop', id: 'retained-proof' } as const;
+const sweepRef = { ...codexRef, id: 'sweep-proof' };
+const codexCheckout = (home: string, id: string) => join(home, '.codex/worktrees', id, 'fixtures');
 const ref = (id: string) => ({ adapter: 'hyperneo', id });
 const now = new Date().toISOString();
 const session = {
@@ -180,6 +186,21 @@ async function seedOwner(app: Awaited<ReturnType<typeof start>>) {
 }
 
 if (process.argv.includes('--owner')) {
+  if (retainedCodex) {
+    const dir = join(process.env.HOME!, '.codex');
+    mkdirSync(dir, { recursive: true });
+    const db = new Database(join(dir, 'state_5.sqlite'));
+    db.exec(`CREATE TABLE projects (id TEXT, name TEXT, updated_at_ms INTEGER);
+      CREATE TABLE project_roots (project_id TEXT, position INTEGER, path TEXT);
+      CREATE TABLE threads (id TEXT PRIMARY KEY, name TEXT, title TEXT, first_user_message TEXT,
+        cwd TEXT, source TEXT, archived INTEGER, updated_at_ms INTEGER, rollout_path TEXT);`);
+    const rollout = join(run, 'codex-rollout.jsonl');
+    writeFileSync(rollout, '');
+    const thread = db.prepare("INSERT INTO threads VALUES (?, '', '', '', ?, 'vscode', 1, ?, ?)");
+    for (const { id } of [codexRef, sweepRef])
+      thread.run(id, codexCheckout(process.env.HOME!, id), Date.now(), rollout);
+    db.close();
+  }
   const desktopRecords = join(
     process.env.HOME!, 'Library/Application Support/Claude/claude-code-sessions/account/scope'
   );
@@ -195,6 +216,21 @@ if (process.argv.includes('--owner')) {
   const owner = await start();
   try {
     await seedOwner(owner);
+    if (retainedCodex) {
+      const git = (...args: string[]) => execFileSync('git', args, { cwd: fixtures });
+      const db = owner.db.getDatabase();
+      for (const ref of [codexRef, sweepRef]) {
+        const checkout = codexCheckout(process.env.HOME!, ref.id);
+        git('worktree', 'add', '-q', '--detach', checkout, 'HEAD');
+        git('worktree', 'lock', '--reason', 'HyperNeo retained this worktree during Codex archive', '--', checkout);
+        if (ref === codexRef) writeFileSync(join(checkout, 'draft.txt'), 'saved later');
+        recordWorkerStarted(db, ref, {
+          startedBy: root, machine: hostname(), folder: fixtures, checkout, harness: ref.adapter,
+        });
+        recordWorkArchived(db, ref, 'fixture');
+        db.prepare('INSERT INTO work_cleanup_gone (key, gone_at) VALUES (?, ?)').run(`keep:${checkout}`, Date.now());
+      }
+    }
     if (compact) {
       await owner.db.createSession({ ...session, id: deliveryId, workspacePath: repository ? fixtures : run,
         ...(selectWorker && { config: { ...session.config, model: identity.model,
@@ -335,6 +371,30 @@ if (process.argv.includes('--owner')) {
       const content = reply.content as { text: string }[];
       return JSON.parse(content[0].text);
     };
+    if (retainedCodex) {
+      const checkout = codexCheckout(join(dir, 'home'), codexRef.id);
+      const sweptCheckout = codexCheckout(join(dir, 'home'), sweepRef.id);
+      const archive = () => call<Result<WorkArchived>>('neo.session.archive', {
+        ref: { ...codexRef, daemon: 'paired-owner' },
+      });
+      const dirty = await archive();
+      assert(!dirty.ok && dirty.reason === 'worker_folder_dirty', JSON.stringify(dirty));
+      assert.equal(readFileSync(join(checkout, 'draft.txt'), 'utf8'), 'saved later');
+      unlinkSync(join(checkout, 'draft.txt'));
+      const clean = await archive();
+      assert(clean.ok && clean.value.worktree?.removed, JSON.stringify(clean));
+      assert(!existsSync(checkout));
+      const sweep = (peer: typeof local) => peer.rpc<{ removed: { directory: string }[] }>(
+        'operation.invoke', { name: 'work.cleanup.sweep', input: {} },
+      );
+      const callerSweep = await sweep(local);
+      assert(existsSync(sweptCheckout));
+      const ownerSweep = await sweep(owner);
+      assert(ownerSweep.removed.some(({ directory }) => directory === sweptCheckout), JSON.stringify(ownerSweep));
+      assert(!existsSync(sweptCheckout));
+      evidence.retainedCodex = { dirty, clean, callerSweep, ownerSweep };
+      console.log('PASS: a paired request kept the draft and reclaimed the checkout once saved. The owning daemon swept its other retained checkout.');
+    }
     const paired = (id: string) => ({ ...ref(id), daemon: 'paired-owner' });
     const getStatus = async (id: string) =>
       (await owner!.rpc<{ session: { status: string } }>('session.get', { sessionId: id })).session
@@ -640,7 +700,7 @@ if (process.argv.includes('--owner')) {
       assert.equal(fact('dirty', 'released')?.value?.archived, true);
       evidence.release = { archived: 1, kept: 5, dirtyRetried: true, leftByRefusedStart: 'archived', scratchProbeArchived: true };
       console.log('PASS: host archived a scratch probe and one worker after cleanup, five protected sessions active.');
-    } else {
+    } else if (!retainedCodex) {
       const desktop = await call<Result<WorkArchived | WorkUnarchived>>(
         desktopUnarchive ? 'neo.session.unarchive' : 'neo.session.archive',
         { ref: { adapter: 'claude-desktop', id: desktopId, daemon: 'paired-owner' } }
