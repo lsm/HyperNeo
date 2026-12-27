@@ -37,6 +37,9 @@ let active = 0;
 let maximum = 0;
 let alternateConnections = 0;
 let fault = '';
+let overlap = false;
+let firstSteer: (() => void) | undefined;
+let firstStart: (() => void) | undefined;
 const alternate = createServer((socket) => { alternateConnections++; socket.destroy(); });
 await new Promise<void>((done, fail) => { alternate.once('error', fail); alternate.listen(join(home, 'app-server-control/app-server-control.sock'), done); });
 const peer = createServer((socket) => {
@@ -62,15 +65,26 @@ const peer = createServer((socket) => {
       else if (request.method === 'thread-follower-steer-turn') {
         if (fault === 'transport-timeout') continue;
         if (fault === 'lost-steer') socket.destroy();
+        else if (overlap && !firstSteer) {
+          firstSteer = () => reply({ resultType: 'error', error: 'NoActiveTurn' });
+        }
         else reply({ resultType: 'error', error: fault === 'timeout' ? 'thread-follower-steer-turn-timeout' : 'NoActiveTurn' });
       } else if (request.method === 'thread-follower-start-turn') {
         if (fault === 'lost-start') { socket.destroy(); continue; }
         active++;
         maximum = Math.max(maximum, active);
-        setTimeout(() => {
+        const finish = () => {
           active--;
           reply({ resultType: 'success', result: { result: { turn: { id: request.params.turnStart.clientUserMessageId ?? 'missing-id' } } } });
-        }, 80);
+        };
+        if (!overlap) setTimeout(finish, 80);
+        else if (firstStart) {
+          firstStart();
+          finish();
+        } else {
+          firstStart = finish;
+          firstSteer?.();
+        }
       } else throw new Error(`Unexpected Desktop command ${request.method}`);
     }
   });
@@ -101,6 +115,7 @@ try {
   await rpc('rpc:settings.global.update', { updates: { workerSandbox: 'off' } });
   const send = (id: string) => rpc('work.send', { ref: { adapter: 'codex-desktop', id }, message: 'Identical synthetic input', from: 'session:synthetic-neo' });
   for (const separate of [false, true]) {
+    overlap = separate;
     maximum = 0;
     const before = calls.length;
     const results = await Promise.all([send('one'), send(separate ? 'two' : 'one')]);
@@ -113,6 +128,7 @@ try {
     assert.deepEqual(new Set(results.map((r) => r.value.startedTurnId)), new Set(starts));
     evidence.push({ separate, maximum, inputs, starts, results });
   }
+  overlap = false;
   for (const scenario of ['timeout', 'lost-steer', 'lost-start', 'default-neo', 'transport-timeout']) {
     fault = scenario === 'default-neo' ? 'timeout' : scenario;
     const before = calls.length;
