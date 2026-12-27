@@ -1,7 +1,7 @@
 import { hostname } from 'node:os';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
@@ -61,7 +61,7 @@ try {
     writeFileSync(join(records, ref.id + '.json'), JSON.stringify({ sessionId: ref.id, cliSessionId, cwd, originCwd: source, title: key, isArchived: true }));
     if (key === 'dirty') writeFileSync(join(cwd, 'draft'), 'keep');
     if (key === 'saved') raw.prepare('INSERT INTO work_cleanup_gone (key, gone_at) VALUES (?, ?)').run(`keep:${cwd}`, Date.now());
-    if (key === 'legacy' || key === 'removed') {
+    if (key === 'legacy' || key === 'removed' || key === 'dirty') {
       recordStartedWork(raw, ref, Date.now(), false, true);
       sessions.recordReleased(key, { ok: true, value: { archived: true, worktree: { directory: key === 'removed' ? realpathSync(cwd) : tree('previous'), removed: true } } });
     } else {
@@ -70,14 +70,18 @@ try {
       recordWorkArchived(raw, ref, 'fixture');
     }
   }
-  const child = Bun.spawn([process.execPath, join(import.meta.dir, 'rpc.ts'), 'work.cleanup.sweep', '{}'], {
-    env: { ...process.env, VERIFY_PORT: String(app.server.port) }, stdout: 'pipe', stderr: 'inherit',
-  });
-  const [output, code] = await Promise.all([new Response(child.stdout).text(), child.exited]);
-  assert.equal(code, 0, output);
-  writeFileSync(join(run, 'evidence/sweep.json'), output);
-  const { reply } = JSON.parse(output);
-  console.log(reply);
+  const sweep = async (file: string) => {
+    const child = Bun.spawn([process.execPath, join(import.meta.dir, 'rpc.ts'), 'work.cleanup.sweep', '{}'], {
+      env: { ...process.env, VERIFY_PORT: String(app.server.port) }, stdout: 'pipe', stderr: 'inherit',
+    });
+    const [output, code] = await Promise.all([new Response(child.stdout).text(), child.exited]);
+    assert.equal(code, 0, output);
+    writeFileSync(join(run, 'evidence', file), output);
+    const { reply } = JSON.parse(output);
+    console.log(reply);
+    return reply;
+  };
+  const reply = await sweep('sweep.json');
   assert.equal(reply.removed.length, 3);
   for (const key of ['saved', 'parent', 'legacy']) assert(!existsSync(tree(key)), key);
   for (const key of ['locked', 'conflict', 'occupied', 'removed', 'dirty']) assert(existsSync(tree(key)), key);
@@ -86,6 +90,10 @@ try {
   assert(reply.kept['live_todo_claude-code'].includes(tree('occupied')));
   assert(existsSync(join(tree('dirty'), 'draft')));
   assert(reply.kept['The worktree is locked; kept.'].includes(tree('locked')));
+  renameSync(join(tree('dirty'), 'draft'), join(run, 'saved-draft'));
+  const retry = await sweep('retry.json');
+  assert.deepEqual(retry.removed.map(({ directory }: { directory: string }) => directory), [tree('dirty')]);
+  assert(!existsSync(tree('dirty')));
   assert.equal(git(source, 'rev-parse', 'dev'), git(source, 'rev-parse', 'origin/dev'));
 } finally {
   await app.cleanup();

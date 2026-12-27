@@ -12,3 +12,7 @@ check for three removals covering a saved checkout under a symlinked ancestor, a
 a legacy start whose removal receipt names another directory. The published
 branch must survive. A blocked CLI peer protects its own checkout. The digest
 also distinguishes a lock, a draft and two conflicting ownership records.
+
+The draft belongs to a second legacy start with a receipt for another
+directory. After the fixture saves the draft outside the checkout, check
+that the next sweep in `retry.json` removes only that checkout.
