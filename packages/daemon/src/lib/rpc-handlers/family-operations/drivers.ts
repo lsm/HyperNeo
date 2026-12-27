@@ -184,7 +184,11 @@ import { createWorkerOwnershipBackfillOperations } from '../../neo/worker-owners
 import { createWorkReconfigureOperation } from '../../drivers/work-reconfigure.ts';
 import { createPrepareSendOperation } from '../../neo/todo-prepare-send.ts';
 import { createWorkerReleaseOperation } from '../../neo/todo-release.ts';
-import { createNeoSessionArchiveOperation } from '../../neo/session-archive-operation.ts';
+import { setOutputSessionCheck } from '../../work-cleanup/outputs.ts';
+import {
+  checkOpenWorktreeSessions,
+  createNeoSessionArchiveOperation,
+} from '../../neo/session-archive-operation.ts';
 import { createNeoSessionUnarchiveOperation } from '../../neo/session-unarchive-operation.ts';
 import { reject } from '../../drivers/work-operations.ts';
 import { handoffPromptToMailbox } from '../../mailbox/handoff.ts';
@@ -1010,6 +1014,21 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     createWorkerNameSource(currentAdapters, { machine, folder, name: folder })
   );
   context.workAdapters?.(currentAdapters);
+  const freshAdapters = async () => {
+    await Promise.all([codexState.refresh(), saved.refresh()]);
+    return currentAdapters();
+  };
+  setOutputSessionCheck(context.deps.db, async (path, workspace, originalRoot) =>
+    Boolean(
+      await checkOpenWorktreeSessions(
+        path,
+        undefined,
+        await freshAdapters(),
+        workspace,
+        originalRoot
+      )
+    )
+  );
   const health = createDriverHealthRuntime(context, currentAdapters);
   const syncSessions = startWorkSessionSync(
     context.deps.db.gateway,
@@ -1396,10 +1415,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     createNeoSessionArchiveOperation({
       ...deps,
       db: context.deps.db,
-      freshAdapters: async () => {
-        await codexState.refresh();
-        return currentAdapters();
-      },
+      freshAdapters,
     }),
     createNeoSessionUnarchiveOperation({
       ...deps,
