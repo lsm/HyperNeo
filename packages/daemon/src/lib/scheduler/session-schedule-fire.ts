@@ -238,21 +238,9 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
           ? await (deliver ?? deps.deliver)(schedule, messageId, text, expiresAt, wakeUpdate)
           : 'unconfirmed';
         if (delivery === 'target_gone') return (await skipRun(job, schedule, 'target_gone')).reason;
-        if (delivery === 'unconfirmed')
-          return {
-            outcome: (await scheduler.finishRun(
-              schedule,
-              'skipped_delivery_unconfirmed',
-              messageId
-            ))
-              ? 'skipped_delivery_unconfirmed'
-              : 'superseded',
-          };
-        return {
-          outcome: (await scheduler.finishRun(schedule, outcome, messageId))
-            ? outcome
-            : 'superseded',
-        };
+        const finalOutcome = delivery === 'unconfirmed' ? 'skipped_delivery_unconfirmed' : outcome;
+        const finished = await scheduler.finishRun(schedule, finalOutcome, messageId);
+        return { outcome: finished ? finalOutcome : 'superseded' };
       },
       ['run', 'job'],
       'run'
