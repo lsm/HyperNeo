@@ -7,14 +7,14 @@ import {
 import { spawnProcess, type SpawnFn } from '../runtime-spawn/index.ts';
 import { workExecutionLocation } from './execution-location.ts';
 import * as fs from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { basename, join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import {
   CopilotEffortUnavailableError,
   CopilotModelUnavailableError,
   CopilotPermissionModeError,
-  openCopilotWorker,
 } from './copilot-worker.ts';
+import { openCopilotThread, inputPathFor, write } from './copilot-thread.ts';
 import { selectLocalStartFolder, type StartFolderDeps } from './start-folder.ts';
 import { workStartPreparation } from './start-preparation.ts';
 import { workStartConfiguration } from './start-configuration.ts';
@@ -31,7 +31,7 @@ import { Logger } from '../logger.ts';
 
 const logger = new Logger('copilot-adapter');
 type Receipt = W.WorkStarted['receipt'];
-type Worker = Awaited<ReturnType<typeof openCopilotWorker>>;
+type Worker = Awaited<ReturnType<typeof openCopilotThread>>;
 type InputMode = NonNullable<Parameters<Worker['submit']>[1]>;
 type Snapshot = Awaited<ReturnType<Worker['snapshot']>>;
 type Record = {
@@ -72,11 +72,6 @@ export function createCopilotAdapter(
   const readInput = createCopilotInputReader();
   let closed = false;
   const path = (id: string) => join(deps.directory, `${id}.json`);
-  const write = (file: string, value: unknown) => {
-    fs.mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-    fs.writeFileSync(`${file}.tmp`, JSON.stringify(value), { mode: 0o600 });
-    fs.renameSync(`${file}.tmp`, file);
-  };
   const published = new Map<string, { row: string; at: number }>();
   const publish = (record: Record, status = record.snapshot.status) => {
     const row = {
@@ -107,14 +102,13 @@ export function createCopilotAdapter(
     write(path(record.work.ref.id), record);
     if (live.has(record.work.ref.id) || record.work.receipt) void publish(record);
   };
-  const inputPath = (id: string, input: string) =>
-    join(deps.directory, 'receipts', id, `${encodeURIComponent(input)}.json`);
+  const inputPath = (id: string, input: string) => inputPathFor(deps.directory, id, input);
   const open = async (record: Record, resume = false) => {
     if (resume)
       for (const [id, input] of Object.entries(record.snapshot.inputs))
         if (!fs.existsSync(inputPath(record.work.ref.id, id)))
           write(inputPath(record.work.ref.id, id), input);
-    const worker = await openCopilotWorker({
+    const worker = await openCopilotThread({
       cliPath: await deps.resolveCliPath(),
       sessionId: record.work.ref.id,
       cwd: record.directory,
@@ -125,7 +119,7 @@ export function createCopilotAdapter(
       env: deps.env,
       timeoutMs: deps.timeoutMs,
       resume,
-      onInput: (id, input) => write(inputPath(record.work.ref.id, id), input),
+      directory: deps.directory,
       onStatus: (status) => {
         const saved = lookup(record.work.ref);
         void publish('value' in saved ? saved.value : record, status);

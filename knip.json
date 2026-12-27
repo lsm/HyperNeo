@@ -20,6 +20,7 @@
         "tests/**/*.ts",
         "src/lib/event-loop-watchdog-worker.ts",
         "src/lib/artifact-open-worker.ts",
+        "src/lib/drivers/copilot-sdk-worker.ts",
         "src/lib/message-search-merge-worker.ts",
         "src/lib/runtime-spawn/spawn-worker.ts",
         "src/lib/message-search-worker.ts",

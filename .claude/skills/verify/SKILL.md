@@ -105,6 +105,8 @@ For card cancellation, follow [Cancel an open card](journeys/cancel-cards.md).
 For disabled inbox choices, check [card refresh feedback](journeys/inbox-card-refresh.md).
 For a refused card action, check [question refusal feedback](journeys/question-refusal-feedback.md).
 
+For slow Copilot CLI lookups, check [discovery and startup](journeys/copilot-cli-start.md).
+
 For Copilot discovery on slow storage, check [worker ownership reads](journeys/copilot-ownership-reads.md).
 
 For the project list, check [workspace folders and sessions](journeys/project-list-worker.md).
