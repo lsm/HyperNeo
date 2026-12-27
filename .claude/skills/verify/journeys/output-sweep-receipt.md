@@ -7,3 +7,5 @@ reports the output root, exact removed file count and bytes under
 `outputs.retained_contents`. It also reports an unreceipted root under
 `outputs.not_eligible` and leaves its file intact. Read the same `outputs`
 field in a completed `work.cleanup.sweep` job result after deployment.
+Run `work-cleanup-sweep.ts` with the same setup to check that a finished
+worker archived during the sweep contributes its output removal to that receipt.

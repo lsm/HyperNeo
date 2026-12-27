@@ -5,13 +5,15 @@ import * as fs from 'node:fs';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import * as asyncFs from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
+import { hostname } from 'node:os';
 import { spyOn } from 'bun:test';
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { workerRoot } from '../../../packages/daemon/src/lib/data-dir.ts';
 import { requestWorkCleanupSweep } from '../../../packages/daemon/src/lib/work-cleanup/disk-guard.ts';
-import { todoEvidenceFile, workerWorkKey } from '../../../packages/daemon/src/lib/work-locations.ts';
+import { prepareWorkerOutputs } from '../../../packages/daemon/src/lib/work-cleanup/output-ownership.ts';
+import { todoEvidenceFile, workerWorkKey, workerWorkLocations } from '../../../packages/daemon/src/lib/work-locations.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
@@ -68,6 +70,13 @@ try {
   new NeoTodoSessionRepository(raw).create(todo.id, { verb: 'start', adapter: 'hyperneo' });
   raw.prepare('UPDATE neo_todo_sessions SET ref = ? WHERE todo_id = ?').run(JSON.stringify({ adapter: 'hyperneo', id: todoWorker }), todo.id);
   todos.updateTodo(todo, { state: 'done', finishedAt: Date.now() }, Date.now());
+  await prepareWorkerOutputs(trees.todo);
+  recordWorkerStarted(raw, { adapter: 'hyperneo', id: todoWorker }, {
+    startedBy: 'fixture', machine: hostname(), folder: trees.todo, harness: 'hyperneo',
+  });
+  const archiveOutput = workerWorkLocations(trees.todo).builds;
+  const archiveFile = join(archiveOutput, 'compiled.o');
+  writeFileSync(archiveFile, 'compiled');
   const humanSessions = new NeoTodoSessionRepository(raw);
   const protectedTodo = todos.addTodo('sweep-human-todo', ask.id, { title: 'Finished worker with human input', doneWhen: 'Done', instruction: null, named: null, check: null }, Date.now());
   humanSessions.create(protectedTodo.id, { verb: 'start', adapter: 'hyperneo' });
@@ -113,9 +122,13 @@ try {
   evidence.refused = await operation.execute({}, { source: 'rpc' });
   assert.deepEqual(evidence.refused, { accepted: false, reason: 'human_or_neo_only' });
   assert(existsSync(trees.todo), 'an unauthorized caller cannot release the worktree');
-  type Receipt = { reply: { removed: { directory: string; reason: string }[]; kept: Record<string, string[]> } };
+  type Receipt = { reply: { removed: { directory: string; reason: string }[]; kept: Record<string, string[]>; outputs: Record<string, { directory: string; files: number; bytes: number }[]> } };
   const first = await slowSweep('folderInUse', trees.unsaved);
   evidence.first = first;
+  assert.equal(existsSync(archiveFile), false, 'archive removes the finished output');
+  assert.deepEqual(first.reply.outputs.removed?.find(({ directory }) => directory === archiveOutput), {
+    directory: archiveOutput, files: 1, bytes: 8,
+  });
   assert.deepEqual(first.reply.removed, []);
   assert(Object.values(first.reply.kept).some((kept) => kept.includes(trees.todo)));
   assert(first.reply.kept.error.includes(broken), 'listing failure is retained without aborting the sweep');
