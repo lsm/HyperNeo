@@ -25,7 +25,12 @@ import {
   markRefreshAttemptedFor,
 } from '../model-service.js';
 import { neoCoordinatorBinding } from '../neo/session-policy.ts';
-import { getProviderRegistry, inferProviderForModel } from '../providers/registry.js';
+import {
+  getProviderRegistry,
+  inferProviderForModel,
+  resolveAvailableQueryProvider,
+} from '../providers/registry.js';
+import { isProviderOn } from '../session/session-provider-plan.ts';
 import {
   type CloneCascadeDependencies,
   isCloneChoice,
@@ -608,19 +613,36 @@ export function setupSessionHandlers(
 
     const agentSession = required(await sessionManager.getSessionForControl(targetSessionId));
 
+    const session = agentSession.getSessionData();
+    const isNeoRoot = deps?.isNeoRoot?.(targetSessionId) === true;
     const rawModelId = agentSession.getCurrentModel().id;
-    const sessionProvider = agentSession.getSessionData().config.provider;
+    const modelId = isNeoRoot && !session.config.provider ? rawModelId || 'sonnet' : rawModelId;
+    let sessionProvider = session.config.provider;
+
+    if (isNeoRoot && !sessionProvider) {
+      const { provider, available, fallback } = await resolveAvailableQueryProvider(
+        getProviderRegistry(),
+        modelId,
+        undefined
+      );
+      if (provider && !fallback && (available ?? (await isProviderOn(provider)))) {
+        sessionProvider = provider.id as Session['config']['provider'];
+      }
+    }
 
     if (!sessionProvider) {
       throw new Error('Session has no provider configured');
     }
 
     const { getSessionContextModelInfo } = await import('../model-service.js');
-    const modelInfo = await getSessionContextModelInfo(agentSession.getSessionData());
+    const modelInfo = await getSessionContextModelInfo({
+      ...session,
+      config: { ...session.config, model: modelId, provider: sessionProvider },
+    });
 
     return {
-      ...(deps?.isNeoRoot?.(targetSessionId) && { isNeoRoot: true }),
-      currentModel: modelInfo?.id ?? rawModelId,
+      ...(isNeoRoot && { isNeoRoot: true }),
+      currentModel: modelInfo?.id ?? modelId,
       currentProvider: sessionProvider,
       modelInfo,
     };
