@@ -1888,6 +1888,8 @@ open(sys.argv[2], 'w').write(reply.decode())
                 self.assertEqual((details['code'], details['stage'], details['os_status']), (code, stage, status))
                 self.assertIsInstance(details['elapsed_ms'], int)
                 self.assertGreaterEqual(details['elapsed_ms'], 0)
+                self.assertIn(f'{stage} after {details["elapsed_ms"]} ms (OSStatus {status})',
+                              reply['content'][0]['text'])
         self.assertFalse((self.lifecycle() / 'opened.json').exists())
         self.assertEqual([row[2] for row in self.chrome_events()], ['crel', 'crel', 'getd', 'crel'])
         print('chrome_errors=3 timeouts=1 denials=1 tab_records=0')

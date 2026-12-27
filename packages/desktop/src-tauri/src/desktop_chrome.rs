@@ -44,21 +44,33 @@ fn matching(class: Code, container: &Desc, property: Code, value: &str) -> Resul
     object(class, container, b"test", &test)
 }
 
-fn error(status: isize) -> Event {
-    if status == -1743 {
-        Event::Denied
-    } else {
-        Event::Failed
+const EVENT_TIMEOUT: isize = -1712;
+const AUTOMATION_DENIED: isize = -1743;
+
+#[derive(Debug)]
+enum SendError {
+    Status(isize),
+    Deadline,
+    MissingReply,
+}
+
+impl From<SendError> for Event {
+    fn from(error: SendError) -> Self {
+        match error {
+            SendError::Status(AUTOMATION_DENIED) => Event::Denied,
+            _ => Event::Failed,
+        }
     }
 }
 
-fn deliver(event: &Desc, deadline: Instant) -> Result<Item, Event> {
+fn deliver(event: &Desc, deadline: Instant) -> Result<Item, SendError> {
     let remaining = deadline
         .checked_duration_since(Instant::now())
-        .ok_or(Event::Failed)?;
+        .filter(|remaining| !remaining.is_zero())
+        .ok_or(SendError::Deadline)?;
     #[cfg(test)]
     if !super::super::delivery::live_proof() {
-        return fixture::reply(event).ok_or(Event::Failed)?;
+        return fixture::reply(event).ok_or(SendError::MissingReply)?;
     }
     let reply = event
         .sendEventWithOptions_timeout_error(
@@ -69,10 +81,11 @@ fn deliver(event: &Desc, deadline: Instant) -> Result<Item, Event> {
             },
             remaining.as_secs_f64(),
         )
-        .map_err(|e| error(e.code()))?;
+        .map_err(|e| SendError::Status(e.code()))?;
     if let Some(status) = reply.paramDescriptorForKeyword(code(b"errn")) {
-        if status.int32Value() != 0 {
-            return Err(error(status.int32Value() as isize));
+        let status = status.int32Value();
+        if status != 0 {
+            return Err(SendError::Status(status as isize));
         }
     }
     Ok(reply)
@@ -188,7 +201,8 @@ pub(super) fn missing(record: &super::Opened) -> bool {
 
 // Chrome.sdef defines cwin (window), GNam (given name), CrTb (tab) and ID (tab ID).
 fn run(pid: i32, name: &str, tab: Option<Value>, url: Option<&str>) -> Result<String, Event> {
-    let deadline = Instant::now() + Duration::from_secs(15);
+    let started = Instant::now();
+    let deadline = started + Duration::from_secs(15);
     let target = Desc::descriptorWithProcessIdentifier(pid);
     let command = |id| {
         Desc::appleEventWithEventClass_eventID_targetDescriptor_returnID_transactionID(
@@ -218,23 +232,44 @@ fn run(pid: i32, name: &str, tab: Option<Value>, url: Option<&str>) -> Result<St
         }
         return Ok(String::new());
     }
+    let failed = |stage, error| {
+        let code = match error {
+            SendError::Status(EVENT_TIMEOUT) | SendError::Deadline => "open_tab_timeout",
+            SendError::Status(AUTOMATION_DENIED) => "automation_not_allowed",
+            _ => "open_tab_failed",
+        };
+        let os_status = match error {
+            SendError::Status(status) => Some(status),
+            _ => None,
+        };
+        Event::OpenFailed {
+            code,
+            stage,
+            os_status,
+            elapsed_ms: started.elapsed().as_millis() as u64,
+        }
+    };
     let create = command(b"crel");
     let properties = Desc::recordDescriptor();
     properties.setDescriptor_forKeyword(&text(name), code(b"GNam"));
     create.setParamDescriptor_forKeyword(&kind(b"cwin"), code(b"kocl"));
     create.setParamDescriptor_forKeyword(&properties, code(b"prdt"));
-    let window = deliver(&create, deadline)?
+    let window = deliver(&create, deadline)
+        .map_err(|error| failed("create_window", error))?
         .paramDescriptorForKeyword(code(b"----"))
-        .ok_or(Event::Failed)?;
-    let first = object(b"CrTb", &window, b"indx", &Desc::descriptorWithInt32(1))?;
-    let id = object(b"prop", &first, b"prop", &kind(b"ID  "))?;
+        .ok_or_else(|| failed("create_window", SendError::MissingReply))?;
+    let first = object(b"CrTb", &window, b"indx", &Desc::descriptorWithInt32(1))
+        .map_err(|_| failed("read_tab_id", SendError::MissingReply))?;
+    let id = object(b"prop", &first, b"prop", &kind(b"ID  "))
+        .map_err(|_| failed("read_tab_id", SendError::MissingReply))?;
     let get = command(b"getd");
     get.setParamDescriptor_forKeyword(&id, code(b"----"));
-    let value = deliver(&get, deadline)?
+    let value = deliver(&get, deadline)
+        .map_err(|error| failed("read_tab_id", error))?
         .paramDescriptorForKeyword(code(b"----"))
         .and_then(|value| value.stringValue())
         .filter(|s| !s.is_empty())
-        .ok_or(Event::Failed)?;
+        .ok_or_else(|| failed("read_tab_id", SendError::MissingReply))?;
     if let Some(url) = url {
         let set = command(b"setd");
         let address = object(b"prop", &first, b"prop", &kind(b"URL "))?;
@@ -289,8 +324,8 @@ mod fixture {
 
     #[test]
     fn only_an_automation_denial_reports_denied() {
-        assert_eq!(error(-1743), Event::Denied);
-        assert_eq!(error(-1719), Event::Failed);
+        assert_eq!(Event::from(SendError::Status(-1743)), Event::Denied);
+        assert_eq!(Event::from(SendError::Status(-1719)), Event::Failed);
     }
 
     #[test]
@@ -305,7 +340,7 @@ mod fixture {
         );
     }
 
-    pub(super) fn reply(event: &Desc) -> Option<Result<Item, Event>> {
+    pub(super) fn reply(event: &Desc) -> Option<Result<Item, SendError>> {
         let windows = PathBuf::from(std::env::var_os("FIXTURE_CHROME_WINDOWS")?);
         let address = event.attributeDescriptorForKeyword(code(b"addr"))?;
         let pid = i32::from_ne_bytes(address.data().to_vec().try_into().ok()?);
@@ -407,12 +442,12 @@ mod fixture {
         if let Ok(errors) = fs::read(windows.with_file_name("chrome-errors.json")) {
             let errors: BTreeMap<String, i32> = serde_json::from_slice(&errors).unwrap();
             if let Some(status) = errors.get(entry[2].as_str().unwrap()) {
-                return Some(Err(error(*status as isize)));
+                return Some(Err(SendError::Status(*status as isize)));
             }
         }
         Some(match entry[3].as_str() {
-            Some("hn-denied") => Err(error(-1743)),
-            Some("hn-failed") => Err(error(-1719)),
+            Some("hn-denied") => Err(SendError::Status(-1743)),
+            Some("hn-failed") => Err(SendError::Status(-1719)),
             _ => Ok(reply),
         })
     }
