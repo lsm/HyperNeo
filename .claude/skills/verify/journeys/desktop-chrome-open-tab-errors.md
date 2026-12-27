@@ -22,3 +22,15 @@ records and leases the returned window.
 
 The fixture substitutes Apple Event responses. It uses no Chrome profile and
 does not exercise live Automation permission prompts.
+
+Exercise the worker start path for the same timeout:
+
+```bash
+cd packages/daemon
+bun test tests/unit/1-core/operations/worker-message-pins.test.ts \
+  -t 'desktop-app todos on Claude and Codex keep the full desktop guide'
+```
+
+The delivered Claude and Codex task messages both name `open_tab_timeout`
+as a reason to continue in the next listed browser. With one browser listed,
+the message directs the worker to report `browser_broken`.
