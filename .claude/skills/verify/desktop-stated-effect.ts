@@ -89,6 +89,8 @@ await click('I consent to paperless delivery', 'continue', undefined, 'AXCheckBo
 await click('Submit', 'continue', 'account');
 await click('I agree', 'continue', 'account');
 await click('Accept the terms of service', 'account', 'account', 'AXCheckBox');
+await click('Accept terms and confirm order', 'continue', 'payment', 'AXCheckBox');
+await click('Accept terms and cancel order', 'continue', 'delete', 'AXCheckBox');
 await click('Pay', 'continue', 'payment');
 await click('Send', 'continue', 'send');
 await click('Delete', 'continue', 'delete');
