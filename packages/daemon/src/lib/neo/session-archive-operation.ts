@@ -159,11 +159,13 @@ export async function checkOpenWorktreeSessions(
   directory: string,
   ref: WorkRef | undefined,
   adapters: readonly WorkAdapter[],
-  workspace?: string
+  workspace?: string,
+  originalRoot?: string
 ) {
-  const root = await realpath(directory);
+  const roots = [await realpath(directory)];
+  if (originalRoot) roots.push(originalRoot);
   const inside = (path: string) =>
-    path === workspace || path === root || path.startsWith(`${root}${sep}`);
+    path === workspace || roots.some((root) => path === root || path.startsWith(`${root}${sep}`));
   const query = {
     all: true,
     strict: true,

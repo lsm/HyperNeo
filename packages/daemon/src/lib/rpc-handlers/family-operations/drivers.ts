@@ -1018,8 +1018,16 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     await Promise.all([codexState.refresh(), saved.refresh()]);
     return currentAdapters();
   };
-  setOutputSessionCheck(context.deps.db, async (path, workspace) =>
-    Boolean(await checkOpenWorktreeSessions(path, undefined, await freshAdapters(), workspace))
+  setOutputSessionCheck(context.deps.db, async (path, workspace, originalRoot) =>
+    Boolean(
+      await checkOpenWorktreeSessions(
+        path,
+        undefined,
+        await freshAdapters(),
+        workspace,
+        originalRoot
+      )
+    )
   );
   const health = createDriverHealthRuntime(context, currentAdapters);
   const syncSessions = startWorkSessionSync(

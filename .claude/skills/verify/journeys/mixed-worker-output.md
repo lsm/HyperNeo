@@ -15,3 +15,8 @@ next sweep removes the job, the scratch cache and the cache beside a report.
 The mixed root keeps its receipt. The report, a lookalike cache entry, a Git
 checkout, evidence, fixtures, rollback files and models retain their contents.
 Before the fix all three removal flags are false.
+
+Check `reopening` for both `scratchRestored` and `jobRestored`. The helper
+opens a Desktop session at the original path during the final ownership
+read after isolation. Both paths must return intact before the next idle
+sweep. Without the final driver check both flags are false.

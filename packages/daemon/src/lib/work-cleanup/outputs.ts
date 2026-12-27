@@ -9,7 +9,7 @@ import { workCleanupReads } from '../../storage/repositories/work-cleanup-worker
 import type { WorkRef } from '../drivers/types.ts';
 import { folderInUse } from '../drivers/work-placement.ts';
 
-type SessionCheck = (path: string, workspace: string) => Promise<boolean>;
+type SessionCheck = (path: string, workspace: string, originalRoot?: string) => Promise<boolean>;
 const sessionChecks = new WeakMap<Database['gateway'], SessionCheck>();
 export function setOutputSessionCheck(db: Database, check: SessionCheck) {
   sessionChecks.set(db.gateway, check);
@@ -172,6 +172,7 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
                   !(await finished(path)).includes(folder)
                 )
                   continue;
+                if (await occupied(isolated, folder, root)) break;
                 for (const file of current.keys()) await unlink(file);
                 for (const directory of dirs) await rmdir(directory);
                 if (root === canonical) await unlink(receipt(path));
