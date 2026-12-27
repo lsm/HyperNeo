@@ -175,10 +175,26 @@ try {
   const rollout = join(run, 'synthetic.jsonl');
   writeFileSync(rollout, '');
   state.prepare("INSERT INTO threads VALUES ('peer','','','',?,'vscode',0,1,?)").run(job, rollout);
-  await sweep();
+  const reopenDuringRemoval = async (root: string, target: string) => {
+    let reopened = false;
+    gateway.call = async (...args) => {
+      const result = await call(...args);
+      if (args[1] === 'finishedOutputs' && args[3] === root && !existsSync(target) && !reopened) {
+        state.prepare("UPDATE threads SET archived = 0, cwd = ? WHERE id = 'peer'").run(target);
+        reopened = true;
+      }
+      return result;
+    };
+    try {
+      await sweep();
+      return reopened && existsSync(target);
+    } finally {
+      gateway.call = call;
+      state.exec('UPDATE threads SET archived = 1');
+    }
+  };
+  const scratchRestored = await reopenDuringRemoval(scratch, scratch);
   const occupiedKept = existsSync(job);
-  state.exec('UPDATE threads SET archived = 1');
-  state.close();
   const busy = openSync(join(job, 'file.o'), 'r');
   try {
     await sweep();
@@ -186,6 +202,11 @@ try {
   } finally {
     closeSync(busy);
   }
+  const jobRestored = await reopenDuringRemoval(builds, job);
+  state.close();
+  evidence.reopening = { scratchRestored, jobRestored };
+  assert.deepEqual(evidence.reopening, { scratchRestored: true, jobRestored: true });
+  assert.equal(readFileSync(join(job, 'file.o'), 'utf8'), 'compile');
   await sweep();
   const mixedClaim = join(run, 'data/work/output-owners', basename(builds) + '.builds');
   for (const name of retained) assert.equal(readFileSync(join(builds, name, 'file.o'), 'utf8'), name);
