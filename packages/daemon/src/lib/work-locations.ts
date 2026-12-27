@@ -41,6 +41,7 @@ export function workerWorkEnvironment(root: string, job?: string) {
   return {
     HYPERNEO_WORKTREES: locations.worktrees,
     HYPERNEO_BUILDS: locations.builds,
+    CARGO_BUILD_BUILD_DIR: join(locations.builds, 'cargo-build'),
   };
 }
 
@@ -110,7 +111,7 @@ export function workerWorkLocationsBrief(root: string, job?: string, skipped: st
     `- Build output: ${locations.builds} (HYPERNEO_BUILDS)`,
     `- Scratch: ${locations.scratch}`,
     'Human-readable reports belong in ~/HyperNeo/<matter>/ or the configured user folder. Link the report by its full absolute path in the card or message.',
-    'Create fresh subfolders for each job under Build output and Scratch. Put builds and disposable dependency installs in the job’s build subfolder. Point CARGO_TARGET_DIR and Xcode -derivedDataPath there and run baseline Bun installs in a disposable project copy there.',
+    'Create fresh subfolders for each job under Build output and Scratch. Put builds and disposable dependency installs in the job’s build subfolder. Point CARGO_TARGET_DIR, CARGO_BUILD_BUILD_DIR and Xcode -derivedDataPath there and run baseline Bun installs in a disposable project copy there.',
     'Use the job’s Scratch subfolder for TMPDIR, temporary homes and other throwaway files instead of shared temp or Claude scratchpads.',
     'Keep durable evidence, source, backups and models outside Build output and Scratch. Existing worktrees stay in place.',
     'Set up cleanup before starting the job, for example with an EXIT trap. On success, failure or interruption, stop any remaining processes started by that job and wait for its child processes to exit. Save evidence, then remove only the disposable subfolders that job created.',

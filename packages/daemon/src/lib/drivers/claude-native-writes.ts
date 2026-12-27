@@ -53,6 +53,7 @@ const RUNTIME_MANAGED_ENV_KEYS = [
   'HYPERNEO_WORKTREES',
   'HYPERNEO_EVIDENCE',
   'HYPERNEO_BUILDS',
+  'CARGO_BUILD_BUILD_DIR',
 ] as const;
 const managedEnv = (env: Record<string, string>) =>
   Object.fromEntries(RUNTIME_MANAGED_ENV_KEYS.map((key) => [key, env[key]]));
