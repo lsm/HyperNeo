@@ -295,7 +295,7 @@ try {
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(file, 'cargo intermediate');
     }
-    writeFileSync(join(cargo, 'CACHEDIR.TAG'), 'Signature: 8a477f597d28d172789f06886806bc55\n');
+    writeFileSync(join(cargo, 'CACHEDIR.TAG'), 'Signature: 8a477f597d28d172789f06886806bc55');
     const backup = join(cargo, 'source.keep');
     writeFileSync(backup, 'retained backup');
     writeFileSync(join(folder, 'draft.txt'), 'source stays');
