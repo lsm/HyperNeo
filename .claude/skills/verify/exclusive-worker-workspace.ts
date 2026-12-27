@@ -17,6 +17,7 @@ import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { prepareClaudeWorkEnvironment } from '../../../packages/daemon/src/lib/drivers/claude-native-writes.ts';
+import { sparseRecord } from '../../../packages/daemon/src/lib/work-locations.ts';
 import { folderInUse } from '../../../packages/daemon/src/lib/drivers/work-placement.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
@@ -41,6 +42,9 @@ writeFileSync(
   join(run, 'bin/git'),
   `#!/bin/sh
 race="$VERIFY_RECLAIM_RACE"
+if [ "$3" = sparse-checkout ] && [ -f "$race/sparse" ]; then
+  curl --noproxy '*' -fsS --max-time 10 "$(cat "$race/sparse")" >/dev/null || exit 74
+fi
 if [ "$1" = ls-remote ] && [ -f "$race/checkout" ] && [ "$(pwd -P)" = "$(cat "$race/checkout")" ]; then
   mv "$race/checkout" "$race/reached" || exit
   "$VERIFY_RECLAIM_GIT" update-ref HEAD "$(cat "$race/draft")" || exit
@@ -83,6 +87,7 @@ const provider = 'custom:synthetic';
 const model = 'claude-haiku-4-5-20251001';
 const prompt = 'Exclusive workspace admission proof';
 let sawRestore = false;
+let onSparse: () => Response;
 let observedTurns = 0;
 const finishTurn = Promise.withResolvers<void>();
 const mock = Bun.serve({
@@ -90,6 +95,7 @@ const mock = Bun.serve({
   port: 0,
   async fetch(request) {
     const path = new URL(request.url).pathname;
+    if (path === '/sparse') return onSparse();
     if (request.method === 'HEAD') return new Response(null);
     if (path.endsWith('/models'))
       return Response.json({
@@ -302,7 +308,26 @@ async function journey() {
     await kept('edited');
     assert.equal(git(folder, 'show', ':assets/item'), 'edited');
     git(folder, 'restore', '--source=HEAD', '--staged', '--worktree', 'assets/item');
+    writeFileSync(join(gitRace, 'sparse'), `http://127.0.0.1:${mock.port}/sparse`);
+    let loading: Promise<boolean> | undefined;
+    let premature = false;
+    onSparse = () => {
+      premature = existsSync(sparseRecord(folder));
+      return new Response(null, { status: 409 });
+    };
+    await kept();
+    assert(!existsSync(sparseRecord(folder)));
+    onSparse = () => {
+      loading = app.sessionManager.getSessionForControl(ref.id).then(
+        loaded => !!loaded && !existsSync(item) && existsSync(sparseRecord(folder))
+      );
+      return new Response(null);
+    };
     evidence.sweep = await sweep();
+    evidence.prematureRecord = premature;
+    evidence.loadedAfterCheckout = await loading;
+    assert.equal(evidence.loadedAfterCheckout, true, JSON.stringify(evidence));
+    assert.equal(premature, false);
     assert(!existsSync(item), JSON.stringify(evidence));
     assert.equal(git(folder, 'ls-files', '-v', 'assets/item'), 'S assets/item');
     assert.equal(git(repo, 'ls-files', '-v', 'assets/item'), 'H assets/item');
@@ -318,7 +343,7 @@ async function journey() {
     evidence.archive = archive;
     assert.equal(archive.value?.worktree?.removed, true, JSON.stringify(archive));
     assert(!existsSync(folder));
-    console.log('PASS: 14 protected sweeps, 1 narrowed checkout, 1 resume brief, 1 archive');
+    console.log('PASS: 15 protected sweeps, 1 narrowed checkout, 1 resume brief, 1 archive');
     return;
   }
   const beforeFailure = git(source, 'worktree', 'list', '--porcelain');
