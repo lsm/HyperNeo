@@ -1205,7 +1205,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       facts?: Parameters<NonNullable<WorkVerbDeps['recordStarted']>>[2]
     ) => {
       await gatewayFor(db()).call(workStartedSessionWrites, 'recordStarted', ref, directory, facts);
-      if (facts?.todoId && facts.folder && facts.machine === hostname())
+      if (facts?.folder && facts.machine === hostname())
         await prepareWorkerOutputs(facts.folder, facts.todoId).catch((error) =>
           log.warn('Worker outputs unclaimed', error)
         );

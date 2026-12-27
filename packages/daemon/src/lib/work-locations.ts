@@ -23,6 +23,7 @@ export const outputOwner = (root: string, job?: string) =>
   job ? JSON.stringify([root, job]) : root;
 
 export const bunCacheDirectory = 'bun-install-cache';
+export const cargoBuildDirectory = 'cargo-build';
 
 export function workerWorkLocations(root: string, job?: string): WorkerWorkLocations {
   const dataDir = getDataDir();
@@ -44,7 +45,7 @@ export function workerWorkEnvironment(root: string, job?: string) {
     BUN_INSTALL_CACHE_DIR: join(locations.builds, bunCacheDirectory),
     HYPERNEO_WORKTREES: locations.worktrees,
     HYPERNEO_BUILDS: locations.builds,
-    CARGO_BUILD_BUILD_DIR: join(locations.builds, 'cargo-build'),
+    CARGO_BUILD_BUILD_DIR: join(locations.builds, cargoBuildDirectory),
   };
 }
 

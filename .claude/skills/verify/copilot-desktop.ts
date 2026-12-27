@@ -296,6 +296,8 @@ try {
       writeFileSync(file, 'cargo intermediate');
     }
     writeFileSync(join(cargo, 'CACHEDIR.TAG'), 'Signature: 8a477f597d28d172789f06886806bc55\n');
+    const backup = join(cargo, 'source.keep');
+    writeFileSync(backup, 'retained backup');
     writeFileSync(join(folder, 'draft.txt'), 'source stays');
     const id = 'cargo-peer';
     const now = new Date().toISOString();
@@ -321,6 +323,8 @@ try {
     writeFileSync(join(run, 'evidence/cargo.json'), JSON.stringify(observed));
     console.log(JSON.stringify(observed));
     assert.equal(readFileSync(join(folder, 'draft.txt'), 'utf8'), 'source stays');
+    assert.equal(readFileSync(backup, 'utf8'), 'retained backup');
+    assert(existsSync(join(cargo, 'CACHEDIR.TAG')) && existsSync(receipt(builds)));
     assert.deepEqual(observed, { claimed: true, written: files.length, live: files.length, archived: 0 });
   } else if (mode === 'worker-outputs' && peer) {
     const folder = join(run, 'workspace');

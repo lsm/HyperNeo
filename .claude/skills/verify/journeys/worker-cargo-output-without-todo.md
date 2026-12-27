@@ -10,4 +10,4 @@ NODE_PATH="$PWD/packages/daemon/node_modules" bash .claude/skills/verify/proof-r
 Read `cargo.json`. The daemon must claim output for the worker started without
 a todo and retain all five synthetic Cargo intermediates after archiving it
 while another worker is still active. After the last archive and sweep, check
-that zero intermediates remain and the workspace draft still exists.
+that zero intermediates remain and the workspace draft and backup still exist.

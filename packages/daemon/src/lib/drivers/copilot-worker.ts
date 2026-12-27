@@ -179,7 +179,7 @@ export async function openCopilotWorker(config: CopilotWorkerConfig) {
   if (![config.cliPath, config.cwd, config.stateDirectory].every(isAbsolute))
     throw new Error('Copilot worker paths must be absolute');
   const timeoutMs = config.timeoutMs ?? 10_000;
-  if (config.todoId) await prepareWorkerOutputs(config.cwd, config.todoId);
+  await prepareWorkerOutputs(config.cwd, config.todoId);
   const env = {
     ...buildSafeProcessEnv(config.env),
     ...workerWorkEnvironment(config.cwd, config.todoId),
