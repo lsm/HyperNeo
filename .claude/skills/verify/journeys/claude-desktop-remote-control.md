@@ -11,19 +11,9 @@ a headless turn. A real phone connection needs a separate live check.
 
 ## The current helper is reused or replaced
 
-The daemon prefers a live, unarchived helper with the current brief. It skips
-helpers pinned by Remote Control and compacted or failed helpers. A replacement
-starts under a distinct relay name and retires the old helper once it can receive
-requests. For wake, the daemon checks its Desktop process estimate before
-opening a replacement. At capacity, wake can use the same idle helper as
-archive. Read-only selection check:
-
-```bash
-bun .claude/skills/verify/claude-desktop-helper-pick.ts [sessionsDir]
-```
-
-Expect `action=reuse-live`, `reopen` for an eligible stopped helper, or `create`.
-The `retire` field lists compacted current helpers.
+Run the [isolated helper selection check](claude-desktop-helper-pick.md) to
+verify creation, reopening and live reuse. A compacted live helper can receive
+the current brief again when no fresh helper is running, even at capacity.
 
 ## Opening a worker turns Remote Control on
 
