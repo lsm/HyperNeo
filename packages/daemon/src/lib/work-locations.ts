@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getDataDir, workerRoot } from './data-dir.ts';
 
@@ -39,12 +40,50 @@ export function workerWorkEnvironment(root: string) {
   };
 }
 
+export const sparseRecord = (root: string) =>
+  join(getDataDir(), 'work', 'sparse', workerWorkKey(root));
+
+export function sparseCheckoutId(root: string) {
+  const stat = lstatSync(join(root, '.git'), { bigint: true });
+  return [stat.dev, stat.ino, stat.birthtimeNs].join(':');
+}
+
+export function skippedDirectories(root: string) {
+  const file = sparseRecord(root);
+  if (!existsSync(file)) return [];
+  const record = readFileSync(file, 'utf8');
+  const prefix = `${sparseCheckoutId(root)}\n`;
+  if (!record.startsWith(prefix)) throw new Error('Worker checkout identity changed.');
+  return parseSkippedDirectories(record.slice(prefix.length));
+}
+
+export function parseSkippedDirectories(value: string) {
+  const paths = value.split(',');
+  if (
+    paths.some(
+      (path) =>
+        !/^(?:[a-zA-Z0-9_.-]+\/)+$/.test(path) ||
+        path
+          .split('/')
+          .some((part) => part === '.' || part === '..' || part.toLowerCase() === '.git')
+    )
+  )
+    throw new Error(
+      'Invalid worker exclusion. Use comma-separated repository directories ending in /.'
+    );
+  return paths;
+}
+
 export function workerWorkLocationsBrief(root: string) {
   const locations = workerWorkLocations(root);
   return [
     '## Runtime Location',
     '',
     `- Worktree: ${root}`,
+    ...skippedDirectories(root).map(
+      (path) =>
+        `- Skipped ${path} at checkout. To expand it from the worktree root run git restore --ignore-skip-worktree-bits -- ${path}`
+    ),
     `- New worktrees: ${locations.worktrees} (HYPERNEO_WORKTREES)`,
     `- Build output: ${locations.builds} (HYPERNEO_BUILDS)`,
     `- Scratch: ${locations.scratch}`,

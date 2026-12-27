@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { isDeepStrictEqual, promisify } from 'node:util';
 import { z } from 'zod';
 import type { GitReader } from '../read-git.ts';
-import { workerWorkEnvironment } from '../work-locations.ts';
+import { skippedDirectories, workerWorkEnvironment } from '../work-locations.ts';
 
 const TS_CONFIG = 'trader/web/tsconfig.node.json';
 const TS_PACKAGE = 'trader/web/package.json';
@@ -187,17 +187,51 @@ export async function readExpandedWorktreeHistory(
   head: string,
   includeRefs = false,
   desktop: boolean | 'retained' = false,
-  archiveLocked = false
+  archiveLocked = false,
+  checkout?: string
 ) {
   const files = ['HEAD', 'ORIG_HEAD', 'COMMIT_EDITMSG', 'commondir', 'gitdir', 'index'];
   if (desktop) files.push('FETCH_HEAD', 'CLAUDE_BASE');
   if (archiveLocked) files.push('locked');
+  const skipped = checkout ? skippedDirectories(checkout) : [];
+  const absent = new Set<string>();
+  if (skipped.length && checkout) {
+    const info = join(own, 'info');
+    const matches = (file: string, contents: string) => {
+      const stat = lstatSync(file);
+      return (
+        stat.isFile() &&
+        stat.nlink === 1 &&
+        stat.size === Buffer.byteLength(contents) &&
+        readFileSync(file, 'utf8') === contents
+      );
+    };
+    if (
+      !lstatSync(info).isDirectory() ||
+      readdirSync(info).length !== 1 ||
+      !matches(
+        join(info, 'sparse-checkout'),
+        ['/*', ...skipped.map((path) => `!/${path}`), ''].join('\n')
+      ) ||
+      !matches(
+        join(own, 'config.worktree'),
+        '[core]\n\tsparseCheckout = true\n\tsparseCheckoutCone = false\n'
+      )
+    )
+      return null;
+    files.push('config.worktree');
+    for (const path of skipped) {
+      if (!lstatSync(join(checkout, path.slice(0, -1)), { throwIfNoEntry: false }))
+        absent.add(path);
+    }
+  }
   const adminEntries = readdirSync(own, { withFileTypes: true });
   if (
     adminEntries.some((entry) =>
       files.includes(entry.name)
         ? !entry.isFile()
-        : !['logs', 'refs'].includes(entry.name) || !entry.isDirectory()
+        : !['logs', 'refs', ...(skipped.length ? ['info'] : [])].includes(entry.name) ||
+          !entry.isDirectory()
     )
   )
     return null;
@@ -210,7 +244,11 @@ export async function readExpandedWorktreeHistory(
       return null;
   }
   const paths = await git.raw(['ls-files', '-v', '-z']);
-  if (paths.split('\0').some((entry) => entry && !entry.startsWith('H '))) return null;
+  for (const entry of paths.split('\0')) {
+    if (!entry) continue;
+    const excluded = skipped.find((path) => entry.startsWith(path, 2));
+    if (!entry.startsWith(excluded && absent.has(excluded) ? 'S ' : 'H ')) return null;
+  }
   const history = new Set([head]);
   if (desktop) {
     for (const name of ['FETCH_HEAD', 'CLAUDE_BASE']) {
