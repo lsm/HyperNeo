@@ -147,6 +147,17 @@ fn sends_link(phrase: &str) -> bool {
     })
 }
 
+fn strip_action_prefix(clause: &str) -> &str {
+    let mut action = clause.trim().trim_start_matches('\u{4e14}').trim_start();
+    // Word tokenization has already split contractions such as "I'll".
+    while let Some((_, rest)) = action.split_once(' ').filter(|(word, _)| {
+        one_of("i|we|ll|then|to|will|shall|also|now|immediately|hereby", word)
+    }) {
+        action = rest;
+    }
+    action
+}
+
 /// The card a control's own name asks for. A link that names a payment only opens a page.
 fn label_card(row: &Value, label: &str) -> Option<Card> {
     let mut words = words(label);
@@ -156,17 +167,17 @@ fn label_card(row: &Value, label: &str) -> Option<Card> {
     let accepts = starts(agreement, AGREES)
         || (starts(agreement, ACCEPTS) && any(TERMS, agreement));
     if accepts && row["role"] == "AXCheckBox" {
-        return phrase
+        let clauses = phrase.replace(['\u{5e76}', '\u{4e26}'], " and ");
+        return clauses
             .split(" and ")
             .enumerate()
             .filter_map(|(position, clause)| {
-                let clause = clause.strip_prefix("then ").unwrap_or(clause);
-                let clause = clause.strip_prefix("i ").unwrap_or(clause);
+                let clause = strip_action_prefix(clause);
                 let agreed_action = list(AGREES).find_map(|verb| {
                     let rest = clause.strip_prefix(verb)?;
                     if verb.is_ascii() { rest.strip_prefix(" to ") } else { Some(rest) }
                 });
-                let action = agreed_action.or((position > 0).then_some(clause))?.trim_start();
+                let action = strip_action_prefix(agreed_action.or((position > 0).then_some(clause))?);
                 action_card(row, action, action, true)
                     .or_else(|| starts(action, "cancel").then_some(Card::Delete))
                     .or_else(|| (starts(action, SUBMITS) || starts(action, SENDS)).then_some(Card::Account))
@@ -510,6 +521,7 @@ mod tests {
             "I agree to the terms and confirm that I am 18+",
             "I agree to the terms and confirm my details",
             "I agree to the terms and confirm how I will pay",
+            "I agree to the terms and will confirm how I pay",
             "I agree to the terms and complete the remaining fields before submitting",
         ] {
             checkbox["label"] = json!(label);
@@ -524,9 +536,14 @@ mod tests {
             ("Accept terms and send application", Card::Send),
             ("Accept terms and submit and pay", Card::Payment),
             ("I agree to pay $42.00", Card::Payment),
+            ("I agree to the terms and will pay $42.00", Card::Payment),
+            ("I agree to the terms and to pay $42.00", Card::Payment),
+            ("I agree to the terms and then I'll pay $42.00", Card::Payment),
             ("I consent to transfer funds", Card::Payment),
             ("I accept the terms and I agree to pay $42.00", Card::Payment),
             ("\u{540c}\u{610f}\u{652f}\u{4ed8}", Card::Payment),
+            ("\u{540c}\u{610f}\u{5e76}\u{652f}\u{4ed8}", Card::Payment),
+            ("\u{540c}\u{610f}\u{4e26}\u{4e14}\u{652f}\u{4ed8}", Card::Payment),
         ] {
             checkbox["label"] = json!(label);
             assert_eq!(press(&checkbox, Effect::Continue, &plain()), Some(card), "{label}");

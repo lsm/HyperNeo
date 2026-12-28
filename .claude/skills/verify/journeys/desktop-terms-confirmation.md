@@ -5,9 +5,10 @@ desktop tools against the mock host. Terms and consent checkbox ticks are sent
 under the approved task, including age and details attestations. A standalone
 “I agree” button, final Submit, Pay, Send, Delete and Cancel order each return
 `action_needs_card`. A checkbox whose stated effect is accepting terms immediately
-also needs a card. “I agree to pay $42.00” and “Accept terms and confirm order”
-checkboxes need payment cards. “Accept terms and cancel order” needs a delete
-card. These controls require cards even when the worker states `continue`.
+also needs a card. “I agree to pay $42.00”, “I agree to the terms and will pay
+$42.00”, and “Accept terms and confirm order” checkboxes need payment cards.
+“Accept terms and cancel order” needs a delete card. These controls require
+cards even when the worker states `continue`.
 
 Run the [payment card journey](desktop-payment-card.md) to check the visible card
 in the isolated web client. Three clicks change the mock checkout's checkbox
