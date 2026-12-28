@@ -171,6 +171,7 @@ async function app(
             updatedAt: 2,
           }
         : undefined;
+  const available = await antigravityDesktopControlAvailable(home);
   const adapter = createAntigravityDesktopDiscovery(
     async (query) => {
       if (!query.id) return (options.catalog ?? [session]).slice(0, query.limit);
@@ -178,7 +179,7 @@ async function app(
       return found ? [found] : [];
     },
     'mini6',
-    { homeDir: home, available: () => antigravityDesktopControlAvailable(home) }
+    { homeDir: home, available: () => available }
   );
   let clock = 0;
   const control = createAntigravityDesktopControl({

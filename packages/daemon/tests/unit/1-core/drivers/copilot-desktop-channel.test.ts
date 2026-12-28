@@ -91,15 +91,15 @@ describe('Copilot Desktop local channel', () => {
 
   test('offers control only while the advertising process is running', async () => {
     const fixture = await peer();
-    expect(copilotDesktopControlAvailable(fixture.home)).toBe(true);
+    expect(await copilotDesktopControlAvailable(fixture.home)).toBe(true);
     fixture.publish(999_999);
-    expect(copilotDesktopControlAvailable(fixture.home)).toBe(false);
+    expect(await copilotDesktopControlAvailable(fixture.home)).toBe(false);
   });
 
   test('refuses an endpoint with a non-private token file', async () => {
     const fixture = await peer();
     chmodSync(fixture.tokenPath, 0o644);
     expect((await readCopilotDesktopEndpoint(fixture.home)) === null).toBe(true);
-    expect(copilotDesktopControlAvailable(fixture.home)).toBe(false);
+    expect(await copilotDesktopControlAvailable(fixture.home)).toBe(false);
   });
 });

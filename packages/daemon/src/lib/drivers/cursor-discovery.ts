@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { fileExists } from './file-presence.ts';
 import { basename, join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
@@ -239,7 +239,7 @@ export function createCursorDiscovery(
       const path = SessionId.safeParse(ref.id).success
         ? join(home, '.cursor', 'acp-sessions', ref.id, 'store.db')
         : undefined;
-      const saved = path && existsSync(path) ? await readStore({ path }) : null;
+      const saved = path && (await fileExists(path)) ? await readStore({ path }) : null;
       if (!saved)
         return reject('not_found', 'Cursor CLI has no readable saved turns for that session.');
       const first = position.seq + 1;

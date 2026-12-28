@@ -1,4 +1,5 @@
-import { closeSync, constants, fstatSync, openSync, readdirSync, readSync } from 'node:fs';
+import { constants } from 'node:fs';
+import { open, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { isProcessAlive } from '../runtime-descriptor.ts';
@@ -17,25 +18,25 @@ const Advertisement = z.object({
 });
 export type AntigravityDesktopEndpoint = z.infer<typeof Advertisement>;
 
-function readPrivateFile(path: string): string | null {
-  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+async function readPrivateFile(path: string): Promise<string | null> {
+  const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
-    const info = fstatSync(fd);
+    const info = await handle.stat();
     if (!info.isFile() || info.uid !== process.getuid?.() || (info.mode & 0o077) !== 0) return null;
     const bytes = Buffer.alloc(4097);
-    const size = readSync(fd, bytes);
+    const { bytesRead: size } = await handle.read(bytes);
     return size < bytes.length ? bytes.toString('utf8', 0, size) : null;
   } finally {
-    closeSync(fd);
+    await handle.close();
   }
 }
 
-function antigravityAdvertisements(home: string): AntigravityDesktopEndpoint[] {
+async function antigravityAdvertisements(home: string): Promise<AntigravityDesktopEndpoint[]> {
   if (process.platform !== 'darwin' && process.platform !== 'linux') return [];
   const directory = join(home, '.gemini', 'antigravity', 'daemon');
   let names: string[];
   try {
-    names = readdirSync(directory);
+    names = await readdir(directory);
   } catch {
     return [];
   }
@@ -44,7 +45,7 @@ function antigravityAdvertisements(home: string): AntigravityDesktopEndpoint[] {
     const port = /^hub_(\d+)\.json$/.exec(name)?.[1];
     if (!port) continue;
     try {
-      const text = readPrivateFile(join(directory, name));
+      const text = await readPrivateFile(join(directory, name));
       const parsed = text === null ? undefined : Advertisement.safeParse(JSON.parse(text)).data;
       if (parsed?.httpPort === Number(port) && isProcessAlive(parsed.pid)) advertised.push(parsed);
     } catch {}
@@ -56,13 +57,13 @@ export async function readAntigravityDesktopEndpoint(
   home: string
 ): Promise<AntigravityDesktopEndpoint | null> {
   const live: AntigravityDesktopEndpoint[] = [];
-  for (const endpoint of antigravityAdvertisements(home))
+  for (const endpoint of await antigravityAdvertisements(home))
     if (await ownsListener(endpoint.httpPort, endpoint.pid)) live.push(endpoint);
   return live.length === 1 ? live[0] : null;
 }
 
-export function antigravityDesktopControlAvailable(home: string) {
-  return antigravityAdvertisements(home).length > 0;
+export async function antigravityDesktopControlAvailable(home: string) {
+  return (await antigravityAdvertisements(home)).length > 0;
 }
 
 export function createAntigravityDesktopConnection(home: string, launcher?: string) {

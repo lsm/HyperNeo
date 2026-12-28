@@ -83,7 +83,7 @@ export function createWorkerInputDelivery(
       (probe && waitProbeExpired(stored.probeTodo, probe, Date.now()))
     )
       return { ...stored, status: null };
-    const route = routeStatus({ ref: stored.ref }, deps);
+    const route = await routeStatus({ ref: stored.ref }, deps);
     const status =
       'reason' in route
         ? route.reason

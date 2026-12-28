@@ -1,12 +1,5 @@
-import {
-  constants,
-  closeSync,
-  fstatSync,
-  lstatSync,
-  openSync,
-  readSync,
-  type Stats,
-} from 'node:fs';
+import { constants, type Stats } from 'node:fs';
+import { lstat, open } from 'node:fs/promises';
 import { join } from 'node:path';
 import WebSocket from 'ws';
 import { z } from 'zod';
@@ -24,25 +17,25 @@ function privateFile(info: Stats) {
   return info.isFile() && info.uid === process.getuid?.() && (info.mode & 0o077) === 0;
 }
 
-function readRunFile(path: string): string[] {
-  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+async function readRunFile(path: string): Promise<string[]> {
+  const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
-    const info = fstatSync(fd);
+    const info = await handle.stat();
     if (!privateFile(info)) return [];
     const bytes = Buffer.alloc(257);
-    const size = readSync(fd, bytes);
+    const { bytesRead: size } = await handle.read(bytes);
     return size < bytes.length ? bytes.toString('utf8', 0, size).trim().split(/\r?\n/) : [];
   } finally {
-    closeSync(fd);
+    await handle.close();
   }
 }
 
-function* desktopAdvertisements(home: string) {
+async function* desktopAdvertisements(home: string) {
   if (process.platform !== 'darwin' && process.platform !== 'linux') return;
   const directory = join(home, '.copilot', 'run');
   for (const prefix of runPrefixes) {
     try {
-      const [portText, pidText] = readRunFile(join(directory, `${prefix}.port`));
+      const [portText, pidText] = await readRunFile(join(directory, `${prefix}.port`));
       const port = Number(portText);
       const pid = Number(pidText);
       if (
@@ -56,21 +49,21 @@ function* desktopAdvertisements(home: string) {
       )
         continue;
       const tokenPath = join(directory, `${prefix}.token`);
-      if (privateFile(lstatSync(tokenPath)) && isProcessAlive(pid)) {
+      if (privateFile(await lstat(tokenPath)) && isProcessAlive(pid)) {
         yield { port, pid, tokenPath };
       }
     } catch {}
   }
 }
 
-export function copilotDesktopControlAvailable(home: string) {
-  return !desktopAdvertisements(home).next().done;
+export async function copilotDesktopControlAvailable(home: string) {
+  return !(await desktopAdvertisements(home).next()).done;
 }
 
 export async function readCopilotDesktopEndpoint(home: string): Promise<Endpoint | null> {
-  for (const { port, pid, tokenPath } of desktopAdvertisements(home)) {
+  for await (const { port, pid, tokenPath } of desktopAdvertisements(home)) {
     try {
-      const [token, tokenPid] = readRunFile(tokenPath);
+      const [token, tokenPid] = await readRunFile(tokenPath);
       if (
         token &&
         (tokenPid === undefined || Number(tokenPid) === pid) &&
