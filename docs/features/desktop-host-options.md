@@ -14,10 +14,11 @@ checks approved retries before waiting and refreshes ordering advice once per se
 | window-wait.off | On | Return a busy window immediately. |
 | window-order.off | On | Omit same-window scheduling advice. |
 
-Fields and custom surfaces keep their coordinates. A direct hit on
-a button or link uses the checked token to prevent a replacement control from
-receiving the click. A missing identity blocks the hit. A detected near miss can require
-approval but cannot dispatch to unverified coordinates or redirect to a nearby control.
+Before approval, fields and custom surfaces keep their coordinates. A direct hit
+on a button or link uses the checked token to prevent a replacement control from
+receiving the click. A missing identity blocks the hit. A detected near miss
+requires approval or is refused. The host never redirects it to a nearby control.
+An approved coordinate click skips control matching and uses the original point.
 Safari pixel clicks outside the confirmed front window require the same idle
 and window checks as other foreground attempts. Window reads keep the driver's element
 limit and toolbar rows. The host reports `checked_control` or `menu_item` in `structuredContent.host_click`
