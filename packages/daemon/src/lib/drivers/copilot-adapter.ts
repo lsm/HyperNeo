@@ -44,6 +44,7 @@ type Record = {
   latestReceipt?: Receipt;
   archived?: boolean;
 };
+type LiveWorker = Worker & { record: Record };
 type Gate<T> = { value: T } | { reason: ReturnType<typeof reject> };
 const COPILOT_PERMISSION_MODES = { bypassPermissions: 'allow-all', default: 'manual' } as const;
 type CopilotPermissionMode = keyof typeof COPILOT_PERMISSION_MODES;
@@ -67,7 +68,7 @@ export function createCopilotAdapter(
   discovery: CopilotDiscovery,
   deps: Deps
 ): W.WorkAdapter & { close: () => Promise<void> } {
-  const live = new Map<string, Worker>();
+  const live = new Map<string, LiveWorker>();
   const transactions = new Map<string, Promise<unknown>>();
   const starts = new Set<Promise<W.Result<W.WorkStarted>>>();
   const launching = new Set<string>();
@@ -101,8 +102,11 @@ export function createCopilotAdapter(
     );
   };
   const save = (record: Record) => {
-    write(path(record.work.ref.id), record);
-    if (live.has(record.work.ref.id) || record.work.receipt) void publish(record);
+    const { id } = record.work.ref;
+    write(path(id), record);
+    const owner = live.get(id);
+    if (owner) owner.record = record;
+    if (owner || record.work.receipt) void publish(record);
   };
   const inputPath = (id: string, input: string) => inputPathFor(deps.directory, id, input);
   const open = async (record: Record, resume = false) => {
@@ -110,7 +114,9 @@ export function createCopilotAdapter(
       for (const [id, input] of Object.entries(record.snapshot.inputs))
         if (!fs.existsSync(inputPath(record.work.ref.id, id)))
           write(inputPath(record.work.ref.id, id), input);
-    const worker = await openCopilotThread({
+    const { id } = record.work.ref;
+    let worker: LiveWorker | undefined;
+    const session = await openCopilotThread({
       cliPath: await deps.resolveCliPath(),
       sessionId: record.work.ref.id,
       cwd: record.directory,
@@ -124,20 +130,12 @@ export function createCopilotAdapter(
       resume,
       directory: deps.directory,
       onStatus: (status) => {
-        const { ref } = record.work;
-        void guard(async () => {
-          if (!closed) {
-            const saved = await lookup(ref);
-            await publish(
-              'value' in saved ? saved.value : record,
-              live.get(ref.id)?.peekStatus() ?? status
-            );
-          }
-          return { ok: true, value: undefined };
-        }, ref.id);
+        if (!closed && (!worker || live.get(id) === worker))
+          void publish(worker?.record ?? record, status);
       },
     });
-    live.set(record.work.ref.id, worker);
+    worker = Object.assign(session, { record });
+    live.set(id, worker);
     return worker;
   };
   const remember = (id: string) => {

@@ -371,12 +371,12 @@ describe('Copilot owned archive', () => {
     const f = setup();
     const work = await f.start('hold');
     const crashed = f.crash();
-    await new Promise((done) => setTimeout(done, 0));
+    await f.find(true);
     const stopped = f.rows.filter((row) => row.id === work.ref.id).at(-1);
     expect(stopped).toMatchObject({ status: 'stopped' });
     await new Promise((done) => setTimeout(done, 5));
     const again = f.crash();
-    await new Promise((done) => setTimeout(done, 0));
+    await f.find(true);
     expect(f.rows.filter((row) => row.id === work.ref.id).at(-1)).toEqual(stopped);
     await crashed.close();
     await again.close();
@@ -416,7 +416,7 @@ describe('Copilot owned archive', () => {
     f.saving.fail = false;
     expect(f.rows.filter((row) => row.id === work.ref.id).at(-1)?.status).toBe('running');
     const crashed = f.crash();
-    await new Promise((done) => setTimeout(done, 0));
+    await f.find(true);
     expect(f.rows.filter((row) => row.id === work.ref.id).at(-1)?.status).toBe('stopped');
     await crashed.close();
   });
