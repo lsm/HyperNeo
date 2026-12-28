@@ -22,8 +22,6 @@ mod grants;
 mod leases;
 #[path = "locked_use.rs"]
 mod locked_use;
-#[path = "desktop_reads.rs"]
-mod reads;
 #[path = "desktop_driver_record.rs"]
 mod record;
 #[path = "desktop_tabs.rs"]
@@ -1325,9 +1323,6 @@ impl Drivers {
                     if let Some(arguments) = arguments.as_mut().filter(|_| class == "launch") {
                         arguments["bundle_id"] = bundle.clone();
                     }
-                    if let Some(arguments) = arguments.as_mut() {
-                        reads::widen(&bundle, tool, arguments);
-                    }
                     if let Some(arguments) = arguments.as_mut().filter(|_| delivery::chosen(tool)) {
                         arguments["delivery_mode"] = json!("background");
                     }
@@ -1360,15 +1355,18 @@ impl Drivers {
                         }
                     }
                     let facts = request.payment_facts.as_ref();
-                    let rows = arguments.as_ref().and_then(|args| args["window_id"].as_u64())
+                    let rows = arguments.as_ref()
+                        .and_then(|args| args["window_id"].as_u64())
                         .and_then(|id| active.shown.get(&id).cloned()).unwrap_or_default();
+                    let share = !self.listed(tool) || !self.records.join("shared-field-read.off").exists();
+                    let refresh = !self.records.join("revision-refresh.off").exists();
                     let approval = active.approval.take().filter(|_| (tool == "click" || facts.is_some()) && request.approved_card.is_some());
                     let secured = matches!(tool, "set_value" | "type_text" | "press_key") || self.listed(tool);
                     // This read can move the window's revision, so it comes before the revision is settled.
                     if let Some(args) = arguments.as_ref().filter(|_| secured) {
                         let by = deadline.min(Instant::now() + limit);
                         let args = action_guard::sourced(args, &seen);
-                        if let Err(reason) = action_guard::no_secure_field(&mut active.channel, tool, &args, &rows, by).await {
+                        if let Err(reason) = action_guard::no_secure_field(&mut active.channel, tool, &args, &rows, share, by).await {
                             acting.settled = !matches!(reason, "desktop_timeout" | "driver_error")
                                 || self.retire(&worker_id, &mut worker).await.is_ok();
                             return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
@@ -1376,7 +1374,7 @@ impl Drivers {
                     }
                     if let Some(args) = arguments.as_mut().filter(|args| !args["ui_tree_revision"].is_null() || facts.is_some()) {
                         let by = deadline.min(Instant::now() + limit);
-                        if let Err(reason) = action_guard::revision(&mut active.channel, &active.views, &rows, args, approval.as_ref(), request.card_compare, facts, by).await {
+                        if let Err(reason) = action_guard::revision(&mut active.channel, &active.views, &rows, args, approval.as_ref(), request.card_compare, facts, refresh, by).await {
                             acting.settled = matches!(reason, "stale_revision" | "payment_changed") || self.retire(&worker_id, &mut worker).await.is_ok();
                             return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
                         }
@@ -1390,10 +1388,20 @@ impl Drivers {
                             return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
                         }
                     }
-                    let raises = aim == Some(aim::Aim::Raises);
-                    if let Some((args, aim)) = arguments.as_mut().zip(aim).filter(|_| !raises) {
-                        *args = aim::aimed(args, aim);
+                    let near = matches!(aim, Some(aim::Aim::CheckOnly(_)));
+                    let pressless = aim == Some(aim::Aim::Raises);
+                    let binding = match aim {
+                        Some(aim::Aim::Menu(token)) => Some(("menu_item", token)),
+                        Some(aim::Aim::Direct(token)) => Some(("checked_control", token)),
+                        _ => None,
+                    };
+                    if let (Some(args), Some((_, token))) = (arguments.as_mut(), &binding) {
+                        *args = aim::bound_press(args, token.clone());
                     }
+                    let raises = pressless || match arguments.as_ref() {
+                        Some(args) => delivery::may_raise(bundle.as_str().unwrap_or_default(), tool, args, deadline).await,
+                        None => false,
+                    };
                     // A preflight read can end after a stop or shutdown began.
                     if Call::stopped(&call) {
                         acting.settled = true;
@@ -1411,12 +1419,16 @@ impl Drivers {
                             false,
                         )));
                     }
+                    if near {
+                        acting.settled = true;
+                        return Ok(Some(finish(bundle, class, "refused", json!("target_unverified"), false)));
+                    }
                     // An app that stops painting while hidden, such as Firefox, only shows its
                     // current frame in front: raise a hidden window before reading it, while
                     // nobody is at the Mac.
                     let shown = arguments
                         .as_ref()
-                        .filter(|read| tool == "get_window_state" && delivery::person_away(read))
+                        .filter(|read| tool == "get_window_state" && delivery::person_away(read) && self.records.join("raise-hidden.on").is_file())
                         .and_then(|read| Some((read["pid"].clone(), read["window_id"].as_u64()?)));
                     if let Some((pid, window)) = shown {
                         let by = deadline.min(Instant::now() + RAISE_WAIT);
@@ -1469,7 +1481,7 @@ impl Drivers {
                         return Ok(Some(finish(bundle, class, "refused", json!("desktop_timeout"), false)));
                     }
                     let mut outcome = if raises {
-                        Ok(Ok(aim::raises()))
+                        Ok(Ok(aim::raises(pressless)))
                     } else if let Some(pid) = chrome {
                         Ok(Ok(self.open_tab(&directory, &request, pid, &observed["instance"], page.as_ref().and_then(Value::as_str))))
                     } else {
@@ -1498,7 +1510,8 @@ impl Drivers {
                         (delivery::chosen(tool), &outcome, arguments.as_mut())
                     {
                         if clipboard["changed"] != true
-                            && delivery::wants_foreground(body)
+                            && delivery::wants_foreground(body, tool == "click" && point.is_some())
+                            && !self.records.join("foreground-retry.off").exists()
                             && delivery::person_away(arguments)
                             && !Call::stopped(&call)
                             && match point {
@@ -1532,7 +1545,7 @@ impl Drivers {
                                     commitment::admit(&judged, request.card_kind)?;
                                 }
                                 if matches!(tool, "type_text" | "press_key") {
-                                    action_guard::no_secure_field(&mut active.channel, tool, &action_guard::sourced(arguments, &seen), &rows, by).await?;
+                                    action_guard::no_secure_field(&mut active.channel, tool, &action_guard::sourced(arguments, &seen), &rows, share, by).await?;
                                 }
                                 if request.approved_card.is_some()
                                     && (!arguments["ui_tree_revision"].is_null() || facts.is_some())
@@ -1540,7 +1553,7 @@ impl Drivers {
                                     if let Some(given) = request.arguments.as_ref() {
                                         arguments["ui_tree_revision"] = given["ui_tree_revision"].clone();
                                     }
-                                    action_guard::revision(&mut active.channel, &active.views, &rows, arguments, approval.as_ref(), request.card_compare, facts, by).await?;
+                                    action_guard::revision(&mut active.channel, &active.views, &rows, arguments, approval.as_ref(), request.card_compare, facts, refresh, by).await?;
                                 }
                                 if request.approved_card.is_none() {
                                     action_guard::in_view(&mut active.channel, tool, &action_guard::sourced(arguments, &seen), by).await?;
@@ -1662,18 +1675,21 @@ impl Drivers {
                         let dialog = reason.is_null() && target::system_dialog_visible();
                         body = scoped_windows(body, request.apps.as_deref().unwrap_or_default(), dialog);
                     }
-                    reads::trim(&bundle, tool, &mut body);
                     delivery::reword(tool, &mut body, panel);
                     delivery::drop_hidden_tools(tool, &mut body);
                     if delivery::chosen(tool) && sent && reason != "screen_locked" {
                         let requested = arguments.as_ref().is_some_and(|args| args["delivery_mode"] == "foreground");
                         delivery::input_receipt(&mut body, &observed, requested, reply_by).await;
+                        if let Some((kind, _)) = binding {
+                            body["structuredContent"]["host_click"] = json!(kind);
+                        }
+                        if requested {
+                            body["structuredContent"]["host_foreground_retry"] = json!(true);
+                        }
                     }
                     // Added after the action's own text is reworded: these are the window's words.
                     if let (true, Some(content)) = (rows.is_string(), body["content"].as_array_mut()) {
-                        let mut read = json!({"content": [{"type": "text", "text": rows}]});
-                        reads::trim(&bundle, "get_window_state", &mut read);
-                        content.push(read["content"][0].take());
+                        content.push(json!({"type": "text", "text": rows}));
                     }
                     drop(acting);
                     let mut reply = finish(bundle, class, "allowed", reason, sent);
@@ -2268,7 +2284,7 @@ for index, line in enumerate(sys.stdin):
         let by = Instant::now() + Duration::from_secs(2);
         let views = BTreeMap::new();
         let mut args = json!({"window_id": 1, "ui_tree_revision": 5});
-        assert_eq!(action_guard::revision(&mut worker, &views, &Value::Null, &mut args, None, None, None, by).await, Err("stale_revision"));
+        assert_eq!(action_guard::revision(&mut worker, &views, &Value::Null, &mut args, None, None, None, true, by).await, Err("stale_revision"));
         worker.close().await.unwrap();
         assert!(!worker.running());
     }

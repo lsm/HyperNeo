@@ -2,7 +2,7 @@ use serde_json::{json, Value};
 
 /// The driver session HyperNeo reads controls in, so the worker's own element tokens stay valid.
 pub(super) const SESSION: &str = "hyperneo-aim";
-/// How far, in points, a click may land from a control and still press it.
+/// Include nearby sensitive controls in approval checks without redirecting input.
 const REACH: f64 = 24.0;
 const CLICKABLE: [&str; 8] = [
     "AXButton",
@@ -93,7 +93,7 @@ pub(super) enum Clearance {
     Blocked,
 }
 
-/// Whether the window listing shows no other app's window over any point the action lands on,
+/// Whether the window listing shows no other window over any point the action lands on,
 /// which a foreground action would raise the window above. Unknown stacking, bounds or on-screen
 /// state, or a window that moved since the worker's screenshot, counts as covered.
 pub(super) fn clearance(
@@ -133,7 +133,7 @@ pub(super) fn clearance(
                 .zip(bounds[size].as_f64())
                 .is_none_or(|(start, size)| at >= start && at < start + size)
         };
-        other["pid"] != target["pid"]
+        other["window_id"] != target["window_id"]
             && other["is_on_screen"] != false
             && other["z_index"].as_i64().is_none_or(|above| above > z)
             && pixels.iter().any(|&pixel| {
@@ -292,8 +292,10 @@ fn distance(point: (f64, f64), frame: &Value) -> Option<f64> {
 /// How HyperNeo sends a coordinate click without pointer events, which raise a background window.
 #[derive(Debug, PartialEq)]
 pub(super) enum Aim {
-    Press(String),
-    Focus,
+    Menu(String),
+    Direct(String),
+    Unverified,
+    CheckOnly(String),
     Raises,
     Ambiguous,
     MenuOpen,
@@ -334,19 +336,14 @@ fn under_menu(elements: &[Value], point: (f64, f64)) -> Option<Aim> {
         .collect::<Vec<_>>();
     match item.as_slice() {
         [row] => Some(row["element_token"].as_str().map_or(Aim::MenuOpen, |token| {
-            Aim::Press(token.to_owned())
+            Aim::Menu(token.to_owned())
         })),
         _ => Some(Aim::MenuOpen),
     }
 }
 
-/// A click on or just beside a control presses it by token, and a click inside a text field
-/// focuses it; the smallest control or field under the point decides, whatever order the driver
-/// lists them in. Two differently labelled controls of that size under the point are ambiguous:
-/// nothing is pressed, since either could be a hidden list behind the visible one. A click elsewhere, on a
-/// slider, or after the window moved since the worker's screenshot keeps its pointer events.
-/// In a web window a near miss counts only page controls, not the browser's chrome, and a
-/// click on a chrome button that lists no press raises the window however it is sent.
+/// A direct control hit must use the identity we check. Nearby controls
+/// contribute to approval checks but never become the destination.
 pub(super) fn choose(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<Aim> {
     let now = bounds(&read["structuredContent"])?;
     if now
@@ -389,9 +386,6 @@ pub(super) fn choose(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<Ai
             }
             continue;
         }
-        let Some(token) = element["element_token"].as_str() else {
-            continue;
-        };
         let window_button = element["depth"].as_u64().is_some_and(|depth| depth <= 1)
             && element["label"].as_str().is_none_or(str::is_empty);
         if clickable
@@ -400,14 +394,17 @@ pub(super) fn choose(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<Ai
             && away <= REACH
             && best.is_none_or(|(closest, _)| away < closest)
         {
-            best = Some((away, token));
+            best = Some((away, element["element_token"].as_str().unwrap_or_default()));
         }
     }
     if rival {
         return Some(Aim::Ambiguous);
     }
     let Some((_, on)) = on else {
-        return best.map(|(_, token)| Aim::Press(token.to_owned()));
+        return best.map(|(_, token)| match token {
+            "" => Aim::Unverified,
+            _ => Aim::CheckOnly(token.to_owned()),
+        });
     };
     let role = on["role"].as_str().unwrap_or_default();
     let pressable = on["actions"]
@@ -417,44 +414,32 @@ pub(super) fn choose(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<Ai
         _ if CLICKABLE.contains(&role) && web && on["in_web_content"] != true && !pressable => {
             Some(Aim::Raises)
         }
-        Some(token) if CLICKABLE.contains(&role) => Some(Aim::Press(token.to_owned())),
-        _ if role != "AXSlider" && INPUTS.contains(&role) => Some(Aim::Focus),
+        Some(token) if CLICKABLE.contains(&role) && !token.is_empty() => Some(Aim::Direct(token.to_owned())),
+        _ if CLICKABLE.contains(&role) => Some(Aim::Unverified),
         _ => None,
     }
 }
 
-/// The click, pressing a token in HyperNeo's session or focusing the field at the point.
-/// A click in a field that names its own action or another button keeps its pointer events.
-pub(super) fn aimed(arguments: &Value, aim: Aim) -> Value {
-    let mut aimed = arguments.clone();
-    if let Some(fields) = aimed.as_object_mut() {
-        match aim {
-            Aim::Press(token) => {
-                fields.remove("x");
-                fields.remove("y");
-                fields.insert("element_token".into(), json!(token));
-                fields.insert("session".into(), json!(SESSION));
-            }
-            Aim::Focus
-                if arguments["action"].is_null()
-                    && arguments["button"]
-                        .as_str()
-                        .is_none_or(|button| button == "left") =>
-            {
-                fields.insert("action".into(), json!("focus"));
-            }
-            Aim::Focus | Aim::Raises | Aim::Ambiguous | Aim::MenuOpen => {}
-        }
+pub(super) fn bound_press(arguments: &Value, token: String) -> Value {
+    let mut args = arguments.clone();
+    if let Some(fields) = args.as_object_mut() {
+        fields.remove("x");
+        fields.remove("y");
+        fields.insert("element_token".into(), json!(token));
+        fields.insert("session".into(), json!(SESSION));
     }
-    aimed
+    args
 }
 
-/// A refused background click on a browser button without a press, which the host sends in the
-/// foreground only while nobody is at the Mac.
-pub(super) fn raises() -> Value {
+/// Explain why background delivery was withheld without mislabeling field clicks.
+pub(super) fn raises(pressless: bool) -> Value {
+    let text = if pressless {
+        "This browser button has no accessibility press. Clicking it may raise the browser window."
+    } else {
+        "This pointer action may bring a background browser window forward."
+    };
     json!({"isError": true,
-        "content": [{"type": "text", "text": "This browser button has no accessibility press, \
-            and any click on it brings the browser in front of the person's window."}],
+        "content": [{"type": "text", "text": text}],
         "structuredContent": {"effect": "refused",
             "escalation": {"target": "foreground", "reason": "press_would_raise_window"}}})
 }
@@ -479,12 +464,23 @@ mod tests {
         element
     }
 
-    fn press(token: &str) -> Aim {
-        Aim::Press(token.to_owned())
+    fn direct(token: &str) -> Aim {
+        Aim::Direct(token.to_owned())
     }
 
     #[test]
-    fn a_click_on_safari_controls_or_fields_sends_no_pointer_events() {
+    fn a_button_without_an_identity_cannot_be_pressed_by_point() {
+        let mut button = element("AXButton", "s1:1", 100.0, 100.0, 200.0, 30.0);
+        button["element_token"] = Value::Null;
+        assert_eq!(choose(&read_with(json!([button])), SCREEN, (200.0, 115.0)), Some(Aim::Unverified));
+    }
+
+    fn check(token: &str) -> Aim {
+        Aim::CheckOnly(token.to_owned())
+    }
+
+    #[test]
+    fn fields_do_not_redirect_clicks() {
         let mut link = element("AXLink", "s1:3", 100.0, 300.0, 120.0, 20.0);
         link["in_web_content"] = json!(true);
         let mut slider = element("AXSlider", "s1:6", 100.0, 500.0, 200.0, 20.0);
@@ -497,23 +493,16 @@ mod tests {
             element("AXSearchField", "s1:4", 600.0, 400.0, 200.0, 30.0),
             slider,
         ]));
-        assert_eq!(choose(&read, SCREEN, (735.0, 25.0)), Some(press("s1:2")));
-        assert_eq!(choose(&read, SCREEN, (150.0, 310.0)), Some(press("s1:3")));
-        assert_eq!(choose(&read, SCREEN, (500.0, 25.0)), Some(Aim::Focus));
-        assert_eq!(choose(&read, SCREEN, (780.0, 415.0)), Some(press("s1:5")));
-        assert_eq!(choose(&read, SCREEN, (650.0, 415.0)), Some(Aim::Focus));
+        assert_eq!(choose(&read, SCREEN, (735.0, 25.0)), Some(direct("s1:2")));
+        assert_eq!(choose(&read, SCREEN, (150.0, 310.0)), Some(direct("s1:3")));
+        assert_eq!(choose(&read, SCREEN, (500.0, 25.0)), None);
+        assert_eq!(choose(&read, SCREEN, (780.0, 415.0)), Some(direct("s1:5")));
+        assert_eq!(choose(&read, SCREEN, (650.0, 415.0)), None);
         assert_eq!(choose(&read, SCREEN, (150.0, 510.0)), None);
-        let click = json!({"pid": 42, "window_id": 7, "x": 500, "y": 25});
-        assert_eq!(
-            aimed(&click, Aim::Focus),
-            json!({"pid": 42, "window_id": 7, "x": 500, "y": 25, "action": "focus"})
-        );
-        let right = json!({"pid": 42, "window_id": 7, "x": 500, "y": 25, "button": "right"});
-        assert_eq!(aimed(&right, Aim::Focus), right);
     }
 
     #[test]
-    fn a_click_on_text_beside_a_button_presses_the_button() {
+    fn a_click_beside_a_button_checks_its_label() {
         let body = json!({"structuredContent": {"window_id": 7, "screenshot_frame_valid": true,
             "window_bounds": {"x": 100, "y": 50, "width": 800, "height": 600},
             "screenshot_width": 1600, "screenshot_height": 1200}});
@@ -526,13 +515,13 @@ mod tests {
         ]));
         read["structuredContent"]["window_bounds"] =
             body["structuredContent"]["window_bounds"].clone();
-        assert_eq!(choose(&read, frame, (400.0, 230.0)), Some(press("s1:4")));
+        assert_eq!(choose(&read, frame, (400.0, 230.0)), Some(check("s1:4")));
         assert_eq!(choose(&read, frame, (400.0, 280.0)), None);
         assert_eq!(choose(&read, frame, (400.0, 100.0)), None);
         let click = json!({"pid": 42, "window_id": 7, "x": 400, "y": 230});
         assert_eq!(target(&click), Some((7, 400.0, 230.0)));
         assert_eq!(
-            aimed(&click, press("s1:4")),
+            bound_press(&click, "s1:4".into()),
             json!({"pid": 42, "window_id": 7, "element_token": "s1:4", "session": SESSION})
         );
     }
@@ -550,9 +539,9 @@ mod tests {
         let read = read_with(json!([logo, menu, item]));
         assert_eq!(choose(&read, SCREEN, (184.0, 135.0)), Some(Aim::MenuOpen));
         assert_eq!(choose(&read, SCREEN, (350.0, 250.0)), Some(Aim::MenuOpen));
-        assert_eq!(choose(&read, SCREEN, (350.0, 210.0)), Some(press("s1:4")));
+        assert_eq!(choose(&read, SCREEN, (350.0, 210.0)), Some(Aim::Menu("s1:4".into())));
         let closed = read_with(json!([read["structuredContent"]["elements"][0].clone()]));
-        assert_eq!(choose(&closed, SCREEN, (184.0, 135.0)), Some(press("s1:2")));
+        assert_eq!(choose(&closed, SCREEN, (184.0, 135.0)), Some(direct("s1:2")));
     }
 
     #[test]
@@ -564,7 +553,7 @@ mod tests {
         branch["in_web_content"] = json!(true);
         branch["parent_index"] = json!(1);
         let read = read_with(json!([menu, branch]));
-        assert_eq!(choose(&read, SCREEN, (350.0, 220.0)), Some(press("s1:2")));
+        assert_eq!(choose(&read, SCREEN, (350.0, 220.0)), Some(direct("s1:2")));
     }
 
     #[test]
@@ -572,7 +561,7 @@ mod tests {
         let mut read = read_with(json!([element(
             "AXButton", "s1:1", 200.0, 130.0, 200.0, 30.0
         )]));
-        assert_eq!(choose(&read, SCREEN, (300.0, 165.0)), Some(press("s1:1")));
+        assert_eq!(choose(&read, SCREEN, (300.0, 165.0)), Some(check("s1:1")));
         read["structuredContent"]["window_bounds"]["x"] = json!(40);
         assert_eq!(choose(&read, SCREEN, (300.0, 165.0)), None);
         read["structuredContent"]["screenshot_frame_valid"] = json!(false);
@@ -591,9 +580,9 @@ mod tests {
             page(element("AXTextField", "s1:4", 100.0, 200.0, 300.0, 30.0)),
             page(element("AXButton", "s1:5", 410.0, 200.0, 80.0, 30.0)),
         ]));
-        assert_eq!(choose(&read, SCREEN, (395.0, 215.0)), Some(Aim::Focus));
+        assert_eq!(choose(&read, SCREEN, (395.0, 215.0)), None);
         assert_eq!(choose(&read, SCREEN, (705.0, 25.0)), None);
-        assert_eq!(choose(&read, SCREEN, (450.0, 240.0)), Some(press("s1:5")));
+        assert_eq!(choose(&read, SCREEN, (450.0, 240.0)), Some(check("s1:5")));
     }
 
     #[test]
@@ -605,7 +594,7 @@ mod tests {
         save["label"] = json!("Save");
         let read = read_with(json!([close, save]));
         assert_eq!(choose(&read, SCREEN, (30.0, 17.0)), None);
-        assert_eq!(choose(&read, SCREEN, (80.0, 70.0)), Some(press("s1:2")));
+        assert_eq!(choose(&read, SCREEN, (80.0, 70.0)), Some(check("s1:2")));
     }
 
     #[test]
@@ -616,9 +605,9 @@ mod tests {
         let mut link = element("AXLink", "s1:3", 100.0, 300.0, 120.0, 20.0);
         link["in_web_content"] = json!(true);
         let read = read_with(json!([back, extension, link]));
-        assert_eq!(choose(&read, SCREEN, (115.0, 25.0)), Some(press("s1:1")));
+        assert_eq!(choose(&read, SCREEN, (115.0, 25.0)), Some(direct("s1:1")));
         assert_eq!(choose(&read, SCREEN, (155.0, 25.0)), Some(Aim::Raises));
-        assert_eq!(choose(&read, SCREEN, (150.0, 310.0)), Some(press("s1:3")));
+        assert_eq!(choose(&read, SCREEN, (150.0, 310.0)), Some(direct("s1:3")));
     }
 
     #[test]
@@ -640,6 +629,9 @@ mod tests {
         assert!(uncovered(&listing(500.0, json!(12)), 7, SCREEN, &at));
         assert!(!uncovered(&listing(500.0, json!(12)), 8, SCREEN, &at));
         assert!(!uncovered(&json!({}), 7, SCREEN, &at));
+        let mut popup = listing(400.0, json!(12));
+        popup["structuredContent"]["windows"][0]["pid"] = json!(42);
+        assert!(!uncovered(&popup, 7, SCREEN, &at));
         let mut moved = listing(500.0, json!(12));
         moved["structuredContent"]["windows"][1]["bounds"]["x"] = json!(40);
         assert!(!uncovered(&moved, 7, SCREEN, &at));
@@ -771,7 +763,7 @@ mod tests {
         ]));
         assert_eq!(choose(&read, SCREEN, (200.0, 115.0)), Some(Aim::Ambiguous));
         let same = read_with(json!([row("s1:1", "Visa 3229"), row("s1:2", "Visa 3229"),]));
-        assert_eq!(choose(&same, SCREEN, (200.0, 115.0)), Some(press("s1:2")));
+        assert_eq!(choose(&same, SCREEN, (200.0, 115.0)), Some(direct("s1:2")));
     }
 
     #[test]
@@ -814,8 +806,8 @@ mod tests {
             element("AXRadioButton", "s1:1", 10.0, 10.0, 16.0, 16.0),
             element("AXRadioButton", "s1:2", 10.0, 40.0, 16.0, 16.0),
         ]));
-        assert_eq!(choose(&read, SCREEN, (12.0, 12.0)), Some(press("s1:1")));
-        assert_eq!(choose(&read, SCREEN, (-5.0, 45.0)), Some(press("s1:2")));
+        assert_eq!(choose(&read, SCREEN, (12.0, 12.0)), Some(direct("s1:1")));
+        assert_eq!(choose(&read, SCREEN, (-5.0, 45.0)), Some(check("s1:2")));
         assert_eq!(
             target(&json!({"window_id": 7, "x": 1, "y": 1, "element_token": "s1:2"})),
             None

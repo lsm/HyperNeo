@@ -57,9 +57,14 @@ fn escalates(structured: &Value) -> bool {
     escalation["target"] == "foreground" || escalation["recommended"] == "foreground"
 }
 
-pub(super) fn wants_foreground(body: &Value) -> bool {
+pub(super) fn wants_foreground(body: &Value, pixel_click: bool) -> bool {
     let structured = &body["structuredContent"];
-    structured["effect"] == "refused" && escalates(structured)
+    let code = structured.get("code").unwrap_or(&structured["error"]["code"]);
+    structured["effect"] == "refused"
+        && (escalates(structured)
+            || (pixel_click
+                && *code == "background_unavailable"
+                && structured["escalation"].is_null()))
 }
 
 pub(super) fn focus_matches(tool: &str, args: &Value) -> bool {
@@ -120,6 +125,32 @@ fn focused_window(pid: i32) -> Option<Value> {
     (frontmost_pid() == Some(pid)).then(|| json!({"pid": pid, "window_id": window}))
 }
 
+async fn front_window(pid: i32, deadline: tokio::time::Instant) -> Option<Value> {
+    let by = deadline.min(tokio::time::Instant::now() + std::time::Duration::from_millis(300));
+    tokio::time::timeout_at(
+        by,
+        tokio::task::spawn_blocking(move || focused_window(pid)),
+    )
+    .await
+    .ok()
+    .and_then(Result::ok)
+    .flatten()
+}
+
+pub(super) async fn may_raise(bundle: &str, tool: &str, args: &Value, deadline: tokio::time::Instant) -> bool {
+    if !matches!(tool, "click" | "double_click" | "right_click")
+        || !args["element_token"].is_null()
+        || !(bundle.eq_ignore_ascii_case("com.apple.Safari")
+            || bundle.eq_ignore_ascii_case("com.apple.SafariTechnologyPreview"))
+    {
+        return false;
+    }
+    let Some(pid) = args["pid"].as_i64().and_then(|p| i32::try_from(p).ok()) else {
+        return true;
+    };
+    front_window(pid, deadline).await.is_none_or(|front| front["window_id"] != args["window_id"])
+}
+
 pub(super) async fn input_receipt(
     body: &mut Value,
     target: &Value,
@@ -129,15 +160,7 @@ pub(super) async fn input_receipt(
     let Some(pid) = target["instance"]["pid"].as_i64() else {
         return;
     };
-    let by = deadline.min(tokio::time::Instant::now() + std::time::Duration::from_millis(300));
-    let frontmost = tokio::time::timeout_at(
-        by,
-        tokio::task::spawn_blocking(move || focused_window(pid as i32)),
-    )
-    .await
-    .ok()
-    .and_then(Result::ok)
-    .flatten();
+    let frontmost = front_window(pid as i32, deadline).await;
     let result = &mut body["structuredContent"];
     if !result.is_object() {
         *result = json!({});
@@ -359,7 +382,7 @@ mod tests {
             json!({"tool": "get_window_state", "arguments": {"pid": 42, "window_id": 7}})
         );
         assert_eq!(body["structuredContent"]["summary"], "No change.");
-        assert!(!wants_foreground(&body));
+        assert!(!wants_foreground(&body, false));
     }
 
     #[test]
@@ -418,9 +441,45 @@ mod tests {
     }
 
     #[test]
+    fn nested_background_refusal_only_retries_a_refused_pixel_without_other_advice() {
+        let mut body = json!({"structuredContent": {
+            "error": {"code": "background_unavailable"}, "effect": "unverifiable"
+        }});
+        assert!(!wants_foreground(&body, true));
+        body["structuredContent"]["effect"] = json!("refused");
+        assert!(wants_foreground(&body, true));
+        assert!(!wants_foreground(&body, false));
+        body["structuredContent"]["escalation"] = json!({"target": "page"});
+        assert!(!wants_foreground(&body, true));
+        body["structuredContent"]["escalation"] = Value::Null;
+        body["structuredContent"]["code"] = json!("target_unverified");
+        assert!(!wants_foreground(&body, true));
+    }
+
+    #[tokio::test]
+    async fn safari_pixels_require_a_confirmed_front_window() {
+        let args = json!({"pid":42,"window_id":7,"x":12,"y":34});
+        let by = tokio::time::Instant::now();
+        let token = json!({"pid":42,"window_id":7,"element_token":"s00000009:4"});
+        for tool in ["click", "double_click", "right_click"] {
+            for bundle in ["com.apple.Safari", "com.apple.SafariTechnologyPreview"] {
+                assert!(may_raise(bundle, tool, &args, by).await);
+                assert!(!may_raise(bundle, tool, &token, by).await);
+            }
+            assert!(!may_raise("com.apple.finder", tool, &args, by).await);
+        }
+        assert!(!may_raise("com.apple.Safari", "scroll", &args, by).await);
+    }
+
+    #[test]
     fn foreground_escalation_requires_refusal() {
+        let mut missing = json!({"structuredContent":{"code":"background_unavailable"}});
+        assert!(!wants_foreground(&missing, true));
+        missing["structuredContent"]["effect"] = json!("refused");
+        assert!(wants_foreground(&missing, true));
+        assert!(!wants_foreground(&missing, false));
         let refused = |effect: &str| json!({"structuredContent": {"effect": effect, "escalation": {"recommended": "foreground"}}});
-        let foreground = wants_foreground;
+        let foreground = |body: &Value| wants_foreground(body, false);
         assert!(foreground(&refused("refused")));
         assert!(!foreground(&refused("unverifiable")));
         let contract = |effect: &str, reason: &str| {

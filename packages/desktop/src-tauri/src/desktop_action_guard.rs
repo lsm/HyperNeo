@@ -378,6 +378,7 @@ pub(super) async fn revision(
     approval: Option<&Value>,
     compare: Option<CardCompare>,
     facts: Option<&Value>,
+    refresh: bool,
     by: Instant,
 ) -> Result<(), &'static str> {
     let compare = compare.filter(|_| args["element_token"].is_string());
@@ -420,6 +421,9 @@ pub(super) async fn revision(
     let next = &current["ui_tree_revision"];
     // Any read of the window can move its revision. The worker's rows are what must be unchanged,
     // and the worker keeps the revision it was given, so only the driver gets the new one.
+    if next != revision && !refresh {
+        return Err("stale_revision");
+    }
     if next != revision && current["since_status"] == "no_change" {
         args["ui_tree_revision"] = next.clone();
     } else if next != revision {
@@ -477,9 +481,8 @@ pub(super) async fn read_facts(tree: &Value, by: Instant) -> Option<Value> {
 const LINE_BREAKS: [char; 5] = ['\r', '\n', '\u{85}', '\u{2028}', '\u{2029}'];
 
 /// Judge a click, a key press that activates something or an input the worker says commits; other
-/// inputs are not gated. `aims` says
-/// the host may press the control a click is aimed at, which is then the one judged and returned,
-/// so a page that changes afterwards cannot put another control under the press.
+/// inputs are not gated. For fresh clicks, inspect nearby controls for commitments
+/// without moving the point. Bind direct hits and native menu items to the checked identity.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn commitment(
     channel: &mut Channel,
@@ -528,15 +531,20 @@ pub(super) async fn commitment(
     let body = json!({"structuredContent": &tree});
     let aim = point.filter(|_| whole).and_then(|((_, x, y), frame)| aim::choose(&body, frame, (x, y)));
     match &aim {
-        Some(aim::Aim::Press(token)) => {
+        Some(aim::Aim::Menu(token) | aim::Aim::Direct(token) | aim::Aim::CheckOnly(token)) => {
             pressed = rows.iter().find(|row| row["element_token"] == token.as_str());
             if pressed.is_some_and(|row| !aim::visible(&body, row)) {
                 return Err(HIDDEN);
             }
         }
+        Some(aim::Aim::Unverified) => return Err("target_unverified"),
         Some(aim::Aim::Ambiguous) => return Err("ambiguous_target"),
         Some(aim::Aim::MenuOpen) => return Err("menu_open_click_not_on_menu_item"),
         _ => {}
+    }
+    let candidate = pressed;
+    if matches!(aim, Some(aim::Aim::CheckOnly(_))) {
+        pressed = None;
     }
     let found = if token {
         rows.iter().find(|row| tree["located"].is_u64() && row["walk_order"] == tree["located"])
@@ -569,7 +577,11 @@ pub(super) async fn commitment(
         (_, true) => Input::Return { field: target, default },
         _ => Input::Press(target),
     };
-    let card = judge(&input).or_else(|| hit.and_then(|row| judge(&Input::Press(row))));
+    let (card, target) = judge(&input).map(|card| (Some(card), target))
+        .or_else(|| [hit, candidate].into_iter().flatten().find_map(|row| {
+            judge(&Input::Press(row)).map(|card| (Some(card), row))
+        }))
+        .unwrap_or((None, target));
     Ok(Some(Judged { card, label: label(target), read: whole, aim }))
 }
 
@@ -685,7 +697,7 @@ fn clear(body: &Value, args: &Value, shown: &Value, tokens: &[&Value]) -> bool {
 
 /// Refuse an input when any element it names is a secure field or is not in the window. Text or a
 /// key that names none goes to the focused control, which a read must show is not one.
-pub(super) async fn no_secure_field(channel: &mut Channel, tool: &str, args: &Value, shown: &Value, by: Instant) -> Result<(), &'static str> {
+pub(super) async fn no_secure_field(channel: &mut Channel, tool: &str, args: &Value, shown: &Value, share: bool, by: Instant) -> Result<(), &'static str> {
     let mut found = Vec::new();
     tokens(args, &mut found);
     if !found.iter().all(|token| token.is_string()) {
@@ -705,7 +717,7 @@ pub(super) async fn no_secure_field(channel: &mut Channel, tool: &str, args: &Va
         };
     }
     // One token needs only its own look-up.
-    let several = found.len() > 1;
+    let several = share && found.len() > 1;
     for (index, token) in found.iter().enumerate() {
         let whole = several && index == 0;
         let mut lookup = lookup(args, token);

@@ -434,6 +434,12 @@ export async function prepareWorkerAction(
   let deadline = nextDeadline();
   let workDir: string | undefined;
   let staleRetried = false;
+  let marker: string | undefined;
+  const scoped = async () => {
+    const scope = await readScope();
+    marker = join(scope.dataDir, 'desktop', 'approved-retry.off');
+    return scope;
+  };
   const retry = async (attempt: ApprovedAttempt) => {
     const wait = decideApprovedRetry(
       action.call.tool,
@@ -442,7 +448,12 @@ export async function prepareWorkerAction(
       expiresAt,
       Date.now()
     );
-    if (typeof wait !== 'number') return false;
+    if (typeof wait !== 'number' || !marker) return false;
+    const disabled = await lstat(marker).then(
+      () => true,
+      (error: NodeJS.ErrnoException) => error.code !== 'ENOENT'
+    );
+    if (disabled) return false;
     staleRetried ||= attempt.reason === 'stale_revision';
     await delay(wait);
     deadline = nextDeadline();
@@ -455,7 +466,7 @@ export async function prepareWorkerAction(
         action,
         approvedCard,
         expiresAt,
-        readScope,
+        scoped,
         deadline,
         workDir
       );

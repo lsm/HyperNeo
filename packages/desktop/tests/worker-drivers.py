@@ -3083,7 +3083,7 @@ if CommandLine.arguments.count == 2 {
         print('clipboard_probe=metadata_only unchanged=unverified background=verified '
               'between_attempts=unverified foreground=verified unlabeled_tools=2 unlabeled_chromium=no_retry')
 
-    def test_a_click_beside_a_control_presses_it(self):
+    def test_a_click_beside_a_control_is_refused_after_a_frame(self):
         pid = finder()
         window = owned_window(pid)
         self.call('fixture-admit', tool='click', arguments={'pid': pid, 'window_id': window})
@@ -3106,8 +3106,11 @@ if CommandLine.arguments.count == 2 {
         self.assertEqual({read['session'] for read in calls('get_window_state')}, {'hyperneo-commitment'})
         self.dispatch('get_window_state', {'pid': pid, 'window_id': window, 'fixture_frame': True},
                       workDir=str(self.work))
-        self.assertEqual(click(400, 230), {'pid': pid, 'window_id': window, 'element_token': 's00000009:4',
-                                           'session': 'hyperneo-aim', 'delivery_mode': 'background'})
+        before = calls('click')
+        miss = self.dispatch('click', {'pid': pid, 'window_id': window, 'x': 400, 'y': 230},
+                             workDir=str(self.work))['result']
+        self.assertEqual((miss['reason'], miss['dispatched']), ('target_unverified', False), miss)
+        self.assertEqual(calls('click'), before)
         self.assertEqual(click(400, 230, approvedCard='test-approval'),
                          {'pid': pid, 'window_id': window, 'x': 400, 'y': 230,
                           'delivery_mode': 'background'})
@@ -3115,7 +3118,7 @@ if CommandLine.arguments.count == 2 {
                                            'delivery_mode': 'background'})
         aim_reads = [read for read in calls('get_window_state') if read.get('session') == 'hyperneo-aim']
         self.assertEqual(len(aim_reads), 2, aim_reads)
-        print('near_miss=pressed_by_token approved_click=unchanged far_click=unchanged aim_reads=2')
+        print('near_miss=refused approved_click=unchanged far_click=unchanged aim_reads=2')
 
     def test_an_input_is_sent_when_only_another_view_moved_the_revision(self):
         pid = finder()
@@ -3143,6 +3146,10 @@ if CommandLine.arguments.count == 2 {
         self.assertGreater(sent['ui_tree_revision'], read['ui_tree_revision'])
         again = scroll(read)[1]
         self.assertTrue(again['dispatched'], again)
+        marker = self.root / 'desktop/revision-refresh.off'
+        marker.touch()
+        self.assertEqual(scroll(read)[1]['reason'], 'stale_revision')
+        marker.unlink()
         (self.work / 'view-unchanged').unlink()
         self.assertEqual(scroll(read)[1]['reason'], 'stale_revision')
         print('changed_view=refused unchanged_view=sent same_read_again=sent')
@@ -3380,6 +3387,10 @@ if CommandLine.arguments.count == 2 {
             reply = send('listed_input', rows=rows)
             return reply['reason'], reply['dispatched'], self.window_reads() - before
 
+        marker = self.root / 'desktop/shared-field-read.off'
+        marker.touch()
+        self.assertEqual(reads_to_send(rows), (None, True, 20))
+        marker.unlink()
         self.assertEqual(reads_to_send(rows), (None, True, 1))
         unshown = rows[:1] + [{'element_token': 's00000002:1', 'value': 'a'}]
         self.assertEqual(reads_to_send(unshown), ('target_unverified', False, 2))
@@ -3407,7 +3418,7 @@ if CommandLine.arguments.count == 2 {
         self.assertEqual((reply['reason'], reply['dispatched']), ('secure_field', False), reply)
         print('no_session=sent secure=refused')
 
-    def test_a_click_presses_only_the_control_that_was_judged(self):
+    def test_a_click_binds_the_first_checked_control_before_a_swap(self):
         pid = finder()
         window = owned_window(pid)
         target = {'pid': pid, 'window_id': window}
@@ -3415,12 +3426,17 @@ if CommandLine.arguments.count == 2 {
         self.dispatch('get_window_state', dict(target, fixture_frame=True), workDir=str(self.work))
         self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
         (self.work / 'swap-control').touch()
-        reply = self.dispatch('click', dict(target, x=400, y=230), workDir=str(self.work))['result']
+        reply = self.dispatch('click', dict(target, x=400, y=200), workDir=str(self.work))['result']
         self.assertTrue(reply['dispatched'], reply)
         log = next(self.work.glob('log-*')).read_text().splitlines()
         clicks = [json.loads(line[len('call click '):]) for line in log if line.startswith('call click ')]
-        self.assertEqual([click['element_token'] for click in clicks], ['s00000009:4'])
-        print('control_swapped_after_judging=not_pressed')
+        self.assertEqual(reply['structuredContent']['host_click'], 'checked_control')
+        self.assertEqual([c['element_token'] for c in clicks], ['s00000009:4'])
+        self.assertEqual(clicks[0]['session'], 'hyperneo-aim')
+        self.assertFalse({'x', 'y'}.intersection(clicks[0]))
+        second = self.dispatch('click', dict(target, x=400, y=200), workDir=str(self.work))['result']
+        self.assertEqual((second['reason'], second['dispatched']), ('action_needs_card', False), second)
+        print('first_click_bound=1 second_click_refused=1')
 
     def test_sensitive_input_needs_a_card(self):
         pid = finder()
@@ -3535,7 +3551,7 @@ if CommandLine.arguments.count == 2 {
         self.assertEqual(clicks, [])
         print('visible_suggestion_dispatched=1 clipped_suggestion_refused=2 clipped_clicks_sent=0')
 
-    def test_a_click_on_a_control_or_field_sends_no_pointer_events(self):
+    def test_a_click_binds_controls_and_preserves_field_coordinates(self):
         pid = finder()
         window = owned_window(pid)
         self.call('fixture-admit', tool='click', arguments={'pid': pid, 'window_id': window})
@@ -3552,11 +3568,55 @@ if CommandLine.arguments.count == 2 {
                     for line in (home.parent / f'log-{home.name}').read_text().splitlines()
                     if line.startswith('call click ')][-1]
 
+        self.assertEqual(click(400, 730), {'pid': pid, 'window_id': window, 'x': 400, 'y': 730,
+                                           'delivery_mode': 'background'})
         self.assertEqual(click(900, 520), {'pid': pid, 'window_id': window, 'element_token': 's00000009:5',
                                            'session': 'hyperneo-aim', 'delivery_mode': 'background'})
-        self.assertEqual(click(400, 730), {'pid': pid, 'window_id': window, 'x': 400, 'y': 730,
-                                           'action': 'focus', 'delivery_mode': 'background'})
-        print('on_control=pressed_by_token in_field=focused')
+        print('on_control=bound in_field=unchanged')
+
+    def test_a_refused_pixel_retries_only_at_a_clear_point(self):
+        pid = finder()
+        window = owned_window(pid)
+        target = dict(pid=pid, window_id=window)
+        self.call('fixture-admit', tool='click', arguments=target)
+        self.dispatch('get_window_state', dict(target, fixture_frame=True), workDir=str(self.work))
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        folder = self.root / 'desktop'
+        retry_off = folder / 'foreground-retry.off'
+        miss = {'isError': True, 'structuredContent': {'code': 'background_unavailable'},
+                'content': [{'type': 'text', 'text': 'Background PX focus is unavailable at the requested point.'}]}
+        host = dict(target, z_index=1, layer=0, is_on_screen=True,
+                    bounds=dict(x=100, y=50, width=800, height=600))
+        popup = dict(host, window_id=window + 1, z_index=2)
+        listing = self.work / 'windows.json'
+        listing.write_text(json.dumps([host]))
+        log = next(self.work.glob('log-*'))
+
+        def check(expected, away=True):
+            start = len(log.read_text())
+            args = dict(target, x=400, y=730, fixture_away=away, fixture_result=miss)
+            reply = self.dispatch('click', args, workDir=str(self.work))['result']
+            calls = [json.loads(line.split(' ', 2)[2]) for line in log.read_text()[start:].splitlines()
+                     if line.startswith('call click ')]
+            self.assertEqual([call['delivery_mode'] for call in calls], expected, reply)
+            result = reply['structuredContent']
+            self.assertNotIn('host_click', result)
+            self.assertEqual(result.get('host_foreground_retry', False), len(expected) == 2)
+
+        once = ['background']
+        check(once)
+        miss['structuredContent']['effect'] = 'refused'
+        retry_off.touch()
+        check(once)
+        retry_off.unlink()
+        check(once, away=False)
+        listing.write_text(json.dumps([host, popup]))
+        check(once)
+        listing.write_text(json.dumps([host]))
+        check(['background', 'foreground'])
+        miss['structuredContent']['effect'] = 'unverifiable'
+        check(once)
+        print('pixel_cases=6 clear_retries=1 covered_retries=0 unknown_retries=0')
 
     def test_a_modal_panel_blocks_only_the_covered_point(self):
         pid = finder()
@@ -3694,7 +3754,10 @@ if CommandLine.arguments.count == 2 {
         (self.work / 'windows.json').write_text(json.dumps([cover, target]))
         calls = read(fixture_away=True)
         self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
-        self.assertEqual(calls, ['bring_to_front', 'get_window_state'])
+        self.assertEqual(calls, ['get_window_state'])
+        (self.root / 'desktop/raise-hidden.on').touch()
+        calls = read(fixture_away=True)
+        self.assertEqual(calls, ['get_window_state', 'bring_to_front', 'get_window_state'])
         self.assertEqual(read(), calls + ['get_window_state'])
         cover['bounds']['width'] = 500
         (self.work / 'windows.json').write_text(json.dumps([cover, target]))
@@ -3704,6 +3767,9 @@ if CommandLine.arguments.count == 2 {
         (self.work / 'windows.json').write_text(json.dumps([target]))
         before = read()
         self.assertEqual(read(fixture_away=True), before + ['bring_to_front', 'get_window_state'])
+        (self.root / 'desktop/raise-hidden.on').unlink()
+        before = read()
+        self.assertEqual(read(fixture_away=True), before + ['get_window_state'])
         print('hidden_and_away=raised_then_read person_present=read_behind partly_visible=read_behind '
               'other_space_and_away=raised_then_read')
 
