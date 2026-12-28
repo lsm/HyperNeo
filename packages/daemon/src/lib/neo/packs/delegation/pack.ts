@@ -82,7 +82,7 @@ const definitions = {
       ask: [
         'Neo asks the user first',
         'Neo 先问用户',
-        'Use ask_permission before sending, booking, cancelling or accepting terms.',
+        'Use ask_permission before sending, booking, cancelling, submitting or accepting terms immediately.',
       ],
       direct: [
         'Neo gets it ready, user approves',
@@ -131,6 +131,8 @@ const desktopDelegationGuide = [
   'These preferences belong to the human. Use the displayed value even when it is an unconfigured default. Use report for any required human step and wait for the answer.',
   '',
   ...Object.entries(definitions).map(([key, { desktopGuide }]) => `- ${key} ${desktopGuide}`),
+  '',
+  'In an approved desktop task, tick terms or consent checkboxes that prepare a later submission with effect continue. A checkbox that autosaves consent needs approval with effect account. If a later submit is unclear, treat the tick as committing.',
 ].join('\n');
 
 export function createDelegationPack(database: () => Database): NeoPack {

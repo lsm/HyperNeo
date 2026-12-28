@@ -58,11 +58,13 @@ const CODES: &str = "code|otp|验证码|驗證碼";
 const LINKS: &str = "link|sign-in link|login link|magic link|reset link|verification link";
 const DELETES: &str = "delete|remove|删除|刪除|移除|取消订单|取消訂單";
 const ACCOUNT_PHRASES: &str = "change password|update password|reset password|close account";
-const ACCEPTS: &str = "accept|agree|同意|接受";
+const AGREES: &str = "agree|consent|同意";
+const ACCEPTS: &str = "accept|接受";
 const TERMS: &str = "terms|conditions|agreement|条款|條款|协议|協議";
 const ACCOUNT_ZH: &str = "更改密码|修改密码|更改密碼|修改密碼|注销账户|註銷帳戶";
 const FILLERS: &str = "a|an|the|my|your|this";
 const FINISHES: &str = "confirm|submit|complete|确认|確認|提交|完成";
+const SUBMITS: &str = "submit|提交";
 const CONTACTS: &str = "email|e-mail|phone|mobile|address|邮箱|郵箱|手机|手機|地址";
 const FIELDS: &str = "AXTextField|AXTextArea|AXComboBox";
 const CHOICES: &str = "AXRadioButton|AXCheckBox|AXPopUpButton";
@@ -145,24 +147,65 @@ fn sends_link(phrase: &str) -> bool {
     })
 }
 
+fn strip_action_prefix(clause: &str) -> &str {
+    let mut action = clause.trim().trim_start_matches('\u{4e14}').trim_start();
+    // Word tokenization has already split contractions such as "I'll".
+    while let Some((_, rest)) = action.split_once(' ').filter(|(word, _)| {
+        one_of("i|we|ll|then|to|will|shall|also|now|immediately|hereby", word)
+    }) {
+        action = rest;
+    }
+    action
+}
+
 /// The card a control's own name asks for. A link that names a payment only opens a page.
-fn label_card(row: &Value, label: &str) -> Option<Card> {
+fn label_card(row: &Value, label: &str, effect: Option<Effect>) -> Option<Card> {
     let mut words = words(label);
     words.retain(|word| !one_of(FILLERS, word));
     let phrase = words.join(" ");
-    let pays = words.iter().any(|word| one_of(PAYS, word))
+    let agreement = label.strip_prefix("i ").unwrap_or(label);
+    let terms = any(TERMS, agreement);
+    let accepts = (starts(agreement, AGREES) && (row["role"] != "AXLink" || terms))
+        || (starts(agreement, ACCEPTS) && terms);
+    let named = action_card(row, label, &phrase);
+    if accepts && row["role"] == "AXCheckBox" && named != Some(Card::Payment) {
+        let clauses = phrase.replace(['\u{5e76}', '\u{4e26}'], " and ");
+        return clauses
+            .split(" and ")
+            .enumerate()
+            .filter_map(|(position, clause)| {
+                let clause = strip_action_prefix(clause);
+                let agreed_action = list(AGREES).find_map(|verb| {
+                    let rest = clause.strip_prefix(verb)?;
+                    if verb.is_ascii() { rest.strip_prefix(" to ") } else { Some(rest) }
+                });
+                let action = strip_action_prefix(agreed_action.or((position > 0).then_some(clause))?);
+                action_card(row, action, action)
+                    .or_else(|| starts(action, "cancel").then_some(Card::Delete))
+                    .or_else(|| (starts(action, SUBMITS) || starts(action, SENDS)).then_some(Card::Account))
+            })
+            .max_by_key(|card| match card {
+                Card::Payment => 2,
+                Card::Send | Card::Delete => 1,
+                _ => 0,
+            })
+            // Without a stated effect, treat the checkbox as accepting now.
+            .or_else(|| effect.is_none().then_some(Card::Account));
+    }
+    named.or(accepts.then_some(Card::Account))
+}
+
+fn action_card(row: &Value, label: &str, phrase: &str) -> Option<Card> {
+    let pays = phrase.split_whitespace().any(|word| one_of(PAYS, word))
         || list(PAY_PHRASES).any(|start| phrase.starts_with(start))
         || (any(PAYS_ZH, label) && !any(PAYS_NOT_ZH, label));
     if pays && row["role"] != "AXLink" {
         Some(Card::Payment)
-    } else if starts(label, SENDS) && !any(CODES, label) && !sends_link(&phrase) {
+    } else if starts(label, SENDS) && !any(CODES, label) && !sends_link(phrase) {
         Some(Card::Send)
     } else if starts(label, DELETES) || phrase.starts_with("cancel order") {
         Some(Card::Delete)
-    } else if starts(label, ACCOUNT_ZH)
-        || (starts(label, ACCEPTS) && any(TERMS, label))
-        || list(ACCOUNT_PHRASES).any(|start| phrase.starts_with(start))
-    {
+    } else if starts(label, ACCOUNT_ZH) || list(ACCOUNT_PHRASES).any(|start| phrase.starts_with(start)) {
         Some(Card::Account)
     } else {
         None
@@ -297,34 +340,41 @@ pub(super) fn payment_facts(read: &Value, target: &Value, address: Option<&str>)
 }
 
 /// The card for pressing a control: its name asks for one, or it finishes a page that shows a payment.
-fn pressed(row: &Value, read: Option<&Value>) -> Option<Card> {
+fn pressed(row: &Value, effect: Option<Effect>, read: Option<&Value>) -> Option<Card> {
     let names = names(row);
-    names.iter().find_map(|name| label_card(row, name)).or_else(|| {
+    names.iter().find_map(|name| label_card(row, name, effect)).or_else(|| {
         let finishes = has(row, BUTTONS)
             && names.iter().any(|name| starts(name, FINISHES) && !any(CONTACTS, name));
         (finishes && read.is_some_and(payment_page)).then_some(Card::Payment)
     })
 }
 
+fn submits(row: &Value) -> bool {
+    row["role"] == "AXButton" && names(row).iter().any(|name| starts(name, SUBMITS))
+}
+
 /// Whether pressing some control in the window would need a card.
 pub(super) fn commits(read: &Value) -> bool {
-    payment_page(read)
-        || rows(read).into_iter().any(|row| has(row, BUTTONS) && pressed(row, None).is_some())
+    payment_page(read) || rows(read).into_iter().any(|row| {
+        (has(row, BUTTONS) || row["role"] == "AXCheckBox")
+            && (pressed(row, None, None).is_some() || submits(row))
+    })
 }
 
 /// The commitment gate: no card, or the one kind of card an input needs. Everything goes except
 /// what a control's name, the worker's own statement or a payment on this page says commits.
 pub(super) fn gate(input: &Input, effect: Option<Effect>, read: Option<&Value>) -> Option<Card> {
-    let named = match input {
-        Input::Press(row) => pressed(row, read),
+    let (named, target) = match input {
+        Input::Press(row) => (pressed(row, effect, read), *row),
         Input::Return { field, default } => {
-            default.and_then(|row| pressed(row, read)).or_else(|| {
+            let named = default.and_then(|row| pressed(row, effect, read)).or_else(|| {
                 if !has(field, FIELDS) {
-                    return pressed(field, read);
+                    return pressed(field, effect, read);
                 }
                 let submits = field["in_web_content"] == true && field["subrole"] != "AXSearchField";
                 (submits && read.is_some_and(payment_page)).then_some(Card::Payment)
-            })
+            });
+            (named, default.unwrap_or(field))
         }
     };
     named.or(match effect {
@@ -334,6 +384,7 @@ pub(super) fn gate(input: &Input, effect: Option<Effect>, read: Option<&Value>) 
         Some(Effect::Delete) => Some(Card::Delete),
         Some(Effect::Account) => Some(Card::Account),
     })
+    .or_else(|| submits(target).then_some(Card::Account))
 }
 
 /// The commitment gate's answer for one input, judged on a read of its window.
@@ -420,7 +471,9 @@ mod tests {
             ("Send link to Bob", Card::Send),
             ("Accept terms", Card::Account),
             ("Agree to the terms and continue", Card::Account),
+            ("I agree", Card::Account),
             ("同意条款", Card::Account),
+            ("Submit", Card::Account),
         ] {
             assert_eq!(press(&button(label), Effect::Continue, &plain()), Some(card), "{label}");
         }
@@ -433,7 +486,7 @@ mod tests {
     #[test]
     fn an_ordinary_control_needs_no_card() {
         for label in [
-            "Next", "Continue", "Confirm", "Submit", "Book now", "Checkout", "Save", "Accept all cookies",
+            "Next", "Continue", "Confirm", "Book now", "Checkout", "Save", "Accept all cookies",
             "Orders", "Order history", "Payment methods", "付款方式", "Send code", "Send me a sign-in link", "发送验证码", "Sign in", "确认", "",
         ] {
             for effect in [Some(Effect::Continue), None] {
@@ -453,6 +506,44 @@ mod tests {
             (Effect::Account, Card::Account),
         ] {
             assert_eq!(press(&button("Next"), effect, &plain()), Some(card));
+        }
+        assert_eq!(press(&button("Submit"), Effect::Payment, &plain()), Some(Card::Payment));
+    }
+
+    #[test]
+    fn a_terms_checkbox_only_needs_a_card_when_it_commits() {
+        let mut checkbox = json!({"role":"AXCheckBox","label":"I agree to the terms before submitting"});
+        assert_eq!(press(&checkbox, Effect::Continue, &due()), None);
+        assert_eq!(press(&checkbox, Effect::Account, &plain()), Some(Card::Account));
+        for label in [
+            "I agree to the terms and conditions",
+            "I agree to the terms and confirm that I am 18+",
+            "I agree to the terms and confirm my details",
+            "I agree to the terms and complete the remaining fields before submitting",
+        ] {
+            checkbox["label"] = json!(label);
+            assert_eq!(press(&checkbox, Effect::Continue, &due()), None, "{label}");
+        }
+        for (label, card) in [
+            ("Accept terms and submit", Card::Account),
+            ("Accept terms and confirm order", Card::Payment),
+            ("Accept terms and cancel order", Card::Delete),
+            ("Accept terms and then cancel booking", Card::Delete),
+            ("Accept terms and send application", Card::Send),
+            ("Accept terms and submit and pay", Card::Payment),
+            ("I agree to pay $42.00", Card::Payment),
+            ("I agree to the terms and will pay $42.00", Card::Payment),
+            ("I agree to the terms and to pay $42.00", Card::Payment),
+            ("I agree to the terms and then I'll pay $42.00", Card::Payment),
+            ("I consent to transfer funds", Card::Payment),
+            ("I accept the terms and I agree to pay $42.00", Card::Payment),
+            ("\u{540c}\u{610f}\u{652f}\u{4ed8}", Card::Payment),
+            ("\u{540c}\u{610f}\u{5e76}\u{652f}\u{4ed8}", Card::Payment),
+            ("\u{540c}\u{610f}\u{4e26}\u{4e14}\u{652f}\u{4ed8}", Card::Payment),
+        ] {
+            checkbox["label"] = json!(label);
+            assert_eq!(press(&checkbox, Effect::Continue, &plain()), Some(card), "{label}");
+            assert!(commits(&page(std::slice::from_ref(&checkbox))), "{label}");
         }
     }
 
@@ -476,6 +567,8 @@ mod tests {
         };
         let pay = button("Pay $4.00");
         assert_eq!(returns(&field("Name"), Some(&pay), &plain()), Some(Card::Payment));
+        let submit = button("Submit");
+        assert_eq!(returns(&field("Name"), Some(&submit), &plain()), Some(Card::Account));
         assert_eq!(returns(&button("Delete"), None, &plain()), Some(Card::Delete));
         assert_eq!(returns(&field("Name"), None, &due()), Some(Card::Payment));
         assert_eq!(returns(&field("Name"), None, &plain()), None);
