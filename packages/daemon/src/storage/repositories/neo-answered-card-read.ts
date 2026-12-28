@@ -79,6 +79,20 @@ export function readNeoConversationQuestion(db: Database, root: string, id: stri
     : null;
 }
 
+export function readTodoActionApproved(db: Database, todoId: string, kind: string) {
+  const latest = db
+    .prepare(
+      `SELECT state = 'answered' AND answered_by = 'button'
+          AND json_extract(answer, '$[0]') = json_extract(options, '$[0]') AS approved
+        FROM neo_questions
+        WHERE matter_id = (SELECT matter_id FROM neo_todos WHERE id = ?1) AND todo_id = ?1
+          AND json_extract(action_json, '$.kind') = ?2 AND state <> 'retired'
+        ORDER BY created_at DESC, rowid DESC LIMIT 1`
+    )
+    .get(todoId, kind) as { approved: number | null } | undefined;
+  return latest?.approved === 1;
+}
+
 export function readNeoReviewActivity(
   db: Database,
   root: string,

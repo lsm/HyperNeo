@@ -179,7 +179,15 @@ describe('readWorkerActionSnapshot', () => {
   test('refuses a payment card the page does not show', async () => {
     host.facts = { ...facts, amount: null };
     expect(await readWorkerActionSnapshot(action(stated), scope)).toMatch(/^payment_not_verified/);
-    expect(await readWorkerActionSnapshot(action(), scope)).toMatch(/^payment_not_verified/);
+  });
+
+  test('asks with the summary alone when the page shows no single amount', async () => {
+    host.facts = { ...facts, amount: null };
+    const read = await readWorkerActionSnapshot(action(), scope);
+    expect(typeof read !== 'string' && 'token' in read && read.snapshot.target).toBeTruthy();
+    expect(typeof read !== 'string' && 'token' in read && read.snapshot).not.toHaveProperty(
+      'payment'
+    );
   });
 
   test('leaves the card as it is with a host that only checks the facts', async () => {

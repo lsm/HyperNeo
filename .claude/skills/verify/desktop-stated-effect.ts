@@ -104,8 +104,19 @@ const paying = async (card?: string) => {
 await ordinary();
 await paying('payment');
 saveNeoPackPreference(db, 'delegation', { kind: 'global', key: '' }, 'payment', 'confirmed', 1);
+await paying('payment');
+const answer = (id: string, choice: string, at: number) =>
+  db
+    .prepare(
+      `INSERT INTO neo_questions(id, matter_id, todo_id, text, kind, options, state, answer, answered_by, answered_at, action_json, created_at)
+        VALUES(?, 'matter', 'todo', 'Pay', 'choice', '["Approve","Decline"]', 'answered', ?, 'button', ?, '{"kind":"payment"}', ?)`
+    )
+    .run(id, JSON.stringify([choice]), at, at);
+answer('yes', 'Approve', 2);
 await ordinary();
 await paying();
+answer('no', 'Decline', 3);
+await paying('payment');
 console.log(`sent=${sent} refused=${refused}`);
 await worker.close();
 db.close();

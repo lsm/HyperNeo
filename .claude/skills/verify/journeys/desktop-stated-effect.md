@@ -16,8 +16,9 @@ HYPERNEO_BUILD_COMMIT="$(git rev-parse HEAD)" \
 
 Terms, Submit, Send, Delete and Cancel order are sent whatever effect the worker
 states. While the human pays, an input that pays is refused with
-`action_needs_card`. After the payment setting changes to “Neo pays after the
-user approves”, the same inputs are sent, including a Confirm on a page that
-quotes a total.
+`action_needs_card`. The setting “Neo pays after the user approves” alone changes
+nothing. Once the todo has an approved payment card, the same inputs are sent,
+including a Confirm on a page that quotes a total. A later declined payment card
+holds them again.
 
-Expect exit zero, `sent=19 refused=5` and `driver_clicks=19`.
+Expect exit zero, `sent=19 refused=15` and `driver_clicks=19`.
