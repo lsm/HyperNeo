@@ -1,18 +1,29 @@
 import { createHash } from 'node:crypto';
-import { existsSync, realpathSync } from 'node:fs';
+import { access, realpath } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { DatabaseLock } from '../../storage/database-lock.ts';
 
 const queues = new Map<string, Promise<void>>();
 
+async function exists(path: string): Promise<boolean> {
+  try {
+    await access(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function lockCodexSessionName(
   statePath: string,
   projectFolder: string
 ): Promise<() => void> {
-  const state = existsSync(statePath)
-    ? realpathSync(statePath)
-    : join(realpathSync(dirname(statePath)), basename(statePath));
-  const project = existsSync(projectFolder) ? realpathSync(projectFolder) : resolve(projectFolder);
+  const state = (await exists(statePath))
+    ? await realpath(statePath)
+    : join(await realpath(dirname(statePath)), basename(statePath));
+  const project = (await exists(projectFolder))
+    ? await realpath(projectFolder)
+    : resolve(projectFolder);
   const key = `${state}.hyperneo-session-names-${createHash('sha256').update(project).digest('hex')}`;
   const previous = queues.get(key);
   let release!: () => void;
@@ -25,7 +36,7 @@ export async function lockCodexSessionName(
     if (queues.get(key) === current) queues.delete(key);
   };
   await previous;
-  const lock = new DatabaseLock(key);
+  const lock = new DatabaseLock(key, { canonical: true });
   try {
     const deadline = Date.now() + 30_000;
     for (;;) {

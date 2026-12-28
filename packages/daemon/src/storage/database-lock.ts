@@ -64,8 +64,11 @@ export class DatabaseLock {
   private lease: Database | null = null;
   private readonly releaseOnExit = () => this.release();
 
-  constructor(private readonly dbPath: string) {
-    this.lockPath = `${DatabaseLock.canonicalDbPath(dbPath)}.lock`;
+  constructor(
+    private readonly dbPath: string,
+    { canonical = false } = {}
+  ) {
+    this.lockPath = `${canonical ? dbPath : DatabaseLock.canonicalDbPath(dbPath)}.lock`;
     this.legacyFence = `${this.lockPath}.takeover`;
   }
 
