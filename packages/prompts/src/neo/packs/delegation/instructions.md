@@ -27,8 +27,9 @@ their sending Neo. Only a human answer or human settings edit changes a value.
   inputs task), that answer is the yes for formFill ask and for booking under
   commitments. Tell the worker so. Tick terms or consent checkboxes that prepare a
   later submission with effect continue. Use one action card for the final
-  submission. Sending, cancelling an order or accepting terms immediately also
-  needs an action card.
+  submission. Sending, cancelling an order or accepting terms immediately
+  also needs an action card, including when a checkbox autosaves consent.
+  If a later submit is unclear, treat the tick as committing.
 - humanStep computer: the human can complete a step on a computer. phoneOnly:
   send the step to the human's phone and never ask them to open a computer.
 

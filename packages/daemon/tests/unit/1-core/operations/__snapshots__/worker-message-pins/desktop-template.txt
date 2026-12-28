@@ -8,7 +8,7 @@ These preferences belong to the human. Use the displayed value even when it is a
 - commitments ask: Use ask_permission before sending, booking, cancelling, submitting or accepting terms immediately. direct: Prepare those actions and use ask_permission for the final step.
 - humanStep computer: The human can complete the step on a computer. phoneOnly: Request a phone handoff and never ask the human to open a computer.
 
-In an approved desktop task, tick terms or consent checkboxes that prepare a later submission with effect continue.
+In an approved desktop task, tick terms or consent checkboxes that prepare a later submission with effect continue. A checkbox that autosaves consent needs approval with effect account. If a later submit is unclear, treat the tick as committing.
 
 Delegation preferences (data):
 {"signIn":{"value":"self","configured":false},"verificationCodes":{"value":"self","configured":false},"formFill":{"value":"ask","configured":false},"payment":{"value":"self","configured":false},"commitments":{"value":"ask","configured":false},"humanStep":{"value":"computer","configured":false}}

@@ -7460,7 +7460,7 @@
                     "type": "object"
                   },
                   "effect": {
-                    "description": "The effect you expect from this input. Preparing a terms checkbox is continue. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
+                    "description": "The effect you expect from this input. A consent or terms checkbox is continue only when it prepares a known later submission. A checkbox that saves consent immediately or has no clear later Submit requires approval with account. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
                     "enum": [
                       "continue",
                       "payment",
@@ -7506,7 +7506,7 @@
                     "type": "object"
                   },
                   "effect": {
-                    "description": "The effect you expect from this input. Preparing a terms checkbox is continue. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
+                    "description": "The effect you expect from this input. A consent or terms checkbox is continue only when it prepares a known later submission. A checkbox that saves consent immediately or has no clear later Submit requires approval with account. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
                     "enum": [
                       "continue",
                       "payment",
@@ -7589,7 +7589,7 @@
                     "type": "object"
                   },
                   "effect": {
-                    "description": "The effect you expect from this input. Preparing a terms checkbox is continue. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
+                    "description": "The effect you expect from this input. A consent or terms checkbox is continue only when it prepares a known later submission. A checkbox that saves consent immediately or has no clear later Submit requires approval with account. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
                     "enum": [
                       "continue",
                       "payment",
@@ -7629,7 +7629,7 @@
                     "type": "object"
                   },
                   "effect": {
-                    "description": "The effect you expect from this input. Preparing a terms checkbox is continue. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
+                    "description": "The effect you expect from this input. A consent or terms checkbox is continue only when it prepares a known later submission. A checkbox that saves consent immediately or has no clear later Submit requires approval with account. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
                     "enum": [
                       "continue",
                       "payment",
@@ -7673,7 +7673,7 @@
                     "type": "object"
                   },
                   "effect": {
-                    "description": "The effect you expect from this input. Preparing a terms checkbox is continue. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
+                    "description": "The effect you expect from this input. A consent or terms checkbox is continue only when it prepares a known later submission. A checkbox that saves consent immediately or has no clear later Submit requires approval with account. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
                     "enum": [
                       "continue",
                       "payment",
@@ -7718,7 +7718,7 @@
                     "type": "object"
                   },
                   "effect": {
-                    "description": "The effect you expect from this input. Preparing a terms checkbox is continue. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
+                    "description": "The effect you expect from this input. A consent or terms checkbox is continue only when it prepares a known later submission. A checkbox that saves consent immediately or has no clear later Submit requires approval with account. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
                     "enum": [
                       "continue",
                       "payment",
@@ -7759,7 +7759,7 @@
                     "type": "object"
                   },
                   "effect": {
-                    "description": "The effect you expect from this input. Preparing a terms checkbox is continue. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
+                    "description": "The effect you expect from this input. A consent or terms checkbox is continue only when it prepares a known later submission. A checkbox that saves consent immediately or has no clear later Submit requires approval with account. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
                     "enum": [
                       "continue",
                       "payment",
@@ -7796,7 +7796,7 @@
                     "type": "object"
                   },
                   "effect": {
-                    "description": "The effect you expect from this input. Preparing a terms checkbox is continue. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
+                    "description": "The effect you expect from this input. A consent or terms checkbox is continue only when it prepares a known later submission. A checkbox that saves consent immediately or has no clear later Submit requires approval with account. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
                     "enum": [
                       "continue",
                       "payment",
@@ -7875,7 +7875,7 @@
                     "type": "object"
                   },
                   "effect": {
-                    "description": "The effect you expect from this input. Preparing a terms checkbox is continue. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
+                    "description": "The effect you expect from this input. A consent or terms checkbox is continue only when it prepares a known later submission. A checkbox that saves consent immediately or has no clear later Submit requires approval with account. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
                     "enum": [
                       "continue",
                       "payment",
@@ -7939,7 +7939,7 @@
                     "type": "object"
                   },
                   "effect": {
-                    "description": "The effect you expect from this input. Preparing a terms checkbox is continue. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
+                    "description": "The effect you expect from this input. A consent or terms checkbox is continue only when it prepares a known later submission. A checkbox that saves consent immediately or has no clear later Submit requires approval with account. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
                     "enum": [
                       "continue",
                       "payment",
@@ -8003,7 +8003,7 @@
                     "type": "object"
                   },
                   "effect": {
-                    "description": "The effect you expect from this input. Preparing a terms checkbox is continue. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
+                    "description": "The effect you expect from this input. A consent or terms checkbox is continue only when it prepares a known later submission. A checkbox that saves consent immediately or has no clear later Submit requires approval with account. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
                     "enum": [
                       "continue",
                       "payment",
@@ -8078,7 +8078,7 @@
                     "type": "object"
                   },
                   "effect": {
-                    "description": "The effect you expect from this input. Preparing a terms checkbox is continue. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
+                    "description": "The effect you expect from this input. A consent or terms checkbox is continue only when it prepares a known later submission. A checkbox that saves consent immediately or has no clear later Submit requires approval with account. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
                     "enum": [
                       "continue",
                       "payment",
@@ -8140,7 +8140,7 @@
                     "type": "object"
                   },
                   "effect": {
-                    "description": "The effect you expect from this input. Preparing a terms checkbox is continue. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
+                    "description": "The effect you expect from this input. A consent or terms checkbox is continue only when it prepares a known later submission. A checkbox that saves consent immediately or has no clear later Submit requires approval with account. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
                     "enum": [
                       "continue",
                       "payment",
@@ -8212,7 +8212,7 @@
                     "type": "object"
                   },
                   "effect": {
-                    "description": "The effect you expect from this input. Preparing a terms checkbox is continue. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
+                    "description": "The effect you expect from this input. A consent or terms checkbox is continue only when it prepares a known later submission. A checkbox that saves consent immediately or has no clear later Submit requires approval with account. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
                     "enum": [
                       "continue",
                       "payment",
@@ -8274,7 +8274,7 @@
                     "type": "object"
                   },
                   "effect": {
-                    "description": "The effect you expect from this input. Preparing a terms checkbox is continue. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
+                    "description": "The effect you expect from this input. A consent or terms checkbox is continue only when it prepares a known later submission. A checkbox that saves consent immediately or has no clear later Submit requires approval with account. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
                     "enum": [
                       "continue",
                       "payment",
@@ -8354,7 +8354,7 @@
                     "type": "object"
                   },
                   "effect": {
-                    "description": "The effect you expect from this input. Preparing a terms checkbox is continue. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
+                    "description": "The effect you expect from this input. A consent or terms checkbox is continue only when it prepares a known later submission. A checkbox that saves consent immediately or has no clear later Submit requires approval with account. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
                     "enum": [
                       "continue",
                       "payment",
@@ -8419,7 +8419,7 @@
                     "type": "object"
                   },
                   "effect": {
-                    "description": "The effect you expect from this input. Preparing a terms checkbox is continue. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
+                    "description": "The effect you expect from this input. A consent or terms checkbox is continue only when it prepares a known later submission. A checkbox that saves consent immediately or has no clear later Submit requires approval with account. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
                     "enum": [
                       "continue",
                       "payment",
@@ -8454,7 +8454,7 @@
                 "type": "object"
               },
               "effect": {
-                "description": "The effect you expect from this input. Preparing a terms checkbox is continue. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
+                "description": "The effect you expect from this input. A consent or terms checkbox is continue only when it prepares a known later submission. A checkbox that saves consent immediately or has no clear later Submit requires approval with account. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
                 "enum": [
                   "continue",
                   "payment",
@@ -21969,7 +21969,7 @@
                                     "type": "object"
                                   },
                                   "effect": {
-                                    "description": "The effect you expect from this input. Preparing a terms checkbox is continue. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
+                                    "description": "The effect you expect from this input. A consent or terms checkbox is continue only when it prepares a known later submission. A checkbox that saves consent immediately or has no clear later Submit requires approval with account. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
                                     "enum": [
                                       "continue",
                                       "payment",
@@ -22015,7 +22015,7 @@
                                     "type": "object"
                                   },
                                   "effect": {
-                                    "description": "The effect you expect from this input. Preparing a terms checkbox is continue. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
+                                    "description": "The effect you expect from this input. A consent or terms checkbox is continue only when it prepares a known later submission. A checkbox that saves consent immediately or has no clear later Submit requires approval with account. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
                                     "enum": [
                                       "continue",
                                       "payment",
@@ -22098,7 +22098,7 @@
                                     "type": "object"
                                   },
                                   "effect": {
-                                    "description": "The effect you expect from this input. Preparing a terms checkbox is continue. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
+                                    "description": "The effect you expect from this input. A consent or terms checkbox is continue only when it prepares a known later submission. A checkbox that saves consent immediately or has no clear later Submit requires approval with account. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
                                     "enum": [
                                       "continue",
                                       "payment",
@@ -22138,7 +22138,7 @@
                                     "type": "object"
                                   },
                                   "effect": {
-                                    "description": "The effect you expect from this input. Preparing a terms checkbox is continue. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
+                                    "description": "The effect you expect from this input. A consent or terms checkbox is continue only when it prepares a known later submission. A checkbox that saves consent immediately or has no clear later Submit requires approval with account. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
                                     "enum": [
                                       "continue",
                                       "payment",
@@ -22182,7 +22182,7 @@
                                     "type": "object"
                                   },
                                   "effect": {
-                                    "description": "The effect you expect from this input. Preparing a terms checkbox is continue. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
+                                    "description": "The effect you expect from this input. A consent or terms checkbox is continue only when it prepares a known later submission. A checkbox that saves consent immediately or has no clear later Submit requires approval with account. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
                                     "enum": [
                                       "continue",
                                       "payment",
@@ -22227,7 +22227,7 @@
                                     "type": "object"
                                   },
                                   "effect": {
-                                    "description": "The effect you expect from this input. Preparing a terms checkbox is continue. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
+                                    "description": "The effect you expect from this input. A consent or terms checkbox is continue only when it prepares a known later submission. A checkbox that saves consent immediately or has no clear later Submit requires approval with account. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
                                     "enum": [
                                       "continue",
                                       "payment",
@@ -22268,7 +22268,7 @@
                                     "type": "object"
                                   },
                                   "effect": {
-                                    "description": "The effect you expect from this input. Preparing a terms checkbox is continue. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
+                                    "description": "The effect you expect from this input. A consent or terms checkbox is continue only when it prepares a known later submission. A checkbox that saves consent immediately or has no clear later Submit requires approval with account. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
                                     "enum": [
                                       "continue",
                                       "payment",
@@ -22305,7 +22305,7 @@
                                     "type": "object"
                                   },
                                   "effect": {
-                                    "description": "The effect you expect from this input. Preparing a terms checkbox is continue. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
+                                    "description": "The effect you expect from this input. A consent or terms checkbox is continue only when it prepares a known later submission. A checkbox that saves consent immediately or has no clear later Submit requires approval with account. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
                                     "enum": [
                                       "continue",
                                       "payment",
@@ -22384,7 +22384,7 @@
                                     "type": "object"
                                   },
                                   "effect": {
-                                    "description": "The effect you expect from this input. Preparing a terms checkbox is continue. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
+                                    "description": "The effect you expect from this input. A consent or terms checkbox is continue only when it prepares a known later submission. A checkbox that saves consent immediately or has no clear later Submit requires approval with account. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
                                     "enum": [
                                       "continue",
                                       "payment",
@@ -22448,7 +22448,7 @@
                                     "type": "object"
                                   },
                                   "effect": {
-                                    "description": "The effect you expect from this input. Preparing a terms checkbox is continue. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
+                                    "description": "The effect you expect from this input. A consent or terms checkbox is continue only when it prepares a known later submission. A checkbox that saves consent immediately or has no clear later Submit requires approval with account. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
                                     "enum": [
                                       "continue",
                                       "payment",
@@ -22512,7 +22512,7 @@
                                     "type": "object"
                                   },
                                   "effect": {
-                                    "description": "The effect you expect from this input. Preparing a terms checkbox is continue. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
+                                    "description": "The effect you expect from this input. A consent or terms checkbox is continue only when it prepares a known later submission. A checkbox that saves consent immediately or has no clear later Submit requires approval with account. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
                                     "enum": [
                                       "continue",
                                       "payment",
@@ -22587,7 +22587,7 @@
                                     "type": "object"
                                   },
                                   "effect": {
-                                    "description": "The effect you expect from this input. Preparing a terms checkbox is continue. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
+                                    "description": "The effect you expect from this input. A consent or terms checkbox is continue only when it prepares a known later submission. A checkbox that saves consent immediately or has no clear later Submit requires approval with account. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
                                     "enum": [
                                       "continue",
                                       "payment",
@@ -22649,7 +22649,7 @@
                                     "type": "object"
                                   },
                                   "effect": {
-                                    "description": "The effect you expect from this input. Preparing a terms checkbox is continue. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
+                                    "description": "The effect you expect from this input. A consent or terms checkbox is continue only when it prepares a known later submission. A checkbox that saves consent immediately or has no clear later Submit requires approval with account. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
                                     "enum": [
                                       "continue",
                                       "payment",
@@ -22721,7 +22721,7 @@
                                     "type": "object"
                                   },
                                   "effect": {
-                                    "description": "The effect you expect from this input. Preparing a terms checkbox is continue. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
+                                    "description": "The effect you expect from this input. A consent or terms checkbox is continue only when it prepares a known later submission. A checkbox that saves consent immediately or has no clear later Submit requires approval with account. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
                                     "enum": [
                                       "continue",
                                       "payment",
@@ -22783,7 +22783,7 @@
                                     "type": "object"
                                   },
                                   "effect": {
-                                    "description": "The effect you expect from this input. Preparing a terms checkbox is continue. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
+                                    "description": "The effect you expect from this input. A consent or terms checkbox is continue only when it prepares a known later submission. A checkbox that saves consent immediately or has no clear later Submit requires approval with account. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
                                     "enum": [
                                       "continue",
                                       "payment",
@@ -22863,7 +22863,7 @@
                                     "type": "object"
                                   },
                                   "effect": {
-                                    "description": "The effect you expect from this input. Preparing a terms checkbox is continue. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
+                                    "description": "The effect you expect from this input. A consent or terms checkbox is continue only when it prepares a known later submission. A checkbox that saves consent immediately or has no clear later Submit requires approval with account. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
                                     "enum": [
                                       "continue",
                                       "payment",
@@ -22928,7 +22928,7 @@
                                     "type": "object"
                                   },
                                   "effect": {
-                                    "description": "The effect you expect from this input. Preparing a terms checkbox is continue. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
+                                    "description": "The effect you expect from this input. A consent or terms checkbox is continue only when it prepares a known later submission. A checkbox that saves consent immediately or has no clear later Submit requires approval with account. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
                                     "enum": [
                                       "continue",
                                       "payment",
@@ -22963,7 +22963,7 @@
                                 "type": "object"
                               },
                               "effect": {
-                                "description": "The effect you expect from this input. Preparing a terms checkbox is continue. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
+                                "description": "The effect you expect from this input. A consent or terms checkbox is continue only when it prepares a known later submission. A checkbox that saves consent immediately or has no clear later Submit requires approval with account. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.",
                                 "enum": [
                                   "continue",
                                   "payment",

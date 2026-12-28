@@ -32,6 +32,7 @@ try {
     );
     assert.match(guidance, /final submission|submitting/i, recipient);
     assert.match(guidance, /accepting terms immediately/i, recipient);
+    assert.match(guidance, /if a later submit is unclear, treat the tick as committing/i, recipient);
     assert.doesNotMatch(
       guidance,
       /cancelling or accepting terms\.|accepting terms still need an action card/i,

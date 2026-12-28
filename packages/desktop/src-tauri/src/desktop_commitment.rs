@@ -159,7 +159,7 @@ fn strip_action_prefix(clause: &str) -> &str {
 }
 
 /// The card a control's own name asks for. A link that names a payment only opens a page.
-fn label_card(row: &Value, label: &str) -> Option<Card> {
+fn label_card(row: &Value, label: &str, effect: Option<Effect>) -> Option<Card> {
     let mut words = words(label);
     words.retain(|word| !one_of(FILLERS, word));
     let phrase = words.join(" ");
@@ -186,7 +186,9 @@ fn label_card(row: &Value, label: &str) -> Option<Card> {
                 Card::Payment => 2,
                 Card::Send | Card::Delete => 1,
                 _ => 0,
-            });
+            })
+            // Without a stated effect, treat the checkbox as accepting now.
+            .or_else(|| effect.is_none().then_some(Card::Account));
     }
     action_card(row, label, &phrase, false).or(accepts.then_some(Card::Account))
 }
@@ -341,9 +343,9 @@ pub(super) fn payment_facts(read: &Value, target: &Value, address: Option<&str>)
 }
 
 /// The card for pressing a control: its name asks for one, or it finishes a page that shows a payment.
-fn pressed(row: &Value, read: Option<&Value>) -> Option<Card> {
+fn pressed(row: &Value, effect: Option<Effect>, read: Option<&Value>) -> Option<Card> {
     let names = names(row);
-    names.iter().find_map(|name| label_card(row, name)).or_else(|| {
+    names.iter().find_map(|name| label_card(row, name, effect)).or_else(|| {
         let finishes = has(row, BUTTONS)
             && names.iter().any(|name| starts(name, FINISHES) && !any(CONTACTS, name));
         (finishes && read.is_some_and(payment_page)).then_some(Card::Payment)
@@ -358,7 +360,7 @@ fn submits(row: &Value) -> bool {
 pub(super) fn commits(read: &Value) -> bool {
     payment_page(read) || rows(read).into_iter().any(|row| {
         (has(row, BUTTONS) || row["role"] == "AXCheckBox")
-            && (pressed(row, None).is_some() || submits(row))
+            && (pressed(row, None, None).is_some() || submits(row))
     })
 }
 
@@ -366,11 +368,11 @@ pub(super) fn commits(read: &Value) -> bool {
 /// what a control's name, the worker's own statement or a payment on this page says commits.
 pub(super) fn gate(input: &Input, effect: Option<Effect>, read: Option<&Value>) -> Option<Card> {
     let (named, target) = match input {
-        Input::Press(row) => (pressed(row, read), *row),
+        Input::Press(row) => (pressed(row, effect, read), *row),
         Input::Return { field, default } => {
-            let named = default.and_then(|row| pressed(row, read)).or_else(|| {
+            let named = default.and_then(|row| pressed(row, effect, read)).or_else(|| {
                 if !has(field, FIELDS) {
-                    return pressed(field, read);
+                    return pressed(field, effect, read);
                 }
                 let submits = field["in_web_content"] == true && field["subrole"] != "AXSearchField";
                 (submits && read.is_some_and(payment_page)).then_some(Card::Payment)
@@ -526,7 +528,6 @@ mod tests {
         ] {
             checkbox["label"] = json!(label);
             assert_eq!(press(&checkbox, Effect::Continue, &due()), None, "{label}");
-            assert!(!commits(&page(std::slice::from_ref(&checkbox))), "{label}");
         }
         for (label, card) in [
             ("Accept terms and submit", Card::Account),

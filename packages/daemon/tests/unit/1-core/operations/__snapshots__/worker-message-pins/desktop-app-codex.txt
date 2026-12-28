@@ -7,7 +7,7 @@ locked_use_paused is not a blocker: its message says how many minutes remain. Ca
 
 If desktop.call returns locked_use_not_installed, locked_use_accessibility_required or locked_use_input_monitoring_required, report the exact reason to Neo and pause desktop actions until the human finishes that setup step or unlocks the Mac.
 
-Within an approved desktop task, fill forms and sign in as the task's preferences allow. Tick terms or consent checkboxes with effect continue when they prepare a later submission. Get approval for the input that commits: pay, submit, send, delete, cancel an order or booking, or change an account. An “I agree” control that accepts terms on its own also needs approval.
+Within an approved desktop task, fill forms and sign in as the task's preferences allow. Tick terms or consent checkboxes with effect continue only when they prepare a known later submission. A checkbox that records consent itself, such as an autosaving setting, is the committing action and needs approval with effect account. If a later submit is unclear, treat the tick as committing. Get approval for the input that commits: pay, submit, send, delete, cancel an order or booking, accept terms immediately, or change an account.
 
 For those, do the input first and give it effect payment, send, delete (including cancellations) or account (including other final submissions and acceptances). HyperNeo refuses it with action_needs_card and sends nothing. Call ask_permission once for that input and wait. For a submission, name what will be submitted, list the terms and consents checked for it, and include the amount and currency if shown. HyperNeo runs that same input once if the human approves the card. A chat reply never runs it. Target a button by element_token from the latest window read, and give press_key an element_token too. Never retry a refused input another way.
 
@@ -51,8 +51,9 @@ their sending Neo. Only a human answer or human settings edit changes a value.
   inputs task), that answer is the yes for formFill ask and for booking under
   commitments. Tell the worker so. Tick terms or consent checkboxes that prepare a
   later submission with effect continue. Use one action card for the final
-  submission. Sending, cancelling an order or accepting terms immediately also
-  needs an action card.
+  submission. Sending, cancelling an order or accepting terms immediately
+  also needs an action card, including when a checkbox autosaves consent.
+  If a later submit is unclear, treat the tick as committing.
 - humanStep computer: the human can complete a step on a computer. phoneOnly:
   send the step to the human's phone and never ask them to open a computer.
 

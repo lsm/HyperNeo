@@ -132,7 +132,7 @@ const desktopDelegationGuide = [
   '',
   ...Object.entries(definitions).map(([key, { desktopGuide }]) => `- ${key} ${desktopGuide}`),
   '',
-  'In an approved desktop task, tick terms or consent checkboxes that prepare a later submission with effect continue.',
+  'In an approved desktop task, tick terms or consent checkboxes that prepare a later submission with effect continue. A checkbox that autosaves consent needs approval with effect account. If a later submit is unclear, treat the tick as committing.',
 ].join('\n');
 
 export function createDelegationPack(database: () => Database): NeoPack {
