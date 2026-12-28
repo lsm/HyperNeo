@@ -22,7 +22,7 @@ import type {
 
 const context = { from: 'chat', caller: { source: 'rpc' } } as WorkCallContext;
 const runs: { run: string; close: () => Promise<void> }[] = [];
-function setup(flag = '', desktop?: WorkAdapter) {
+function setup(flag = '', desktop?: WorkAdapter, timeoutMs?: number) {
   const run = mkdtempSync(join(tmpdir(), 'copilot-archive-'));
   mkdirSync(join(run, 'home'));
   const source = fileURLToPath(new URL('../../../fixtures/copilot-sdk.ts', import.meta.url));
@@ -43,6 +43,7 @@ function setup(flag = '', desktop?: WorkAdapter) {
     folderExists: existsSync,
     makeFolder: (folder: string) => mkdirSync(folder),
     desktop,
+    timeoutMs,
     saveSessions: async (saved: WorkSessionFact[]) => {
       if (saving.fail) throw new Error('write lane full');
       rows.push(...saved);
@@ -340,6 +341,21 @@ describe('Copilot owned archive', () => {
     expect(f.rows.filter((row) => row.id === work.ref.id).map((row) => row.status)).toEqual([
       'running',
     ]);
+  });
+
+  test('keeps the last work row stopped when a resumed worker disconnects after send', async () => {
+    const f = setup('', undefined, 4_000);
+    const work = await f.start('settled');
+    await settled(f, work);
+    writeFileSync(join(f.run, 'block-ping'), 'withhold the snapshot ping response');
+
+    expect(await f.adapter.send!(work.ref, 'hold', context)).toMatchObject({
+      ok: false,
+      reason: 'unreachable',
+    });
+    await f.find(true);
+
+    expect(f.rows.filter((row) => row.id === work.ref.id).at(-1)?.status).toBe('stopped');
   });
 
   test('marks live owned work stopped when the adapter closes', async () => {
