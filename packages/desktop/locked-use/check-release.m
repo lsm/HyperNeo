@@ -202,22 +202,27 @@ int main(int argc, const char *argv[]) {
                 return 8;
             }
             [NSThread detachNewThreadWithBlock:^{
-                [NSThread sleepForTimeInterval:0.2];
                 int failures = 0;
                 char first = askGrant();
-                printf("grant %s\n", first == '1' ? "allowed" : "FAILED");
+                // The handler writes the reply before logging it. Wait for it to finish
+                // on the main queue before printing the result and arming the next request.
+                dispatch_sync(dispatch_get_main_queue(), ^{
+                    printf("grant %s\n", first == '1' ? "allowed" : "FAILED");
+                    guardian.armed = YES;
+                });
                 failures += first != '1';
-                [NSThread sleepForTimeInterval:0.2];
-                guardian.armed = YES;
                 char second = askGrant();
-                printf("grant %s\n", second == '0' ? "refused after allow" : "FAILED");
+                dispatch_sync(dispatch_get_main_queue(), ^{
+                    printf("grant %s\n", second == '0' ? "refused after allow" : "FAILED");
+                    guardian.allowAnswered = NO;
+                    guardian.ownerInput = YES;
+                    guardian.armed = YES;
+                });
                 failures += second != '0';
-                [NSThread sleepForTimeInterval:0.2];
-                guardian.allowAnswered = NO;
-                guardian.ownerInput = YES;
-                guardian.armed = YES;
                 char third = askGrant();
-                printf("grant %s\n", third == '0' ? "refused after owner input" : "FAILED");
+                dispatch_sync(dispatch_get_main_queue(), ^{
+                    printf("grant %s\n", third == '0' ? "refused after owner input" : "FAILED");
+                });
                 failures += third != '0';
                 fflush(stdout);
                 exit(failures ? 9 : 0);
