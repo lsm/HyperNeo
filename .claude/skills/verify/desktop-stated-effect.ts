@@ -88,6 +88,7 @@ await click('I agree to the privacy agreement before I pay', 'continue', undefin
 await click('I consent to paperless delivery', 'continue', undefined, 'AXCheckBox');
 await click('I agree to the terms and confirm that I am 18+', 'continue', undefined, 'AXCheckBox');
 await click('I agree to the terms and confirm my details', 'continue', undefined, 'AXCheckBox');
+await click('Submit feedback', 'continue', undefined, 'AXLink');
 await click('Submit', 'continue', 'account');
 await click('I agree', 'continue', 'account');
 await click('Accept the terms of service', 'account', 'account', 'AXCheckBox');

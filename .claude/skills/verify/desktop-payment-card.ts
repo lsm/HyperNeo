@@ -31,12 +31,13 @@ const { NeoRepository } = await import('../../../packages/daemon/src/storage/rep
 const { NeoTodoSessionRepository } = await import('../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts');
 
 const work = join(dataDir, 'work');
+const paymentPage = join(work, 'payment-page');
 const neo = `neo:${crypto.randomUUID()}`;
 const worker = 'worker-a';
 const askId = 'fixture-ask';
 const finder = 'com.apple.finder';
 const page = (change: string) => writeFileSync(join(work, 'click-revision'), change);
-writeFileSync(join(work, 'payment-page'), '');
+writeFileSync(paymentPage, '');
 writeFileSync(join(work, 'payment-choices'), '');
 writeFileSync(join(work, 'button-label'), 'Submit invoice');
 page('');
@@ -74,6 +75,7 @@ try {
   db.prepare('UPDATE neo_matters SET desktop_apps = ? WHERE id = ?').run(grant, askId);
   const prefer = (value: string) => saveNeoPackPreference(db, 'delegation', { kind: 'global', key: '' }, 'payment', value, Date.now());
   const stated = { amount: '42.00', currency: 'USD', method: '4242' };
+  const submission = 'Submit invoice 7 without payment.';
   const start = (todoId: string) => {
     store.addTodo(todoId, askId, { title: todoId, doneWhen: 'Paid', instruction: null, check: null, named: null }, 1);
     new NeoTodoSessionRepository(db).bind(todoId, { adapter: 'hyperneo', id: worker }, 2);
@@ -81,7 +83,7 @@ try {
   };
   const report = (todoId: string, payment?: object, kind = 'payment') => {
     const args = { pid: Number(pid), window_id: Number(windowId), ui_tree_revision: 1, element_token: 's00000001:0' };
-    const action = { kind, app: finder, summary: 'Pay invoice 7', call: { tool: 'click', args }, ...(payment && { payment }) };
+    const action = { kind, app: finder, summary: kind === 'account' ? submission : 'Pay invoice 7', call: { tool: 'click', args }, ...(payment && { payment }) };
     return send({ to: neo, kind: 'question', text: 'Ready to pay.', question: { todoId, title: 'Approve payment?', options: ['Approve', 'Decline'], language: 'en', action } });
   };
   const relayCard = async (todoId: string) => {
@@ -183,14 +185,17 @@ try {
       ['other text changes before the press', 'first', 'context', null, 'payment'],
       ['the amount due changes before the press', 'second', 'amount', 'payment_changed', 'payment'],
       ['a field value changes before the press', 'third', 'value', 'stale_revision', 'payment'],
+      ['a submission without payment', 'submission', '', null, 'account'],
     ] as const) {
       if (todoId !== 'first') start(todoId);
       page('');
+      if (kind === 'account') rmSync(paymentPage);
       const id = todoId === 'first' ? first : await card(todoId, kind);
       page(change);
       const pairing = Bun.spawn([process.execPath, join(import.meta.dir, 'rpc.ts'), 'device.pair.create', JSON.stringify({ kind: 'human', name: 'Synthetic payment browser' })], { env: { ...process.env, VERIFY_PORT: String(app.server.port) }, stdout: 'pipe', stderr: 'inherit' });
       const pair = JSON.parse(await new Response(pairing.stdout).text()).reply;
-      const fixture = { url: `http://127.0.0.1:${front.port}/neo`, pairBase: `http://127.0.0.1:${app.server.port}`, pairCode: pair.code, askId, id, shown: todoId === 'first' ? [...shown, summary] : shown, shot: join(evidence, `payment-card-${todoId}.png`) };
+      const cardText = kind === 'account' ? ['Submission or account change', submission] : shown;
+      const fixture = { url: `http://127.0.0.1:${front.port}/neo`, pairBase: `http://127.0.0.1:${app.server.port}`, pairCode: pair.code, askId, id, shown: todoId === 'first' ? [...cardText, summary] : cardText, shot: join(evidence, `payment-card-${todoId}.png`) };
       const browser = Bun.spawn(['node', join(import.meta.dir, 'desktop-payment-card-web.mjs')], { stdin: new Blob([JSON.stringify(fixture)]), stdout: 'inherit', stderr: 'inherit' });
       assert.equal(await browser.exited, 0, 'Browser journey');
       const result = await outcome(id);
@@ -200,6 +205,7 @@ try {
       if (!refused) sent++;
     }
   } finally { front.stop(true); }
+  writeFileSync(paymentPage, '');
   start('open');
   page('');
   const open = await card('open');
