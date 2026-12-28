@@ -3087,6 +3087,7 @@ if CommandLine.arguments.count == 2 {
         pid = finder()
         window = owned_window(pid)
         self.call('fixture-admit', tool='click', arguments={'pid': pid, 'window_id': window})
+        (self.root / 'desktop/click-nearby.on').touch()
 
         def calls(tool):
             home = next(self.work.glob('d-*'))
@@ -3143,6 +3144,10 @@ if CommandLine.arguments.count == 2 {
         self.assertGreater(sent['ui_tree_revision'], read['ui_tree_revision'])
         again = scroll(read)[1]
         self.assertTrue(again['dispatched'], again)
+        marker = self.root / 'desktop/revision-refresh.off'
+        marker.touch()
+        self.assertEqual(scroll(read)[1]['reason'], 'stale_revision')
+        marker.unlink()
         (self.work / 'view-unchanged').unlink()
         self.assertEqual(scroll(read)[1]['reason'], 'stale_revision')
         print('changed_view=refused unchanged_view=sent same_read_again=sent')
@@ -3380,6 +3385,10 @@ if CommandLine.arguments.count == 2 {
             reply = send('listed_input', rows=rows)
             return reply['reason'], reply['dispatched'], self.window_reads() - before
 
+        marker = self.root / 'desktop/shared-field-read.off'
+        marker.touch()
+        self.assertEqual(reads_to_send(rows), (None, True, 20))
+        marker.unlink()
         self.assertEqual(reads_to_send(rows), (None, True, 1))
         unshown = rows[:1] + [{'element_token': 's00000002:1', 'value': 'a'}]
         self.assertEqual(reads_to_send(unshown), ('target_unverified', False, 2))
@@ -3412,8 +3421,10 @@ if CommandLine.arguments.count == 2 {
         window = owned_window(pid)
         target = {'pid': pid, 'window_id': window}
         self.call('fixture-admit', tool='click', arguments=target)
+        (self.root / 'desktop/click-token.on').touch()
         self.dispatch('get_window_state', dict(target, fixture_frame=True), workDir=str(self.work))
         self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        (self.root / 'desktop/click-nearby.on').touch()
         (self.work / 'swap-control').touch()
         reply = self.dispatch('click', dict(target, x=400, y=230), workDir=str(self.work))['result']
         self.assertTrue(reply['dispatched'], reply)
@@ -3552,11 +3563,63 @@ if CommandLine.arguments.count == 2 {
                     for line in (home.parent / f'log-{home.name}').read_text().splitlines()
                     if line.startswith('call click ')][-1]
 
+        self.assertEqual(click(400, 730), {'pid': pid, 'window_id': window, 'x': 400, 'y': 730,
+                                           'delivery_mode': 'background'})
+        self.assertEqual(click(900, 520), {'pid': pid, 'window_id': window, 'x': 900, 'y': 520,
+                                           'delivery_mode': 'background'})
+        (self.root / 'desktop/click-token.on').touch()
+        self.assertNotIn('action', click(400, 730))
         self.assertEqual(click(900, 520), {'pid': pid, 'window_id': window, 'element_token': 's00000009:5',
                                            'session': 'hyperneo-aim', 'delivery_mode': 'background'})
+        (self.root / 'desktop/click-focus.on').touch()
         self.assertEqual(click(400, 730), {'pid': pid, 'window_id': window, 'x': 400, 'y': 730,
                                            'action': 'focus', 'delivery_mode': 'background'})
         print('on_control=pressed_by_token in_field=focused')
+
+    def test_a_focus_miss_retries_only_at_a_clear_point(self):
+        pid = finder()
+        window = owned_window(pid)
+        target = dict(pid=pid, window_id=window)
+        self.call('fixture-admit', tool='click', arguments=target)
+        self.dispatch('get_window_state', dict(target, fixture_frame=True), workDir=str(self.work))
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        folder = self.root / 'desktop'
+        focus = folder / 'click-focus.on'
+        retry_off = folder / 'foreground-retry.off'
+        miss = {'isError': True, 'structuredContent': {'code': 'background_unavailable'},
+                'content': [{'type': 'text', 'text': 'Background PX focus is unavailable at the requested point.'}]}
+        host = dict(target, z_index=1, layer=0, is_on_screen=True,
+                    bounds=dict(x=100, y=50, width=800, height=600))
+        popup = dict(host, window_id=window + 1, z_index=2)
+        listing = self.work / 'windows.json'
+        listing.write_text(json.dumps([host]))
+        log = next(self.work.glob('log-*'))
+
+        def check(expected, away=True):
+            start = len(log.read_text())
+            args = dict(target, x=400, y=730, fixture_away=away, fixture_result=miss)
+            reply = self.dispatch('click', args, workDir=str(self.work))['result']
+            calls = [json.loads(line.split(' ', 2)[2]) for line in log.read_text()[start:].splitlines()
+                     if line.startswith('call click ')]
+            self.assertEqual([call['delivery_mode'] for call in calls], expected, reply)
+            result = reply['structuredContent']
+            self.assertEqual(result.get('host_click'), 'focus' if focus.exists() else None)
+            self.assertEqual(result.get('host_foreground_retry', False), len(expected) == 2)
+
+        once = ['background']
+        check(once)
+        focus.touch()
+        retry_off.touch()
+        check(once)
+        retry_off.unlink()
+        check(once, away=False)
+        listing.write_text(json.dumps([host, popup]))
+        check(once)
+        listing.write_text(json.dumps([host]))
+        check(['background', 'foreground'])
+        miss['structuredContent']['effect'] = 'unverifiable'
+        check(once)
+        print('focus_miss_cases=6 clear_retries=1 covered_retries=0 unknown_retries=0')
 
     def test_a_modal_panel_blocks_only_the_covered_point(self):
         pid = finder()
@@ -3592,6 +3655,7 @@ if CommandLine.arguments.count == 2 {
         pid = finder()
         window = owned_window(pid)
         self.call('fixture-admit', tool='click', arguments={'pid': pid, 'window_id': window})
+        (self.root / 'desktop/click-token.on').touch()
         self.dispatch('get_window_state', {'pid': pid, 'window_id': window, 'fixture_frame': True},
                       workDir=str(self.work))
         self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
@@ -3704,6 +3768,9 @@ if CommandLine.arguments.count == 2 {
         (self.work / 'windows.json').write_text(json.dumps([target]))
         before = read()
         self.assertEqual(read(fixture_away=True), before + ['bring_to_front', 'get_window_state'])
+        (self.root / 'desktop/raise-hidden.off').touch()
+        before = read()
+        self.assertEqual(read(fixture_away=True), before + ['get_window_state'])
         print('hidden_and_away=raised_then_read person_present=read_behind partly_visible=read_behind '
               'other_space_and_away=raised_then_read')
 

@@ -378,6 +378,7 @@ pub(super) async fn revision(
     approval: Option<&Value>,
     compare: Option<CardCompare>,
     facts: Option<&Value>,
+    refresh: bool,
     by: Instant,
 ) -> Result<(), &'static str> {
     let compare = compare.filter(|_| args["element_token"].is_string());
@@ -420,6 +421,9 @@ pub(super) async fn revision(
     let next = &current["ui_tree_revision"];
     // Any read of the window can move its revision. The worker's rows are what must be unchanged,
     // and the worker keeps the revision it was given, so only the driver gets the new one.
+    if next != revision && !refresh {
+        return Err("stale_revision");
+    }
     if next != revision && current["since_status"] == "no_change" {
         args["ui_tree_revision"] = next.clone();
     } else if next != revision {
@@ -477,9 +481,8 @@ pub(super) async fn read_facts(tree: &Value, by: Instant) -> Option<Value> {
 const LINE_BREAKS: [char; 5] = ['\r', '\n', '\u{85}', '\u{2028}', '\u{2029}'];
 
 /// Judge a click, a key press that activates something or an input the worker says commits; other
-/// inputs are not gated. `aims` says
-/// the host may press the control a click is aimed at, which is then the one judged and returned,
-/// so a page that changes afterwards cannot put another control under the press.
+/// inputs are not gated. Approved or replayed clicks skip aiming. For fresh
+/// clicks the flag controls token substitution, never visibility or ambiguity checks.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn commitment(
     channel: &mut Channel,
@@ -487,7 +490,7 @@ pub(super) async fn commitment(
     args: &Value,
     effect: Option<Effect>,
     frame: Option<Frame>,
-    aims: bool,
+    aims: Option<aim::Options>,
     by: Instant,
 ) -> Result<Option<Judged>, &'static str> {
     let key = activation_key(tool, args);
@@ -499,7 +502,7 @@ pub(super) async fn commitment(
     }
     let token = args["element_token"].is_string();
     let mut lookup = aim::read(args);
-    let point = aim::target(args).filter(|_| aims && tool == "click").zip(frame);
+    let point = aim::target(args).filter(|_| aims.is_some() && tool == "click").zip(frame);
     if point.is_none() {
         lookup["session"] = json!("hyperneo-commitment");
     }
@@ -526,9 +529,10 @@ pub(super) async fn commitment(
     let pointed = !token && key.is_none() && args["x"].is_number() && args["y"].is_number();
     let mut pressed = None;
     let body = json!({"structuredContent": &tree});
-    let aim = point.filter(|_| whole).and_then(|((_, x, y), frame)| aim::choose(&body, frame, (x, y)));
+    let aim = point.filter(|_| whole).zip(aims.as_ref())
+        .and_then(|(((_, x, y), frame), options)| aim::choose(&body, frame, (x, y), options));
     match &aim {
-        Some(aim::Aim::Press(token)) => {
+        Some(aim::Aim::Press(token) | aim::Aim::CheckOnly(token)) => {
             pressed = rows.iter().find(|row| row["element_token"] == token.as_str());
             if pressed.is_some_and(|row| !aim::visible(&body, row)) {
                 return Err(HIDDEN);
@@ -537,6 +541,10 @@ pub(super) async fn commitment(
         Some(aim::Aim::Ambiguous) => return Err("ambiguous_target"),
         Some(aim::Aim::MenuOpen) => return Err("menu_open_click_not_on_menu_item"),
         _ => {}
+    }
+    // A raw click must also pass the native hit check below.
+    if matches!(aim, Some(aim::Aim::CheckOnly(_))) {
+        pressed = None;
     }
     let found = if token {
         rows.iter().find(|row| tree["located"].is_u64() && row["walk_order"] == tree["located"])
@@ -685,7 +693,7 @@ fn clear(body: &Value, args: &Value, shown: &Value, tokens: &[&Value]) -> bool {
 
 /// Refuse an input when any element it names is a secure field or is not in the window. Text or a
 /// key that names none goes to the focused control, which a read must show is not one.
-pub(super) async fn no_secure_field(channel: &mut Channel, tool: &str, args: &Value, shown: &Value, by: Instant) -> Result<(), &'static str> {
+pub(super) async fn no_secure_field(channel: &mut Channel, tool: &str, args: &Value, shown: &Value, share: bool, by: Instant) -> Result<(), &'static str> {
     let mut found = Vec::new();
     tokens(args, &mut found);
     if !found.iter().all(|token| token.is_string()) {
@@ -705,7 +713,7 @@ pub(super) async fn no_secure_field(channel: &mut Channel, tool: &str, args: &Va
         };
     }
     // One token needs only its own look-up.
-    let several = found.len() > 1;
+    let several = share && found.len() > 1;
     for (index, token) in found.iter().enumerate() {
         let whole = several && index == 0;
         let mut lookup = lookup(args, token);

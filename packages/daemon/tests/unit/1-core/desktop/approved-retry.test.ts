@@ -1,4 +1,7 @@
 import type { NeoQuestionAction } from '@hyperneo/shared/types/neo-ask';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 type Reply = {
@@ -129,6 +132,22 @@ beforeEach(() => {
 });
 
 describe('prepareWorkerAction', () => {
+  test('a disabled retry leaves the first unsent refusal intact', async () => {
+    const before = scope.dataDir;
+    const dir = await mkdtemp(join(tmpdir(), 'approved-retry-'));
+    try {
+      scope.dataDir = dir;
+      await mkdir(join(dir, 'desktop'));
+      await writeFile(join(dir, 'desktop', 'approved-retry.off'), '');
+      host.replies = [refused('window_busy')];
+      expect(await approve('click')).toMatchObject(refused('window_busy'));
+      expect(host.inputs).toEqual(['click']);
+    } finally {
+      scope.dataDir = before;
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   test.each([
     ['click', 'desktop_queued'],
     ['press_key', 'window_busy'],

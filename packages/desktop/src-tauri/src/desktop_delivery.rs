@@ -62,6 +62,16 @@ pub(super) fn wants_foreground(body: &Value) -> bool {
     structured["effect"] == "refused" && escalates(structured)
 }
 
+/// Only the driver's explicit focus miss proves that no pointer press was
+/// delivered. Other errors with this code can have an unknown effect.
+pub(super) fn focus_unavailable(body: &Value) -> bool {
+    let result = &body["structuredContent"];
+    body["isError"] == true
+        && result["code"] == "background_unavailable"
+        && result["effect"].is_null()
+        && body["content"][0]["text"] == "Background PX focus is unavailable at the requested point."
+}
+
 pub(super) fn focus_matches(tool: &str, args: &Value) -> bool {
     if !matches!(tool, "press_key" | "type_text") {
         return true;

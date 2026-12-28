@@ -93,7 +93,7 @@ pub(super) enum Clearance {
     Blocked,
 }
 
-/// Whether the window listing shows no other app's window over any point the action lands on,
+/// Whether the window listing shows no other window over any point the action lands on,
 /// which a foreground action would raise the window above. Unknown stacking, bounds or on-screen
 /// state, or a window that moved since the worker's screenshot, counts as covered.
 pub(super) fn clearance(
@@ -133,7 +133,7 @@ pub(super) fn clearance(
                 .zip(bounds[size].as_f64())
                 .is_none_or(|(start, size)| at >= start && at < start + size)
         };
-        other["pid"] != target["pid"]
+        other["window_id"] != target["window_id"]
             && other["is_on_screen"] != false
             && other["z_index"].as_i64().is_none_or(|above| above > z)
             && pixels.iter().any(|&pixel| {
@@ -205,6 +205,11 @@ pub(super) fn hidden(listing: &Value, window: u64) -> bool {
                     .any(|cover| mx > cover[0] && mx < cover[2] && my > cover[1] && my < cover[3])
             })
         })
+}
+
+pub(super) struct Options {
+    pub token: bool,
+    pub nearby: bool,
 }
 
 /// The read that lists the window's controls with their frames, and its current bounds.
@@ -293,6 +298,7 @@ fn distance(point: (f64, f64), frame: &Value) -> Option<f64> {
 #[derive(Debug, PartialEq)]
 pub(super) enum Aim {
     Press(String),
+    CheckOnly(String),
     Focus,
     Raises,
     Ambiguous,
@@ -347,7 +353,7 @@ fn under_menu(elements: &[Value], point: (f64, f64)) -> Option<Aim> {
 /// slider, or after the window moved since the worker's screenshot keeps its pointer events.
 /// In a web window a near miss counts only page controls, not the browser's chrome, and a
 /// click on a chrome button that lists no press raises the window however it is sent.
-pub(super) fn choose(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<Aim> {
+pub(super) fn choose(read: &Value, frame: Frame, pixel: (f64, f64), options: &Options) -> Option<Aim> {
     let now = bounds(&read["structuredContent"])?;
     if now
         .iter()
@@ -394,7 +400,8 @@ pub(super) fn choose(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<Ai
         };
         let window_button = element["depth"].as_u64().is_some_and(|depth| depth <= 1)
             && element["label"].as_str().is_none_or(str::is_empty);
-        if clickable
+        if options.nearby
+            && clickable
             && !window_button
             && (!web || element["in_web_content"] == true)
             && away <= REACH
@@ -417,6 +424,7 @@ pub(super) fn choose(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<Ai
         _ if CLICKABLE.contains(&role) && web && on["in_web_content"] != true && !pressable => {
             Some(Aim::Raises)
         }
+        Some(token) if CLICKABLE.contains(&role) && !options.token => Some(Aim::CheckOnly(token.to_owned())),
         Some(token) if CLICKABLE.contains(&role) => Some(Aim::Press(token.to_owned())),
         _ if role != "AXSlider" && INPUTS.contains(&role) => Some(Aim::Focus),
         _ => None,
@@ -443,7 +451,7 @@ pub(super) fn aimed(arguments: &Value, aim: Aim) -> Value {
             {
                 fields.insert("action".into(), json!("focus"));
             }
-            Aim::Focus | Aim::Raises | Aim::Ambiguous | Aim::MenuOpen => {}
+            Aim::CheckOnly(_) | Aim::Focus | Aim::Raises | Aim::Ambiguous | Aim::MenuOpen => {}
         }
     }
     aimed
@@ -464,6 +472,10 @@ mod tests {
     use super::*;
 
     const SCREEN: Frame = [0.0, 0.0, 1000.0, 1000.0, 1.0, 1.0];
+
+    fn choose(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<Aim> {
+        super::choose(read, frame, pixel, &Options { token: true, nearby: true })
+    }
 
     fn read_with(elements: Value) -> Value {
         json!({"structuredContent": {"elements": elements, "screenshot_frame_valid": true,
@@ -640,6 +652,9 @@ mod tests {
         assert!(uncovered(&listing(500.0, json!(12)), 7, SCREEN, &at));
         assert!(!uncovered(&listing(500.0, json!(12)), 8, SCREEN, &at));
         assert!(!uncovered(&json!({}), 7, SCREEN, &at));
+        let mut popup = listing(400.0, json!(12));
+        popup["structuredContent"]["windows"][0]["pid"] = json!(42);
+        assert!(!uncovered(&popup, 7, SCREEN, &at));
         let mut moved = listing(500.0, json!(12));
         moved["structuredContent"]["windows"][1]["bounds"]["x"] = json!(40);
         assert!(!uncovered(&moved, 7, SCREEN, &at));
