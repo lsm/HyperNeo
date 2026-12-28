@@ -158,6 +158,67 @@ try {
       clearInterval(timer);
       mock.restore();
     }
+  } else if (mode === 'slow-worker-record') {
+    const work = await start('history');
+    const recordPath = join(run, 'data/copilot-workers', `${work.ref.id}.json`);
+    const { mock } = await import('bun:test');
+    const fs = await import('node:fs');
+    const fsp = await import('node:fs/promises');
+    const { existsSync, readFileSync } = fs;
+    const { access, readFile } = fsp;
+    const delayMs = 1200;
+    let syncChecks = 0;
+    let asyncChecks = 0;
+    mock.module('node:fs', () => ({
+      ...fs,
+      existsSync(path: string) {
+        if (path === recordPath) { syncChecks++; Bun.sleepSync(delayMs); }
+        return existsSync(path);
+      },
+      readFileSync(path: string, ...options: unknown[]) {
+        if (path === recordPath) { syncChecks++; Bun.sleepSync(delayMs); }
+        return Reflect.apply(readFileSync, fs, [path, ...options]);
+      },
+    }));
+    mock.module('node:fs/promises', () => ({
+      ...fsp,
+      async access(path: string, ...options: unknown[]) {
+        if (path === recordPath) { asyncChecks++; await Bun.sleep(delayMs); }
+        return Reflect.apply(access, fsp, [path, ...options]);
+      },
+      async readFile(path: string, ...options: unknown[]) {
+        if (path === recordPath) { asyncChecks++; await Bun.sleep(delayMs); }
+        return Reflect.apply(readFile, fsp, [path, ...options]);
+      },
+    }));
+    let last = performance.now();
+    let gap = 0;
+    const tick = () => {
+      const now = performance.now();
+      gap = Math.max(gap, now - last);
+      last = now;
+    };
+    const timer = setInterval(tick, 5);
+    try {
+      const found = await rpc('work.find', { adapters: ['copilot-cli'], localOnly: true }) as { places: { work: { ref: { id: string }; title: string }[] }[] };
+      tick();
+      const copies = found.places.flatMap(place => place.work).filter(item => item.ref.id === work.ref.id);
+      assert.deepEqual(copies.map(item => item.title), ['Synthetic Copilot work']);
+      const find = { gap, syncChecks, asyncChecks };
+      gap = syncChecks = asyncChecks = 0;
+      const status = await rpc('work.status', { ref: work.ref, receipt: work.receipt }) as Result<{ lastReply?: string }>;
+      tick();
+      assert(status.ok && status.value.lastReply === 'HISTORY_REPLY', JSON.stringify(status));
+      const detail = { gap, syncChecks, asyncChecks };
+      observations.push({ find, detail });
+      assert(find.syncChecks + find.asyncChecks >= 1);
+      assert(detail.syncChecks + detail.asyncChecks >= 2);
+      assert(Math.max(find.gap, detail.gap) < 500, JSON.stringify({ find, detail }));
+      assert.equal(find.syncChecks + detail.syncChecks, 0);
+    } finally {
+      clearInterval(timer);
+      mock.restore();
+    }
   } else if (mode === 'boundary') {
     const work = await start('history');
     const file = join(run, 'data/copilot-workers', work.ref.id, 'session-state', work.ref.id, 'events.jsonl');
