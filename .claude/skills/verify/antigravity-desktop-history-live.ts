@@ -11,6 +11,7 @@ import {
   antigravityDesktopStatePath,
   createAntigravityDesktopDiscovery,
 } from '../../../packages/daemon/src/lib/drivers/antigravity-desktop-discovery.ts';
+import { createDesktopAvailability } from '../../../packages/daemon/src/lib/drivers/desktop-app-connection.ts';
 import { readAntigravityDesktop } from '../../../packages/daemon/src/storage/antigravity-desktop-read.ts';
 
 const [attended, id, evidence] = process.argv.slice(2);
@@ -19,10 +20,12 @@ assert.notEqual(process.env.NODE_ENV, 'test', 'This proof reads the running App,
 mkdirSync(evidence, { recursive: true });
 const home = homedir();
 const statePath = antigravityDesktopStatePath(home);
+const availability = createDesktopAvailability(() => antigravityDesktopControlAvailable(home));
+await availability.refresh();
 const adapter = createAntigravityDesktopDiscovery(
   async (query) => readAntigravityDesktop({ statePath, query }).sessions,
   hostname(),
-  { homeDir: home, available: () => antigravityDesktopControlAvailable(home) }
+  { homeDir: home, available: availability.read }
 );
 type Step = { type: string; userInput?: { userResponse?: string }; plannerResponse?: { response?: string; modifiedResponse?: string } };
 const Steps = { safeParse: (data: unknown) => ({ success: true, data: data as { steps: Step[] } }) } as never;

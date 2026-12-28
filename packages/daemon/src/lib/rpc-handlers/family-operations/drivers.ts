@@ -60,7 +60,10 @@ import {
 } from '../../drivers/copilot-desktop-adapter.ts';
 import { antigravityDesktopControlAvailable } from '../../drivers/antigravity-desktop-channel.ts';
 import { copilotDesktopControlAvailable } from '../../drivers/copilot-desktop-channel.ts';
-import { desktopAppLauncher } from '../../drivers/desktop-app-connection.ts';
+import {
+  createDesktopAvailability,
+  desktopAppLauncher,
+} from '../../drivers/desktop-app-connection.ts';
 import {
   codexAppServerSocketPath,
   codexWorkerHome,
@@ -93,7 +96,7 @@ import {
 import { readDriverOutcome } from '../../neo/driver-work.ts';
 import { existsSync, mkdirSync, realpathSync, statSync } from 'node:fs';
 import { createCodexStateSource } from '../../drivers/codex-state-source.ts';
-import { createFilePresence } from '../../drivers/file-presence.ts';
+import { createFilePresence, fileExists } from '../../drivers/file-presence.ts';
 import { homedir, hostname, totalmem, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -874,22 +877,24 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     ).map(gate);
   const copilotDesktopPath = copilotDesktopStatePath(homedir());
   const copilotLauncher = desktopAppLauncher(COPILOT_CLIENT.app.path);
-  const copilotDesktopOnline = () => copilotDesktopControlAvailable(homedir());
+  const copilotDesktopAvailability = createDesktopAvailability(() =>
+    copilotDesktopControlAvailable(homedir())
+  );
   const copilotDesktop = createCopilotDesktopAdapter(
-    (query, id) =>
-      existsSync(copilotDesktopPath)
+    async (query, id) =>
+      (await fileExists(copilotDesktopPath))
         ? context.deps.db.readCopilotDesktopAsync({ statePath: copilotDesktopPath, query, id })
-        : Promise.resolve([]),
+        : [],
     machine,
     homedir(),
-    copilotDesktopOnline,
+    copilotDesktopAvailability.read,
     copilotLauncher
   );
   const copilotCli = copilotAdapters(
     () => context.deps.db.gateway.call(sessionNativeIdReads, 'acp'),
     context,
     copilotDesktop,
-    copilotDesktopOnline,
+    copilotDesktopAvailability.read,
     (id) => readWorkSession(db(), COPILOT_CLIENT.id, id) as WorkSessionFact | null
   );
   const copilot = () =>
@@ -902,6 +907,20 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
   const antigravityPath = installedExecutable('agy');
   const antigravityDesktopState = antigravityDesktopStatePath(homedir());
 
+  const antigravityLauncher = desktopAppLauncher('/Applications/Antigravity.app');
+  const antigravityDesktopAvailability = createDesktopAvailability(() =>
+    antigravityDesktopControlAvailable(homedir())
+  );
+  const refreshAvailability = async (adapter?: string) => {
+    const probes = [];
+    if (adapter === undefined || adapter === COPILOT_CLIENT.id)
+      probes.push(copilotDesktopAvailability.refresh());
+    if (!antigravityLauncher && (adapter === undefined || adapter === 'antigravity-desktop'))
+      probes.push(antigravityDesktopAvailability.refresh());
+    await Promise.all(probes);
+  };
+  context.startupTasks?.push(refreshAvailability());
+
   const antigravityDesktop = createAntigravityDesktopDiscovery(
     async (query) =>
       (
@@ -913,8 +932,8 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     machine,
     {
       homeDir: homedir(),
-      available: () => antigravityDesktopControlAvailable(homedir()),
-      launcher: desktopAppLauncher('/Applications/Antigravity.app'),
+      available: antigravityDesktopAvailability.read,
+      launcher: antigravityLauncher,
     }
   );
   const antigravity = antigravityPath
@@ -923,7 +942,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
         machine,
         (adapter) => gatewayFor(db()).call(workStartedSessionReads, 'startedFolders', adapter),
         async () => {
-          if (!existsSync(antigravityDesktopState)) return [];
+          if (!(await fileExists(antigravityDesktopState))) return [];
           const catalog = await context.deps.db
             .readAntigravityDesktopAsync({ statePath: antigravityDesktopState })
             .catch(() => null);
@@ -1080,6 +1099,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
   const deps = {
     adapters: currentAdapters,
     refreshAdapters: saved.refresh,
+    refreshAvailability,
     availableModels: readAvailableModels,
     provider: (id: string) => getProviderRegistry().get(id),
     health: health.read,

@@ -1,6 +1,13 @@
 import { existsSync } from 'node:fs';
 import { access } from 'node:fs/promises';
 
+export function fileExists(path: string): Promise<boolean> {
+  return access(path).then(
+    () => true,
+    () => false
+  );
+}
+
 export function createFilePresence(paths: readonly string[]) {
   const present = new Set(paths.filter((path) => existsSync(path)));
   let running: Promise<void> | undefined;

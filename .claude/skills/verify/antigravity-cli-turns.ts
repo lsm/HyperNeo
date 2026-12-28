@@ -1,3 +1,4 @@
+import { observeSlowFile } from './slow-file.ts';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -84,7 +85,10 @@ try {
   const capabilities = adapters.value.find((entry) => entry.id === 'antigravity-cli')?.capabilities;
   assert(capabilities?.includes('turns'), JSON.stringify(capabilities));
   const ref = { adapter: 'antigravity-cli', id };
-  const first = await turns({ ref });
+  const readFirst = () => turns({ ref });
+  const first = process.argv[2] === 'slow-store'
+    ? await observeSlowFile(run, join(conversations, `${id}.db`), 'access', readFirst)
+    : await readFirst();
   assert(first.ok, JSON.stringify(first));
   const facts = first.value.turns.map(({ id, ended, startedAt, endedAt, inputs, finalUrls }) => ({ id, ended, startedAt, endedAt, inputs, finalUrls }));
   assert.deepEqual(facts, [

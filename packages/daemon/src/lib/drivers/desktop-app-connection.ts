@@ -19,6 +19,22 @@ export function desktopAppLauncher(appPath: string) {
   if (fixture && realpathSync(fixture) !== '/usr/bin/open') return fixture;
 }
 
+export function createDesktopAvailability(probe: () => Promise<boolean>) {
+  let available = false;
+  let pending: Promise<void> | undefined;
+  return {
+    read: () => available,
+    refresh: () =>
+      (pending ??= probe()
+        .then((result) => {
+          available = result;
+        })
+        .finally(() => {
+          pending = undefined;
+        })),
+  };
+}
+
 export function createDesktopAppConnection<Endpoint>(
   readEndpoint: () => Promise<Endpoint | null>,
   bundleId: string,

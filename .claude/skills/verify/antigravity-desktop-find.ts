@@ -1,3 +1,4 @@
+import { observeSlowFile } from './slow-file.ts';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -19,7 +20,8 @@ assert.equal(process.env.HOME, home);
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 const args = process.argv.slice(2, -1);
 const desktopOnly = args.includes('--desktop-only');
-const metadataPath = args.find((arg) => arg !== '--desktop-only');
+const slowCatalog = args.includes('--slow-catalog');
+const metadataPath = args.find((arg) => arg !== '--desktop-only' && arg !== '--slow-catalog');
 const observed = metadataPath ? JSON.parse(readFileSync(metadataPath, 'utf8')) : {
   title: 'Desktop fixture', source: '', origin: 'antigravity',
 };
@@ -114,7 +116,10 @@ try {
     assert.deepEqual(result.unreachable, []);
     return result.places.flatMap((place) => place.work);
   };
-  const all = await find(desktopOnly ? [desktop] : [desktop, cli]);
+  const findAll = () => find(desktopOnly ? [desktop] : [desktop, cli]);
+  const all = slowCatalog
+    ? await observeSlowFile(run, state, 'access', findAll)
+    : await findAll();
   assert.deepEqual(all.map(({ ref }) => [ref.adapter, ref.id]).sort(), [
     ...(desktopOnly ? [] : [[cli, 'cli-copy']]),
     [desktop, 'desktop-proof'], [desktop, 'desktop-workspace'],

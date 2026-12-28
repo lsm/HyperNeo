@@ -11,6 +11,7 @@ import {
   antigravityDesktopStatePath,
   createAntigravityDesktopDiscovery,
 } from '../../../packages/daemon/src/lib/drivers/antigravity-desktop-discovery.ts';
+import { createDesktopAvailability } from '../../../packages/daemon/src/lib/drivers/desktop-app-connection.ts';
 import type { WorkCallContext } from '../../../packages/daemon/src/lib/drivers/types.ts';
 import { readAntigravityDesktop } from '../../../packages/daemon/src/storage/antigravity-desktop-read.ts';
 
@@ -20,10 +21,12 @@ assert.notEqual(process.env.NODE_ENV, 'test', 'This proof drives the running App
 mkdirSync(evidence, { recursive: true });
 const home = homedir();
 const statePath = antigravityDesktopStatePath(home);
+const availability = createDesktopAvailability(() => antigravityDesktopControlAvailable(home));
+await availability.refresh();
 const adapter = createAntigravityDesktopDiscovery(
   async (query) => readAntigravityDesktop({ statePath, query }).sessions,
   hostname(),
-  { homeDir: home, available: () => antigravityDesktopControlAvailable(home) }
+  { homeDir: home, available: availability.read }
 );
 const context: WorkCallContext = { caller: { source: 'rpc' }, from: 'chat' };
 const endpoint = await readAntigravityDesktopEndpoint(home);

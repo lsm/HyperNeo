@@ -126,6 +126,7 @@ const WORKER_BUSY_DETAIL = {
 export interface WorkVerbDeps {
   adapters(): readonly WorkAdapter[];
   refreshAdapters?: () => Promise<void>;
+  refreshAvailability?: (adapter?: string) => Promise<void>;
   health?: () => Record<string, DriverHealth> | Promise<Record<string, DriverHealth>>;
   usage?: () => Promise<Record<string, PlanUsage>>;
   availableModels?: () => Promise<readonly ModelInfo[]>;
@@ -618,7 +619,7 @@ async function requireFreeWorker<Value>(
     queue.on(todoId, input.ref)
   )
     return { value: route };
-  const status = routeStatus(input, deps);
+  const status = await routeStatus(input, deps);
   if ('reason' in status) return { value: route };
   const worker = await readWorkStatus(status.value, { ref: input.ref }, deps);
   if (!isBusyRefusal(worker) && !(worker.ok && isBusyWork(worker.value.status)))
@@ -875,15 +876,31 @@ export function annotateUnreachable(rejected: Rejected, hint: string): Rejected 
     : rejected;
 }
 
-export function routeStart(input: StartInput, deps: WorkVerbDeps): Gate<Route<'start'>> {
+export async function pickAvailableRoute<Verb extends RoutedVerb>(
+  verb: Verb,
+  target: { adapter: string; daemon?: string },
+  deps: WorkVerbDeps
+): Promise<Gate<Route<Verb>>> {
+  if (
+    !target.daemon &&
+    !(target.adapter === COPILOT_ADAPTER_ID && (verb === 'status' || verb === 'turns'))
+  )
+    await deps.refreshAvailability?.(target.adapter);
+  return pickRoute(verb, target, deps.adapters());
+}
+
+export async function routeStart(
+  input: StartInput,
+  deps: WorkVerbDeps
+): Promise<Gate<Route<'start'>>> {
   if (input.copilotClient !== undefined && input.adapter !== COPILOT_ADAPTER_ID)
     return {
       reason: reject('unsupported', 'Client selection is only available for Copilot.', true),
     };
-  const route = pickRoute(
+  const route = await pickAvailableRoute(
     'start',
     { adapter: input.adapter, daemon: input.place.daemon },
-    deps.adapters()
+    deps
   );
   if ('reason' in route && input.copilotClient === 'desktop')
     return { reason: reject('unreachable', COPILOT_DESKTOP_UNAVAILABLE, true) };
@@ -1684,11 +1701,11 @@ async function selectIdleWorker(
   return null;
 }
 
-export function routeSend(input: SendInput, deps: WorkVerbDeps): Gate<Route<'send'>> {
-  return pickRoute(
+export function routeSend(input: SendInput, deps: WorkVerbDeps) {
+  return pickAvailableRoute(
     input.mode && input.mode !== 'auto' ? input.mode : 'send',
     input.ref,
-    deps.adapters()
+    deps
   );
 }
 
@@ -1762,8 +1779,8 @@ async function reportUncertainWorkSend(
   }
 }
 
-export function routeStatus(input: RefInput, deps: WorkVerbDeps): Gate<Route<'status'>> {
-  return pickRoute('status', input.ref, deps.adapters());
+export function routeStatus(input: RefInput, deps: WorkVerbDeps) {
+  return pickAvailableRoute('status', input.ref, deps);
 }
 
 export async function readWorkStatus(
@@ -1811,8 +1828,8 @@ async function remoteControlWork(
   );
 }
 
-export function routeStop(input: RefInput, deps: WorkVerbDeps): Gate<Route<'stop'>> {
-  return pickRoute('stop', input.ref, deps.adapters());
+export function routeStop(input: RefInput, deps: WorkVerbDeps) {
+  return pickAvailableRoute('stop', input.ref, deps);
 }
 
 export async function stopWork(
@@ -2083,7 +2100,7 @@ type TurnsResult = z.infer<typeof WorkTurnsResultSchema>;
 const runWorkTurns = (superpipe({})('work.turns') as PipelineAPI)
   .input(['input', 'deps'])
   .pipe(
-    (input: TurnsInput, deps: WorkVerbDeps) => pickRoute('turns', input.ref, deps.adapters()),
+    (input: TurnsInput, deps: WorkVerbDeps) => pickAvailableRoute('turns', input.ref, deps),
     ['input', 'deps'],
     'result:outcome'
   )
@@ -2107,7 +2124,7 @@ const runWorkTurns = (superpipe({})('work.turns') as PipelineAPI)
 type QueuedInput = SendInput | z.infer<typeof WithdrawWorkInputSchema>;
 type QueuedResult = SendResult | z.infer<typeof WithdrawWorkResultSchema>;
 function routeQueuedInput(input: QueuedInput, deps: WorkVerbDeps) {
-  return pickRoute('message' in input ? 'queue' : 'withdraw', input.ref, deps.adapters());
+  return pickAvailableRoute('message' in input ? 'queue' : 'withdraw', input.ref, deps);
 }
 async function changeQueuedInput(
   route: Route<'queue' | 'withdraw'>,
@@ -2185,7 +2202,7 @@ const runWithdrawWork = workChangeStages(
 const runRenameWork = (superpipe({})('work.rename') as PipelineAPI)
   .input(['input', 'caller', 'deps'])
   .pipe(
-    (input: RenameInput, deps: WorkVerbDeps) => pickRoute('rename', input.ref, deps.adapters()),
+    (input: RenameInput, deps: WorkVerbDeps) => pickAvailableRoute('rename', input.ref, deps),
     ['input', 'deps'],
     'result:outcome'
   )
@@ -2236,7 +2253,7 @@ const runStopWork = (superpipe({})('work.stop') as PipelineAPI)
 const runRemoteControlWork = (superpipe({})('work.remoteControl') as PipelineAPI)
   .input(['input', 'caller', 'deps'])
   .pipe(
-    (input: RefInput, deps: WorkVerbDeps) => pickRoute('remoteControl', input.ref, deps.adapters()),
+    (input: RefInput, deps: WorkVerbDeps) => pickAvailableRoute('remoteControl', input.ref, deps),
     ['input', 'deps'],
     'result:outcome'
   )
@@ -2267,7 +2284,7 @@ async function listWorkAdapters(
       deps.remote,
       withUsage ? REMOTE_USAGE_TIMEOUT_MS : undefined
     );
-  await deps.refreshAdapters?.();
+  await Promise.all([deps.refreshAdapters?.(), deps.refreshAvailability?.()]);
   const adapters = deps.adapters();
   const requested = adapters.find((entry) => entry.id === startFor);
   const models = async () => {

@@ -1,3 +1,4 @@
+import { observeSlowFile } from './slow-file.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { strict as assert } from 'node:assert';
 import { appendFileSync, existsSync, renameSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -158,6 +159,15 @@ try {
       clearInterval(timer);
       mock.restore();
     }
+  } else if (mode === 'slow-receipt') {
+    const work = await start('history');
+    assert(work.receipt);
+    const receipt = work.receipt;
+    const path = join(run, 'data/copilot-workers/receipts', work.ref.id, `${encodeURIComponent(receipt.inputId)}.json`);
+    const status = await observeSlowFile(run, path, 'readFile', () =>
+      rpc('work.status', { ref: work.ref, receipt })
+    ) as Result<{ lastReply?: string }>;
+    assert(status.ok && status.value.lastReply === 'HISTORY_REPLY', JSON.stringify(status));
   } else if (mode === 'slow-worker-record') {
     const work = await start('history');
     const recordPath = join(run, 'data/copilot-workers', `${work.ref.id}.json`);

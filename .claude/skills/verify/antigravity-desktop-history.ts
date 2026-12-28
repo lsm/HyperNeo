@@ -1,3 +1,4 @@
+import { observeSlowFile } from './slow-file.ts';
 import assert from 'node:assert/strict';
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -11,15 +12,17 @@ import { remoteDaemons } from '../../../packages/daemon/src/lib/remote-daemons/r
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
-const run = process.argv.at(-1)!;
+const [mode, run] = process.argv.length === 4 ? process.argv.slice(2) : ['', process.argv.at(-1)!];
 const home = join(run, 'home');
 assert.equal(process.env.NODE_ENV, 'test');
 writeFileSync(join(run, 'bin/open'), '#!/bin/sh\necho launch >> "$HOME/app-launches"\nexit 1\n', { mode: 0o700 });
 assert.equal(process.env.HOME, home);
-mkdirSync(join(home, 'Applications/Antigravity.app'), { recursive: true });
+const launchable = process.platform === 'darwin' && mode !== 'late-archive';
+if (launchable) mkdirSync(join(home, 'Applications/Antigravity.app'), { recursive: true });
 const root = join(home, '.gemini', 'antigravity');
 const token = 'synthetic-csrf-token-0123456789';
 const calls: { method: string; token: unknown }[] = [];
+let archived = false;
 const done = 'CORTEX_STEP_STATUS_DONE';
 const at = (second: number) => ({ createdAt: `2026-11-28T10:00:0${second}.123456Z` });
 const steps: Record<string, unknown>[] = [
@@ -38,7 +41,11 @@ const fakeApp = createServer(async (request, response) => {
   const method = request.url!.split('/').at(-1)!;
   calls.push({ method, token: request.headers['x-codeium-csrf-token'] });
   if (request.headers['x-codeium-csrf-token'] !== token) return void response.writeHead(401).end('{}');
-  response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(method === 'GetCascadeTrajectorySteps' ? { steps: steps.slice(body.stepOffset ?? 0) } : method === 'GetAllCascadeTrajectories' ? { trajectorySummaries: { 'desktop-proof': { status: 'CASCADE_RUN_STATUS_IDLE' } } } : {}));
+  if (method === 'UpdateConversationAnnotations') {
+    assert.equal(body.cascadeId, 'desktop-proof');
+    archived = body.annotations.archived;
+  }
+  response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(method === 'GetCascadeTrajectorySteps' ? { steps: steps.slice(body.stepOffset ?? 0) } : method === 'GetAllCascadeTrajectories' ? { trajectorySummaries: { 'desktop-proof': { status: 'CASCADE_RUN_STATUS_IDLE', annotations: { archived } } } } : {}));
 });
 await new Promise<void>((resolve) => fakeApp.listen(0, '127.0.0.1', resolve));
 const { port } = fakeApp.address() as AddressInfo;
@@ -52,8 +59,11 @@ catalog.prepare('INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?, ?, ?,
   .run('desktop-proof', 'Desktop fixture', '', 'antigravity', '', '2026-06-02 12:00:00+00:00', '', 0);
 catalog.close();
 const advertisement = join(root, 'daemon', `hub_${port}.json`);
-writeFileSync(advertisement, JSON.stringify({ pid: process.pid, httpPort: port, lsVersion: '2.35.2', csrfToken: token }));
-chmodSync(advertisement, 0o600);
+const advertise = () => {
+  writeFileSync(advertisement, JSON.stringify({ pid: process.pid, httpPort: port, lsVersion: '2.35.2', csrfToken: token }));
+  chmodSync(advertisement, 0o600);
+};
+if (mode !== 'late-archive') advertise();
 
 const app = await createDaemonApp({
   config: { ...getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') }), disableWorktrees: true, disableGoalProcessing: true },
@@ -79,7 +89,21 @@ try {
   await app.spaceRuntimeService.ready();
   await app.jobProcessor.stop();
   await socket.connect();
-  const latest = await read({ sessionId: 'desktop-proof' });
+  if (mode === 'late-archive') {
+    advertise();
+    const ref = { adapter: 'antigravity-desktop', id: 'desktop-proof' };
+    const result = await hub.request<Result<{ archived: boolean }>>('operation.invoke', {
+      name: 'neo.session.archive', input: { ref },
+    });
+    assert.deepEqual(result, { ok: true, value: { archived: true } });
+    assert.equal(calls.filter(({ method }) => method === 'UpdateConversationAnnotations').length, 1);
+    console.log('PASS Antigravity Desktop archive after late advertisement: 1 RPC, 1 archive request');
+    archived = false;
+  }
+  const readLatest = () => read({ sessionId: 'desktop-proof' });
+  const latest = mode === 'slow-channel'
+    ? await observeSlowFile(run, advertisement, 'open', readLatest)
+    : await readLatest();
   assert(latest.ok, JSON.stringify(latest));
   assert.deepEqual(brief(latest), {
     availability: 'complete',
@@ -124,11 +148,11 @@ try {
   const closedApp = await read({ sessionId: 'desktop-proof' });
   assert.deepEqual(brief(closedApp), { availability: 'reply_unavailable', turns: [] });
   const closedStatus = await status({ executionId: 'desktop-proof', inputId: 'input-1' });
-  assert(!closedStatus.ok && closedStatus.reason === (process.platform === 'darwin' ? 'unreachable' : 'unsupported'), JSON.stringify(closedStatus));
-  writeFileSync(advertisement, JSON.stringify({ pid: process.pid, httpPort: port, csrfToken: token }), { mode: 0o600 });
+  assert(!closedStatus.ok && closedStatus.reason === (launchable ? 'unreachable' : 'unsupported'), JSON.stringify(closedStatus));
+  advertise();
   const restored = await read({ sessionId: 'desktop-proof' });
   assert.deepEqual(brief(restored), brief(latest));
-  const launches = process.platform === 'darwin'
+  const launches = launchable
     ? readFileSync(join(home, 'app-launches'), 'utf8').trim().split('\n').length
     : 0;
   const deadlines: (number | undefined)[] = [];
@@ -147,7 +171,7 @@ try {
   }
   assert.deepEqual({ deadlines, launches }, {
     deadlines: [undefined, 60_000],
-    launches: process.platform === 'darwin' ? 1 : 0,
+    launches: launchable ? 1 : 0,
   });
   const proof = {
     passed: true,

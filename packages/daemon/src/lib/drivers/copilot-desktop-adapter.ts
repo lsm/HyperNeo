@@ -1,5 +1,6 @@
 import { basename, isAbsolute, join } from 'node:path';
-import { existsSync, lstatSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
+import { lstat } from 'node:fs/promises';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { createCopilotInputReader, readCopilotHistory } from './copilot-history.ts';
 import { COPILOT_CLIENT } from './copilot-discovery.ts';
@@ -10,7 +11,7 @@ import {
 } from './copilot-observations.ts';
 import { skipLocatedQuery } from './hyperneo-adapter.ts';
 import { reject } from './work-operations.ts';
-import type { FindQuery, PlaceGroup, WorkAdapter, WorkSummary } from './types.ts';
+import type { FindQuery, PlaceGroup, WorkAdapter, WorkSessionFact, WorkSummary } from './types.ts';
 import { createCopilotDesktopControl } from './copilot-desktop-control.ts';
 
 const DESKTOP_CONTROL =
@@ -108,13 +109,13 @@ export function createCopilotDesktopAdapter(
   const canControl = () => !!launcher || controlAvailable?.();
   const readInput = createCopilotInputReader();
   const startupNotices = new Map<string, string>();
-  type Projection = ReturnType<typeof readCopilotJournal>;
+  type Projection = Awaited<ReturnType<typeof readCopilotJournal>>;
   type JournalActivity = { stamp: string; at: number; prompt: Projection['prompt'] };
   const journalActivity = new Map<string, JournalActivity>();
   const journalInputs = new Map<JournalActivity, Projection['inputs']>();
-  const readJournal = (file: string, id: string, withInputs = false) => {
+  const readJournal = async (file: string, id: string, withInputs = false) => {
     try {
-      const info = lstatSync(file);
+      const info = await lstat(file);
       if (!info.isFile()) return;
       const stamp = `${info.dev}:${info.ino}:${info.size}:${info.mtimeMs}:${info.ctimeMs}`;
       const previous = journalActivity.get(file);
@@ -122,11 +123,13 @@ export function createCopilotDesktopAdapter(
         const inputs = journalInputs.get(previous);
         if (!withInputs || inputs) return { ...previous, inputs };
       }
-      const { prompt, inputs } = readCopilotJournal(file, id, {}, () => false);
+      const { prompt, inputs } = await readCopilotJournal(file, id, {}, () => false);
       const activity = { stamp, at: info.mtime.getTime(), prompt };
-      journalActivity.set(file, activity);
-      journalInputs.set(activity, inputs);
-      if (journalInputs.size > 64) journalInputs.delete(journalInputs.keys().next().value!);
+      if (journalActivity.get(file) === previous) {
+        journalActivity.set(file, activity);
+        journalInputs.set(activity, inputs);
+        if (journalInputs.size > 64) journalInputs.delete(journalInputs.keys().next().value!);
+      }
       return { ...activity, inputs };
     } catch {
       return;
@@ -156,7 +159,10 @@ export function createCopilotDesktopAdapter(
     },
     observedInput: async (id, inputId) => {
       const file = await readableHistory(id);
-      return file !== null && readJournal(file, id, true)?.inputs?.[inputId]?.state === 'observed';
+      return (
+        file !== null &&
+        (await readJournal(file, id, true))?.inputs?.[inputId]?.state === 'observed'
+      );
     },
   });
   return {
@@ -210,20 +216,26 @@ export function createCopilotDesktopAdapter(
         : control.start(request, context),
     find: (query) => find(query, read, machine),
     async sessions() {
-      return (await read({ all: true, includeClosed: true, limit: Number.MAX_SAFE_INTEGER }))
-        .filter((session) => isAbsolute(session.folder))
-        .map((session) => {
-          const { title, status, archived, lastActivityAt } = summarize(session, machine);
-          const file = !archived && status !== 'stopped' && journalPath(session.id, session);
-          const journal = file ? readJournal(file, session.id) : undefined;
-          return {
-            id: session.id,
-            name: title,
-            status: journal?.prompt ? ('needs_you' as const) : status,
-            archived,
-            lastActivityAt: Math.max(lastActivityAt, journal?.at ?? 0),
-          };
+      const sessions = await read({
+        all: true,
+        includeClosed: true,
+        limit: Number.MAX_SAFE_INTEGER,
+      });
+      const rows: WorkSessionFact[] = [];
+      for (const session of sessions) {
+        if (!isAbsolute(session.folder)) continue;
+        const { title, status, archived, lastActivityAt } = summarize(session, machine);
+        const file = !archived && status !== 'stopped' && journalPath(session.id, session);
+        const journal = file ? await readJournal(file, session.id) : undefined;
+        rows.push({
+          id: session.id,
+          name: title,
+          status: journal?.prompt ? 'needs_you' : status,
+          archived,
+          lastActivityAt: Math.max(lastActivityAt, journal?.at ?? 0),
         });
+      }
+      return rows;
     },
     async readTurns(id, around, before, after, cursor) {
       const file = await readableHistory(id);
@@ -249,7 +261,7 @@ export function createCopilotDesktopAdapter(
         return reject('not_found', 'Receipt belongs to another Copilot session.');
       const file = journalPath(ref.id, session);
       const journal = file
-        ? readJournal(file, ref.id, !!receipt || since !== undefined)
+        ? await readJournal(file, ref.id, !!receipt || since !== undefined)
         : undefined;
       const input = receipt && journal?.inputs?.[receipt.inputId];
       const prompt = !value.archived && value.status !== 'stopped' && journal?.prompt;

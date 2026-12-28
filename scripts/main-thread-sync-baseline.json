@@ -55,12 +55,6 @@
   "packages/daemon/src/lib/drivers/acp-turns.ts": {
     "io": 1
   },
-  "packages/daemon/src/lib/drivers/antigravity-adapter.ts": {
-    "io": 1
-  },
-  "packages/daemon/src/lib/drivers/antigravity-desktop-channel.ts": {
-    "io": 5
-  },
   "packages/daemon/src/lib/drivers/antigravity-desktop-control.ts": {
     "io": 3
   },
@@ -80,25 +74,16 @@
     "io": 1
   },
   "packages/daemon/src/lib/drivers/copilot-adapter.ts": {
-    "io": 10
+    "io": 8
   },
   "packages/daemon/src/lib/drivers/copilot-desktop-adapter.ts": {
-    "io": 2
-  },
-  "packages/daemon/src/lib/drivers/copilot-desktop-channel.ts": {
-    "io": 5
+    "io": 1
   },
   "packages/daemon/src/lib/drivers/copilot-desktop-control.ts": {
     "io": 3
   },
-  "packages/daemon/src/lib/drivers/copilot-history.ts": {
-    "io": 5
-  },
   "packages/daemon/src/lib/drivers/copilot-thread.ts": {
     "io": 3
-  },
-  "packages/daemon/src/lib/drivers/cursor-discovery.ts": {
-    "io": 1
   },
   "packages/daemon/src/lib/drivers/desktop-app-connection.ts": {
     "io": 3
@@ -284,7 +269,7 @@
     "io": 3
   },
   "packages/daemon/src/lib/rpc-handlers/family-operations/drivers.ts": {
-    "io": 8
+    "io": 6
   },
   "packages/daemon/src/lib/rpc-handlers/live-query-handlers.ts": {
     "db": 6

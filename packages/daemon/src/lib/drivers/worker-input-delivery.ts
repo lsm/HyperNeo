@@ -23,7 +23,7 @@ import type { OperationCaller } from '../operations/registry.ts';
 import type { WorkRef } from './types.ts';
 import {
   isBusyWork,
-  pickRoute,
+  pickAvailableRoute,
   readWorkStatus,
   routeStatus,
   sendWork,
@@ -83,7 +83,7 @@ export function createWorkerInputDelivery(
       (probe && waitProbeExpired(stored.probeTodo, probe, Date.now()))
     )
       return { ...stored, status: null };
-    const route = routeStatus({ ref: stored.ref }, deps);
+    const route = await routeStatus({ ref: stored.ref }, deps);
     const status =
       'reason' in route
         ? route.reason
@@ -246,7 +246,7 @@ export function createWorkerInputDelivery(
           : {}),
       });
     const ref = facts.ref!;
-    const route = pickRoute('send', ref, deps.adapters());
+    const route = await pickAvailableRoute('send', ref, deps);
     if ('reason' in route) {
       await gateway.call(workerInputWrites, 'wait', job, route.reason.detail);
       return { waiting: route.reason.detail };
