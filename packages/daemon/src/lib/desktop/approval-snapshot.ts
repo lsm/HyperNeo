@@ -180,6 +180,7 @@ function cardView(window: Window, target: Element): NonNullable<Snapshot['view']
 }
 
 export const CARD_VIEW_KINDS = new Set<NeoQuestionAction['kind']>([
+  'payment',
   'step',
   'unclear',
   'account',
