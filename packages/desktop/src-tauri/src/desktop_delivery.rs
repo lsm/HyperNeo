@@ -59,9 +59,12 @@ fn escalates(structured: &Value) -> bool {
 
 pub(super) fn wants_foreground(body: &Value, pixel_click: bool) -> bool {
     let structured = &body["structuredContent"];
+    let code = structured.get("code").unwrap_or(&structured["error"]["code"]);
     structured["effect"] == "refused"
         && (escalates(structured)
-            || (pixel_click && structured["code"] == "background_unavailable" && structured["escalation"].is_null()))
+            || (pixel_click
+                && *code == "background_unavailable"
+                && structured["escalation"].is_null()))
 }
 
 pub(super) fn focus_matches(tool: &str, args: &Value) -> bool {
@@ -417,6 +420,22 @@ mod tests {
         let before = tree.clone();
         drop_hidden_tools("get_window_state", &mut tree);
         assert_eq!(tree, before);
+    }
+
+    #[test]
+    fn nested_background_refusal_only_retries_a_refused_pixel_without_other_advice() {
+        let mut body = json!({"structuredContent": {
+            "error": {"code": "background_unavailable"}, "effect": "unverifiable"
+        }});
+        assert!(!wants_foreground(&body, true));
+        body["structuredContent"]["effect"] = json!("refused");
+        assert!(wants_foreground(&body, true));
+        assert!(!wants_foreground(&body, false));
+        body["structuredContent"]["escalation"] = json!({"target": "page"});
+        assert!(!wants_foreground(&body, true));
+        body["structuredContent"]["escalation"] = Value::Null;
+        body["structuredContent"]["code"] = json!("target_unverified");
+        assert!(!wants_foreground(&body, true));
     }
 
     #[test]
