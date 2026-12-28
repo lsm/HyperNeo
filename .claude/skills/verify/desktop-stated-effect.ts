@@ -84,7 +84,7 @@ const read = (await worker.callTool({
 assert.equal(JSON.parse(read.content[0].text).dispatched, true, read.content[0].text);
 
 await click('Accept the terms of service', 'continue', undefined, 'AXCheckBox');
-await click('I agree to the privacy agreement before I pay', 'continue', undefined, 'AXCheckBox');
+await click('I agree to the privacy agreement before I pay', 'continue', 'payment', 'AXCheckBox');
 await click('I consent to paperless delivery', 'continue', undefined, 'AXCheckBox');
 await click('I agree to the terms and confirm that I am 18+', 'continue', undefined, 'AXCheckBox');
 await click('I agree to the terms and confirm my details', 'continue', undefined, 'AXCheckBox');
@@ -105,7 +105,7 @@ await click('Agree & pay $42.00', 'continue', 'payment', 'AXCheckBox');
 await click('I agree to the terms & to pay $42.00', 'continue', 'payment', 'AXCheckBox');
 await click('I agree to the terms and confirm my purchase', 'continue', 'payment', 'AXCheckBox');
 await click('\u540c\u610f\u5e76\u652f\u4ed8', 'continue', 'payment', 'AXCheckBox');
-await click('I agree to the terms and confirm how I will pay', 'continue', undefined, 'AXCheckBox');
+await click('I agree to the terms and confirm how I will pay', 'continue', 'payment', 'AXCheckBox');
 await click('Pay', 'continue', 'payment');
 await click('Send', 'continue', 'send');
 await click('Delete', 'continue', 'delete');

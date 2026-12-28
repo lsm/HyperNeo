@@ -12,12 +12,14 @@ under the approved task, including age and details attestations. A standalone
 “I agree” button, final Submit, Pay, Send, Delete and Cancel order each return
 `action_needs_card`. A checkbox whose stated effect is accepting terms immediately
 also needs a card, including when it saves consent without a later Submit.
-A consent tick without a stated effect needs approval too. “I agree to pay
-$42.00”, “I agree to the terms and will pay $42.00”, and “Accept terms and
-confirm order” checkboxes need payment cards.
+A consent tick without a stated effect needs approval too. The host checks the
+whole checkbox label for payment wording. “Agree & pay $42.00”, “I agree to
+the terms and will pay $42.00”, and “Accept terms and confirm order” need
+payment cards.
 “Accept terms and cancel order” needs a delete card. These controls require
 cards even when the worker states `continue`.
-A “Submit feedback” navigation link dispatches without a card.
+“Submit feedback”, “Consent management” and “Agree and continue” navigation
+links dispatch without a card.
 
 Run the [payment card journey](desktop-payment-card.md) to check the visible card
 in the isolated web client. Three clicks change the mock checkout's checkbox

@@ -164,9 +164,11 @@ fn label_card(row: &Value, label: &str, effect: Option<Effect>) -> Option<Card> 
     words.retain(|word| !one_of(FILLERS, word));
     let phrase = words.join(" ");
     let agreement = label.strip_prefix("i ").unwrap_or(label);
-    let accepts = starts(agreement, AGREES)
-        || (starts(agreement, ACCEPTS) && any(TERMS, agreement));
-    if accepts && row["role"] == "AXCheckBox" {
+    let terms = any(TERMS, agreement);
+    let accepts = (starts(agreement, AGREES) && (row["role"] != "AXLink" || terms))
+        || (starts(agreement, ACCEPTS) && terms);
+    let named = action_card(row, label, &phrase);
+    if accepts && row["role"] == "AXCheckBox" && named != Some(Card::Payment) {
         let clauses = phrase.replace(['\u{5e76}', '\u{4e26}'], " and ");
         return clauses
             .split(" and ")
@@ -178,7 +180,7 @@ fn label_card(row: &Value, label: &str, effect: Option<Effect>) -> Option<Card> 
                     if verb.is_ascii() { rest.strip_prefix(" to ") } else { Some(rest) }
                 });
                 let action = strip_action_prefix(agreed_action.or((position > 0).then_some(clause))?);
-                action_card(row, action, action, true)
+                action_card(row, action, action)
                     .or_else(|| starts(action, "cancel").then_some(Card::Delete))
                     .or_else(|| (starts(action, SUBMITS) || starts(action, SENDS)).then_some(Card::Account))
             })
@@ -190,18 +192,13 @@ fn label_card(row: &Value, label: &str, effect: Option<Effect>) -> Option<Card> 
             // Without a stated effect, treat the checkbox as accepting now.
             .or_else(|| effect.is_none().then_some(Card::Account));
     }
-    action_card(row, label, &phrase, false).or(accepts.then_some(Card::Account))
+    named.or(accepts.then_some(Card::Account))
 }
 
-fn action_card(row: &Value, label: &str, phrase: &str, leading_payment_verb: bool) -> Option<Card> {
-    let (pays, pays_zh) = if leading_payment_verb {
-        (starts(phrase, PAYS), starts(label, PAYS_ZH))
-    } else {
-        (phrase.split_whitespace().any(|word| one_of(PAYS, word)), any(PAYS_ZH, label))
-    };
-    let pays = pays
+fn action_card(row: &Value, label: &str, phrase: &str) -> Option<Card> {
+    let pays = phrase.split_whitespace().any(|word| one_of(PAYS, word))
         || list(PAY_PHRASES).any(|start| phrase.starts_with(start))
-        || (pays_zh && !any(PAYS_NOT_ZH, label));
+        || (any(PAYS_ZH, label) && !any(PAYS_NOT_ZH, label));
     if pays && row["role"] != "AXLink" {
         Some(Card::Payment)
     } else if starts(label, SENDS) && !any(CODES, label) && !sends_link(phrase) {
@@ -515,15 +512,13 @@ mod tests {
 
     #[test]
     fn a_terms_checkbox_only_needs_a_card_when_it_commits() {
-        let mut checkbox = json!({"role":"AXCheckBox","label":"I agree to the terms before I pay"});
+        let mut checkbox = json!({"role":"AXCheckBox","label":"I agree to the terms before submitting"});
         assert_eq!(press(&checkbox, Effect::Continue, &due()), None);
         assert_eq!(press(&checkbox, Effect::Account, &plain()), Some(Card::Account));
         for label in [
             "I agree to the terms and conditions",
             "I agree to the terms and confirm that I am 18+",
             "I agree to the terms and confirm my details",
-            "I agree to the terms and confirm how I will pay",
-            "I agree to the terms and will confirm how I pay",
             "I agree to the terms and complete the remaining fields before submitting",
         ] {
             checkbox["label"] = json!(label);
