@@ -20,6 +20,7 @@ use serde_json::{json, Value};
 use tokio::time::{timeout_at, Instant};
 
 const HIDDEN: &str = "target_not_visible";
+pub(super) const TARGET_READ_INCOMPLETE: &str = "target_read_incomplete";
 /// How many nodes, and for how long, the one read that checks several tokens may walk. A cut read
 /// proves nothing about secure fields, and the driver cuts a read after one second unless told.
 const WHOLE_WINDOW: u64 = 10_000;
@@ -651,7 +652,14 @@ fn located_row(body: &Value) -> Option<&Value> {
 /// A fresh read of the window, and the row in it of the element a token names.
 async fn located(channel: &mut Channel, args: &Value, token: &Value, by: Instant) -> Result<(Value, Value), &'static str> {
     let body = read(channel, lookup(args, token), by).await?;
-    let element = located_row(&body).cloned().ok_or("target_unverified")?;
+    let element = located_row(&body).cloned().ok_or_else(|| {
+        let tree = &body["structuredContent"];
+        if body["isError"] != true && tree["elements"].is_array() && !complete(tree) {
+            TARGET_READ_INCOMPLETE
+        } else {
+            "target_unverified"
+        }
+    })?;
     Ok((body, element))
 }
 

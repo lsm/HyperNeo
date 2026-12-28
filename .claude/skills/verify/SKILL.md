@@ -77,6 +77,7 @@ shared comparison](journeys/desktop-approved-card.md).
 For an approved payment whose page changes before the press, check [the host's
 payment facts](journeys/desktop-payment-facts.md).
 For input that carries a window revision, check [a fresh revision](journeys/desktop-fresh-revision.md).
+For a named click whose verification read stops early, check [an incomplete target read](journeys/desktop-incomplete-target-read.md).
 For a window state returned with an input's reply, check [the next input](journeys/desktop-reply-window-state.md).
 For an ordinary press under Whole task, check [the stated effect](journeys/desktop-stated-effect.md).
 For consent checkboxes and a final submission, check [the submission card](journeys/desktop-terms-confirmation.md).

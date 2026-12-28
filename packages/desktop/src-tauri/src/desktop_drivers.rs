@@ -735,8 +735,14 @@ impl Drivers {
         let call_id = json!(request.call_id);
         let finish =
             move |app: Value, class: Value, decision: &str, reason: Value, dispatched: bool| {
-                json!({"call_id": call_id, "bundle_id": app, "class": class,
-                    "decision": decision, "reason": reason, "dispatched": dispatched})
+                let mut reply = json!({"call_id": call_id, "bundle_id": app, "class": class,
+                    "decision": decision, "reason": reason, "dispatched": dispatched});
+                if reason == action_guard::TARGET_READ_INCOMPLETE {
+                    reply["content"] = json!([{"type": "text", "text":
+                        "The accessibility read was incomplete. Read the window again and retry once with a fresh element token. If the same refusal returns, report the blocker to Neo and ask the human to press the control."
+                    }]);
+                }
+                reply
             };
         let mut bundle = Value::Null;
         let mut class = Value::Null;
