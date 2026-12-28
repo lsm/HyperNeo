@@ -1,3 +1,4 @@
+import { observeSlowFile } from './slow-file.ts';
 import assert from 'node:assert/strict';
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -11,7 +12,7 @@ import { remoteDaemons } from '../../../packages/daemon/src/lib/remote-daemons/r
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
-const run = process.argv.at(-1)!;
+const [mode, run] = process.argv.length === 4 ? process.argv.slice(2) : ['', process.argv.at(-1)!];
 const home = join(run, 'home');
 assert.equal(process.env.NODE_ENV, 'test');
 writeFileSync(join(run, 'bin/open'), '#!/bin/sh\necho launch >> "$HOME/app-launches"\nexit 1\n', { mode: 0o700 });
@@ -79,7 +80,10 @@ try {
   await app.spaceRuntimeService.ready();
   await app.jobProcessor.stop();
   await socket.connect();
-  const latest = await read({ sessionId: 'desktop-proof' });
+  const readLatest = () => read({ sessionId: 'desktop-proof' });
+  const latest = mode === 'slow-channel'
+    ? await observeSlowFile(run, advertisement, 'open', readLatest)
+    : await readLatest();
   assert(latest.ok, JSON.stringify(latest));
   assert.deepEqual(brief(latest), {
     availability: 'complete',

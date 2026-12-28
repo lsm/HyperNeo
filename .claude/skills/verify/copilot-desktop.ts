@@ -23,7 +23,8 @@ import { startCopilotDesktopPeer, verifyCopilotDesktopControl } from './copilot-
 const [portText, requestedMode, run] = process.argv.slice(2);
 const slowJournal = requestedMode === 'slow-journal';
 const slowHistory = requestedMode === 'slow-history';
-const mode = slowJournal || slowHistory ? 'desktop' : requestedMode;
+const slowChannel = requestedMode === 'slow-channel';
+const mode = slowJournal || slowHistory ? 'desktop' : slowChannel ? 'control' : requestedMode;
 const port = Number(portText);
 assert(run && Number.isInteger(port) && port > 0 && port !== 8399);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -132,7 +133,10 @@ try {
     });
   }
   const adapter = 'copilot-cli';
-  const registered = await rpc<Result<{ id: string; displayName?: string; copilotClients?: string[]; capabilities: string[]; steerBehavior?: string }[]>>('work.adapters', {});
+  const listAdapters = () => rpc<Result<{ id: string; displayName?: string; copilotClients?: string[]; capabilities: string[]; steerBehavior?: string }[]>>('work.adapters', {});
+  const registered = slowChannel
+    ? await observeSlowFile(run, join(home, '.copilot/run/ws.port'), 'open', listAdapters)
+    : await listAdapters();
   assert(registered.ok);
   const listed = registered.value.filter((entry) => entry.id.startsWith('copilot-'));
   assert.equal(listed.length, 1);
