@@ -64,9 +64,10 @@ Have the worker check the app before repeating the input.
 An approval with an unknown outcome may have acted before the daemon restarted.
 Have the worker inspect the app before taking another action.
 
-An approved desktop task covers what it names: codes, terms, sending, submitting,
-booking and cancelling. The worker does those without a card. Put in the todo
-what the human approved, any price limit, and any step it must stop before.
+An approved desktop task covers what it names: terms, sending, submitting,
+booking, cancelling and deleting. The worker does those without a card. Sign-in
+and codes follow the delegation settings. Put in the todo what the human approved,
+any price limit, and any step it must stop before.
 With payment set to confirmed, the worker asks once before it pays and then
 finishes that payment, however many pages it takes. If the human already
 approved the amount and payee, say so in the todo and do not ask again.
