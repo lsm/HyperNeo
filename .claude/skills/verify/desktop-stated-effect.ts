@@ -89,6 +89,8 @@ await click('I consent to paperless delivery', 'continue', undefined, 'AXCheckBo
 await click('I agree to the terms and confirm that I am 18+', 'continue', undefined, 'AXCheckBox');
 await click('I agree to the terms and confirm my details', 'continue', undefined, 'AXCheckBox');
 await click('Submit feedback', 'continue', undefined, 'AXLink');
+await click('Consent management', 'continue', undefined, 'AXLink');
+await click('Agree and continue', 'continue', undefined, 'AXLink');
 await click('Submit', 'continue', 'account');
 await click('I agree', 'continue', 'account');
 await click('Accept the terms of service', undefined, 'account', 'AXCheckBox');
@@ -99,6 +101,9 @@ await click('I agree to pay $42.00', 'continue', 'payment', 'AXCheckBox');
 await click('\u540c\u610f\u652f\u4ed8', 'continue', 'payment', 'AXCheckBox');
 await click('I agree to the terms and will pay $42.00', 'continue', 'payment', 'AXCheckBox');
 await click('I agree to the terms and to pay $42.00', 'continue', 'payment', 'AXCheckBox');
+await click('Agree & pay $42.00', 'continue', 'payment', 'AXCheckBox');
+await click('I agree to the terms & to pay $42.00', 'continue', 'payment', 'AXCheckBox');
+await click('I agree to the terms and confirm my purchase', 'continue', 'payment', 'AXCheckBox');
 await click('\u540c\u610f\u5e76\u652f\u4ed8', 'continue', 'payment', 'AXCheckBox');
 await click('I agree to the terms and confirm how I will pay', 'continue', undefined, 'AXCheckBox');
 await click('Pay', 'continue', 'payment');
