@@ -1,6 +1,7 @@
 use core_foundation::{
     array::CFArray,
     base::{CFType, TCFType},
+    data::CFData,
     dictionary::{CFDictionary, CFDictionaryRef},
     number::CFNumber,
     string::{CFString, CFStringRef},
@@ -13,15 +14,31 @@ use security_framework::os::macos::code_signing::{
     Flags, GuestAttributes, SecCode, SecRequirement, SecStaticCode,
 };
 use serde_json::{json, Value};
-use std::{ffi::c_void, str::FromStr};
+use std::{
+    ffi::{c_void, CStr, OsStr},
+    os::unix::ffi::OsStrExt,
+    path::Path,
+    str::FromStr,
+};
 
 const ANCHOR: &str = "anchor apple or (anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists) or (anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.9] exists)";
+const SIGNING_INFORMATION: u32 = 1 << 1;
+const INTERNAL_INFORMATION: u32 = 1;
+const CS_OPS_CDHASH: u32 = 5;
+const CDHASH_LEN: usize = 20;
+#[cfg(test)]
+const NESTED_FIXTURE_ID: &str = "org.hyperneo.fixture.nested-window";
+
+extern "C" {
+    fn csops(pid: i32, operation: u32, buffer: *mut c_void, size: usize) -> i32;
+}
 
 #[link(name = "Security", kind = "framework")]
 extern "C" {
     static kSecCodeInfoIdentifier: CFStringRef;
     static kSecCodeInfoTeamIdentifier: CFStringRef;
     static kSecCodeInfoPList: CFStringRef;
+    static kSecCodeInfoUnique: CFStringRef;
     fn SecCodeCopySigningInformation(
         code: *const c_void,
         flags: u32,
@@ -135,49 +152,144 @@ fn string(value: Option<CFType>) -> Option<String> {
         .map(|value| value.to_string())
 }
 
-fn signer(code: *const c_void) -> Result<Signer, &'static str> {
+fn signing_info(code: *const c_void, flags: u32) -> Option<CFDictionary> {
+    let mut info: CFDictionaryRef = std::ptr::null();
+    if unsafe { SecCodeCopySigningInformation(code, flags, &mut info) } != 0 || info.is_null() {
+        return None;
+    }
+    Some(unsafe { CFDictionary::wrap_under_create_rule(info) })
+}
+
+fn field(info: &CFDictionary, key: CFStringRef) -> Option<CFType> {
+    info.find(key.cast::<c_void>())
+        .map(|value| unsafe { CFType::wrap_under_get_rule(*value) })
+}
+
+fn entry(info: &CFDictionary, key: &str) -> Option<CFType> {
+    field(info, CFString::new(key).as_concrete_TypeRef())
+}
+
+fn bundle_id(plist: CFType) -> Option<String> {
+    string(entry(
+        &plist.downcast::<CFDictionary>()?,
+        "CFBundleIdentifier",
+    ))
+}
+
+fn identity(code: *const c_void, info: &CFDictionary) -> Option<Signer> {
     unsafe {
-        let mut info: CFDictionaryRef = std::ptr::null();
-        if SecCodeCopySigningInformation(code, 2, &mut info) != 0 || info.is_null() {
-            return Err("target_unverified");
-        }
-        let info: CFDictionary<CFString, CFType> = TCFType::wrap_under_create_rule(info);
-        let field = |key: CFStringRef| {
-            info.find(CFString::wrap_under_get_rule(key))
-                .map(|value| value.clone())
-        };
-        let identifier = string(field(kSecCodeInfoIdentifier)).ok_or("target_unverified")?;
-        let bundle = field(kSecCodeInfoPList)
-            .and_then(|plist| plist.downcast::<CFDictionary>())
-            .and_then(|plist| {
-                plist
-                    .find(CFString::from_static_string("CFBundleIdentifier").as_CFTypeRef())
-                    .map(|value| CFType::wrap_under_get_rule(*value))
-            });
-        match string(bundle) {
-            Some(bundle) if bundle.eq_ignore_ascii_case(&identifier) => {}
-            Some(_) => return Err("target_mismatch"),
-            None => return Err("target_unverified"),
-        }
+        let identifier = string(field(info, kSecCodeInfoIdentifier))?;
         let mut requirement = std::ptr::null();
         if SecCodeCopyDesignatedRequirement(code, 0, &mut requirement) != 0 || requirement.is_null()
         {
-            return Err("target_unverified");
+            return None;
         }
         let requirement: SecRequirement = TCFType::wrap_under_create_rule(requirement as _);
         let mut text: CFStringRef = std::ptr::null();
         if SecRequirementCopyString(requirement.as_concrete_TypeRef() as _, 0, &mut text) != 0
             || text.is_null()
         {
-            return Err("target_unverified");
+            return None;
         }
         let text = CFString::wrap_under_create_rule(text).to_string();
-        Ok(Signer {
+        let team_id = string(field(info, kSecCodeInfoTeamIdentifier));
+        #[cfg(test)]
+        let team_id = team_id.or_else(|| {
+            // The synthetic ad hoc executable has no team metadata.
+            (identifier == NESTED_FIXTURE_ID && std::env::var_os("FIXTURE_NESTED_TARGET").is_some())
+                .then(|| "TESTWINDOW".into())
+        });
+        Some(Signer {
             bundle_id: identifier,
-            team_id: string(field(kSecCodeInfoTeamIdentifier)),
+            team_id,
             requirement: text,
         })
     }
+}
+
+fn signer(
+    code: *const c_void,
+    process: Option<(i32, &SecRequirement)>,
+) -> Result<Signer, &'static str> {
+    let info = signing_info(code, SIGNING_INFORMATION).ok_or("target_unverified")?;
+    let mut signer = identity(code, &info).ok_or("target_unverified")?;
+    if let Some(plist) = field(&info, unsafe { kSecCodeInfoPList }) {
+        let declared = bundle_id(plist).ok_or("target_unverified")?;
+        if !declared.eq_ignore_ascii_case(&signer.bundle_id) {
+            return Err("target_mismatch");
+        }
+    } else {
+        let (pid, anchor) = process.ok_or("target_unverified")?;
+        signer.bundle_id = nested_bundle(pid, anchor, &info, &signer).ok_or("target_unverified")?;
+    }
+    Ok(signer)
+}
+
+fn nested_bundle(
+    pid: i32,
+    anchor: &SecRequirement,
+    running_info: &CFDictionary,
+    running: &Signer,
+) -> Option<String> {
+    let team = running.team_id.as_deref().filter(|team| !team.is_empty())?;
+    let signature_hash =
+        field(running_info, unsafe { kSecCodeInfoUnique })?.downcast::<CFData>()?;
+    let mut executable = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    let length =
+        unsafe { libc::proc_pidpath(pid, executable.as_mut_ptr().cast(), executable.len() as u32) };
+    if length <= 0 {
+        return None;
+    }
+    let executable = Path::new(OsStr::from_bytes(
+        CStr::from_bytes_until_nul(&executable).ok()?.to_bytes(),
+    ));
+    let app = executable.ancestors().skip(1).find(|path| {
+        path.extension()
+            .is_some_and(|ext| ext.as_bytes().eq_ignore_ascii_case(b"app"))
+    })?;
+    let relative = executable
+        .strip_prefix(app.join("Contents"))
+        .ok()?
+        .to_str()?;
+    let url = CFURL::from_path(app, true)?;
+    let code = SecStaticCode::from_path(&url, Flags::NONE).ok()?;
+    code.check_validity(Flags::STRICT_VALIDATE, anchor).ok()?;
+    let raw = code.as_concrete_TypeRef() as _;
+    // Read CodeResources from the same validated Security.framework object.
+    let info = signing_info(raw, SIGNING_INFORMATION | INTERNAL_INFORMATION)?;
+    let bundle = identity(raw, &info)?;
+    let declared = bundle_id(field(&info, unsafe { kSecCodeInfoPList })?)?;
+    if declared.is_empty()
+        || declared != bundle.bundle_id
+        || declared != running.bundle_id
+        || bundle.team_id.as_deref() != Some(team)
+        || bundle.requirement != running.requirement
+    {
+        return None;
+    }
+    let resources = entry(&info, "ResourceDirectory")?.downcast::<CFDictionary>()?;
+    let files = entry(&resources, "files2")?.downcast::<CFDictionary>()?;
+    let seal = entry(&files, relative)?.downcast::<CFDictionary>()?;
+    let sealed_hash = entry(&seal, "cdhash")?.downcast::<CFData>()?;
+    if string(entry(&seal, "requirement"))? != running.requirement {
+        return None;
+    }
+    // Unique describes the on-disk signature. Check the live process as well.
+    let mut live_hash = [0u8; CDHASH_LEN];
+    if unsafe {
+        csops(
+            pid,
+            CS_OPS_CDHASH,
+            live_hash.as_mut_ptr().cast(),
+            live_hash.len(),
+        )
+    } != 0
+        || live_hash != signature_hash.bytes()
+        || live_hash != sealed_hash.bytes()
+    {
+        return None;
+    }
+    Some(declared)
 }
 
 pub(super) fn matches_app(path: &str, bundle_id: &str, requirement: &str) -> bool {
@@ -189,7 +301,7 @@ pub(super) fn matches_app(path: &str, bundle_id: &str, requirement: &str) -> boo
     };
     let anchor = SecRequirement::from_str(ANCHOR).expect("valid anchor requirement");
     code.check_validity(Flags::STRICT_VALIDATE, &anchor).is_ok()
-        && signer(code.as_concrete_TypeRef() as _).is_ok_and(|signer| {
+        && signer(code.as_concrete_TypeRef() as _, None).is_ok_and(|signer| {
             signer.bundle_id.eq_ignore_ascii_case(bundle_id) && signer.requirement == requirement
         })
 }
@@ -323,7 +435,7 @@ fn resolve_launch(bundle: &str, urls: &CFArray<CFURL>, anchor: &SecRequirement) 
     let Ok(code) = SecStaticCode::from_path(&url, Flags::NONE) else {
         return refuse("target_unverified");
     };
-    let signer = match signer(code.as_concrete_TypeRef() as _) {
+    let signer = match signer(code.as_concrete_TypeRef() as _, None) {
         Ok(signer) if signer.bundle_id.eq_ignore_ascii_case(bundle) => signer,
         Ok(_) => return refuse("target_mismatch"),
         Err(reason) => return refuse(reason),
@@ -341,7 +453,13 @@ fn resolve_target(tool: &str, arguments: &Value, instance: Option<&Value>, worke
         return json!({"reason": "tool_not_allowed"});
     };
     let refuse = |reason: &str| json!({"reason": reason, "class": class});
-    let anchor = SecRequirement::from_str(ANCHOR).expect("valid anchor requirement");
+    let anchor = ANCHOR;
+    #[cfg(test)]
+    let fixture_anchor = std::env::var_os("FIXTURE_NESTED_TARGET")
+        .map(|_| format!("identifier \"{NESTED_FIXTURE_ID}\""));
+    #[cfg(test)]
+    let anchor = fixture_anchor.as_deref().unwrap_or(anchor);
+    let anchor = SecRequirement::from_str(anchor).expect("valid anchor requirement");
     if class == "launch" {
         let Some(bundle) = arguments["bundle_id"].as_str() else {
             return refuse("target_unverified");
@@ -378,8 +496,11 @@ fn resolve_target(tool: &str, arguments: &Value, instance: Option<&Value>, worke
     let Ok(code) = SecCode::copy_guest_with_attribues(None, &attributes, Flags::NONE) else {
         return refuse("target_unverified");
     };
-    let signer = signer(code.as_concrete_TypeRef() as _);
     let verified = code.check_validity(Flags::STRICT_VALIDATE, &anchor).is_ok();
+    let signer = signer(
+        code.as_concrete_TypeRef() as _,
+        verified.then_some((pid, &anchor)),
+    );
     if started_at(pid) != Some(before) {
         return refuse("target_mismatch");
     }

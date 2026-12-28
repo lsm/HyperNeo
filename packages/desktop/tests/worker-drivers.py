@@ -4,6 +4,7 @@ import ctypes
 import json
 import os
 from pathlib import Path
+import plistlib
 import select
 import shutil
 import signal
@@ -1597,6 +1598,59 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertEqual([w['pid'] for w in reply['structuredContent']['windows']], [pid])
         self.assertNotIn(f'Secret {dock}', json.dumps(reply['content']))
         print('window_listing=scoped other_titles=hidden')
+
+    def test_nested_window_owner_requires_a_matching_seal_and_todo_scope(self):
+        bundle = 'org.hyperneo.fixture.nested-window'
+        for case, folder in [('sealed', 'MacOS'), ('unsealed', 'Resources'), ('replaced', 'MacOS')]:
+            with self.subTest(case=case):
+                app = self.root / f'{case}.app'
+                contents = app / 'Contents'
+                launcher = contents / 'MacOS/launcher'
+                executable = contents / folder / 'window'
+                launcher.parent.mkdir(parents=True)
+                executable.parent.mkdir(exist_ok=True)
+                shutil.copy('/usr/bin/true', launcher)
+                subprocess.run(['/usr/bin/clang', '-x', 'c', '-', '-o', executable], check=True, text=True,
+                               input='#include <stdio.h>\nint main(void) { puts("ready"); fflush(stdout); getchar(); }')
+                with (contents / 'Info.plist').open('wb') as plist:
+                    plistlib.dump(dict(CFBundleIdentifier=bundle, CFBundleExecutable='launcher',
+                                        CFBundlePackageType='APPL'), plist)
+                sign = ['/usr/bin/codesign', '--force', '--sign', '-', '--identifier', bundle,
+                        '-r', f'=designated => identifier "{bundle}"']
+                subprocess.run([*sign, executable], check=True, capture_output=True)
+                subprocess.run([*sign, app], check=True, capture_output=True)
+                if case == 'replaced':
+                    replacement = self.root / 'replacement'
+                    shutil.copy(executable, replacement)
+                    subprocess.run([*sign, '--options', 'runtime', replacement], check=True, capture_output=True)
+                    replacement.replace(executable)
+                subprocess.run(['/usr/bin/codesign', '--verify', '--strict', app], check=True)
+
+                with subprocess.Popen([executable], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                      env={'HOME': str(self.root), 'NODE_ENV': 'test'}) as process:
+                    self.assertTrue(select.select([process.stdout], [], [], 5)[0])
+                    self.assertEqual(process.stdout.readline(), b'ready\n')
+                    pid = process.pid
+                    window = {'fixture_windows': [pid]}
+                    self.dialogs('mock-allow')
+                    reply = self.dispatch('list_windows', dict(window, pid=pid), apps=[bundle],
+                                          workDir=str(self.work))['result']
+                    if case == 'sealed':
+                        self.assertEqual((reply['bundle_id'], reply['dispatched']), (bundle, True), reply)
+                        denied = self.dispatch('list_windows', dict(window, pid=pid), apps=['com.apple.finder'],
+                                               workDir=str(self.work))['result']
+                        self.assertEqual((denied['reason'], denied['dispatched']), ('app_not_in_todo_scope', False))
+                    else:
+                        self.assertEqual((reply['reason'], reply['dispatched']), ('target_unverified', False), reply)
+                    for apps in ([bundle], ['com.apple.finder']):
+                        listing = self.dispatch('list_windows', window, apps=apps, workDir=str(self.work))['result']
+                        self.assertTrue(listing['dispatched'], listing)
+                        expected = [pid] if case == 'sealed' and apps == [bundle] else []
+                        self.assertEqual([row['pid'] for row in listing['structuredContent']['windows']], expected)
+                        self.assertEqual(f'Secret {pid}' in json.dumps(listing['content']), bool(expected))
+                    print(f'nested_window_case={case} scope_checks=2')
+
+    test_nested_window_owner_requires_a_matching_seal_and_todo_scope.desktop_env = {'FIXTURE_NESTED_TARGET': '1'}
 
     def test_dispatch_refuses_an_app_outside_the_todo_scope(self):
         pid = finder()
