@@ -3418,6 +3418,28 @@ if CommandLine.arguments.count == 2 {
         self.assertEqual((reply['reason'], reply['dispatched']), ('secure_field', False), reply)
         print('no_session=sent secure=refused')
 
+    def test_a_click_whose_target_is_missing_from_a_truncated_read_explains_the_refusal(self):
+        send = self.form_window([{'role': 'AXButton', 'label': 'Continue'}])
+        shown = send('get_window_state', session='worker')
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        token = shown['structuredContent']['elements'][0]['element_token']
+        (self.work / 'form.json').write_text('{}')
+        limit = self.work / 'form.json.cut'
+        limit.touch()
+
+        incomplete = send('click', element_token=token)
+        limit.unlink()
+        missing = send('click', element_token=token)
+        self.assertEqual((missing['reason'], missing['dispatched']), ('target_unverified', False))
+        self.assertEqual((incomplete['reason'], incomplete['dispatched']), ('target_read_incomplete', False))
+        notice = incomplete['content'][0]['text']
+        self.assertIn('fresh element token', notice)
+        self.assertIn('ask the human', notice)
+        clicks = sum(line.startswith('call click ') for log in self.work.glob('log-*')
+                     for line in log.read_text().splitlines())
+        self.assertEqual(clicks, 0)
+        print('incomplete=explained missing=refused driver_clicks=0')
+
     def test_a_click_binds_the_first_checked_control_before_a_swap(self):
         pid = finder()
         window = owned_window(pid)
