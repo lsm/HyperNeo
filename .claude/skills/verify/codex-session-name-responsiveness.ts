@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as asyncFs from 'node:fs/promises';
 import { hostname } from 'node:os';
@@ -12,8 +13,10 @@ assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 const folder = join(run, 'project');
+const realFolder = join(run, 'project-target');
 const statePath = join(run, 'home/.codex/state_5.sqlite');
-fs.mkdirSync(folder);
+fs.mkdirSync(realFolder);
+fs.symlinkSync(realFolder, folder);
 fs.mkdirSync(join(run, 'home/.codex'));
 fs.mkdirSync(join(run, 'evidence'));
 for (const name of ['codex', 'gh', 'open']) {
@@ -27,6 +30,8 @@ state.exec(`
   CREATE TABLE project_roots (project_id TEXT, path TEXT);
 `);
 state.close();
+const projectHash = createHash('sha256').update(realFolder).digest('hex');
+const lockFile = `${statePath}.hyperneo-session-names-${projectHash}.lock`;
 const model = 'gpt-6.1-sol';
 const effort = 'medium';
 const names: unknown[] = [];
@@ -58,6 +63,7 @@ mock.module('../../../packages/daemon/src/lib/drivers/codex-desktop-adapter.ts',
           if (method === 'thread/start')
             return { thread: { id: 'synthetic' }, model, reasoningEffort: effort };
           assert.equal(method, 'thread/name/set');
+          assert(fs.existsSync(lockFile), 'Naming must hold the existing canonical lock file');
           names.push(params.name);
           return {};
         },
@@ -101,6 +107,7 @@ try {
   const lookup = Promise.withResolvers<void>();
   const delayMs = 1_600;
   let delayedLookups = 0;
+  let synchronousLookups = 0;
   let pending = false;
   const delayNamingLookup = (path: unknown) => {
     if (path !== folder || !new Error().stack?.includes('lockCodexSessionName')) return false;
@@ -112,6 +119,7 @@ try {
   const syncRealpath = fs.realpathSync;
   const asyncRealpath = asyncFs.realpath;
   const syncSpy = spyOn(fs, 'realpathSync').mockImplementation((path, options) => {
+    if (new Error().stack?.includes('lockCodexSessionName')) synchronousLookups++;
     if (delayNamingLookup(path)) {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delayMs);
       pending = false;
@@ -152,6 +160,7 @@ try {
     const [outcome, healthDuringLookup] = await Promise.all([start, health]);
     const timing = {
       delayedLookups,
+      synchronousLookups,
       blocksOverOneSecond,
       longestBlockMs: Math.round(longestBlockMs),
       healthDuringLookup,
@@ -165,6 +174,7 @@ try {
     assert.equal(outcome.value.title, 'Codex project 1');
     assert.deepEqual(names, ['Codex project 1']);
     assert.equal(delayedLookups, 1);
+    assert.equal(synchronousLookups, 0);
     assert.equal(blocksOverOneSecond, 0);
     assert.equal(healthDuringLookup, true);
   } finally {

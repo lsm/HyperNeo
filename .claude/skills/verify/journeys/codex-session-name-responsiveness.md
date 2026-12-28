@@ -8,10 +8,12 @@ bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-directory \
 ```
 
 The fixture starts a worker over the daemon's WebSocket RPC and delays the
-project path lookup in session naming by 1,600 ms. Require one delayed lookup,
-zero event loop blocks of one second or longer, a `system.health` reply before
-the lookup returns, and the expected thread name in the start receipt and
-synthetic app-server call. Check the timing JSON and wrapper exit status.
+project symlink lookup in session naming by 1,600 ms. Require one delayed lookup,
+zero synchronous path resolutions, zero event loop blocks of one second or
+longer and a `system.health` reply before the lookup returns. The app-server
+must see the expected canonical lock file held when naming the thread, and the
+start receipt must return that thread name. Check the timing JSON and wrapper
+exit status.
 
 The daemon and operations are real. The project and app-server are synthetic.
 Run the independent-process lock check in [Codex session titles](codex-session-title.md)
