@@ -138,7 +138,8 @@ async fn front_window(pid: i32, deadline: tokio::time::Instant) -> Option<Value>
 }
 
 pub(super) async fn may_raise(bundle: &str, tool: &str, args: &Value, deadline: tokio::time::Instant) -> bool {
-    if tool != "click" || !args["element_token"].is_null()
+    if !matches!(tool, "click" | "double_click" | "right_click")
+        || !args["element_token"].is_null()
         || !(bundle.eq_ignore_ascii_case("com.apple.Safari")
             || bundle.eq_ignore_ascii_case("com.apple.SafariTechnologyPreview"))
     {
@@ -459,10 +460,15 @@ mod tests {
     async fn safari_pixels_require_a_confirmed_front_window() {
         let args = json!({"pid":42,"window_id":7,"x":12,"y":34});
         let by = tokio::time::Instant::now();
-        assert!(may_raise("com.apple.Safari", "click", &args, by).await);
-        assert!(!may_raise("com.apple.finder", "click", &args, by).await);
         let token = json!({"pid":42,"window_id":7,"element_token":"s00000009:4"});
-        assert!(!may_raise("com.apple.Safari", "click", &token, by).await);
+        for tool in ["click", "double_click", "right_click"] {
+            for bundle in ["com.apple.Safari", "com.apple.SafariTechnologyPreview"] {
+                assert!(may_raise(bundle, tool, &args, by).await);
+                assert!(!may_raise(bundle, tool, &token, by).await);
+            }
+            assert!(!may_raise("com.apple.finder", tool, &args, by).await);
+        }
+        assert!(!may_raise("com.apple.Safari", "scroll", &args, by).await);
     }
 
     #[test]
