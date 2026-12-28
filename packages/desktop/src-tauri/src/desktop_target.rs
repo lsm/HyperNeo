@@ -341,7 +341,14 @@ fn resolve_target(tool: &str, arguments: &Value, instance: Option<&Value>, worke
         return json!({"reason": "tool_not_allowed"});
     };
     let refuse = |reason: &str| json!({"reason": reason, "class": class});
-    let anchor = SecRequirement::from_str(ANCHOR).expect("valid anchor requirement");
+    let anchor = ANCHOR;
+    #[cfg(test)]
+    let anchor = if std::env::var_os("FIXTURE_NESTED_TARGET").is_some() {
+        r#"identifier "org.hyperneo.fixture.nested-window""#
+    } else {
+        anchor
+    };
+    let anchor = SecRequirement::from_str(anchor).expect("valid anchor requirement");
     if class == "launch" {
         let Some(bundle) = arguments["bundle_id"].as_str() else {
             return refuse("target_unverified");
