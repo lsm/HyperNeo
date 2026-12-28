@@ -20,4 +20,4 @@ states. While the human pays, an input that pays is refused with
 user approves”, the same inputs are sent, including a Confirm on a page that
 quotes a total.
 
-Expect exit zero, `sent=18 refused=4` and `driver_clicks=18`.
+Expect exit zero, `sent=19 refused=5` and `driver_clicks=19`.

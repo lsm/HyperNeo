@@ -98,6 +98,7 @@ const paying = async (card?: string) => {
   await click('Pay', 'continue', card);
   await click('Continue', 'payment', card);
   await click('I agree to pay $42.00', 'continue', card, 'AXCheckBox');
+  await click('I consent to transfer funds', 'continue', card, 'AXCheckBox');
   await click('Confirm', 'continue', card, 'AXButton', ['New total:', '$991.25']);
 };
 await ordinary();

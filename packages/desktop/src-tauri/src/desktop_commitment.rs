@@ -129,7 +129,10 @@ fn pays(row: &Value, label: &str) -> bool {
     words.retain(|word| !one_of(FILLERS, word));
     let phrase = words.join(" ");
     let named = words.iter().any(|word| one_of(PAYS, word))
-        || list(PAY_PHRASES).any(|start| phrase.starts_with(start))
+        || list(PAY_PHRASES).any(|start| {
+            phrase.starts_with(start)
+                || (row["role"] == "AXCheckBox" && phrase.contains(&format!(" {start}")))
+        })
         || (any(PAYS_ZH, label) && !any(PAYS_NOT_ZH, label));
     named && row["role"] != "AXLink"
 }
@@ -407,9 +410,11 @@ mod tests {
     fn a_terms_checkbox_only_needs_a_card_when_it_pays() {
         let mut checkbox = json!({"role":"AXCheckBox","label":"I agree to the terms before submitting"});
         assert_eq!(press(&checkbox, Effect::Continue, &due()), None);
-        checkbox["label"] = json!("I agree to pay $42.00");
-        assert_eq!(press(&checkbox, Effect::Continue, &plain()), Some(Card::Payment));
-        assert!(commits(&page(std::slice::from_ref(&checkbox))));
+        for label in ["I agree to pay $42.00", "I consent to transfer funds", "I agree to the terms and confirm my order"] {
+            checkbox["label"] = json!(label);
+            assert_eq!(press(&checkbox, Effect::Continue, &plain()), Some(Card::Payment), "{label}");
+            assert!(commits(&page(std::slice::from_ref(&checkbox))), "{label}");
+        }
     }
 
     #[test]
