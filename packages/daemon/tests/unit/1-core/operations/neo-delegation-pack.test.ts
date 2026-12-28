@@ -83,7 +83,7 @@ describe('shared delegation preferences', () => {
       pack.workerContext?.({} as Parameters<NonNullable<typeof pack.workerContext>>[0]) ?? '';
     expect(plainBrief).toContain('"humanStep":{"value":"phoneOnly","configured":true}');
     expect(plainBrief).toContain('CAPTCHAs always belong to the human');
-    expect(plainBrief).toContain('hand the final step to the human');
+    expect(plainBrief).toContain('outside deletions that neither the task nor an answer covers');
     expect(plainBrief).not.toContain('pack.preferences.ask');
     expect(prompt).not.toContain('For an expired sign-in, use available browser');
     expect(pack.instructions()).toContain('the saved password manager or browser autofill');

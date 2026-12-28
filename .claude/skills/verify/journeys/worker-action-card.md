@@ -47,7 +47,7 @@ worker input through the actual host control socket with a synthetic driver:
 ```sh
 python3 packages/desktop/tests/worker-drivers.py \
   "${CARGO_TARGET_DIR:-packages/desktop/tests/driver-host/target}/debug/desktop-driver-fixture" \
-  WorkerDrivers.test_sensitive_input_needs_a_card \
+  WorkerDrivers.test_only_an_input_that_pays_needs_a_card \
   WorkerDrivers.test_a_click_beside_a_control_is_refused_after_a_frame
 ```
 

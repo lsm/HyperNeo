@@ -8,6 +8,7 @@ import { createDesktopCallOperation } from '../../../packages/daemon/src/lib/des
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { createOperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
 import { bindGateway, DbGateway } from '../../../packages/daemon/src/storage/db-gateway/db-gateway.ts';
+import { createNeoPackPreferencesTable } from '../../../packages/daemon/src/storage/schema/m426-neo-pack-preferences.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { fixtureEndpoint } from '../../../packages/daemon/tests/unit/1-core/desktop/fixture-endpoint.ts';
 
@@ -27,6 +28,7 @@ db.exec(`CREATE TABLE neo_matters(id TEXT, status TEXT, desktop_apps TEXT, sessi
     INSERT INTO neo_matters(id, status, desktop_apps) VALUES('ask','open','[{"bundleId":"org.example.app","name":"app","seen":"all"}]');
     INSERT INTO neo_todos(id, matter_id, title, state, approved_at, named) VALUES('todo','ask','Synthetic action','doing',1,'{"desktopControl":true}');
     INSERT INTO neo_todo_sessions VALUES('todo','{"adapter":"hyperneo","id":"worker-a"}');`);
+createNeoPackPreferencesTable(db);
 const gateway = new DbGateway(path, null);
 bindGateway(db, gateway);
 const server = createServer(socket => {

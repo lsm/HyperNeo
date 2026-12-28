@@ -77,17 +77,24 @@ export type DesktopQueued = (todoId: string, occupied: number) => Promise<void>;
 
 export async function dispatchAuditedDesktopCall(
   dataDir: string,
-  { onQueued, effect, taskGrant, ...input }: Omit<Request, 'callId'> & { onQueued?: DesktopQueued },
+  {
+    onQueued,
+    effect,
+    taskGrant,
+    workerPays,
+    ...input
+  }: Omit<Request, 'callId'> & { onQueued?: DesktopQueued },
   recordAudit: (entry: CreateMcpAuditLogParams) => void | Promise<void>,
   fallback: AuditTarget = { bundle_id: null, class: null }
 ): Promise<Reply> {
-  const build = (effect || taskGrant) && (await readDesktopAppBuild(dataDir));
+  const build = effect || taskGrant || workerPays ? await readDesktopAppBuild(dataDir) : undefined;
   const gated = build?.features.includes('commitmentGate');
   const request = {
     ...input,
     callId: randomUUID(),
     ...(gated && { effect }),
     ...(taskGrant && build?.features.includes('taskGrant') && { taskGrant }),
+    ...(workerPays && build?.features.includes('workerPays') && { workerPays }),
   };
   const record = (outcome: AuditOutcome, target: AuditTarget = fallback) =>
     recordAudit(desktopCallAuditEntry(request, outcome, target));

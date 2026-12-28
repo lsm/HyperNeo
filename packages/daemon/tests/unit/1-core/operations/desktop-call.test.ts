@@ -21,6 +21,7 @@ import {
   createDiscoveryOperations,
   describeOperationDefinition,
 } from '../../../../src/lib/operations/discovery.ts';
+import { saveNeoPackPreference } from '../../../../src/lib/neo/preferences.ts';
 import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
 import { registerOperationMcpTools } from '../../../../src/lib/operations/mcp-server.ts';
 import { createOperationMcpHandler } from '../../../../src/lib/operations/mcp-adapter.ts';
@@ -32,6 +33,7 @@ import {
 } from '../../../../src/lib/operations/registry.ts';
 import { planSessionDoorCall } from '../../../../src/lib/messaging/session-door.ts';
 import { z } from 'zod';
+import { createNeoPackPreferencesTable } from '../../../../src/storage/schema/m426-neo-pack-preferences.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
 const LISTED: DesktopDriverTool = {
@@ -85,6 +87,7 @@ beforeEach(async () => {
     INSERT INTO neo_matters(id, status, desktop_apps) VALUES('ask','open','[{"bundleId":"org.example.app","name":"app","seen":"all"}]');
     INSERT INTO neo_todos(id, matter_id, title, state, approved_at, named) VALUES('todo','ask','Synthetic action','doing',1,'{"desktopControl":true}');
     INSERT INTO neo_todo_sessions VALUES('todo','{"adapter":"hyperneo","id":"worker-a"}');`);
+  createNeoPackPreferencesTable(db);
   requests = [];
   reason = null;
   dispatched = true;
@@ -1085,6 +1088,25 @@ test('a whole-task matter sends its browser sites as the task grant only to a ho
   features = [];
   await call();
   expect(requests[4]).not.toHaveProperty('taskGrant');
+});
+
+test('the host stops holding payments only when the human lets the worker pay', async () => {
+  const pay = (value: string) =>
+    saveNeoPackPreference(db, 'delegation', { kind: 'global', key: '' }, 'payment', value, 1);
+  features = ['workerPays'];
+  await call();
+  pay('fillStop');
+  await call();
+  pay('confirmed');
+  await call();
+  features = [];
+  await call();
+  expect(requests.map((request) => request.workerPays)).toEqual([
+    undefined,
+    undefined,
+    true,
+    undefined,
+  ]);
 });
 
 test('a host that does not know card kinds is told nothing was sent', async () => {

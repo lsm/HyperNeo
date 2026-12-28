@@ -14,8 +14,10 @@ HYPERNEO_BUILD_COMMIT="$(git rev-parse HEAD)" \
     .claude/skills/verify/desktop-stated-effect.ts
 ```
 
-An ordinary Continue is sent unless the worker states a committing effect. A
-window read is sent whatever effect the worker states. The same run covers the
-[submission card journey](desktop-terms-confirmation.md).
+Terms, Submit, Send, Delete and Cancel order are sent whatever effect the worker
+states. While the human pays, an input that pays is refused with
+`action_needs_card`. After the payment setting changes to “Neo pays after the
+user approves”, the same inputs are sent, including a Confirm on a page that
+quotes a total.
 
-Expect exit zero, `sent=8 refused=21` and `driver_clicks=8`.
+Expect exit zero, `sent=19 refused=5` and `driver_clicks=19`.

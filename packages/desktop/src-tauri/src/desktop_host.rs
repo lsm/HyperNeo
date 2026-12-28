@@ -54,6 +54,9 @@ pub(super) struct Request {
     /// The effect the worker stated for its input, and the kind of card a human approved.
     pub(super) effect: Option<commitment::Effect>,
     pub(super) card_kind: Option<commitment::Card>,
+    /// The human lets the worker pay after asking once, so no payment is held here.
+    #[serde(default)]
+    pub(super) worker_pays: bool,
 }
 
 impl Request {

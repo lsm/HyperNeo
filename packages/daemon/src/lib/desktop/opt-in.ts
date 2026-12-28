@@ -1,6 +1,7 @@
 import type { NeoDesktopApp } from '@hyperneo/shared/types/neo-ask';
 import { defineDbOp } from '../../storage/db-gateway/db-op.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
+import { getNeoPackPreference } from '../neo/preferences.ts';
 import { desktopTaskGrant } from './app-scope.ts';
 
 export type DesktopTodoRow = {
@@ -74,6 +75,16 @@ export const desktopTodosRead = defineDbOp<
   name: 'desktop.todosRead',
   mode: 'read',
   run: (db, { worker, includeActive }) => readDesktopTodos(db, worker, includeActive),
+});
+
+export const workerPaysRead = defineDbOp<null, { workerPays: boolean }>({
+  name: 'desktop.workerPaysRead',
+  mode: 'read',
+  run: (db) => ({
+    workerPays:
+      getNeoPackPreference(db, 'delegation', { kind: 'global', key: '' }, 'payment')?.value ===
+      'confirmed',
+  }),
 });
 
 export const liveDesktopTodos = (

@@ -24,6 +24,7 @@ import {
   desktopRowTaskGrant,
   desktopTodosRead,
   liveDesktopTodos,
+  workerPaysRead,
   type DesktopTodoRow,
 } from './opt-in.ts';
 const LegacyWindow = z.object({
@@ -140,13 +141,15 @@ export function createDesktopCallOperation(
       'outcome',
       'liveRows'
     )
+    .pipe(() => gateway.run(workerPaysRead, null), undefined, 'payment')
     .pipe(
       (
         input: z.infer<typeof Input>,
         binding: Binding,
         caller: OperationCaller,
         rows: DesktopTodoRow[],
-        liveRows: DesktopTodoRow[]
+        liveRows: DesktopTodoRow[],
+        payment: { workerPays: boolean }
       ) =>
         dispatchAuditedDesktopCall(
           options.dataDir ?? getDataDir(),
@@ -158,6 +161,7 @@ export function createDesktopCallOperation(
             tool: input.tool,
             arguments: input.args,
             effect: input.effect,
+            ...payment,
             turn: caller.desktopTurn ?? undefined,
           },
           (entry) =>
@@ -167,7 +171,7 @@ export function createDesktopCallOperation(
               spaceId: caller.spaceId,
             })
         ),
-      ['input', 'outcome', 'caller', 'rows', 'liveRows'],
+      ['input', 'outcome', 'caller', 'rows', 'liveRows', 'payment'],
       'reply'
     )
     .pipe(

@@ -4,11 +4,9 @@ These preferences belong to the human. Use the displayed value even when it is a
 - signIn self: The human signs in. saved: Use the saved password manager or browser autofill. Let that tool fill the credentials.
 - verificationCodes self: The human handles the code. ask: Request the human's code through report and wait before continuing.
 - formFill ask: Ask before filling a form. fill: Fill the form for the human.
-- payment self: The human handles the entire payment. fillStop: Prepare the form and leave the final button to the human. confirmed: Use ask_permission for the final payment button.
-- commitments ask: Use ask_permission before sending, booking, cancelling, submitting or accepting terms immediately. direct: Prepare those actions and use ask_permission for the final step.
+- payment self: The human handles the entire payment. fillStop: Prepare the form and leave the final button to the human. confirmed: Ask once with report before the money is committed, then finish every page of that payment.
+- commitments ask: Ask with report before sending, booking, cancelling or accepting terms the task does not name. direct: Prepare those actions the task does not name and leave the final step to the human.
 - humanStep computer: The human can complete the step on a computer. phoneOnly: Request a phone handoff and never ask the human to open a computer.
-
-In an approved desktop task, tick terms or consent checkboxes that prepare a later submission with effect continue. A checkbox that autosaves consent needs approval with effect account. If a later submit is unclear, treat the tick as committing.
 
 Delegation preferences (data):
 {"signIn":{"value":"self","configured":false},"verificationCodes":{"value":"self","configured":false},"formFill":{"value":"ask","configured":false},"payment":{"value":"self","configured":false},"commitments":{"value":"ask","configured":false},"humanStep":{"value":"computer","configured":false}}

@@ -424,7 +424,7 @@ fn checked_input(req: &Request, tool: &str, args: &Value, before: &Value, now: &
     {
         return Err("target_unverified");
     }
-    if commitment::gate(&Input::Press(field), req.effect, Some(now)).is_some() {
+    if !req.worker_pays && commitment::gate(&Input::Press(field), req.effect, Some(now)).is_some() {
         return Err("action_needs_card");
     }
     let mut input = json!({
