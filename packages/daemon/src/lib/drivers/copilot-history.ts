@@ -1,4 +1,5 @@
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from 'node:fs';
+import { constants } from 'node:fs';
+import { lstat, open, type FileHandle } from 'node:fs/promises';
 import { z } from 'zod';
 import type { WorkTurnPage } from '../../storage/work-turn-page.ts';
 import type { WorkTurn } from '../../storage/work-turns.ts';
@@ -8,7 +9,7 @@ export function createCopilotInputReader() {
   return async (file: string, sessionId: string, marker: string): Promise<WorkTurn | null> => {
     let stamp: string;
     try {
-      const info = lstatSync(file);
+      const info = await lstat(file);
       stamp = `${info.dev}:${info.ino}:${info.size}:${info.mtimeMs}:${info.ctimeMs}`;
     } catch {
       return null;
@@ -20,7 +21,7 @@ export function createCopilotInputReader() {
     let complete = true;
     let cursor: WorkTurnPage['nextCursor'];
     do {
-      const page = readCopilotHistory(file, sessionId, undefined, 10, 10, cursor, () => {
+      const page = await readCopilotHistory(file, sessionId, undefined, 10, 10, cursor, () => {
         complete = false;
       });
       if (page.availability === 'reply_unavailable') return null;
@@ -71,7 +72,7 @@ const Event = z.object({
 
 export type CopilotJournalEvent = z.infer<typeof Event>;
 
-export function readCopilotHistory(
+export async function readCopilotHistory(
   file: string,
   sessionId: string,
   around: string | undefined,
@@ -79,13 +80,13 @@ export function readCopilotHistory(
   after: number,
   cursor?: WorkTurnPage['nextCursor'],
   onUnparsed?: () => void,
-  onEvent?: (event: CopilotJournalEvent) => void
-): WorkTurnPage {
+  onEvent?: (event: CopilotJournalEvent) => void | Promise<void>
+): Promise<WorkTurnPage> {
   const unavailable: WorkTurnPage = { turns: [], availability: 'reply_unavailable' };
-  let fd: number | undefined;
+  let handle: FileHandle | undefined;
   try {
-    fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW);
-    const info = fstatSync(fd);
+    handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
+    const info = await handle.stat();
     const stamp = `${info.dev}:${info.ino}`;
     if (
       cursor &&
@@ -98,7 +99,7 @@ export function readCopilotHistory(
     const end = Math.min(cursor?.before ?? info.size, info.size);
     const start = Math.max(0, end - 262144);
     const bytes = Buffer.alloc(end - start);
-    const count = readSync(fd, bytes, 0, bytes.length, start);
+    const { bytesRead: count } = await handle.read(bytes, 0, bytes.length, start);
     if (!count) return unavailable;
     const last = bytes.lastIndexOf(10, count - 1);
     let position = start ? bytes.indexOf(10) + 1 : 0;
@@ -132,7 +133,7 @@ export function readCopilotHistory(
           event.type === 'tool.execution_complete' ||
           /^(permission|user_input|elicitation)\.(requested|completed)$/.test(event.type)
         )
-          onEvent?.(event);
+          if (onEvent) await onEvent(event);
         continue;
       }
       const { data, type } = event;
@@ -155,12 +156,12 @@ export function readCopilotHistory(
       const at = Date.parse(event.timestamp);
       if (!Number.isFinite(at)) continue;
       if (!role || (type === 'tool.execution_complete' && id && typeof text !== 'string')) {
-        onEvent?.(event);
+        if (onEvent) await onEvent(event);
         continue;
       }
       if (!id || typeof text !== 'string' || seen.has(messageId)) continue;
       seen.add(messageId);
-      onEvent?.(event);
+      if (onEvent) await onEvent(event);
       const clip = text.length > 4000 && /[\uD800-\uDBFF]/.test(text[3999]) ? 3999 : 4000;
       turns.push({
         messageId,
@@ -194,6 +195,6 @@ export function readCopilotHistory(
   } catch {
     return unavailable;
   } finally {
-    if (fd !== undefined) closeSync(fd);
+    await handle?.close();
   }
 }

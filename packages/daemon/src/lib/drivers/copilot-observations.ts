@@ -25,15 +25,15 @@ function readTurnPosition(cursor: string) {
   }
 }
 
-export function readCopilotJournal(
+export async function readCopilotJournal(
   file: string,
   id: string,
   inputs: State['inputs'],
-  known: (inputId: string) => boolean
+  known: (inputId: string) => boolean | Promise<boolean>
 ) {
   let pending: ReturnType<typeof projectCopilotPrompts> = [];
   let state: State = { status: 'queued', inputs: {} };
-  readCopilotHistory(file, id, undefined, 10, 10, undefined, undefined, (event) => {
+  await readCopilotHistory(file, id, undefined, 10, 10, undefined, undefined, async (event) => {
     const observed = {
       ...event,
       id: event.id ?? event.timestamp,
@@ -48,7 +48,12 @@ export function readCopilotJournal(
       ['done', 'failed', 'stopped'].includes(state.status)
     )
       state.status = 'queued';
-    if (!event.agentId && inputId && !Object.hasOwn(state.inputs, inputId) && known(inputId))
+    if (
+      !event.agentId &&
+      inputId &&
+      !Object.hasOwn(state.inputs, inputId) &&
+      (await known(inputId))
+    )
       state.inputs[inputId] = {
         state: 'pending',
         replyReport: '',
@@ -69,26 +74,28 @@ export function readCopilotJournal(
   };
 }
 
-export function readCopilotInputs(
+async function readCopilotInputs(
   file: string,
   id: string,
   inputs: State['inputs'],
-  known: (inputId: string) => boolean
+  known: (inputId: string) => boolean | Promise<boolean>
 ) {
-  return readCopilotJournal(file, id, inputs, known).inputs;
+  return (await readCopilotJournal(file, id, inputs, known)).inputs;
 }
 
-export function readCopilotTurnFacts(
+export async function readCopilotTurnFacts(
   file: string,
   id: string,
   cursor?: string,
   limit = 10,
   inputs: State['inputs'] = {}
-): Result<{ turns: WorkTurnFact[] }> {
+): Promise<Result<{ turns: WorkTurnFact[] }>> {
   const previous = cursor ? readTurnPosition(cursor) : undefined;
   if (cursor && !previous) return reject('not_found', 'Invalid Copilot turn cursor.');
   const turns: Omit<WorkTurnFact, 'cursor'>[] = [];
-  for (const [inputId, input] of Object.entries(readCopilotInputs(file, id, inputs, () => false))) {
+  for (const [inputId, input] of Object.entries(
+    await readCopilotInputs(file, id, inputs, () => false)
+  )) {
     const { at, endedAt, outcome } = input;
     if (
       input.state !== 'observed' ||
@@ -133,14 +140,14 @@ export function readCopilotTurnFacts(
   return { ok: true, value: { turns: page } };
 }
 
-export function readCopilotObservations(
+export async function readCopilotObservations(
   file: string,
   id: string,
   inputs: State['inputs'],
-  known: (inputId: string) => boolean,
+  known: (inputId: string) => boolean | Promise<boolean>,
   since?: number
 ) {
-  return copilotObservations(readCopilotInputs(file, id, inputs, known), since);
+  return copilotObservations(await readCopilotInputs(file, id, inputs, known), since);
 }
 
 export function copilotObservations(

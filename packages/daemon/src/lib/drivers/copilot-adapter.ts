@@ -26,6 +26,7 @@ import { copilotOwnsSession, createCopilotFind } from './copilot-find.ts';
 import { readCopilotObservations, readCopilotTurnFacts } from './copilot-observations.ts';
 import { readCopilotHistory, createCopilotInputReader } from './copilot-history.ts';
 import { workerRoot } from '../data-dir.ts';
+import { fileExists } from './file-presence.ts';
 import { COPILOT_DESKTOP_UNAVAILABLE } from './types.ts';
 import type * as W from './types.ts';
 import { Logger } from '../logger.ts';
@@ -296,7 +297,11 @@ export function createCopilotAdapter(
     }
     return record;
   };
-  const detail = (record: Record, receipt?: Receipt, since?: number): W.Result<W.WorkDetail> => {
+  const detail = async (
+    record: Record,
+    receipt?: Receipt,
+    since?: number
+  ): Promise<W.Result<W.WorkDetail>> => {
     if (record.pendingSubmission && !receipt && !record.archived) return unavailable();
     receipt ??= record.latestReceipt ?? record.work.receipt;
     const { work, snapshot } = record;
@@ -308,7 +313,7 @@ export function createCopilotAdapter(
         : undefined;
     if (receipt) {
       try {
-        input = JSON.parse(fs.readFileSync(inputPath(work.ref.id, receipt.inputId), 'utf8'));
+        input = JSON.parse(await readFile(inputPath(work.ref.id, receipt.inputId), 'utf8'));
       } catch {}
       if (!input) return reject('not_found', 'Receipt does not belong to this owned input.');
     }
@@ -335,13 +340,13 @@ export function createCopilotAdapter(
             : snapshot.status,
         ...(record.archived ? { archived: true } : {}),
         startReceipt: work.receipt,
-        ...readCopilotObservations(
+        ...(await readCopilotObservations(
           join(deps.directory, work.ref.id, 'session-state', work.ref.id, 'events.jsonl'),
           work.ref.id,
           snapshot.inputs,
-          (id) => Object.hasOwn(snapshot.inputs, id) || fs.existsSync(inputPath(work.ref.id, id)),
+          (id) => Object.hasOwn(snapshot.inputs, id) || fileExists(inputPath(work.ref.id, id)),
           since
-        ),
+        )),
         execution: { directory: record.directory, machine: deps.machine },
         ...(input?.replyReport ? { lastReply: input.replyReport } : {}),
         inputEvidence:

@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { fileExists } from './file-presence.ts';
 import { homedir } from 'node:os';
 import { basename, join, normalize } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -172,14 +172,14 @@ export function createAntigravityAdapter(
 ): WorkAdapter & { close: () => Promise<void> } {
   const readOwnedFolder = async (id: string) =>
     (await readOwnedFolders(ADAPTER)).find(([sessionId]) => sessionId === id)?.[1];
-  const savedConversation = (id: string) => {
+  const savedConversation = async (id: string) => {
     const path = ConversationId.safeParse(id).success
       ? join(homedir(), '.gemini', 'antigravity-cli', 'conversations', `${id}.db`)
       : undefined;
-    return path && existsSync(path) ? path : undefined;
+    return path && (await fileExists(path)) ? path : undefined;
   };
   const readListedFolder = async (id: string) => {
-    if (!savedConversation(id)) return undefined;
+    if (!(await savedConversation(id))) return undefined;
     const query = { idPrefix: id, includeClosed: false, limit: 1 };
     const desktopIds = new Set(await readDesktopIds());
     const listed = await readSessions(query, executable, new Map(), desktopIds).catch(() => []);
@@ -202,7 +202,7 @@ export function createAntigravityAdapter(
     (async (ref, cursor, limit = 10) => {
       const position = readTurnCursor(cursor);
       if (!position) return reject('not_found', 'Invalid Antigravity CLI turn cursor.');
-      const path = savedConversation(ref.id);
+      const path = await savedConversation(ref.id);
       const saved = path ? await readSteps({ path, stepOffset: position.seq + 1 }) : null;
       if (!saved)
         return reject('not_found', 'Antigravity CLI has no saved steps for that conversation.');

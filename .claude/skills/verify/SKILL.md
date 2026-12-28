@@ -114,6 +114,8 @@ For slow Copilot CLI lookups, check [discovery and startup](journeys/copilot-cli
 For Copilot discovery on slow storage, check [worker ownership reads](journeys/copilot-ownership-reads.md).
 For listing owned Copilot work on slow storage, check [worker records](journeys/copilot-worker-records.md).
 
+For work listing, status and turn history on slow storage, check [driver file reads](journeys/work-driver-slow-storage.md).
+
 For the project list, check [workspace folders and sessions](journeys/project-list-worker.md).
 For workspace identity writes, check [identity persistence](journeys/nightly-identity-writes.md).
 
