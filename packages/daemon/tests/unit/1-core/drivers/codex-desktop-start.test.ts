@@ -240,7 +240,9 @@ describe('codex-desktop start', () => {
       },
     });
     expect(opening.developerInstructions).toContain('HYPERNEO_WORKTREES');
-    expect(opening.developerInstructions).toContain('CARGO_TARGET_DIR');
+    expect(opening.developerInstructions).toContain(
+      'For every Cargo command or script, host or cross, export CARGO_TARGET_DIR and CARGO_BUILD_BUILD_DIR together to job build paths.'
+    );
     expect(opening.developerInstructions).toContain('-derivedDataPath');
     expect(opening.developerInstructions).toContain('Bun');
     expect(opening.developerInstructions).toContain('TMPDIR');
