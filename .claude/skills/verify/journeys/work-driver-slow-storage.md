@@ -23,3 +23,13 @@ items. Check `run-status.json` for exit code 0 and `slow-file.jsonl` for zero
 synchronous calls, at least one asynchronous call and a longest event-loop gap
 below 500 ms. The Desktop control journeys also verify the advertised
 capabilities, stopped-app behavior, and listener-backed history or control.
+
+Check Desktop routing when a listener appears after the availability snapshot:
+
+```bash
+bash "$proof/proof-run.sh" "$EVIDENCE/antigravity-late-archive" "$proof/antigravity-desktop-history.ts" late-archive
+bash "$proof/proof-run.sh" "$EVIDENCE/copilot-late-delivery" "$proof/copilot-desktop.ts" 9387 late-delivery
+```
+
+Require exit code 0, one archive request per provider, and one Copilot send
+from a queued input that waited while the listener was absent.

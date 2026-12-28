@@ -15,6 +15,7 @@ import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts'
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
 import { recordWorkerStarted } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
+import { workerInputWrites } from '../../../packages/daemon/src/storage/repositories/worker-input-worker.ts';
 import { queueNextTodo } from './worker-reuse-todo.ts';
 import { copilotFolder, copilotSession, prepareCopilotFixture } from '../../../packages/daemon/tests/helpers/copilot-fixture.ts';
 import type { z } from 'zod';
@@ -35,7 +36,7 @@ const startupPolicies = ['permission-fallback', 'mode-fallback', 'permission-rej
 const startupPolicy = startupPolicies.find(policy => mode === `control-${policy}`);
 const startupModes = ['control-defaults', 'control-manual', ...startupPolicies.map(policy => `control-${policy}`)];
 const existingCargo = mode === 'worker-existing-cargo-outputs';
-const desktopOnlyControl = ['control', 'cold-control', 'compact-failure', 'compact-refused', 'todo-release', 'worker-outputs', 'worker-cargo-outputs', 'worker-existing-cargo-outputs', ...startupModes];
+const desktopOnlyControl = ['control', 'cold-control', 'late-delivery', 'compact-failure', 'compact-refused', 'todo-release', 'worker-outputs', 'worker-cargo-outputs', 'worker-existing-cargo-outputs', ...startupModes];
 assert(['desktop', 'questions', 'cli', 'both', 'cli-failure', 'both-control', 'both-cold-control', ...desktopOnlyControl].includes(mode));
 const home = join(run, 'home');
 const cli = !['desktop', 'questions', ...desktopOnlyControl].includes(mode);
@@ -387,6 +388,47 @@ try {
     assert.match(peer.opening, /wait for its child processes to exit/);
     assert.match(peer.opening, /remove only the disposable subfolders that job created/);
     assert.match(peer.opening, /Before reporting done or failed, stop every VM or guest you started for this job/);
+  } else if (mode === 'late-delivery' && peer) {
+    const folder = join(run, 'workspace');
+    mkdirSync(folder);
+    const started = await rpc<Result<WorkStarted>>('work.start', {
+      adapter, copilotClient: 'desktop', title: 'Queued fixture', message: 'Start the fixture',
+      model: 'desktop-model', effort: 'high', place: { machine: hostname(), folder, name: 'Fixture' },
+    });
+    assert(started.ok, JSON.stringify(started));
+    const { ref } = started.value;
+    const stopped = await rpc<Result<{ stopped: boolean }>>('work.stop', { ref });
+    assert(stopped.ok && stopped.value.stopped, JSON.stringify(stopped));
+    peer.withdrawAdvertisement();
+    const unavailable = await listAdapters();
+    assert(unavailable.ok && !unavailable.value.find(({ id }) => id === adapter)?.capabilities.includes('send'));
+    const messages = () => peer.messages.filter((message) => message === 'send_message').length;
+    const before = messages();
+    const inputId = await app.db.gateway.call(workerInputWrites, 'accept',
+      { ref, message: 'Deliver after Desktop returns' }, 'session:fixture-worker',
+      { source: 'internal', sessionId: 'fixture-worker', quietRefusal: true });
+    const job = () => app.jobQueue.listJobs({ queue: 'worker_input' }).find(({ payload }) => payload.inputId === inputId);
+    const waitFor = async (check: () => boolean) => {
+      const deadline = Date.now() + 10_000;
+      while (!check() && Date.now() < deadline) await Bun.sleep(50);
+      assert(check(), JSON.stringify(job()));
+    };
+    await waitFor(() => job()?.status === 'pending' && !!job()?.error);
+    assert.equal(messages(), before);
+    peer.advertise();
+    app.db.getDatabase().prepare("UPDATE job_queue SET run_at = 0 WHERE id = ? AND status = 'pending'").run(job()!.id);
+    await waitFor(() => job()?.status === 'completed' || !!job()?.error && job()!.runAt > Date.now());
+    assert.equal(messages() - before, 1, JSON.stringify(job()));
+    assert.equal(job()?.status, 'completed');
+
+    peer.withdrawAdvertisement();
+    const withdrawn = await listAdapters();
+    assert(withdrawn.ok && !withdrawn.value.find(({ id }) => id === adapter)?.capabilities.includes('archive'));
+    peer.advertise();
+    const archived = await rpc<Result<{ archived: boolean }>>('neo.session.archive', { ref });
+    assert.deepEqual(archived, { ok: true, value: { archived: true } });
+    assert.equal(peer.messages.filter((message) => message === 'archive_workspace').length, 1);
+    console.log('PASS Copilot Desktop restart: 1 queued send and 1 archive request');
   } else if (mode === 'todo-release' && peer) {
     const folder = join(run, 'workspace');
     mkdirSync(folder);
