@@ -31,7 +31,7 @@ async function rpc(name: string, input: unknown) {
 const reference = phase === 'capture' ? await seed() : JSON.parse(readFileSync(evidencePath, 'utf8')).reference;
 async function seed() {
   const worker = `preview-pin-${randomUUID()}`;
-  const drafts = handoffDraftDirectory(join(run, 'data'), worker);
+  const drafts = await handoffDraftDirectory(join(run, 'data'), worker);
   writeFileSync(join(drafts, 'report.md'), text);
   const published = await publishHandoff(join(run, 'data'), worker, 'report.md');
   assert.equal(published.kind, 'published');

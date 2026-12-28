@@ -122,7 +122,7 @@
     "io": 3
   },
   "packages/daemon/src/lib/handoffs/outbox.ts": {
-    "io": 18
+    "io": 3
   },
   "packages/daemon/src/lib/live-query/queries/message-children.ts": {
     "db": 2

@@ -209,7 +209,7 @@ try {
   const dataDir = join(run, 'data');
   const worker = 'synthetic-worker';
   const fullReport = 'Synthetic complete report. '.repeat(250);
-  mkdirSync(handoffDraftDirectory(dataDir, worker), { recursive: true, mode: 0o700 });
+  mkdirSync(await handoffDraftDirectory(dataDir, worker), { recursive: true, mode: 0o700 });
   const file = await publishTextHandoff(dataDir, worker, fullReport);
   assert.equal((await readHandoff(dataDir, file)).kind, 'read');
   const title = 'The worker included a screenshot and the complete report.';

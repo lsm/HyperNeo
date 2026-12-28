@@ -352,7 +352,7 @@ describe('QueryOptionsBuilder', () => {
         allowUnsandboxedCommands: false,
         excludedCommands: [],
       });
-      const draft = handoffDraftDirectory(workersRoot(), mockSession.id);
+      const draft = await handoffDraftDirectory(workersRoot(), mockSession.id);
       expect(options.env?.HYPERNEO_HANDOFF_DIR).toBe(draft);
       expect(options.sandbox?.filesystem?.allowWrite).toContain(draft);
       expect(options.env?.TMPDIR).toBe(workerSandboxPaths(root).TMPDIR);
@@ -3053,7 +3053,7 @@ describe('QueryOptionsBuilder', () => {
             }
           } else {
             expect(options.env?.HYPERNEO_HANDOFF_DIR).toBe(
-              handoffDraftDirectory(workersRoot(), mockSession.id)
+              await handoffDraftDirectory(workersRoot(), mockSession.id)
             );
             expect(options.disallowedTools).toBeUndefined();
           }
@@ -3383,14 +3383,14 @@ describe('QueryOptionsBuilder', () => {
 
       const expected = [homedir() + '/.claude', handoffDataDir, workersRoot()];
       expected.push('/tmp', '/tmp/claude', expect.stringContaining('/tmp/zsh-'));
-      expected.push(handoffDraftDirectory(workersRoot(), mockSession.id));
+      expected.push(await handoffDraftDirectory(workersRoot(), mockSession.id));
       expect(options.additionalDirectories).toEqual(expected);
     });
 
     it('should include home directories when no worktree', async () => {
       const options = await builder.build();
       const expected = [homedir() + '/.claude', handoffDataDir, workersRoot()];
-      expected.push(handoffDraftDirectory(workersRoot(), mockSession.id));
+      expected.push(await handoffDraftDirectory(workersRoot(), mockSession.id));
       expect(options.additionalDirectories).toEqual(expected);
       expect(options.env?.HYPERNEO_HANDOFF_DIR).toBe(expected.at(-1));
       expect(statSync(expected.at(-1)!).mode & 0o777).toBe(0o700);

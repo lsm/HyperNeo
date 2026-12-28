@@ -21,7 +21,7 @@ assert(!existsSync(join(run, 'evidence.json')), 'requires a fresh synthetic run'
 for (const part of ['home', 'data', 'workspace']) mkdirSync(join(run, part), { recursive: true });
 const worker = 'verify-worker';
 const text = 'SYNTHETIC_HANDOFF_REPORT 🔬\n'.repeat(400);
-const drafts = handoffDraftDirectory(join(run, 'data'), worker);
+const drafts = await handoffDraftDirectory(join(run, 'data'), worker);
 const privateFile = join(run, 'data', 'private.md');
 writeFileSync(privateFile, 'SYNTHETIC_PRIVATE_MUST_NOT_BE_READ');
 const registry = createOperationRegistry(createHandoffOperations((id) => id === worker ? 'active' : null));
