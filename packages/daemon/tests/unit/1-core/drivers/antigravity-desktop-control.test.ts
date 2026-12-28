@@ -11,6 +11,7 @@ import {
 } from '../../../../src/lib/drivers/antigravity-desktop-channel';
 import { createAntigravityDesktopControl } from '../../../../src/lib/drivers/antigravity-desktop-control';
 import { createAntigravityDesktopDiscovery } from '../../../../src/lib/drivers/antigravity-desktop-discovery';
+import { createDesktopAvailability } from '../../../../src/lib/drivers/desktop-app-connection';
 
 const TOKEN = 'csrf-token-0123456789abcdef';
 const ID = 'conversation-1';
@@ -171,7 +172,8 @@ async function app(
             updatedAt: 2,
           }
         : undefined;
-  const available = await antigravityDesktopControlAvailable(home);
+  const availability = createDesktopAvailability(() => antigravityDesktopControlAvailable(home));
+  await availability.refresh();
   const adapter = createAntigravityDesktopDiscovery(
     async (query) => {
       if (!query.id) return (options.catalog ?? [session]).slice(0, query.limit);
@@ -179,7 +181,7 @@ async function app(
       return found ? [found] : [];
     },
     'mini6',
-    { homeDir: home, available: () => available }
+    { homeDir: home, available: availability.read }
   );
   let clock = 0;
   const control = createAntigravityDesktopControl({
@@ -198,7 +200,22 @@ async function app(
       clock += ms;
     },
   });
-  return { home, port, calls, steps, adapter, directory, annotations, control, clock: () => clock };
+  return {
+    home,
+    port,
+    calls,
+    steps,
+    adapter,
+    directory,
+    annotations,
+    control,
+    clock: () => clock,
+    refreshAvailability: availability.refresh,
+    withdrawAdvertisement: async () => {
+      rmSync(file);
+      await availability.refresh();
+    },
+  };
 }
 
 const context = {} as never;
@@ -232,6 +249,7 @@ describe('readAntigravityDesktopEndpoint', () => {
       JSON.stringify({ pid: 999_999, httpPort: stale.port, csrfToken: TOKEN })
     );
     expect(await readAntigravityDesktopEndpoint(stale.home)).toBeNull();
+    await stale.refreshAvailability();
     expect(stale.adapter.capabilities).toEqual(['find']);
   });
 });
@@ -295,7 +313,7 @@ describe('createAntigravityDesktopDiscovery send', () => {
       await busy.adapter.send!({ adapter: 'antigravity-desktop', id: 'other' }, 'go', context)
     ).toMatchObject({ ok: false, reason: 'not_found', notSent: true });
     expect(busy.calls.some((call) => call.method === 'SendUserCascadeMessage')).toBe(false);
-    rmSync(join(busy.directory, `hub_${busy.port}.json`));
+    await busy.withdrawAdvertisement();
     expect(
       await busy.adapter.send!({ adapter: 'antigravity-desktop', id: ID }, 'go', context)
     ).toMatchObject({ ok: false, reason: 'unreachable', notSent: true });
@@ -474,13 +492,16 @@ describe('createAntigravityDesktopDiscovery stop', () => {
   });
 
   test('refuses an unknown id or a missing app without cancelling', async () => {
-    const { adapter, calls, directory, port } = await app({ steps: generating(), run: RUNNING });
+    const { adapter, calls, withdrawAdvertisement } = await app({
+      steps: generating(),
+      run: RUNNING,
+    });
     expect(await adapter.stop!({ ...ref, id: 'other' }, context)).toMatchObject({
       ok: false,
       reason: 'not_found',
       notSent: true,
     });
-    rmSync(join(directory, `hub_${port}.json`));
+    await withdrawAdvertisement();
     expect(await adapter.stop!(ref, context)).toMatchObject({
       ok: false,
       reason: 'unreachable',
@@ -574,8 +595,8 @@ describe('createAntigravityDesktopDiscovery readTurns', () => {
   });
 
   test('reports the reply unavailable while the app is closed', async () => {
-    const { adapter, directory, port } = await app();
-    rmSync(join(directory, `hub_${port}.json`));
+    const { adapter, withdrawAdvertisement } = await app();
+    await withdrawAdvertisement();
     expect(await adapter.readTurns!(ID, undefined, 20, 0)).toEqual({
       turns: [],
       availability: 'reply_unavailable',
@@ -719,8 +740,8 @@ describe('createAntigravityDesktopDiscovery turns and status', () => {
   });
 
   test('offers neither while the app is closed', async () => {
-    const { adapter, directory, port } = await app();
-    rmSync(join(directory, `hub_${port}.json`));
+    const { adapter, withdrawAdvertisement } = await app();
+    await withdrawAdvertisement();
     expect(adapter.capabilities).toEqual(['find']);
     expect(adapter.unsupportedCapabilities).toMatchObject({
       status: expect.any(String),
@@ -805,9 +826,9 @@ describe('createAntigravityDesktopDiscovery start', () => {
   });
 
   test('refuses while the app is closed without creating anything', async () => {
-    const { adapter, calls, home, directory, port } = await app();
+    const { adapter, calls, home, withdrawAdvertisement } = await app();
     const folder = folderIn(home);
-    rmSync(join(directory, `hub_${port}.json`));
+    await withdrawAdvertisement();
     expect(await adapter.start!(request(folder), context)).toMatchObject({
       ok: false,
       reason: 'unreachable',
@@ -968,11 +989,11 @@ describe('createAntigravityDesktopDiscovery rename and archive', () => {
   });
 
   test('refuses an unknown id or a closed app without changing anything', async () => {
-    const { adapter, calls, directory, port } = await app();
+    const { adapter, calls, withdrawAdvertisement } = await app();
     const other = { ...ref, id: 'other' };
     expect(await adapter.rename!(other, 'x', context)).toMatchObject({ reason: 'not_found' });
     expect(await adapter.archive!(other, () => null)).toMatchObject({ reason: 'not_found' });
-    rmSync(join(directory, `hub_${port}.json`));
+    await withdrawAdvertisement();
     expect(adapter.capabilities).toEqual(['find']);
     expect(adapter.unsupportedCapabilities).toMatchObject({
       start: expect.any(String),

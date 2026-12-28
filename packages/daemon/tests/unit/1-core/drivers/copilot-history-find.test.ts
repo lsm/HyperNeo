@@ -3,7 +3,7 @@ import { createWorkerNameSource } from '../../../../src/lib/drivers/worker-names
 import { testDirectories } from '../../../helpers/temporary-directory';
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import fs from 'node:fs';
-import { syncBuiltinESMExports } from 'node:module';
+import { open, type FileHandle } from 'node:fs/promises';
 import {
   appendFileSync,
   existsSync,
@@ -124,6 +124,16 @@ test('the full Copilot naming inventory survives the owned/external merge', asyn
   );
 });
 
+async function spyOnJournalReads(file: string) {
+  const handle = await open(file);
+  try {
+    const prototype = Object.getPrototypeOf(handle) as Pick<FileHandle, 'read'>;
+    return spyOn(prototype, 'read');
+  } finally {
+    await handle.close();
+  }
+}
+
 describe('Copilot owned history and discovery', () => {
   for (const later of [0, 80])
     test(`an oversized unreadable event with ${later} later records stays uncertain and uncached`, async () => {
@@ -156,8 +166,7 @@ describe('Copilot owned history and discovery', () => {
       const pageStart = fs.statSync(file).size - 262144;
       expect(pageStart).toBeGreaterThan(oversizedStart);
       expect(pageStart).toBeLessThan(oversizedEnd);
-      const reads = spyOn(fs, 'readSync');
-      syncBuiltinESMExports();
+      const reads = await spyOnJournalReads(file);
       try {
         expect(await f.adapter.readInput!(work.ref.id, '[worker-answer:oversized]')).toBeNull();
         reads.mockClear();
@@ -169,7 +178,6 @@ describe('Copilot owned history and discovery', () => {
         expect(readFileSync(join(f.run, 'calls.jsonl'), 'utf8')).not.toContain('session.resume');
       } finally {
         reads.mockRestore();
-        syncBuiltinESMExports();
       }
     });
 
@@ -187,20 +195,20 @@ describe('Copilot owned history and discovery', () => {
     appendFileSync(file, event('seed'));
     for (let n = 0; n < 160; n++)
       appendFileSync(file, event('noise').replace('Decision', 'x'.repeat(2000)));
-    const reads = spyOn(fs, 'readSync');
-    syncBuiltinESMExports();
-    const bytes = () =>
-      reads.mock.results.reduce(
-        (sum, result) => sum + (result.type === 'return' ? Number(result.value) : 0),
-        0
+    const reads = await spyOnJournalReads(file);
+    const bytes = async () => {
+      const results = await Promise.all(
+        reads.mock.results.map((result) => (result.type === 'return' ? result.value : undefined))
       );
+      return results.reduce((sum, result) => sum + (result?.bytesRead ?? 0), 0);
+    };
     const find = (name: string) => f.adapter.readInput!(work.ref.id, `[worker-answer:${name}]`);
     try {
       expect(await find('late')).toBeNull();
-      expect(bytes()).toBeGreaterThan(300000);
+      expect(await bytes()).toBeGreaterThan(300000);
       reads.mockClear();
       for (let n = 0; n < 3; n++) expect(await find('late')).toBeNull();
-      expect(bytes()).toBe(0);
+      expect(await bytes()).toBe(0);
       expect(await find('seed')).toMatchObject({ messageId: 'user:seed' });
       appendFileSync(file, event('late'));
       expect(await find('late')).toMatchObject({ messageId: 'user:late' });
@@ -221,11 +229,10 @@ describe('Copilot owned history and discovery', () => {
       await f.restart();
       reads.mockClear();
       expect(await find('late')).toBeNull();
-      expect(bytes()).toBeGreaterThan(300000);
+      expect(await bytes()).toBeGreaterThan(300000);
       expect(readFileSync(join(f.run, 'calls.jsonl'), 'utf8')).not.toContain('session.resume');
     } finally {
       reads.mockRestore();
-      syncBuiltinESMExports();
     }
   });
 
