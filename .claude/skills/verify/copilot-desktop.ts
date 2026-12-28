@@ -377,6 +377,7 @@ try {
     assert.match(peer.opening, /on success, failure or interruption/i);
     assert.match(peer.opening, /wait for its child processes to exit/);
     assert.match(peer.opening, /remove only the disposable subfolders that job created/);
+    assert.match(peer.opening, /Before reporting done or failed, stop every VM or guest you started for this job/);
   } else if (mode === 'todo-release' && peer) {
     const folder = join(run, 'workspace');
     mkdirSync(folder);

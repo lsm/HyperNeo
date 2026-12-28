@@ -120,6 +120,7 @@ export function workerWorkLocationsBrief(root: string, job?: string, skipped: st
     'Keep BUN_INSTALL_CACHE_DIR in the supplied build folder when choosing a temporary home or overriding Bun install settings.',
     'Keep durable evidence, source, backups and models outside Build output and Scratch. Existing worktrees stay in place.',
     'Set up cleanup before starting the job, for example with an EXIT trap. On success, failure or interruption, stop any remaining processes started by that job and wait for its child processes to exit. Save evidence, then remove only the disposable subfolders that job created.',
+    'Before reporting done or failed, stop every VM or guest you started for this job. Then delete only the disks and downloaded images you created for it. Keep logs, reports and evidence. Never touch a guest you did not start, shared base images or anything another job reads. If a guest must stay, such as when a blocked job needs it to resume, report why and give its path and size.',
     'Read card links with hyperneo read <link> using the issuing daemon data directory and its read-only agent credential.',
   ].join('\n');
 }
