@@ -24,7 +24,8 @@ const [portText, requestedMode, run] = process.argv.slice(2);
 const slowJournal = requestedMode === 'slow-journal';
 const slowHistory = requestedMode === 'slow-history';
 const slowChannel = requestedMode === 'slow-channel';
-const mode = slowJournal || slowHistory ? 'desktop' : slowChannel ? 'control' : requestedMode;
+const slowCatalog = requestedMode === 'slow-catalog';
+const mode = slowJournal || slowHistory || slowCatalog ? 'desktop' : slowChannel ? 'control' : requestedMode;
 const port = Number(portText);
 assert(run && Number.isInteger(port) && port > 0 && port !== 8399);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -510,7 +511,11 @@ try {
     assert.equal(session.link, 'ghapp://sessions/desktop-workspace');
     const journal = join(home, '.copilot/session-state', session.ref.id, 'events.jsonl');
     const readStatus = () => rpc<Result<WorkDetail>>('work.status', { ref: session.ref });
-    const status = slowJournal ? await observeSlowFile(run, journal, 'lstat', readStatus) : await readStatus();
+    const status = slowJournal
+      ? await observeSlowFile(run, journal, 'lstat', readStatus)
+      : slowCatalog
+        ? await observeSlowFile(run, state, 'access', readStatus)
+        : await readStatus();
     assert(status.ok && status.value.status === 'done');
     const readHistory = () => rpc<Result<{ turns: { text: string }[]; nextCursor: object }>>(
       'work.read', { sessionId: session.ref.id, before: 0, after: 0 }
