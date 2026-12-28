@@ -1,3 +1,4 @@
+import { observeSlowFile } from './slow-file.ts';
 import { workerWorkEnvironment, workerWorkLocations } from '../../../packages/daemon/src/lib/work-locations.ts';
 import { receipt } from '../../../packages/daemon/src/lib/work-cleanup/output-ownership.ts';
 import { strict as assert } from 'node:assert';
@@ -19,7 +20,10 @@ import { copilotFolder, copilotSession, prepareCopilotFixture } from '../../../p
 import type { z } from 'zod';
 import { startCopilotDesktopPeer, verifyCopilotDesktopControl } from './copilot-desktop-control-peer.ts';
 
-const [portText, mode, run] = process.argv.slice(2);
+const [portText, requestedMode, run] = process.argv.slice(2);
+const slowJournal = requestedMode === 'slow-journal';
+const slowHistory = requestedMode === 'slow-history';
+const mode = slowJournal || slowHistory ? 'desktop' : requestedMode;
 const port = Number(portText);
 assert(run && Number.isInteger(port) && port > 0 && port !== 8399);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -500,11 +504,14 @@ try {
   }
   if (desktop) {
     assert.equal(session.link, 'ghapp://sessions/desktop-workspace');
-    const status = await rpc<Result<WorkDetail>>('work.status', { ref: session.ref });
+    const journal = join(home, '.copilot/session-state', session.ref.id, 'events.jsonl');
+    const readStatus = () => rpc<Result<WorkDetail>>('work.status', { ref: session.ref });
+    const status = slowJournal ? await observeSlowFile(run, journal, 'lstat', readStatus) : await readStatus();
     assert(status.ok && status.value.status === 'done');
-    const latest = await rpc<Result<{ turns: { text: string }[]; nextCursor: object }>>(
+    const readHistory = () => rpc<Result<{ turns: { text: string }[]; nextCursor: object }>>(
       'work.read', { sessionId: session.ref.id, before: 0, after: 0 }
     );
+    const latest = slowHistory ? await observeSlowFile(run, journal, 'open', readHistory) : await readHistory();
     assert(latest.ok && latest.value.turns[0].text === 'Reply' && latest.value.nextCursor);
     const marker = await rpc<Result<{ turns: { messageId: string }[] }>>('work.read', {
       sessionId: session.ref.id, input: { adapter, marker: 'MARKER' },
