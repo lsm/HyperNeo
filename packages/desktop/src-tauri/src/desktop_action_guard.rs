@@ -481,9 +481,10 @@ pub(super) async fn read_facts(tree: &Value, by: Instant) -> Option<Value> {
 
 const LINE_BREAKS: [char; 5] = ['\r', '\n', '\u{85}', '\u{2028}', '\u{2029}'];
 
-/// Judge a click, a key press that activates something or an input the worker says commits; other
+/// Judge a click, a key press that activates something or an input the worker says pays; other
 /// inputs are not gated. For fresh clicks, inspect nearby controls for commitments
 /// without moving the point. Bind direct hits and native menu items to the checked identity.
+/// `held` keeps payments for the human; without it the worker has asked and nothing needs a card.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn commitment(
     channel: &mut Channel,
@@ -492,13 +493,14 @@ pub(super) async fn commitment(
     effect: Option<Effect>,
     frame: Option<Frame>,
     aims: bool,
+    held: bool,
     by: Instant,
 ) -> Result<Option<Judged>, &'static str> {
     let key = activation_key(tool, args);
     let text = args["text"].as_str().filter(|_| tool == "type_text");
     let returns = key == Some(Key::Return) || text.is_some_and(|text| text.contains(LINE_BREAKS));
     let activates = matches!(tool, "click" | "double_click" | "right_click") || key.is_some() || returns;
-    if !activates && effect.is_none_or(|effect| effect == Effect::Continue) {
+    if !activates && effect != Some(Effect::Payment) {
         return Ok(None);
     }
     let token = args["element_token"].is_string();
@@ -567,10 +569,10 @@ pub(super) async fn commitment(
     }
     let none = json!({});
     let target = found.unwrap_or(&none);
-    if (key.is_some() || returns) && found.is_none() && commits(&tree) {
+    if held && (key.is_some() || returns) && found.is_none() && commits(&tree) {
         return Err("target_unverified");
     }
-    let judge = |input: &Input| gate(input, effect, Some(&tree));
+    let judge = |input: &Input| gate(input, effect, Some(&tree)).filter(|_| held);
     let default = Some(&system["default"]).filter(|row| row.is_object());
     let hit = Some(&system["hit"]).filter(|row| row.is_object());
     let input = match (activates, returns) {

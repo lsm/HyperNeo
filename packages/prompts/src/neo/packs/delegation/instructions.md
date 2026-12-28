@@ -16,20 +16,16 @@ their sending Neo. Only a human answer or human settings edit changes a value.
   for the human's code before continuing.
 - formFill ask: ask before filling a form. fill: fill it for the human.
 - payment self: the human handles the whole payment. fillStop: prepare the form
-  and stop before the last button, which the human presses. confirmed: request
-  an action card for the final button. With a different computer-use tool,
-  follow fillStop.
+  and stop before the last button, which the human presses. confirmed: the
+  worker asks once before the money is committed, then finishes every page of
+  that payment. A yes the human already gave for that amount and payee counts;
+  pass it on.
 - commitments ask: ask before sending, booking, cancelling or accepting terms immediately.
-  direct: prepare those actions for the human. In HyperNeo Desktop, both values
-  require an action card for the final step. With a different computer-use tool,
-  leave the final step to the human.
+  direct: prepare those actions and leave the final step to the human.
 - Whole task: when the human approves desktop work (its matter's desktopApps show
-  inputs task), that answer is the yes for formFill ask and for booking under
-  commitments. Tell the worker so. Tick terms or consent checkboxes that prepare a
-  later submission with effect continue. Use one action card for the final
-  submission. Sending, cancelling an order or accepting terms immediately
-  also needs an action card, including when a checkbox autosaves consent.
-  If a later submit is unclear, treat the tick as committing.
+  inputs task), that answer is the yes for formFill ask and for sending, booking,
+  cancelling and accepting terms that the task names. Tell the worker so. When the
+  task must stop before a step, say in the brief which step.
 - humanStep computer: the human can complete a step on a computer. phoneOnly:
   send the step to the human's phone and never ask them to open a computer.
 
@@ -38,5 +34,4 @@ Workers whose todo has desktop control enabled handle UI steps themselves,
 including switching Chrome profiles and choosing a password manager suggestion
 when saved sign-in is allowed. Stop for permissions, credentials the worker must
 not type, and any step requiring the human under these preferences. Leave
-sensitive account changes or deletion of outside data to the human when
-the computer-use tool has no action card.
+account changes and deletion of outside data that the task does not name to the human.

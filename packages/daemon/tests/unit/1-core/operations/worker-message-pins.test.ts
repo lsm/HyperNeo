@@ -123,12 +123,12 @@ describe('worker message start pins', () => {
     );
     const measured = measureWorkerMessage(message, { task: websiteTask });
     expect(sumSections(measured)).toBe(Buffer.byteLength(message));
-    expect(measured.totalUtf8).toBe(5025);
-    expect(measured.utf16).toBe(5007);
+    expect(measured.totalUtf8).toBe(5034);
+    expect(measured.utf16).toBe(5016);
     expect(measured.utf16).toBeLessThanOrEqual(WORK_MESSAGE_MAX);
     expect(sectionBytes(measured, 'Task')).toBe(Buffer.byteLength(websiteTask));
     expect(sectionBytes(measured, 'Computer-use desktop guide')).toBe(0);
-    expect(sectionBytes(measured, 'Delegation worker preferences')).toBe(1540);
+    expect(sectionBytes(measured, 'Delegation worker preferences')).toBe(1549);
     expect(sectionBytes(measured, 'Repository merge policies')).toBe(0);
     expect(sectionBytes(measured, 'Ownership')).toBe(81);
     expect(sectionBytes(measured, 'Artifact and folder note')).toBe(435);
@@ -147,9 +147,9 @@ describe('worker message start pins', () => {
     const h = openHarness();
     const shortTask = 'Fix the stale cache entry in the session loader and open a PR.';
     const expectedUtf16: Record<string, number> = {
-      'claude-code': 8033,
-      'codex-desktop': 8158,
-      hyperneo: 7517,
+      'claude-code': 8042,
+      'codex-desktop': 8167,
+      hyperneo: 7526,
     };
     for (const [index, adapter] of ['claude-code', 'codex-desktop', 'hyperneo'].entries()) {
       const message = await h.start(
@@ -166,7 +166,7 @@ describe('worker message start pins', () => {
       expect(measured.utf16).toBe(expectedUtf16[adapter]);
       expect(measured.utf16).toBeLessThanOrEqual(WORK_MESSAGE_MAX - 3_000);
       expect(sectionBytes(measured, 'Computer-use desktop guide')).toBe(0);
-      expect(sectionBytes(measured, 'Delegation worker preferences')).toBe(1540);
+      expect(sectionBytes(measured, 'Delegation worker preferences')).toBe(1549);
       expect(addedBytes(measured, CODING_ADDED_SECTIONS)).toBeLessThanOrEqual(
         WORKER_ADDED_BUDGETS.coding
       );
@@ -187,11 +187,11 @@ describe('worker message start pins', () => {
     const message = await h.start(todo);
     const measured = measureWorkerMessage(message, { task: codingTask });
     expect(sumSections(measured)).toBe(Buffer.byteLength(message));
-    expect(measured.totalUtf8).toBe(9104);
-    expect(measured.utf16).toBe(9082);
+    expect(measured.totalUtf8).toBe(9113);
+    expect(measured.utf16).toBe(9091);
     expect(measured.utf16).toBeLessThanOrEqual(WORK_MESSAGE_MAX);
     expect(sectionBytes(measured, 'Computer-use desktop guide')).toBe(0);
-    expect(sectionBytes(measured, 'Delegation worker preferences')).toBe(1540);
+    expect(sectionBytes(measured, 'Delegation worker preferences')).toBe(1549);
     expect(sectionBytes(measured, 'Ownership')).toBe(81);
     expect(sectionBytes(measured, 'Artifact and folder note')).toBe(435);
     expect(message.split(NEO_WORK_GOAL)).toHaveLength(2);
@@ -233,13 +233,13 @@ describe('worker message start pins', () => {
     );
     const claudeMeasured = measureWorkerMessage(claude, { task: releaseNotesTask });
     const codexMeasured = measureWorkerMessage(codex, { task: releaseNotesTask });
-    expect(claudeMeasured.totalUtf8).toBe(11701);
-    expect(codexMeasured.totalUtf8).toBe(11925);
-    expect(sectionBytes(claudeMeasured, 'Computer-use desktop guide')).toBe(5746);
-    expect(sectionBytes(codexMeasured, 'Computer-use desktop guide')).toBe(5746);
+    expect(claudeMeasured.totalUtf8).toBe(11221);
+    expect(codexMeasured.totalUtf8).toBe(11445);
+    expect(sectionBytes(claudeMeasured, 'Computer-use desktop guide')).toBe(5567);
+    expect(sectionBytes(codexMeasured, 'Computer-use desktop guide')).toBe(5567);
     for (const measured of [claudeMeasured, codexMeasured]) {
       expect(sumSections(measured)).toBe(measured.totalUtf8);
-      expect(sectionBytes(measured, 'Delegation manual and preferences')).toBe(3057);
+      expect(sectionBytes(measured, 'Delegation manual and preferences')).toBe(2756);
       expect(measured.utf16).toBeLessThanOrEqual(WORK_MESSAGE_MAX);
     }
     expectMessageSnapshot('desktop-app-claude', claude);
@@ -260,8 +260,8 @@ describe('worker message start pins', () => {
     );
     const measured = measureWorkerMessage(message, { task: templateTask });
     expect(sumSections(measured)).toBe(Buffer.byteLength(message));
-    expect(measured.totalUtf8).toBe(1785);
-    expect(sectionBytes(measured, 'Delegation preferences')).toBe(1601);
+    expect(measured.totalUtf8).toBe(1596);
+    expect(sectionBytes(measured, 'Delegation preferences')).toBe(1412);
     expect(sectionBytes(measured, 'Computer-use desktop guide')).toBe(0);
     expect(sectionBytes(measured, 'Runtime identity and PR copy rules')).toBe(0);
     expect(sectionBytes(measured, 'Artifact and folder note')).toBe(0);

@@ -5,6 +5,7 @@ import { Client } from '../../../packages/daemon/node_modules/@modelcontextproto
 import { InMemoryTransport } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/inMemory.js';
 import { readDesktopAppBuild } from '../../../packages/daemon/src/lib/desktop/app-build.ts';
 import { createDesktopCallOperation } from '../../../packages/daemon/src/lib/desktop/call-operation.ts';
+import { saveNeoPackPreference } from '../../../packages/daemon/src/lib/neo/preferences.ts';
 import { createOperationMcpServer } from '../../../packages/daemon/src/lib/operations/mcp-server.ts';
 import { createOperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
@@ -21,7 +22,7 @@ writeFileSync(join(dataDir, 'runtime.json'), JSON.stringify({ pid: process.pid, 
 assert((await readDesktopAppBuild(dataDir))?.features.includes('commitmentGate'), 'the host advertises commitmentGate');
 const workDir = join(dataDir, 'work');
 const site = 'https://example.org';
-const show = (label: string, role: string) => {
+const show = (label: string, role: string, texts: string[]) => {
   const control = {
     role,
     label,
@@ -31,7 +32,7 @@ const show = (label: string, role: string) => {
     web_origin: site,
     frame: { x: 200, y: 130, w: 200, h: 30 },
   };
-  const page = JSON.stringify({ located: 1, observations: [], elements: [control] });
+  const page = JSON.stringify({ located: 1, observations: texts.map((value, at) => ({ role: 'AXStaticText', value, walk_order: at + 2, in_web_content: true })), elements: [control] });
   writeFileSync(join(workDir, 'approval.json'), page);
 };
 
@@ -62,9 +63,10 @@ async function click(
   label: string,
   effect: string | undefined,
   card?: string,
-  role = 'AXButton'
+  role = 'AXButton',
+  texts: string[] = []
 ) {
-  show(label, role);
+  show(label, role, texts);
   const args = { pid: Number(pid), window_id: Number(windowId), element_token: 's00000001:1', effect };
   const reply = await worker.callTool({ name: 'click', arguments: args });
   const result = JSON.parse((reply.content as { text: string }[])[0].text);
@@ -83,35 +85,26 @@ const read = (await worker.callTool({
 })) as { content: { text: string }[] };
 assert.equal(JSON.parse(read.content[0].text).dispatched, true, read.content[0].text);
 
-await click('Accept the terms of service', 'continue', undefined, 'AXCheckBox');
-await click('I agree to the privacy agreement before I pay', 'continue', 'payment', 'AXCheckBox');
-await click('I consent to paperless delivery', 'continue', undefined, 'AXCheckBox');
-await click('I agree to the terms and confirm that I am 18+', 'continue', undefined, 'AXCheckBox');
-await click('I agree to the terms and confirm my details', 'continue', undefined, 'AXCheckBox');
-await click('Submit feedback', 'continue', undefined, 'AXLink');
-await click('Consent management', 'continue', undefined, 'AXLink');
-await click('Agree and continue', 'continue', undefined, 'AXLink');
-await click('Submit', 'continue', 'account');
-await click('I agree', 'continue', 'account');
-await click('Accept the terms of service', undefined, 'account', 'AXCheckBox');
-await click('Accept the terms of service', 'account', 'account', 'AXCheckBox');
-await click('Accept terms and confirm order', 'continue', 'payment', 'AXCheckBox');
-await click('Accept terms and cancel order', 'continue', 'delete', 'AXCheckBox');
-await click('I agree to pay $42.00', 'continue', 'payment', 'AXCheckBox');
-await click('\u540c\u610f\u652f\u4ed8', 'continue', 'payment', 'AXCheckBox');
-await click('I agree to the terms and will pay $42.00', 'continue', 'payment', 'AXCheckBox');
-await click('I agree to the terms and to pay $42.00', 'continue', 'payment', 'AXCheckBox');
-await click('Agree & pay $42.00', 'continue', 'payment', 'AXCheckBox');
-await click('I agree to the terms & to pay $42.00', 'continue', 'payment', 'AXCheckBox');
-await click('I agree to the terms and confirm my purchase', 'continue', 'payment', 'AXCheckBox');
-await click('\u540c\u610f\u5e76\u652f\u4ed8', 'continue', 'payment', 'AXCheckBox');
-await click('I agree to the terms and confirm how I will pay', 'continue', 'payment', 'AXCheckBox');
-await click('Pay', 'continue', 'payment');
-await click('Send', 'continue', 'send');
-await click('Delete', 'continue', 'delete');
-await click('Cancel order', 'continue', 'delete');
-await click('Continue', 'payment', 'payment');
-await click('Continue', undefined);
+const ordinary = async () => {
+  await click('Accept the terms of service', undefined, undefined, 'AXCheckBox');
+  await click('I agree', 'account');
+  await click('Submit', 'continue');
+  await click('Send', 'send');
+  await click('Delete', 'delete');
+  await click('Cancel order', 'delete');
+  await click('Continue', undefined);
+};
+const paying = async (card?: string) => {
+  await click('Pay', 'continue', card);
+  await click('Continue', 'payment', card);
+  await click('I agree to pay $42.00', 'continue', card, 'AXCheckBox');
+  await click('Confirm', 'continue', card, 'AXButton', ['New total:', '$991.25']);
+};
+await ordinary();
+await paying('payment');
+saveNeoPackPreference(db, 'delegation', { kind: 'global', key: '' }, 'payment', 'confirmed', 1);
+await ordinary();
+await paying();
 console.log(`sent=${sent} refused=${refused}`);
 await worker.close();
 db.close();

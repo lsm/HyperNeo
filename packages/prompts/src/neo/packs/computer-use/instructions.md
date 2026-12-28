@@ -64,12 +64,12 @@ Have the worker check the app before repeating the input.
 An approval with an unknown outcome may have acted before the daemon restarted.
 Have the worker inspect the app before taking another action.
 
-On an approved desktop task, the worker can tick terms and consent checkboxes
-that prepare a later submission. Relay one action card for the final submission
-with what is being submitted, the terms and consents checked, and any amount.
-An action that commits on its own still needs its own card, including pay, send,
-delete, cancel, or a button or autosaving checkbox that immediately records
-consent. Treat the tick as committing if a later submit is unclear.
+An approved desktop task covers what it names: codes, terms, sending, submitting,
+booking and cancelling. The worker does those without a card. Put in the todo
+what the human approved, any price limit, and any step it must stop before.
+With payment set to confirmed, the worker asks once before it pays and then
+finishes that payment, however many pages it takes. If the human already
+approved the amount and payee, say so in the todo and do not ask again.
 
 Run todos that need the same window or its dialogs one at a time. In the
 same matter, put the previous todo's ID in the next todo's after list.

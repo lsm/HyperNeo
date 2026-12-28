@@ -3514,7 +3514,7 @@ if CommandLine.arguments.count == 2 {
         self.assertEqual((second['reason'], second['dispatched']), ('action_needs_card', False), second)
         print('first_click_bound=1 second_click_refused=1')
 
-    def test_sensitive_input_needs_a_card(self):
+    def test_only_an_input_that_pays_needs_a_card(self):
         pid = finder()
         window = owned_window(pid)
         target = {'pid': pid, 'window_id': window}
@@ -3526,7 +3526,7 @@ if CommandLine.arguments.count == 2 {
 
         send('get_window_state', {'fixture_frame': True})
         tree = {'located': 4, 'elements': [
-            {'role': 'AXButton', 'label': '发送消息', 'walk_order': 4, 'element_token': 's00000009:4',
+            {'role': 'AXButton', 'label': '立即购买', 'walk_order': 4, 'element_token': 's00000009:4',
              'frame': {'x': 200, 'y': 130, 'w': 200, 'h': 30}},
             {'role': 'AXLink', 'label': 'Next', 'walk_order': 5, 'element_token': 's00000009:5',
              'frame': {'x': 500, 'y': 300, 'w': 100, 'h': 20}},
@@ -3546,12 +3546,13 @@ if CommandLine.arguments.count == 2 {
             ('press_key', {'key': 'Space', 'element_token': 's00000001:4'}),
             ('press_key', {'key': 'Return', 'fixture_key': pay}),
             ('type_text', {'text': 'hello\r\n', 'fixture_key': pay}),
-            ('double_click', {'x': 900, 'y': 520, 'fixture_point': {'role': 'AXButton', 'title': 'Delete'}}),
-            ('double_click', {'x': 900, 'y': 520, 'fixture_point': {'role': 'AXButton', 'title': 'Submit'}}),
+            ('double_click', {'x': 900, 'y': 520, 'fixture_point': {'role': 'AXButton', 'title': 'Place order'}}),
         ]
         for tool, args in needs_card:
             result = send(tool, args)
             self.assertEqual((result['reason'], result['dispatched']), ('action_needs_card', False), result)
+        for tool, args in needs_card[1:]:
+            self.assertTrue(send(tool, args, workerPays=True)['dispatched'], (tool, args))
         tree['located'] = 5
         focus({'role': 'AXGroup'})
         result = send('click', {'element_token': 's00000001:5'}, effect='payment')
@@ -3559,6 +3560,8 @@ if CommandLine.arguments.count == 2 {
         self.assertTrue(send('get_window_state', {}, effect='account')['dispatched'])
         ordinary = [
             ('click', {'x': 900, 'y': 520}),
+            ('double_click', {'x': 900, 'y': 520, 'fixture_point': {'role': 'AXButton', 'title': 'Delete'}}),
+            ('double_click', {'x': 900, 'y': 520, 'fixture_point': {'role': 'AXButton', 'title': 'Submit'}}),
             ('type_text', {'text': 'hello'}),
             ('type_text', {'text': 'https://example.com\n'}),
             ('press_key', {'key': 'Return'}),
@@ -3573,7 +3576,7 @@ if CommandLine.arguments.count == 2 {
         press = {'element_token': 's00000001:4'}
         self.assertEqual(send('click', press, approvedCard='test-approval')['reason'], 'action_needs_card')
         self.assertEqual(send('click', press, approvedCard='test-approval', cardKind='delete')['reason'], 'action_needs_card')
-        self.assertTrue(send('click', press, approvedCard='test-approval', cardKind='send')['dispatched'])
+        self.assertTrue(send('click', press, approvedCard='test-approval', cardKind='payment')['dispatched'])
         code = {'text': '123456', 'element_token': 's00000001:6'}
         stated = send('type_text', code, effect='payment')
         self.assertEqual((stated['reason'], stated['commitment']['card']), ('action_needs_card', 'payment'), stated)
@@ -3591,7 +3594,7 @@ if CommandLine.arguments.count == 2 {
         for tool, args in [('press_key', {'key': 'Return'}), ('double_click', {'x': 900, 'y': 520})]:
             unread = send(tool, args)
             self.assertEqual((unread['reason'], unread['dispatched']), ('target_unverified', False), unread)
-        print('committing_inputs_refused=8 ordinary_inputs_dispatched=6 approved_inputs_dispatched=1 unread_inputs_refused=4 unfocused_keys_refused=3 stated_code=card')
+        print('paying_inputs_refused=7 worker_pays_dispatched=5 ordinary_inputs_dispatched=8 approved_inputs_dispatched=1 unread_inputs_refused=4 unfocused_keys_refused=3 stated_code=card')
 
     def test_a_suggestion_clipped_by_its_popup_is_not_pressed(self):
         pid = finder()

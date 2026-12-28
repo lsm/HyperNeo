@@ -77,7 +77,7 @@ pub(crate) fn inject_accept_failure() {
 }
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
-const HOST_FEATURES: &[&str] = &["targetVisible", "approvedCardView", "paymentFacts", "paymentRead", "commitmentGate", "endTodos"];
+const HOST_FEATURES: &[&str] = &["targetVisible", "approvedCardView", "paymentFacts", "paymentRead", "commitmentGate", "endTodos", "workerPays"];
 /// Where the host keeps the todos the daemon ended, so a restarted host still refuses their calls.
 const ENDED_TODOS: &str = "ended-todos.json";
 /// Each call's stop signal, kept until its expiry, and the todo it works for.
@@ -1337,12 +1337,13 @@ impl Drivers {
                     let effect = request.card_kind.map(commitment::Card::effect)
                         .or(request.effect.filter(|_| class != "observe"));
                     let aims = request.approved_card.is_none();
+                    let held = !request.worker_pays;
                     let mut aim = None;
                     if let Some(args) = arguments.as_ref() {
                         let by = deadline.min(Instant::now() + limit);
                         let frame = active.frame(args);
                         let args = action_guard::sourced(args, &seen);
-                        match action_guard::commitment(&mut active.channel, tool, &args, effect, frame, aims, by).await {
+                        match action_guard::commitment(&mut active.channel, tool, &args, effect, frame, aims, held, by).await {
                             Ok(Some(judged)) => {
                                 judgement = json!({"card": judged.card, "label": judged.label});
                                 match commitment::admit(&judged, request.card_kind) {
@@ -1547,7 +1548,7 @@ impl Drivers {
                             let frame = active.frame(arguments);
                             let by = deadline.min(Instant::now() + limit);
                             let guard = async {
-                                if let Some(judged) = action_guard::commitment(&mut active.channel, tool, &action_guard::sourced(arguments, &seen), effect, frame, false, by).await? {
+                                if let Some(judged) = action_guard::commitment(&mut active.channel, tool, &action_guard::sourced(arguments, &seen), effect, frame, false, held, by).await? {
                                     commitment::admit(&judged, request.card_kind)?;
                                 }
                                 if matches!(tool, "type_text" | "press_key") {
@@ -2452,7 +2453,7 @@ for index, line in enumerate(sys.stdin):
             .unwrap();
         assert_eq!(build["version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(build["driverVersion"], "0.84.1");
-        assert_eq!(build["features"], json!(["targetVisible", "approvedCardView", "paymentFacts", "paymentRead", "commitmentGate", "endTodos"]));
+        assert_eq!(build["features"], json!(["targetVisible", "approvedCardView", "paymentFacts", "paymentRead", "commitmentGate", "endTodos", "workerPays"]));
         let commit = build["commit"].as_str().unwrap();
         assert_eq!(Some(commit), option_env!("HYPERNEO_BUILD_COMMIT"));
         assert!(commit.len() == 40 && commit.bytes().all(|b| b.is_ascii_hexdigit()));

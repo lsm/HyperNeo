@@ -4,7 +4,7 @@ import catalog from './tool-catalog.json' with { type: 'json' };
 export const DesktopEffect = z
   .enum(['continue', 'payment', 'send', 'delete', 'account'])
   .describe(
-    'The effect you expect from this input. A consent or terms checkbox is continue only when it prepares a known later submission. A checkbox that saves consent immediately or has no clear later Submit requires approval with account. Final acceptance or submission is account unless it pays, sends or deletes. Cancelling an order is delete.'
+    'The effect you expect from this input: payment when it pays or places a paid order, otherwise the closest value.'
   );
 const arm = (tool: { name: string; description: string; inputSchema: unknown }) =>
   z
