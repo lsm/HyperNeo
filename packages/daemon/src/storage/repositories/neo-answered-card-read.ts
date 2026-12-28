@@ -86,7 +86,7 @@ export function readTodoActionApproved(db: Database, todoId: string, kind: strin
           AND json_extract(answer, '$[0]') = json_extract(options, '$[0]') AS approved
         FROM neo_questions
         WHERE matter_id = (SELECT matter_id FROM neo_todos WHERE id = ?1) AND todo_id = ?1
-          AND json_extract(action_json, '$.kind') = ?2 AND state <> 'retired'
+          AND json_extract(action_json, '$.kind') = ?2
         ORDER BY created_at DESC, rowid DESC LIMIT 1`
     )
     .get(todoId, kind) as { approved: number | null } | undefined;

@@ -1126,6 +1126,8 @@ test('the host stops holding payments once the human approved one for this todo'
   expect(await workerPays()).toBe(true);
   expect(await workerPays()).toBe(true);
   card('retired', null);
+  expect(await workerPays()).toBe(false);
+  card('answered', 'Approve');
   expect(await workerPays()).toBe(true);
   pay('fillStop');
   expect(await workerPays()).toBe(false);
