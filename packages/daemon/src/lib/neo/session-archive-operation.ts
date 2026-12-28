@@ -38,7 +38,7 @@ import {
   forwardWork,
   remoteSessionLifecycleTimeout,
   runWorkFolderStatus,
-  pickRoute,
+  pickAvailableRoute,
   syncLocalSessions,
   reject,
   WorkRefInputSchema,
@@ -308,7 +308,7 @@ const runArchive = (superpipe({})('neo.session.archive') as PipelineAPI)
     'result:outcome'
   )
   .pipe(
-    (ref: WorkRef, deps: Deps) => pickRoute('archive', ref, deps.adapters()),
+    (ref: WorkRef, deps: Deps) => pickAvailableRoute('archive', ref, deps),
     ['outcome', 'deps'],
     'result:outcome'
   )

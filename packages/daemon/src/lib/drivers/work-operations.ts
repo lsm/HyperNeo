@@ -876,7 +876,7 @@ export function annotateUnreachable(rejected: Rejected, hint: string): Rejected 
     : rejected;
 }
 
-async function pickAvailableRoute<Verb extends RoutedVerb>(
+export async function pickAvailableRoute<Verb extends RoutedVerb>(
   verb: Verb,
   target: { adapter: string; daemon?: string },
   deps: WorkVerbDeps
