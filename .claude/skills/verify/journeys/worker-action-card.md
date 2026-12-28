@@ -48,7 +48,7 @@ worker input through the actual host control socket with a synthetic driver:
 python3 packages/desktop/tests/worker-drivers.py \
   "${CARGO_TARGET_DIR:-packages/desktop/tests/driver-host/target}/debug/desktop-driver-fixture" \
   WorkerDrivers.test_sensitive_input_needs_a_card \
-  WorkerDrivers.test_a_click_beside_a_control_keeps_coordinates
+  WorkerDrivers.test_a_click_beside_a_control_is_refused_after_a_frame
 ```
 
 The host refuses a localized button by point and token, Space on the button,

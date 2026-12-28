@@ -95,21 +95,22 @@ Retain the reply and both screenshots.
 ## Window reads and clicks
 
 The host leaves the element limit and browser toolbar rows alone. Check that
-direct hits bind to the checked control while near misses keep their coordinates. A nearby
-sensitive control can still require approval.
+direct hits bind to the checked control. After a frame read, the host refuses an
+unapproved near miss without dispatching it. A nearby sensitive control can still
+require approval.
 
 ```bash
 cargo test --locked --manifest-path packages/desktop/tests/driver-host/Cargo.toml aim
 python3 packages/desktop/tests/worker-drivers.py \
   packages/desktop/tests/driver-host/target/debug/desktop-driver-fixture \
-  WorkerDrivers.test_a_click_beside_a_control_keeps_coordinates \
+  WorkerDrivers.test_a_click_beside_a_control_is_refused_after_a_frame \
   WorkerDrivers.test_a_click_binds_controls_and_preserves_field_coordinates \
   WorkerDrivers.test_a_browser_button_without_a_press_is_not_clicked_in_the_background \
   WorkerDrivers.test_a_stop_during_the_aim_read_sends_no_click \
   WorkerDrivers.test_a_person_back_during_the_window_listing_keeps_the_background_result
 ```
 
-Pass prints `near_miss=unchanged far_click=unchanged`,
+Pass prints `near_miss=refused approved_click=unchanged far_click=unchanged aim_reads=2`,
 `on_control=bound in_field=unchanged`,
 `pressless_toolbar_button=kept_behind covered_and_away=kept_behind away=foreground` and
 `stop_during_aim_read=no_click` and
