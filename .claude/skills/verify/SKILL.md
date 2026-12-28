@@ -135,6 +135,8 @@ For existing no-todo Cargo output, check [the unreceipted build root](journeys/w
 
 For the nightly Desktop sweep, check [the sweep line in review delivery](journeys/nightly-desktop-sweep.md).
 
+For handoffs on slow storage, check [publication and reading](journeys/handoff-slow-storage.md).
+
 For mailbox retries, check [P2 handoff batching](journeys/neo-attention-mailbox-handoffs.md).
 For mailbox entries without a message UUID, check [fallback identity](journeys/mailbox-fallback-identity.md).
 
