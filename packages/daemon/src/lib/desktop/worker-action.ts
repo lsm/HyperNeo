@@ -374,7 +374,7 @@ async function reviewRead(
   ) {
     const payment = checkPaymentFacts(action.payment, shown);
     if ('reason' in payment && action.payment) return payment;
-    const snapshot = { ...read.value.snapshot, ...(shown?.amount && { payment: shown }) };
+    const snapshot = { ...read.value.snapshot, ...(shown && { payment: shown }) };
     return { value: { ...read.value, snapshot, plan, session } };
   }
   if (action.kind === 'unclear' && !stored) {

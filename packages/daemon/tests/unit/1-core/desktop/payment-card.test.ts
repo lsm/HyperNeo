@@ -186,8 +186,19 @@ describe('readWorkerActionSnapshot', () => {
     expect(await readWorkerActionSnapshot(action(stated), scope)).toMatch(/^payment_not_verified/);
   });
 
-  test('asks with the summary alone when the page shows no single amount', async () => {
-    host.facts = { ...facts, amount: null };
+  test('keeps the other facts when the page shows no single amount', async () => {
+    const shown = { ...facts, amount: null };
+    host.facts = shown;
+    const read = await readWorkerActionSnapshot(action(), scope);
+    if (typeof read === 'string' || !('token' in read)) throw new Error(String(read));
+    expect(read.snapshot.payment).toEqual(shown);
+    host.facts = { ...shown, payee: ['other store'] };
+    const open = { ...action(), snapshot: read.snapshot };
+    expect(await readWorkerActionSnapshot(open, scope, read.snapshot)).toBe('context_changed');
+  });
+
+  test('asks with the summary alone when the page facts cannot be read', async () => {
+    host.facts = undefined;
     const read = await readWorkerActionSnapshot(action(), scope);
     expect(typeof read !== 'string' && 'token' in read && read.snapshot.target).toBeTruthy();
     expect(typeof read !== 'string' && 'token' in read && read.snapshot).not.toHaveProperty(
@@ -326,7 +337,7 @@ describe('prepareWorkerAction', () => {
 
 describe('checkActionCard', () => {
   test('keeps a payment card without page facts while other text changes, until the form does', async () => {
-    host.facts = { ...facts, amount: null };
+    host.facts = undefined;
     const read = await readWorkerActionSnapshot(action(), scope);
     if (typeof read === 'string' || !('token' in read)) throw new Error(String(read));
     const open = { ...action(), snapshot: read.snapshot };
