@@ -1,5 +1,11 @@
 # Confirm the submission after checking terms
 
+Run `NODE_ENV=test bun .claude/skills/verify/desktop-terms-guidance.ts` with Bun
+1.5.0 and a clean environment. It captures guidance delivered to mock Claude,
+Codex and local desktop workers, and reads Neo's delegation guidance. Expect
+exit zero and `guides_checked=4`. Each tells the recipient that preparatory
+checkboxes may be ticked before approval of the committing action.
+
 Use the [stated effect journey](desktop-stated-effect.md) to drive the worker's
 desktop tools against the mock host. Terms and consent checkbox ticks are sent
 under the approved task, including age and details attestations. A standalone

@@ -22,11 +22,21 @@ try {
   observed.set('Neo', createDelegationPack(() => fixture.db).guidance!);
 
   for (const [recipient, message] of observed) {
-    const guidance = message.slice(message.indexOf('- commitments ask:')).replace(/\s+/g, ' ');
-    assert.match(guidance, /tick terms or consent checkboxes that prepare a later submission with effect continue/i, recipient);
+    const start = message.indexOf('- commitments ask:');
+    assert(start >= 0, recipient);
+    const guidance = message.slice(start).split('Delegation preferences (data):')[0]!.replace(/\s+/g, ' ');
+    assert.match(
+      guidance,
+      /tick terms or consent checkboxes that prepare a later submission with effect continue/i,
+      recipient
+    );
     assert.match(guidance, /final submission|submitting/i, recipient);
     assert.match(guidance, /accepting terms immediately/i, recipient);
-    assert.doesNotMatch(guidance, /cancelling or accepting terms\.|accepting terms still need an action card/i, recipient);
+    assert.doesNotMatch(
+      guidance,
+      /cancelling or accepting terms\.|accepting terms still need an action card/i,
+      recipient
+    );
     console.log(`${recipient}: preparatory checkbox guidance and final action approval present`);
   }
   console.log(`guides_checked=${observed.size}`);
