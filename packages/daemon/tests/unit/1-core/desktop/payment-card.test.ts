@@ -195,6 +195,14 @@ describe('readWorkerActionSnapshot', () => {
     );
   });
 
+  test('keeps the amount the page shows when the payment method is unclear', async () => {
+    const unclear = { ...facts, choices: [['visa ending in 4242', 0]] };
+    host.facts = unclear;
+    const read = await readWorkerActionSnapshot(action(), scope);
+    expect(typeof read !== 'string' && 'token' in read && read.snapshot.payment).toEqual(unclear);
+    expect(await readWorkerActionSnapshot(action(stated), scope)).toMatch(/^payment_not_verified/);
+  });
+
   test('leaves the card as it is with a host that only checks the facts', async () => {
     host.features = ['paymentFacts'];
     host.facts = undefined;

@@ -373,9 +373,8 @@ async function reviewRead(
     (await readDesktopAppBuild(dataDir))?.features.includes('paymentRead')
   ) {
     const payment = checkPaymentFacts(action.payment, shown);
-    if ('reason' in payment)
-      return action.payment ? payment : { value: { ...read.value, plan, session } };
-    const snapshot = { ...read.value.snapshot, payment: payment.value };
+    if ('reason' in payment && action.payment) return payment;
+    const snapshot = { ...read.value.snapshot, ...(shown?.amount && { payment: shown }) };
     return { value: { ...read.value, snapshot, plan, session } };
   }
   if (action.kind === 'unclear' && !stored) {
