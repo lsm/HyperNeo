@@ -115,7 +115,7 @@ export function workerWorkLocationsBrief(root: string, job?: string, skipped: st
     `- Build output: ${locations.builds} (HYPERNEO_BUILDS)`,
     `- Scratch: ${locations.scratch}`,
     'Human-readable reports belong in ~/HyperNeo/<matter>/ or the configured user folder. Link the report by its full absolute path in the card or message.',
-    'Create fresh subfolders for each job under Build output and Scratch. Put builds and disposable dependency installs in the job’s build subfolder. Point CARGO_TARGET_DIR, CARGO_BUILD_BUILD_DIR and Xcode -derivedDataPath there and run baseline Bun installs in a disposable project copy there.',
+    'Use fresh job subfolders under Build output and Scratch. For every Cargo command or script, host or cross, export CARGO_TARGET_DIR and CARGO_BUILD_BUILD_DIR together to job build paths. Keep builds, Xcode -derivedDataPath and disposable installs there, including baseline Bun project copies.',
     'Use the job’s Scratch subfolder for TMPDIR, temporary homes and other throwaway files instead of shared temp or Claude scratchpads.',
     'Keep BUN_INSTALL_CACHE_DIR in the supplied build folder when choosing a temporary home or overriding Bun install settings.',
     'Keep durable evidence, source, backups and models outside Build output and Scratch. Existing worktrees stay in place.',
