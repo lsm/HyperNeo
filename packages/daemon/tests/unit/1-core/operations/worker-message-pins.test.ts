@@ -233,13 +233,13 @@ describe('worker message start pins', () => {
     );
     const claudeMeasured = measureWorkerMessage(claude, { task: releaseNotesTask });
     const codexMeasured = measureWorkerMessage(codex, { task: releaseNotesTask });
-    expect(claudeMeasured.totalUtf8).toBe(11415);
-    expect(codexMeasured.totalUtf8).toBe(11639);
-    expect(sectionBytes(claudeMeasured, 'Computer-use desktop guide')).toBe(5761);
-    expect(sectionBytes(codexMeasured, 'Computer-use desktop guide')).toBe(5761);
+    expect(claudeMeasured.totalUtf8).toBe(11692);
+    expect(codexMeasured.totalUtf8).toBe(11916);
+    expect(sectionBytes(claudeMeasured, 'Computer-use desktop guide')).toBe(5981);
+    expect(sectionBytes(codexMeasured, 'Computer-use desktop guide')).toBe(5981);
     for (const measured of [claudeMeasured, codexMeasured]) {
       expect(sumSections(measured)).toBe(measured.totalUtf8);
-      expect(sectionBytes(measured, 'Delegation manual and preferences')).toBe(2756);
+      expect(sectionBytes(measured, 'Delegation manual and preferences')).toBe(2813);
       expect(measured.utf16).toBeLessThanOrEqual(WORK_MESSAGE_MAX);
     }
     expectMessageSnapshot('desktop-app-claude', claude);

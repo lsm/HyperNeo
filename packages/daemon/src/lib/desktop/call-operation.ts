@@ -141,7 +141,7 @@ export function createDesktopCallOperation(
       'outcome',
       'liveRows'
     )
-    .pipe(() => gateway.run(workerPaysRead, null), undefined, 'payment')
+    .pipe((binding: Binding) => gateway.run(workerPaysRead, binding.todo), 'outcome', 'payment')
     .pipe(
       (
         input: z.infer<typeof Input>,

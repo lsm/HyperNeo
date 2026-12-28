@@ -83,6 +83,7 @@ beforeEach(async () => {
   db.exec(`CREATE TABLE neo_matters(id TEXT, status TEXT, desktop_apps TEXT, session_id TEXT);
     CREATE TABLE neo_todos(id TEXT, matter_id TEXT, title TEXT, state TEXT, approved_at INTEGER, named TEXT, desktop_apps TEXT DEFAULT '[{"bundleId":"org.example.app","name":"app"}]');
     CREATE TABLE neo_todo_sessions(todo_id TEXT, ref TEXT);
+    CREATE TABLE neo_questions(matter_id TEXT, todo_id TEXT, state TEXT, options TEXT, answer TEXT, answered_by TEXT, action_json TEXT, created_at INTEGER);
     CREATE TABLE mcp_audit_log(id TEXT PRIMARY KEY, timestamp INTEGER NOT NULL, agent_name TEXT, session_id TEXT, tool_name TEXT NOT NULL, params_summary TEXT, space_id TEXT, task_id TEXT, workflow_run_id TEXT);
     INSERT INTO neo_matters(id, status, desktop_apps) VALUES('ask','open','[{"bundleId":"org.example.app","name":"app","seen":"all"}]');
     INSERT INTO neo_todos(id, matter_id, title, state, approved_at, named) VALUES('todo','ask','Synthetic action','doing',1,'{"desktopControl":true}');
@@ -1090,23 +1091,52 @@ test('a whole-task matter sends its browser sites as the task grant only to a ho
   expect(requests[4]).not.toHaveProperty('taskGrant');
 });
 
-test('the host stops holding payments only when the human lets the worker pay', async () => {
+test('the host stops holding payments once the human approved one for this todo', async () => {
   const pay = (value: string) =>
     saveNeoPackPreference(db, 'delegation', { kind: 'global', key: '' }, 'payment', value, 1);
+  let at = 0;
+  const card = (state: string, answer: string | null, more: Record<string, string> = {}) =>
+    db
+      .prepare(
+        `INSERT INTO neo_questions(matter_id, todo_id, state, options, answer, answered_by, action_json, created_at)
+          VALUES('ask', ?, ?, '["Approve","Don''t approve"]', ?, ?, ?, ?)`
+      )
+      .run(
+        more.todo ?? 'todo',
+        state,
+        answer && JSON.stringify([answer]),
+        more.by ?? 'button',
+        JSON.stringify({ kind: more.kind ?? 'payment' }),
+        ++at
+      );
+  const workerPays = async () => {
+    await call();
+    return requests.at(-1)?.workerPays === true;
+  };
   features = ['workerPays'];
-  await call();
-  pay('fillStop');
-  await call();
   pay('confirmed');
-  await call();
+  expect(await workerPays()).toBe(false);
+  card('answered', 'Approve', { todo: 'other' });
+  card('answered', 'Approve', { kind: 'send' });
+  card('answered', 'Approve', { by: 'chat' });
+  expect(await workerPays()).toBe(false);
+  card('open', null);
+  expect(await workerPays()).toBe(false);
+  card('answered', 'Approve');
+  expect(await workerPays()).toBe(true);
+  expect(await workerPays()).toBe(true);
+  card('retired', null);
+  expect(await workerPays()).toBe(false);
+  card('answered', 'Approve');
+  expect(await workerPays()).toBe(true);
+  pay('fillStop');
+  expect(await workerPays()).toBe(false);
+  pay('confirmed');
   features = [];
-  await call();
-  expect(requests.map((request) => request.workerPays)).toEqual([
-    undefined,
-    undefined,
-    true,
-    undefined,
-  ]);
+  expect(await workerPays()).toBe(false);
+  features = ['workerPays'];
+  card('answered', "Don't approve");
+  expect(await workerPays()).toBe(false);
 });
 
 test('a host that does not know card kinds is told nothing was sent', async () => {

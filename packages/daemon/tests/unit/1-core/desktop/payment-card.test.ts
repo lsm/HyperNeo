@@ -1,4 +1,8 @@
-import type { NeoPaymentFacts, NeoQuestionAction } from '@hyperneo/shared/types/neo-ask';
+import type {
+  NeoPaymentFacts,
+  NeoQuestion,
+  NeoQuestionAction,
+} from '@hyperneo/shared/types/neo-ask';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { createNeoWorkerQuestionWriter } from '../../../../src/lib/neo/question-operations.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
@@ -56,6 +60,7 @@ const {
   readWorkerActionSnapshot,
   WorkerActionSchema,
 } = await import('../../../../src/lib/desktop/worker-action.ts');
+const { checkActionCard } = await import('../../../../src/lib/neo/action-card-check.ts');
 
 const app = 'com.google.Chrome';
 const page = {
@@ -179,7 +184,34 @@ describe('readWorkerActionSnapshot', () => {
   test('refuses a payment card the page does not show', async () => {
     host.facts = { ...facts, amount: null };
     expect(await readWorkerActionSnapshot(action(stated), scope)).toMatch(/^payment_not_verified/);
-    expect(await readWorkerActionSnapshot(action(), scope)).toMatch(/^payment_not_verified/);
+  });
+
+  test('keeps the other facts when the page shows no single amount', async () => {
+    const shown = { ...facts, amount: null };
+    host.facts = shown;
+    const read = await readWorkerActionSnapshot(action(), scope);
+    if (typeof read === 'string' || !('token' in read)) throw new Error(String(read));
+    expect(read.snapshot.payment).toEqual(shown);
+    host.facts = { ...shown, payee: ['other store'] };
+    const open = { ...action(), snapshot: read.snapshot };
+    expect(await readWorkerActionSnapshot(open, scope, read.snapshot)).toBe('context_changed');
+  });
+
+  test('asks with the summary alone when the page facts cannot be read', async () => {
+    host.facts = undefined;
+    const read = await readWorkerActionSnapshot(action(), scope);
+    expect(typeof read !== 'string' && 'token' in read && read.snapshot.target).toBeTruthy();
+    expect(typeof read !== 'string' && 'token' in read && read.snapshot).not.toHaveProperty(
+      'payment'
+    );
+  });
+
+  test('keeps the amount the page shows when the payment method is unclear', async () => {
+    const unclear = { ...facts, choices: [['visa ending in 4242', 0]] };
+    host.facts = unclear;
+    const read = await readWorkerActionSnapshot(action(), scope);
+    expect(typeof read !== 'string' && 'token' in read && read.snapshot.payment).toEqual(unclear);
+    expect(await readWorkerActionSnapshot(action(stated), scope)).toMatch(/^payment_not_verified/);
   });
 
   test('leaves the card as it is with a host that only checks the facts', async () => {
@@ -300,6 +332,35 @@ describe('prepareWorkerAction', () => {
     expect(prepared).toHaveProperty('perform');
     const older = { ...approved, snapshot: { ...read.snapshot, payment: undefined } };
     expect(await readWorkerActionSnapshot(older, scope, older.snapshot)).toBe('context_changed');
+  });
+});
+
+describe('checkActionCard', () => {
+  test('keeps a payment card without page facts while other text changes, until the form does', async () => {
+    host.facts = undefined;
+    const read = await readWorkerActionSnapshot(action(), scope);
+    if (typeof read === 'string' || !('token' in read)) throw new Error(String(read));
+    const open = { ...action(), snapshot: read.snapshot };
+    const now = Date.now();
+    const card = {
+      id: 'card',
+      state: 'open',
+      todoId: 'todo',
+      sourceSession: { adapter: 'hyperneo', id: 'worker' },
+      createdAt: now,
+      action: open,
+    } as unknown as NeoQuestion;
+    const store = {
+      inTransaction: (run: () => unknown) => run(),
+      getQuestion: () => card,
+      retireActionCard: () => card,
+    } as unknown as Parameters<typeof checkActionCard>[2];
+    host.timer = 'Offer ends in 09:58';
+    expect(await checkActionCard(card, now, store, async () => scope)).toBe('keep');
+    const prepared = await prepareWorkerAction(open, 'card', now + 600000, async () => scope);
+    expect(prepared).toHaveProperty('perform');
+    host.recipient = 'Bob';
+    expect(await checkActionCard(card, now, store, async () => scope)).toBe('retire');
   });
 });
 

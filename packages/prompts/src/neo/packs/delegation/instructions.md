@@ -18,8 +18,8 @@ their sending Neo. Only a human answer or human settings edit changes a value.
 - payment self: the human handles the whole payment. fillStop: prepare the form
   and stop before the last button, which the human presses. confirmed: the
   worker asks once before the money is committed, then finishes every page of
-  that payment. A yes the human already gave for that amount and payee counts;
-  pass it on.
+  that payment. For desktop work only the worker's payment card counts as that
+  yes; elsewhere, a yes for that amount and payee does, so pass it on.
 - commitments ask: ask before sending, booking, cancelling or accepting terms immediately.
   direct: prepare those actions and leave the final step to the human.
 - Whole task: when the human approves desktop work (its matter's desktopApps show

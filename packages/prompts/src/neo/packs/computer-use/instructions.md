@@ -68,9 +68,10 @@ An approved desktop task covers what it names: terms, sending, submitting,
 booking, cancelling and deleting. The worker does those without a card. Sign-in
 and codes follow the delegation settings. Put in the todo what the human approved,
 any price limit, and any step it must stop before.
-With payment set to confirmed, the worker asks once before it pays and then
-finishes that payment, however many pages it takes. If the human already
-approved the amount and payee, say so in the todo and do not ask again.
+With payment set to confirmed, HyperNeo holds the payment until the human
+approves the worker's payment card. The worker then finishes that payment,
+however many pages it takes. A yes in chat does not replace the card, so do
+not ask about the payment yourself first.
 
 Run todos that need the same window or its dialogs one at a time. In the
 same matter, put the previous todo's ID in the next todo's after list.
