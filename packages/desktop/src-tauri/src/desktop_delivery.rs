@@ -57,19 +57,11 @@ fn escalates(structured: &Value) -> bool {
     escalation["target"] == "foreground" || escalation["recommended"] == "foreground"
 }
 
-pub(super) fn wants_foreground(body: &Value) -> bool {
+pub(super) fn wants_foreground(body: &Value, pixel_click: bool) -> bool {
     let structured = &body["structuredContent"];
-    structured["effect"] == "refused" && escalates(structured)
-}
-
-/// Only the driver's explicit focus miss proves that no pointer press was
-/// delivered. Other errors with this code can have an unknown effect.
-pub(super) fn focus_unavailable(body: &Value) -> bool {
-    let result = &body["structuredContent"];
-    body["isError"] == true
-        && result["code"] == "background_unavailable"
-        && result["effect"].is_null()
-        && body["content"][0]["text"] == "Background PX focus is unavailable at the requested point."
+    structured["effect"] == "refused"
+        && (escalates(structured)
+            || (pixel_click && structured["code"] == "background_unavailable" && structured["escalation"].is_null()))
 }
 
 pub(super) fn focus_matches(tool: &str, args: &Value) -> bool {
@@ -369,7 +361,7 @@ mod tests {
             json!({"tool": "get_window_state", "arguments": {"pid": 42, "window_id": 7}})
         );
         assert_eq!(body["structuredContent"]["summary"], "No change.");
-        assert!(!wants_foreground(&body));
+        assert!(!wants_foreground(&body, false));
     }
 
     #[test]
@@ -429,8 +421,13 @@ mod tests {
 
     #[test]
     fn foreground_escalation_requires_refusal() {
+        let mut missing = json!({"structuredContent":{"code":"background_unavailable"}});
+        assert!(!wants_foreground(&missing, true));
+        missing["structuredContent"]["effect"] = json!("refused");
+        assert!(wants_foreground(&missing, true));
+        assert!(!wants_foreground(&missing, false));
         let refused = |effect: &str| json!({"structuredContent": {"effect": effect, "escalation": {"recommended": "foreground"}}});
-        let foreground = wants_foreground;
+        let foreground = |body: &Value| wants_foreground(body, false);
         assert!(foreground(&refused("refused")));
         assert!(!foreground(&refused("unverifiable")));
         let contract = |effect: &str, reason: &str| {

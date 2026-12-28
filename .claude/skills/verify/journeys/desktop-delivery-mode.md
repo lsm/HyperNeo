@@ -92,71 +92,25 @@ ID and `repeatable: true`. For an unverifiable background result, confirm
 the host leaves focus in the blank window and the page status stays unchanged.
 Retain the reply and both screenshots.
 
-## Safari window reads
+## Window reads and clicks
 
-A Safari `get_window_state` without `max_elements` asks the driver for 600
-elements instead of 250, so the page is not cut off. The host removes the menu
-bar, window buttons and Safari's own toolbar buttons from the tree text. It
-keeps the tabs, Back, the address field and extension buttons such as
-1Password, and the 1Password popup read. A `since` diff read is not trimmed:
-its `+`/`~` rows carry no parent, so the host cannot tell chrome rows from page
-rows there. Window reads keep the driver's own hints; only actions get the
-reworded foreground hint. The fixture `safari-repository-access.md` is a real,
-anonymized read of a page that hit the 250 limit.
-
-```bash
-cargo test --locked --manifest-path packages/desktop/tests/driver-host/Cargo.toml reads
-```
-
-Pass shows four `reads::tests` passing: the real read keeps every page row,
-the toolbar, Back, 1Password, the address field and the tabs.
-
-## Clicks on or beside a control
-
-The driver sends a coordinate `click` as pointer events, and those raise a
-background Safari window over the person's work. Accessibility presses do not.
-So the host sends a coordinate click without pointer events when it can:
-
-- On a button, radio button, checkbox, link or popup button, including
-  Safari's toolbar, tabs and extension buttons such as 1Password: pressed by
-  element token. The smallest control or field under the point decides, so
-  a search field's clear button is pressed, not the field.
-- Inside a text field, text area, combo box or search field, such as Safari's
-  address field: sent with `action:focus` at the same point, which sets
-  keyboard focus without a mouse event. A click that names its own `action`
-  or a right or middle button keeps its pointer events there.
-- On a browser toolbar button that lists no `AXPress`, such as 1Password or
-  Downloads in Safari: any click raises the browser, so the host sends
-  nothing and returns a refusal that says the button has no accessibility
-  press. As with a driver refusal, it is sent in the foreground only while
-  nobody is at the Mac, and never when another app's window lies over the
-  click point (from `list_windows` `z_index` and `bounds`; unknown stacking
-  counts as covered).
-- Within 24 points of a page control, but not on a control or field: pressed
-  by element token. A click beside a browser's own toolbar or tabs (elements
-  without `in_web_content` in a web window) or beside a window's close,
-  minimize or zoom button keeps its coordinates.
-
-A click on a slider, a click far from any control, a click before any read
-and a click after the window moved or resized since the worker's screenshot
-keep their coordinates. The host remembers each window's screenshot frame from
-the worker's reads, reads the window's controls in its own driver session
-(`hyperneo-aim`, so the worker's tokens stay valid), and sends the click with
-that session's token.
+The host leaves the element limit and browser toolbar rows alone. Check that
+both direct and nearby clicks keep the worker's original coordinates. A nearby
+sensitive control can still require approval.
 
 ```bash
 cargo test --locked --manifest-path packages/desktop/tests/driver-host/Cargo.toml aim
 python3 packages/desktop/tests/worker-drivers.py \
   packages/desktop/tests/driver-host/target/debug/desktop-driver-fixture \
-  WorkerDrivers.test_a_click_beside_a_control_presses_it \
-  WorkerDrivers.test_a_click_on_a_control_or_field_sends_no_pointer_events \
+  WorkerDrivers.test_a_click_beside_a_control_keeps_coordinates \
+  WorkerDrivers.test_a_click_on_a_control_or_field_keeps_coordinates \
   WorkerDrivers.test_a_browser_button_without_a_press_is_not_clicked_in_the_background \
   WorkerDrivers.test_a_stop_during_the_aim_read_sends_no_click \
   WorkerDrivers.test_a_person_back_during_the_window_listing_keeps_the_background_result
 ```
 
-Pass prints `near_miss=pressed_by_token far_click=unchanged`,
-`on_control=pressed_by_token in_field=focused`,
+Pass prints `near_miss=unchanged far_click=unchanged`,
+`on_control=unchanged in_field=unchanged`,
 `pressless_toolbar_button=kept_behind covered_and_away=kept_behind away=foreground` and
 `stop_during_aim_read=no_click` and
 `person_back_during_window_listing=no_foreground_retry`, then `OK`. A stop or shutdown that arrives
@@ -177,7 +131,8 @@ check refuses.
 
 ## Reads of a hidden window
 
-Firefox stops painting while other windows cover all of it, so a background
+The default read leaves hidden windows behind. For the following checks enable
+`raise-hidden.on` in the desktop data directory. Firefox stops painting while other windows cover all of it, so a background
 read keeps returning the same frame and `ui_tree_revision`. Before a
 `get_window_state`, while nobody is at the Mac, the host lists windows and,
 when the window sits on another desktop or layer-0 windows above it

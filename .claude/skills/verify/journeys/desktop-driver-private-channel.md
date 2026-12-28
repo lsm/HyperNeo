@@ -59,7 +59,7 @@ short call deadline for the timeout case. A 20 KB request must receive a normal
 reply, and an over-limit frame must receive request_too_large. Dispatch logs must
 be visible and exclude argument text. No real GUI input is sent.
 
-`WorkerDrivers.test_a_click_beside_a_control_presses_it` sends the same nearby
+`WorkerDrivers.test_a_click_beside_a_control_keeps_coordinates` sends the same nearby
 click with and without an approval. The approved click keeps its coordinates
 and causes no extra aim read.
 

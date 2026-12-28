@@ -22,8 +22,6 @@ mod grants;
 mod leases;
 #[path = "locked_use.rs"]
 mod locked_use;
-#[path = "desktop_reads.rs"]
-mod reads;
 #[path = "desktop_driver_record.rs"]
 mod record;
 #[path = "desktop_tabs.rs"]
@@ -1325,11 +1323,6 @@ impl Drivers {
                     if let Some(arguments) = arguments.as_mut().filter(|_| class == "launch") {
                         arguments["bundle_id"] = bundle.clone();
                     }
-                    if let Some(arguments) = arguments.as_mut() {
-                        if tool == "get_window_state" && !self.records.join("safari-widen.off").exists() {
-                            reads::widen(&bundle, tool, arguments);
-                        }
-                    }
                     if let Some(arguments) = arguments.as_mut().filter(|_| delivery::chosen(tool)) {
                         arguments["delivery_mode"] = json!("background");
                     }
@@ -1337,11 +1330,7 @@ impl Drivers {
                         .and_then(|id| active.views.get(&id)).map(|(_, read)| read.clone()).unwrap_or_default();
                     let effect = request.card_kind.map(commitment::Card::effect)
                         .or(request.effect.filter(|_| class != "observe"));
-                    let aims = (tool == "click" && request.approved_card.is_none())
-                        .then(|| aim::Options {
-                            token: self.records.join("click-token.on").is_file(),
-                            nearby: self.records.join("click-nearby.on").is_file(),
-                        });
+                    let aims = request.approved_card.is_none();
                     let mut aim = None;
                     if let Some(args) = arguments.as_ref() {
                         let by = deadline.min(Instant::now() + limit);
@@ -1399,17 +1388,10 @@ impl Drivers {
                             return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
                         }
                     }
-                    if aim == Some(aim::Aim::Focus) && !self.records.join("click-focus.on").is_file() {
-                        aim = None;
-                    }
                     let raises = aim == Some(aim::Aim::Raises);
-                    let mut substitution = None;
-                    if let Some((args, aim)) = arguments.as_mut().zip(aim).filter(|_| !raises) {
-                        let next = aim::aimed(args, aim);
-                        if next != *args {
-                            substitution = Some(if next["element_token"].is_string() { "press_token" } else { "focus" });
-                        }
-                        *args = next;
+                    let menu_press = matches!(aim, Some(aim::Aim::Menu(_)));
+                    if let (Some(args), Some(aim::Aim::Menu(token))) = (arguments.as_mut(), aim) {
+                        *args = aim::menu_press(args, token);
                     }
                     // A preflight read can end after a stop or shutdown began.
                     if Call::stopped(&call) {
@@ -1433,7 +1415,7 @@ impl Drivers {
                     // nobody is at the Mac.
                     let shown = arguments
                         .as_ref()
-                        .filter(|read| tool == "get_window_state" && delivery::person_away(read) && !self.records.join("raise-hidden.off").exists())
+                        .filter(|read| tool == "get_window_state" && delivery::person_away(read) && self.records.join("raise-hidden.on").is_file())
                         .and_then(|read| Some((read["pid"].clone(), read["window_id"].as_u64()?)));
                     if let Some((pid, window)) = shown {
                         let by = deadline.min(Instant::now() + RAISE_WAIT);
@@ -1515,8 +1497,7 @@ impl Drivers {
                         (delivery::chosen(tool), &outcome, arguments.as_mut())
                     {
                         if clipboard["changed"] != true
-                            && (delivery::wants_foreground(body)
-                                || (substitution == Some("focus") && delivery::focus_unavailable(body)))
+                            && delivery::wants_foreground(body, tool == "click" && point.is_some())
                             && !self.records.join("foreground-retry.off").exists()
                             && delivery::person_away(arguments)
                             && !Call::stopped(&call)
@@ -1547,7 +1528,7 @@ impl Drivers {
                             let frame = active.frame(arguments);
                             let by = deadline.min(Instant::now() + limit);
                             let guard = async {
-                                if let Some(judged) = action_guard::commitment(&mut active.channel, tool, &action_guard::sourced(arguments, &seen), effect, frame, None, by).await? {
+                                if let Some(judged) = action_guard::commitment(&mut active.channel, tool, &action_guard::sourced(arguments, &seen), effect, frame, false, by).await? {
                                     commitment::admit(&judged, request.card_kind)?;
                                 }
                                 if matches!(tool, "type_text" | "press_key") {
@@ -1681,18 +1662,13 @@ impl Drivers {
                         let dialog = reason.is_null() && target::system_dialog_visible();
                         body = scoped_windows(body, request.apps.as_deref().unwrap_or_default(), dialog);
                     }
-                    let trim = (tool == "get_window_state" || rows.is_string())
-                        && !self.records.join("safari-trim.off").exists();
-                    if trim {
-                        reads::trim(&bundle, tool, &mut body);
-                    }
                     delivery::reword(tool, &mut body, panel);
                     delivery::drop_hidden_tools(tool, &mut body);
                     if delivery::chosen(tool) && sent && reason != "screen_locked" {
                         let requested = arguments.as_ref().is_some_and(|args| args["delivery_mode"] == "foreground");
                         delivery::input_receipt(&mut body, &observed, requested, reply_by).await;
-                        if let Some(change) = substitution {
-                            body["structuredContent"]["host_click"] = json!(change);
+                        if menu_press {
+                            body["structuredContent"]["host_click"] = json!("menu_item");
                         }
                         if requested {
                             body["structuredContent"]["host_foreground_retry"] = json!(true);
@@ -1700,11 +1676,7 @@ impl Drivers {
                     }
                     // Added after the action's own text is reworded: these are the window's words.
                     if let (true, Some(content)) = (rows.is_string(), body["content"].as_array_mut()) {
-                        let mut read = json!({"content": [{"type": "text", "text": rows}]});
-                        if trim {
-                            reads::trim(&bundle, "get_window_state", &mut read);
-                        }
-                        content.push(read["content"][0].take());
+                        content.push(json!({"type": "text", "text": rows}));
                     }
                     drop(acting);
                     let mut reply = finish(bundle, class, "allowed", reason, sent);

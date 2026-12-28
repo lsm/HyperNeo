@@ -481,8 +481,8 @@ pub(super) async fn read_facts(tree: &Value, by: Instant) -> Option<Value> {
 const LINE_BREAKS: [char; 5] = ['\r', '\n', '\u{85}', '\u{2028}', '\u{2029}'];
 
 /// Judge a click, a key press that activates something or an input the worker says commits; other
-/// inputs are not gated. Approved or replayed clicks skip aiming. For fresh
-/// clicks the flag controls token substitution, never visibility or ambiguity checks.
+/// inputs are not gated. For fresh clicks, inspect nearby controls for commitments
+/// without moving the point. Bind a token only inside an open native menu.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn commitment(
     channel: &mut Channel,
@@ -490,7 +490,7 @@ pub(super) async fn commitment(
     args: &Value,
     effect: Option<Effect>,
     frame: Option<Frame>,
-    aims: Option<aim::Options>,
+    aims: bool,
     by: Instant,
 ) -> Result<Option<Judged>, &'static str> {
     let key = activation_key(tool, args);
@@ -502,7 +502,7 @@ pub(super) async fn commitment(
     }
     let token = args["element_token"].is_string();
     let mut lookup = aim::read(args);
-    let point = aim::target(args).filter(|_| aims.is_some() && tool == "click").zip(frame);
+    let point = aim::target(args).filter(|_| aims && tool == "click").zip(frame);
     if point.is_none() {
         lookup["session"] = json!("hyperneo-commitment");
     }
@@ -529,10 +529,9 @@ pub(super) async fn commitment(
     let pointed = !token && key.is_none() && args["x"].is_number() && args["y"].is_number();
     let mut pressed = None;
     let body = json!({"structuredContent": &tree});
-    let aim = point.filter(|_| whole).zip(aims.as_ref())
-        .and_then(|(((_, x, y), frame), options)| aim::choose(&body, frame, (x, y), options));
+    let aim = point.filter(|_| whole).and_then(|((_, x, y), frame)| aim::choose(&body, frame, (x, y)));
     match &aim {
-        Some(aim::Aim::Press(token) | aim::Aim::CheckOnly(token)) => {
+        Some(aim::Aim::Menu(token) | aim::Aim::CheckOnly(token)) => {
             pressed = rows.iter().find(|row| row["element_token"] == token.as_str());
             if pressed.is_some_and(|row| !aim::visible(&body, row)) {
                 return Err(HIDDEN);
@@ -542,7 +541,7 @@ pub(super) async fn commitment(
         Some(aim::Aim::MenuOpen) => return Err("menu_open_click_not_on_menu_item"),
         _ => {}
     }
-    // A raw click must also pass the native hit check below.
+    let candidate = pressed;
     if matches!(aim, Some(aim::Aim::CheckOnly(_))) {
         pressed = None;
     }
@@ -577,7 +576,11 @@ pub(super) async fn commitment(
         (_, true) => Input::Return { field: target, default },
         _ => Input::Press(target),
     };
-    let card = judge(&input).or_else(|| hit.and_then(|row| judge(&Input::Press(row))));
+    let (card, target) = judge(&input).map(|card| (Some(card), target))
+        .or_else(|| [hit, candidate].into_iter().flatten().find_map(|row| {
+            judge(&Input::Press(row)).map(|card| (Some(card), row))
+        }))
+        .unwrap_or((None, target));
     Ok(Some(Judged { card, label: label(target), read: whole, aim }))
 }
 

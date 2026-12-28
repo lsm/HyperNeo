@@ -44,8 +44,7 @@ takes the element that token's snapshot cached and answers `located`, the
 `walk_order` of the walked node that is the same AX element (`CFEqual`),
 or omits it. Old consumers ignore all three. The patch goes upstream as
 one PR and rides the fork's tag until the 0.73.1 move picks up a release with it. The
-host passes `structuredContent` through unchanged (`desktop_reads.rs` trims
-only Safari's markdown), so the host needs only the new driver pin.
+host passes the window tree through unchanged, so the host needs only the new driver pin.
 
 ## Daemon: one snapshot, two pure functions
 
