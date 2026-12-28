@@ -386,9 +386,6 @@ pub(super) fn choose(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<Ai
             }
             continue;
         }
-        let Some(token) = element["element_token"].as_str() else {
-            continue;
-        };
         let window_button = element["depth"].as_u64().is_some_and(|depth| depth <= 1)
             && element["label"].as_str().is_none_or(str::is_empty);
         if clickable
@@ -397,14 +394,17 @@ pub(super) fn choose(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<Ai
             && away <= REACH
             && best.is_none_or(|(closest, _)| away < closest)
         {
-            best = Some((away, token));
+            best = Some((away, element["element_token"].as_str().unwrap_or_default()));
         }
     }
     if rival {
         return Some(Aim::Ambiguous);
     }
     let Some((_, on)) = on else {
-        return best.map(|(_, token)| Aim::CheckOnly(token.to_owned()));
+        return best.map(|(_, token)| match token {
+            "" => Aim::Unverified,
+            _ => Aim::CheckOnly(token.to_owned()),
+        });
     };
     let role = on["role"].as_str().unwrap_or_default();
     let pressable = on["actions"]
@@ -435,8 +435,7 @@ pub(super) fn bound_press(arguments: &Value, token: String) -> Value {
 /// foreground only while nobody is at the Mac.
 pub(super) fn raises() -> Value {
     json!({"isError": true,
-        "content": [{"type": "text", "text": "This browser button has no accessibility press, \
-            and any click on it brings the browser in front of the person's window."}],
+        "content": [{"type": "text", "text": "This pointer action may bring a background browser window forward."}],
         "structuredContent": {"effect": "refused",
             "escalation": {"target": "foreground", "reason": "press_would_raise_window"}}})
 }

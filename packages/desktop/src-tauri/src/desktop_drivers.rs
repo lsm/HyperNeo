@@ -1388,7 +1388,8 @@ impl Drivers {
                             return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
                         }
                     }
-                    let raises = aim == Some(aim::Aim::Raises);
+                    let near = matches!(aim, Some(aim::Aim::CheckOnly(_)));
+                    let mut raises = aim == Some(aim::Aim::Raises);
                     let binding = match aim {
                         Some(aim::Aim::Menu(token)) => Some(("menu_item", token)),
                         Some(aim::Aim::Direct(token)) => Some(("checked_control", token)),
@@ -1396,6 +1397,9 @@ impl Drivers {
                     };
                     if let (Some(args), Some((_, token))) = (arguments.as_mut(), &binding) {
                         *args = aim::bound_press(args, token.clone());
+                    }
+                    if let Some(args) = arguments.as_ref() {
+                        raises |= delivery::may_raise(bundle.as_str().unwrap_or_default(), tool, args, deadline).await;
                     }
                     // A preflight read can end after a stop or shutdown began.
                     if Call::stopped(&call) {
@@ -1413,6 +1417,10 @@ impl Drivers {
                             json!("desktop_shutting_down"),
                             false,
                         )));
+                    }
+                    if near {
+                        acting.settled = true;
+                        return Ok(Some(finish(bundle, class, "refused", json!("target_unverified"), false)));
                     }
                     // An app that stops painting while hidden, such as Firefox, only shows its
                     // current frame in front: raise a hidden window before reading it, while

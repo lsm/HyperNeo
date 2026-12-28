@@ -3083,7 +3083,7 @@ if CommandLine.arguments.count == 2 {
         print('clipboard_probe=metadata_only unchanged=unverified background=verified '
               'between_attempts=unverified foreground=verified unlabeled_tools=2 unlabeled_chromium=no_retry')
 
-    def test_a_click_beside_a_control_keeps_coordinates(self):
+    def test_a_click_beside_a_control_is_refused_after_a_frame(self):
         pid = finder()
         window = owned_window(pid)
         self.call('fixture-admit', tool='click', arguments={'pid': pid, 'window_id': window})
@@ -3106,8 +3106,11 @@ if CommandLine.arguments.count == 2 {
         self.assertEqual({read['session'] for read in calls('get_window_state')}, {'hyperneo-commitment'})
         self.dispatch('get_window_state', {'pid': pid, 'window_id': window, 'fixture_frame': True},
                       workDir=str(self.work))
-        self.assertEqual(click(400, 230), {'pid': pid, 'window_id': window, 'x': 400, 'y': 230,
-                                           'delivery_mode': 'background'})
+        before = calls('click')
+        miss = self.dispatch('click', {'pid': pid, 'window_id': window, 'x': 400, 'y': 230},
+                             workDir=str(self.work))['result']
+        self.assertEqual((miss['reason'], miss['dispatched']), ('target_unverified', False), miss)
+        self.assertEqual(calls('click'), before)
         self.assertEqual(click(400, 230, approvedCard='test-approval'),
                          {'pid': pid, 'window_id': window, 'x': 400, 'y': 230,
                           'delivery_mode': 'background'})
@@ -3115,7 +3118,7 @@ if CommandLine.arguments.count == 2 {
                                            'delivery_mode': 'background'})
         aim_reads = [read for read in calls('get_window_state') if read.get('session') == 'hyperneo-aim']
         self.assertEqual(len(aim_reads), 2, aim_reads)
-        print('near_miss=unchanged approved_click=unchanged far_click=unchanged aim_reads=2')
+        print('near_miss=refused approved_click=unchanged far_click=unchanged aim_reads=2')
 
     def test_an_input_is_sent_when_only_another_view_moved_the_revision(self):
         pid = finder()

@@ -125,6 +125,31 @@ fn focused_window(pid: i32) -> Option<Value> {
     (frontmost_pid() == Some(pid)).then(|| json!({"pid": pid, "window_id": window}))
 }
 
+async fn front_window(pid: i32, deadline: tokio::time::Instant) -> Option<Value> {
+    let by = deadline.min(tokio::time::Instant::now() + std::time::Duration::from_millis(300));
+    tokio::time::timeout_at(
+        by,
+        tokio::task::spawn_blocking(move || focused_window(pid)),
+    )
+    .await
+    .ok()
+    .and_then(Result::ok)
+    .flatten()
+}
+
+pub(super) async fn may_raise(bundle: &str, tool: &str, args: &Value, deadline: tokio::time::Instant) -> bool {
+    if tool != "click" || !args["element_token"].is_null()
+        || !(bundle.eq_ignore_ascii_case("com.apple.Safari")
+            || bundle.eq_ignore_ascii_case("com.apple.SafariTechnologyPreview"))
+    {
+        return false;
+    }
+    let Some(pid) = args["pid"].as_i64().and_then(|p| i32::try_from(p).ok()) else {
+        return true;
+    };
+    front_window(pid, deadline).await.is_none_or(|front| front["window_id"] != args["window_id"])
+}
+
 pub(super) async fn input_receipt(
     body: &mut Value,
     target: &Value,
@@ -134,15 +159,7 @@ pub(super) async fn input_receipt(
     let Some(pid) = target["instance"]["pid"].as_i64() else {
         return;
     };
-    let by = deadline.min(tokio::time::Instant::now() + std::time::Duration::from_millis(300));
-    let frontmost = tokio::time::timeout_at(
-        by,
-        tokio::task::spawn_blocking(move || focused_window(pid as i32)),
-    )
-    .await
-    .ok()
-    .and_then(Result::ok)
-    .flatten();
+    let frontmost = front_window(pid as i32, deadline).await;
     let result = &mut body["structuredContent"];
     if !result.is_object() {
         *result = json!({});
@@ -436,6 +453,16 @@ mod tests {
         body["structuredContent"]["escalation"] = Value::Null;
         body["structuredContent"]["code"] = json!("target_unverified");
         assert!(!wants_foreground(&body, true));
+    }
+
+    #[tokio::test]
+    async fn safari_pixels_require_a_confirmed_front_window() {
+        let args = json!({"pid":42,"window_id":7,"x":12,"y":34});
+        let by = tokio::time::Instant::now();
+        assert!(may_raise("com.apple.Safari", "click", &args, by).await);
+        assert!(!may_raise("com.apple.finder", "click", &args, by).await);
+        let token = json!({"pid":42,"window_id":7,"element_token":"s00000009:4"});
+        assert!(!may_raise("com.apple.Safari", "click", &token, by).await);
     }
 
     #[test]
