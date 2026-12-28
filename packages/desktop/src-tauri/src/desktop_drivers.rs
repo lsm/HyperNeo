@@ -1389,9 +1389,13 @@ impl Drivers {
                         }
                     }
                     let raises = aim == Some(aim::Aim::Raises);
-                    let menu_press = matches!(aim, Some(aim::Aim::Menu(_)));
-                    if let (Some(args), Some(aim::Aim::Menu(token))) = (arguments.as_mut(), aim) {
-                        *args = aim::menu_press(args, token);
+                    let binding = match aim {
+                        Some(aim::Aim::Menu(token)) => Some(("menu_item", token)),
+                        Some(aim::Aim::Direct(token)) => Some(("checked_control", token)),
+                        _ => None,
+                    };
+                    if let (Some(args), Some((_, token))) = (arguments.as_mut(), &binding) {
+                        *args = aim::bound_press(args, token.clone());
                     }
                     // A preflight read can end after a stop or shutdown began.
                     if Call::stopped(&call) {
@@ -1667,8 +1671,8 @@ impl Drivers {
                     if delivery::chosen(tool) && sent && reason != "screen_locked" {
                         let requested = arguments.as_ref().is_some_and(|args| args["delivery_mode"] == "foreground");
                         delivery::input_receipt(&mut body, &observed, requested, reply_by).await;
-                        if menu_press {
-                            body["structuredContent"]["host_click"] = json!("menu_item");
+                        if let Some((kind, _)) = binding {
+                            body["structuredContent"]["host_click"] = json!(kind);
                         }
                         if requested {
                             body["structuredContent"]["host_foreground_retry"] = json!(true);

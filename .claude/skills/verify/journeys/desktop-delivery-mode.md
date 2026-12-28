@@ -95,7 +95,7 @@ Retain the reply and both screenshots.
 ## Window reads and clicks
 
 The host leaves the element limit and browser toolbar rows alone. Check that
-both direct and nearby clicks keep the worker's original coordinates. A nearby
+direct hits bind to the checked control while near misses keep their coordinates. A nearby
 sensitive control can still require approval.
 
 ```bash
@@ -103,14 +103,14 @@ cargo test --locked --manifest-path packages/desktop/tests/driver-host/Cargo.tom
 python3 packages/desktop/tests/worker-drivers.py \
   packages/desktop/tests/driver-host/target/debug/desktop-driver-fixture \
   WorkerDrivers.test_a_click_beside_a_control_keeps_coordinates \
-  WorkerDrivers.test_a_click_on_a_control_or_field_keeps_coordinates \
+  WorkerDrivers.test_a_click_binds_controls_and_preserves_field_coordinates \
   WorkerDrivers.test_a_browser_button_without_a_press_is_not_clicked_in_the_background \
   WorkerDrivers.test_a_stop_during_the_aim_read_sends_no_click \
   WorkerDrivers.test_a_person_back_during_the_window_listing_keeps_the_background_result
 ```
 
 Pass prints `near_miss=unchanged far_click=unchanged`,
-`on_control=unchanged in_field=unchanged`,
+`on_control=bound in_field=unchanged`,
 `pressless_toolbar_button=kept_behind covered_and_away=kept_behind away=foreground` and
 `stop_during_aim_read=no_click` and
 `person_back_during_window_listing=no_foreground_retry`, then `OK`. A stop or shutdown that arrives

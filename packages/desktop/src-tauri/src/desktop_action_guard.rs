@@ -482,7 +482,7 @@ const LINE_BREAKS: [char; 5] = ['\r', '\n', '\u{85}', '\u{2028}', '\u{2029}'];
 
 /// Judge a click, a key press that activates something or an input the worker says commits; other
 /// inputs are not gated. For fresh clicks, inspect nearby controls for commitments
-/// without moving the point. Bind a token only inside an open native menu.
+/// without moving the point. Bind direct hits and native menu items to the checked identity.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn commitment(
     channel: &mut Channel,
@@ -531,12 +531,13 @@ pub(super) async fn commitment(
     let body = json!({"structuredContent": &tree});
     let aim = point.filter(|_| whole).and_then(|((_, x, y), frame)| aim::choose(&body, frame, (x, y)));
     match &aim {
-        Some(aim::Aim::Menu(token) | aim::Aim::CheckOnly(token)) => {
+        Some(aim::Aim::Menu(token) | aim::Aim::Direct(token) | aim::Aim::CheckOnly(token)) => {
             pressed = rows.iter().find(|row| row["element_token"] == token.as_str());
             if pressed.is_some_and(|row| !aim::visible(&body, row)) {
                 return Err(HIDDEN);
             }
         }
+        Some(aim::Aim::Unverified) => return Err("target_unverified"),
         Some(aim::Aim::Ambiguous) => return Err("ambiguous_target"),
         Some(aim::Aim::MenuOpen) => return Err("menu_open_click_not_on_menu_item"),
         _ => {}

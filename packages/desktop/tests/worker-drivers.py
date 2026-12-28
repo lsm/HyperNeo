@@ -3415,7 +3415,7 @@ if CommandLine.arguments.count == 2 {
         self.assertEqual((reply['reason'], reply['dispatched']), ('secure_field', False), reply)
         print('no_session=sent secure=refused')
 
-    def test_a_second_click_rechecks_a_changed_control(self):
+    def test_a_click_binds_the_first_checked_control_before_a_swap(self):
         pid = finder()
         window = owned_window(pid)
         target = {'pid': pid, 'window_id': window}
@@ -3423,14 +3423,17 @@ if CommandLine.arguments.count == 2 {
         self.dispatch('get_window_state', dict(target, fixture_frame=True), workDir=str(self.work))
         self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
         (self.work / 'swap-control').touch()
-        reply = self.dispatch('click', dict(target, x=400, y=230), workDir=str(self.work))['result']
+        reply = self.dispatch('click', dict(target, x=400, y=200), workDir=str(self.work))['result']
         self.assertTrue(reply['dispatched'], reply)
         log = next(self.work.glob('log-*')).read_text().splitlines()
         clicks = [json.loads(line[len('call click '):]) for line in log if line.startswith('call click ')]
-        self.assertEqual([(c['x'], c['y']) for c in clicks], [(400, 230)])
-        second = self.dispatch('click', dict(target, x=400, y=230), workDir=str(self.work))['result']
+        self.assertEqual(reply['structuredContent']['host_click'], 'checked_control')
+        self.assertEqual([c['element_token'] for c in clicks], ['s00000009:4'])
+        self.assertEqual(clicks[0]['session'], 'hyperneo-aim')
+        self.assertFalse({'x', 'y'}.intersection(clicks[0]))
+        second = self.dispatch('click', dict(target, x=400, y=200), workDir=str(self.work))['result']
         self.assertEqual((second['reason'], second['dispatched']), ('action_needs_card', False), second)
-        print('second_click_rechecked=1')
+        print('first_click_bound=1 second_click_refused=1')
 
     def test_sensitive_input_needs_a_card(self):
         pid = finder()
@@ -3545,7 +3548,7 @@ if CommandLine.arguments.count == 2 {
         self.assertEqual(clicks, [])
         print('visible_suggestion_dispatched=1 clipped_suggestion_refused=2 clipped_clicks_sent=0')
 
-    def test_a_click_on_a_control_or_field_keeps_coordinates(self):
+    def test_a_click_binds_controls_and_preserves_field_coordinates(self):
         pid = finder()
         window = owned_window(pid)
         self.call('fixture-admit', tool='click', arguments={'pid': pid, 'window_id': window})
@@ -3564,9 +3567,9 @@ if CommandLine.arguments.count == 2 {
 
         self.assertEqual(click(400, 730), {'pid': pid, 'window_id': window, 'x': 400, 'y': 730,
                                            'delivery_mode': 'background'})
-        self.assertEqual(click(900, 520), {'pid': pid, 'window_id': window, 'x': 900, 'y': 520,
-                                           'delivery_mode': 'background'})
-        print('on_control=unchanged in_field=unchanged')
+        self.assertEqual(click(900, 520), {'pid': pid, 'window_id': window, 'element_token': 's00000009:5',
+                                           'session': 'hyperneo-aim', 'delivery_mode': 'background'})
+        print('on_control=bound in_field=unchanged')
 
     def test_a_refused_pixel_retries_only_at_a_clear_point(self):
         pid = finder()
@@ -3660,8 +3663,8 @@ if CommandLine.arguments.count == 2 {
                            if line.startswith('call click ')]
 
         reply, calls = click(1150, 50)
-        self.assertEqual(calls[-1], {'pid': pid, 'window_id': window, 'x': 1150, 'y': 50,
-                                     'delivery_mode': 'background'})
+        self.assertEqual(calls[-1], {'pid': pid, 'window_id': window, 'element_token': 's00000009:7',
+                                     'session': 'hyperneo-aim', 'delivery_mode': 'background'})
         before = len(calls)
         reply, calls = click(1230, 50)
         self.assertEqual(len(calls), before, calls)

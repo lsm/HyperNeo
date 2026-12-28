@@ -293,6 +293,8 @@ fn distance(point: (f64, f64), frame: &Value) -> Option<f64> {
 #[derive(Debug, PartialEq)]
 pub(super) enum Aim {
     Menu(String),
+    Direct(String),
+    Unverified,
     CheckOnly(String),
     Raises,
     Ambiguous,
@@ -340,8 +342,8 @@ fn under_menu(elements: &[Value], point: (f64, f64)) -> Option<Aim> {
     }
 }
 
-/// Nearby controls are evidence for approval checks only. Only native menu
-/// items bind delivery to a token so a click cannot land behind the menu.
+/// A direct control hit must use the identity we check. Nearby controls
+/// contribute to approval checks but never become the destination.
 pub(super) fn choose(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<Aim> {
     let now = bounds(&read["structuredContent"])?;
     if now
@@ -412,12 +414,13 @@ pub(super) fn choose(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<Ai
         _ if CLICKABLE.contains(&role) && web && on["in_web_content"] != true && !pressable => {
             Some(Aim::Raises)
         }
-        Some(token) if CLICKABLE.contains(&role) => Some(Aim::CheckOnly(token.to_owned())),
+        Some(token) if CLICKABLE.contains(&role) && !token.is_empty() => Some(Aim::Direct(token.to_owned())),
+        _ if CLICKABLE.contains(&role) => Some(Aim::Unverified),
         _ => None,
     }
 }
 
-pub(super) fn menu_press(arguments: &Value, token: String) -> Value {
+pub(super) fn bound_press(arguments: &Value, token: String) -> Value {
     let mut args = arguments.clone();
     if let Some(fields) = args.as_object_mut() {
         fields.remove("x");
@@ -458,6 +461,17 @@ mod tests {
         element
     }
 
+    fn direct(token: &str) -> Aim {
+        Aim::Direct(token.to_owned())
+    }
+
+    #[test]
+    fn a_button_without_an_identity_cannot_be_pressed_by_point() {
+        let mut button = element("AXButton", "s1:1", 100.0, 100.0, 200.0, 30.0);
+        button["element_token"] = Value::Null;
+        assert_eq!(choose(&read_with(json!([button])), SCREEN, (200.0, 115.0)), Some(Aim::Unverified));
+    }
+
     fn check(token: &str) -> Aim {
         Aim::CheckOnly(token.to_owned())
     }
@@ -476,10 +490,10 @@ mod tests {
             element("AXSearchField", "s1:4", 600.0, 400.0, 200.0, 30.0),
             slider,
         ]));
-        assert_eq!(choose(&read, SCREEN, (735.0, 25.0)), Some(check("s1:2")));
-        assert_eq!(choose(&read, SCREEN, (150.0, 310.0)), Some(check("s1:3")));
+        assert_eq!(choose(&read, SCREEN, (735.0, 25.0)), Some(direct("s1:2")));
+        assert_eq!(choose(&read, SCREEN, (150.0, 310.0)), Some(direct("s1:3")));
         assert_eq!(choose(&read, SCREEN, (500.0, 25.0)), None);
-        assert_eq!(choose(&read, SCREEN, (780.0, 415.0)), Some(check("s1:5")));
+        assert_eq!(choose(&read, SCREEN, (780.0, 415.0)), Some(direct("s1:5")));
         assert_eq!(choose(&read, SCREEN, (650.0, 415.0)), None);
         assert_eq!(choose(&read, SCREEN, (150.0, 510.0)), None);
     }
@@ -504,7 +518,7 @@ mod tests {
         let click = json!({"pid": 42, "window_id": 7, "x": 400, "y": 230});
         assert_eq!(target(&click), Some((7, 400.0, 230.0)));
         assert_eq!(
-            menu_press(&click, "s1:4".into()),
+            bound_press(&click, "s1:4".into()),
             json!({"pid": 42, "window_id": 7, "element_token": "s1:4", "session": SESSION})
         );
     }
@@ -524,7 +538,7 @@ mod tests {
         assert_eq!(choose(&read, SCREEN, (350.0, 250.0)), Some(Aim::MenuOpen));
         assert_eq!(choose(&read, SCREEN, (350.0, 210.0)), Some(Aim::Menu("s1:4".into())));
         let closed = read_with(json!([read["structuredContent"]["elements"][0].clone()]));
-        assert_eq!(choose(&closed, SCREEN, (184.0, 135.0)), Some(check("s1:2")));
+        assert_eq!(choose(&closed, SCREEN, (184.0, 135.0)), Some(direct("s1:2")));
     }
 
     #[test]
@@ -536,7 +550,7 @@ mod tests {
         branch["in_web_content"] = json!(true);
         branch["parent_index"] = json!(1);
         let read = read_with(json!([menu, branch]));
-        assert_eq!(choose(&read, SCREEN, (350.0, 220.0)), Some(check("s1:2")));
+        assert_eq!(choose(&read, SCREEN, (350.0, 220.0)), Some(direct("s1:2")));
     }
 
     #[test]
@@ -588,9 +602,9 @@ mod tests {
         let mut link = element("AXLink", "s1:3", 100.0, 300.0, 120.0, 20.0);
         link["in_web_content"] = json!(true);
         let read = read_with(json!([back, extension, link]));
-        assert_eq!(choose(&read, SCREEN, (115.0, 25.0)), Some(check("s1:1")));
+        assert_eq!(choose(&read, SCREEN, (115.0, 25.0)), Some(direct("s1:1")));
         assert_eq!(choose(&read, SCREEN, (155.0, 25.0)), Some(Aim::Raises));
-        assert_eq!(choose(&read, SCREEN, (150.0, 310.0)), Some(check("s1:3")));
+        assert_eq!(choose(&read, SCREEN, (150.0, 310.0)), Some(direct("s1:3")));
     }
 
     #[test]
@@ -746,7 +760,7 @@ mod tests {
         ]));
         assert_eq!(choose(&read, SCREEN, (200.0, 115.0)), Some(Aim::Ambiguous));
         let same = read_with(json!([row("s1:1", "Visa 3229"), row("s1:2", "Visa 3229"),]));
-        assert_eq!(choose(&same, SCREEN, (200.0, 115.0)), Some(check("s1:2")));
+        assert_eq!(choose(&same, SCREEN, (200.0, 115.0)), Some(direct("s1:2")));
     }
 
     #[test]
@@ -789,7 +803,7 @@ mod tests {
             element("AXRadioButton", "s1:1", 10.0, 10.0, 16.0, 16.0),
             element("AXRadioButton", "s1:2", 10.0, 40.0, 16.0, 16.0),
         ]));
-        assert_eq!(choose(&read, SCREEN, (12.0, 12.0)), Some(check("s1:1")));
+        assert_eq!(choose(&read, SCREEN, (12.0, 12.0)), Some(direct("s1:1")));
         assert_eq!(choose(&read, SCREEN, (-5.0, 45.0)), Some(check("s1:2")));
         assert_eq!(
             target(&json!({"window_id": 7, "x": 1, "y": 1, "element_token": "s1:2"})),
