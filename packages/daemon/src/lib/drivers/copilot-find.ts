@@ -1,5 +1,4 @@
-import { existsSync } from 'node:fs';
-import { readdir, stat } from 'node:fs/promises';
+import { access, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { errorMessage } from '../utils/error-message.ts';
@@ -43,8 +42,12 @@ async function listWorkers(directory: string) {
   return { workers, recent: recentWorkers(directory, candidates) };
 }
 
-export function copilotOwnsSession(directory: string, id: string): boolean {
-  return /^[0-9a-f-]{36}$/.test(id) && existsSync(join(directory, `${id}.json`));
+export function copilotOwnsSession(directory: string, id: string): Promise<boolean> {
+  if (!/^[0-9a-f-]{36}$/.test(id)) return Promise.resolve(false);
+  return access(join(directory, `${id}.json`)).then(
+    () => true,
+    () => false
+  );
 }
 
 export function createCopilotFind(

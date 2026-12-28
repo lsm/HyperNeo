@@ -80,7 +80,7 @@
     "io": 1
   },
   "packages/daemon/src/lib/drivers/copilot-adapter.ts": {
-    "io": 13
+    "io": 10
   },
   "packages/daemon/src/lib/drivers/copilot-desktop-adapter.ts": {
     "io": 2
@@ -90,9 +90,6 @@
   },
   "packages/daemon/src/lib/drivers/copilot-desktop-control.ts": {
     "io": 3
-  },
-  "packages/daemon/src/lib/drivers/copilot-find.ts": {
-    "io": 1
   },
   "packages/daemon/src/lib/drivers/copilot-history.ts": {
     "io": 5

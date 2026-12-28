@@ -20,24 +20,10 @@ import { fileURLToPath } from 'node:url';
 import { createCopilotAdapter } from '../../../../src/lib/drivers/copilot-adapter';
 import { createCopilotDiscovery } from '../../../../src/lib/drivers/copilot-discovery';
 import type { WorkTurnPage } from '../../../../src/storage/work-turn-page';
-import type {
-  PlaceGroup,
-  WorkAdapter,
-  WorkCallContext,
-  WorkStarted,
-} from '../../../../src/lib/drivers/types';
+import type { PlaceGroup, WorkCallContext, WorkStarted } from '../../../../src/lib/drivers/types';
 
 const createTestDirectory = testDirectories();
 
-type Readable = WorkAdapter & {
-  readTurns?: (
-    id: string,
-    around: string | undefined,
-    before: number,
-    after: number,
-    cursor?: WorkTurnPage['nextCursor']
-  ) => WorkTurnPage | null;
-};
 const fixtures: ReturnType<typeof setup>[] = [];
 const context = { from: 'chat', caller: { source: 'rpc' } } as WorkCallContext;
 const query = { includeClosed: true, limit: 20 };
@@ -109,7 +95,7 @@ function setup(projectFolder?: string) {
       after = 2,
       cursor?: WorkTurnPage['nextCursor']
     ) {
-      return (adapter as Readable).readTurns?.(work.ref.id, around, before, after, cursor);
+      return adapter.readTurns?.(work.ref.id, around, before, after, cursor);
     },
   };
   fixtures.push(f);
@@ -270,7 +256,9 @@ describe('Copilot owned history and discovery', () => {
     for (let n = 0; n < 160; n++)
       appendFileSync(file, event(`noise-${n}`, 'user.message', 'x'.repeat(2000)));
     expect(
-      f.read(work, undefined, 10, 10)?.turns.some((turn) => turn.text.includes('[worker-answer:'))
+      (await f.read(work, undefined, 10, 10))?.turns.some((turn) =>
+        turn.text.includes('[worker-answer:')
+      )
     ).toBe(false);
     await f.restart();
     for (const [marker, id] of [
@@ -290,7 +278,7 @@ describe('Copilot owned history and discovery', () => {
   test('reads user/tool/assistant text with stable IDs, deduplicates and survives restart without resume', async () => {
     const f = setup();
     const work = await f.start();
-    const page = f.read(work, undefined, 10, 10);
+    const page = await f.read(work, undefined, 10, 10);
     expect(page?.turns.map((t) => [t.role, t.text])).toEqual([
       ['user', 'history'],
       ['tool', 'synthetic {"path":"fixture.txt"}'],
@@ -299,9 +287,9 @@ describe('Copilot owned history and discovery', () => {
     ]);
     expect(new Set(page?.turns.map((t) => t.messageId)).size).toBe(4);
     await f.restart();
-    expect(f.read(work, undefined, 10, 10)).toEqual(page);
+    expect(await f.read(work, undefined, 10, 10)).toEqual(page);
     expect(readFileSync(join(f.run, 'calls.jsonl'), 'utf8')).not.toContain('session.resume');
-    expect((f.adapter as Readable).readTurns?.('external', undefined, 2, 2)).toBeNull();
+    expect(await f.adapter.readTurns?.('external', undefined, 2, 2)).toBeNull();
   });
 
   test('pages older bounded history, preserves IDs and refuses rotated or truncated cursors', async () => {
@@ -318,31 +306,31 @@ describe('Copilot owned history and discovery', () => {
         }) + '\n'
       );
     appendFileSync(file, '{"type":"assistant.message"');
-    const first = f.read(work, undefined, 1, 1);
+    const first = await f.read(work, undefined, 1, 1);
     expect(first?.turns).toHaveLength(3);
     expect(first?.turns[0].messageId).toBe('assistant:long-27');
     expect(first?.turns.every((t) => t.text.length <= 4000)).toBe(true);
     expect(first?.availability).toBe('incomplete');
     expect(first?.nextCursor).toBeDefined();
-    const next = f.read(work, undefined, 1, 1, first?.nextCursor);
+    const next = await f.read(work, undefined, 1, 1, first?.nextCursor);
     expect(next?.turns.at(-1)?.messageId).toBe('assistant:long-26');
-    expect(f.read(work, 'assistant:long-10', 1, 1)?.turns.map((t) => t.messageId)).toEqual([
+    expect((await f.read(work, 'assistant:long-10', 1, 1))?.turns.map((t) => t.messageId)).toEqual([
       'assistant:long-9',
       'assistant:long-10',
       'assistant:long-11',
     ]);
     const original = readFileSync(file);
     writeFileSync(file, '{}\n');
-    expect(f.read(work, undefined, 1, 1, first?.nextCursor)?.availability).toBe(
+    expect((await f.read(work, undefined, 1, 1, first?.nextCursor))?.availability).toBe(
       'reply_unavailable'
     );
     writeFileSync(file, original);
     renameSync(file, file + '.preserved');
     writeFileSync(file, '{}\n');
-    expect(f.read(work, undefined, 1, 1, first?.nextCursor)?.availability).toBe(
+    expect((await f.read(work, undefined, 1, 1, first?.nextCursor))?.availability).toBe(
       'reply_unavailable'
     );
-    expect(f.read(work, '../../not-a-message')?.availability).toBe('reply_unavailable');
+    expect((await f.read(work, '../../not-a-message'))?.availability).toBe('reply_unavailable');
   });
 
   test('owned status overrides both young and old external discovery heuristics, dedupes before title filtering', async () => {
@@ -417,7 +405,7 @@ describe('Copilot owned history and discovery', () => {
       }) + '\n'
     );
     const original = readFileSync(file);
-    const page = f.read(work, undefined, 1, 1);
+    const page = await f.read(work, undefined, 1, 1);
     expect(page?.turns.map((t) => t.text)).toEqual(['尾部']);
     expect(page?.availability).toBe('incomplete');
     expect(page?.nextCursor).toBeDefined();
@@ -432,7 +420,7 @@ describe('Copilot owned history and discovery', () => {
     });
     renameSync(file, file + '.preserved');
     symlinkSync(file + '.preserved', file);
-    expect(f.read(work)?.availability).toBe('reply_unavailable');
+    expect((await f.read(work))?.availability).toBe('reply_unavailable');
   });
 
   test('a clipped turn never ends in half of an emoji', async () => {
@@ -446,7 +434,7 @@ describe('Copilot owned history and discovery', () => {
         data: { messageId: 'emoji-edge', content: `${'a'.repeat(3999)}😀 and more` },
       }) + '\n'
     );
-    const [turn] = f.read(work, undefined, 0, 0)?.turns ?? [];
+    const [turn] = (await f.read(work, undefined, 0, 0))?.turns ?? [];
     expect(turn).toMatchObject({ text: 'a'.repeat(3999), textComplete: false });
   });
 
@@ -573,10 +561,10 @@ describe('Copilot owned history and discovery', () => {
         file,
         kind === 'malformed' ? '!'.repeat(261999) + '\n' : JSON.stringify(hidden) + '\n'
       );
-      const first = f.read(work, undefined, 10, 10);
+      const first = await f.read(work, undefined, 10, 10);
       expect(first?.turns).toEqual([]);
       expect(first?.nextCursor?.before).toBe(boundary);
-      const second = f.read(work, undefined, 10, 10, first?.nextCursor);
+      const second = await f.read(work, undefined, 10, 10, first?.nextCursor);
       expect(second?.turns.find((t) => t.messageId === 'assistant:boundary-turn')).toMatchObject({
         text: 'BOUNDARY'.repeat(600).slice(0, 4000),
         textComplete: false,
@@ -601,7 +589,7 @@ describe('Copilot owned history and discovery', () => {
     let previous = readFileSync(file).length + 1;
     const ids: string[] = [];
     for (let n = 0; n < 10; n++) {
-      const page = f.read(work, undefined, 10, 10, cursor);
+      const page = await f.read(work, undefined, 10, 10, cursor);
       expect(page).toBeDefined();
       ids.push(...page!.turns.map((t) => t.messageId));
       cursor = page?.nextCursor;

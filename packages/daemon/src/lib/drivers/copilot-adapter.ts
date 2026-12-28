@@ -7,6 +7,7 @@ import {
 import { spawnProcess, type SpawnFn } from '../runtime-spawn/index.ts';
 import { workExecutionLocation } from './execution-location.ts';
 import * as fs from 'node:fs';
+import { readFile, readdir } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import {
@@ -43,6 +44,7 @@ type Record = {
   latestReceipt?: Receipt;
   archived?: boolean;
 };
+type LiveWorker = Worker & { record: Record };
 type Gate<T> = { value: T } | { reason: ReturnType<typeof reject> };
 const COPILOT_PERMISSION_MODES = { bypassPermissions: 'allow-all', default: 'manual' } as const;
 type CopilotPermissionMode = keyof typeof COPILOT_PERMISSION_MODES;
@@ -66,7 +68,7 @@ export function createCopilotAdapter(
   discovery: CopilotDiscovery,
   deps: Deps
 ): W.WorkAdapter & { close: () => Promise<void> } {
-  const live = new Map<string, Worker>();
+  const live = new Map<string, LiveWorker>();
   const transactions = new Map<string, Promise<unknown>>();
   const starts = new Set<Promise<W.Result<W.WorkStarted>>>();
   const launching = new Set<string>();
@@ -100,8 +102,11 @@ export function createCopilotAdapter(
     );
   };
   const save = (record: Record) => {
-    write(path(record.work.ref.id), record);
-    if (live.has(record.work.ref.id) || record.work.receipt) void publish(record);
+    const { id } = record.work.ref;
+    write(path(id), record);
+    const owner = live.get(id);
+    if (owner) owner.record = record;
+    if (owner || record.work.receipt) void publish(record);
   };
   const inputPath = (id: string, input: string) => inputPathFor(deps.directory, id, input);
   const open = async (record: Record, resume = false) => {
@@ -109,7 +114,9 @@ export function createCopilotAdapter(
       for (const [id, input] of Object.entries(record.snapshot.inputs))
         if (!fs.existsSync(inputPath(record.work.ref.id, id)))
           write(inputPath(record.work.ref.id, id), input);
-    const worker = await openCopilotThread({
+    const { id } = record.work.ref;
+    let worker: LiveWorker | undefined;
+    const session = await openCopilotThread({
       cliPath: await deps.resolveCliPath(),
       sessionId: record.work.ref.id,
       cwd: record.directory,
@@ -123,11 +130,12 @@ export function createCopilotAdapter(
       resume,
       directory: deps.directory,
       onStatus: (status) => {
-        const saved = lookup(record.work.ref);
-        void publish('value' in saved ? saved.value : record, status);
+        if (!closed && (!worker || live.get(id) === worker))
+          void publish(worker?.record ?? record, status);
       },
     });
-    live.set(record.work.ref.id, worker);
+    worker = Object.assign(session, { record });
+    live.set(id, worker);
     return worker;
   };
   const remember = (id: string) => {
@@ -143,11 +151,11 @@ export function createCopilotAdapter(
         at: saved.lastActivityAt,
       });
   };
-  const lookup = (ref: W.WorkRef): Gate<Record> => {
+  const lookup = async (ref: W.WorkRef): Promise<Gate<Record>> => {
     if (!/^[0-9a-f-]{36}$/.test(ref.id))
       return { reason: reject('not_found', 'Not an owned Copilot session.') };
     try {
-      return { value: JSON.parse(fs.readFileSync(path(ref.id), 'utf8')) };
+      return { value: JSON.parse(await readFile(path(ref.id), 'utf8')) };
     } catch {
       return { reason: reject('not_found', 'Not an owned Copilot session.') };
     }
@@ -155,7 +163,7 @@ export function createCopilotAdapter(
   const unavailable = () => reject('unreachable', 'No live Copilot owner; do not replay.');
   const guard = <T>(effect: () => Promise<W.Result<T>>, id?: string) => {
     const previous = id ? transactions.get(id) : undefined;
-    const pending = (previous ?? Promise.resolve())
+    const pending = (previous ?? recovered)
       .then(effect)
       .catch((error: unknown) => reject('unreachable', errorMessage(error)));
     if (id) {
@@ -646,7 +654,7 @@ export function createCopilotAdapter(
     deps.directory,
     async (id) => {
       const result = await guard(async () => {
-        const loaded = lookup({ adapter: discovery.id, id });
+        const loaded = await lookup({ adapter: discovery.id, id });
         if ('reason' in loaded) return loaded.reason;
         const record = loaded.value;
         const owner = closed ? undefined : live.get(id);
@@ -693,7 +701,7 @@ export function createCopilotAdapter(
     desktopEffect: () => Promise<W.Result<T>> | undefined
   ) =>
     guard(async () => {
-      if (!owns(ref.id) && (await deps.desktop?.status?.(ref))?.ok)
+      if (!(await owns(ref.id)) && (await deps.desktop?.status?.(ref))?.ok)
         return (
           (deps.desktop?.capabilities.includes(verb) && (await desktopEffect())) ||
           reject('unsupported', 'Open the Copilot app to control this Desktop-owned session.')
@@ -730,17 +738,22 @@ export function createCopilotAdapter(
       return reject('unreachable', COPILOT_DESKTOP_UNAVAILABLE, true);
     return start(request);
   };
-  if (deps.saveSessions && fs.existsSync(deps.directory))
-    for (const file of fs.readdirSync(deps.directory)) {
-      const found = file.endsWith('.json')
-        ? lookup({ adapter: discovery.id, id: file.slice(0, -5) })
-        : undefined;
-      if (!found || !('value' in found)) continue;
+  const recover = async () => {
+    const files = await readdir(deps.directory).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') logger.warn('Copilot worker records not listed', error);
+      return [];
+    });
+    for (const file of files) {
+      if (!file.endsWith('.json')) continue;
+      const found = await lookup({ adapter: discovery.id, id: file.slice(0, -5) });
+      if (!('value' in found)) continue;
       remember(found.value.work.ref.id);
       if (['queued', 'running', 'needs_you'].includes(found.value.snapshot.status))
         void publish(found.value, 'unreachable');
       else if (found.value.work.receipt) void publish(found.value);
     }
+  };
+  const recovered = deps.saveSessions ? recover() : Promise.resolve();
   return {
     ...discovery,
     get copilotClients(): NonNullable<W.WorkAdapter['copilotClients']> {
@@ -771,11 +784,12 @@ export function createCopilotAdapter(
     },
     find,
     readInput: async (id, marker) =>
-      owns(id)
+      (await owns(id))
         ? readInput(join(deps.directory, id, 'session-state', id, 'events.jsonl'), id, marker)
         : (deps.desktop?.readInput?.(id, marker) ?? null),
-    readTurns: (id, around, before, after, cursor) => {
-      if (!owns(id)) return deps.desktop?.readTurns?.(id, around, before, after, cursor) ?? null;
+    readTurns: async (id, around, before, after, cursor) => {
+      if (!(await owns(id)))
+        return deps.desktop?.readTurns?.(id, around, before, after, cursor) ?? null;
       return readCopilotHistory(
         join(deps.directory, id, 'session-state', id, 'events.jsonl'),
         id,
@@ -844,7 +858,7 @@ export function createCopilotAdapter(
       ),
     status: (ref, since, receipt) =>
       guard(async () => {
-        if (!owns(ref.id)) {
+        if (!(await owns(ref.id))) {
           const app = await deps.desktop?.status?.(ref, since, receipt);
           if (app && (app.ok || app.reason !== 'not_found')) return app;
         }
@@ -866,7 +880,7 @@ export function createCopilotAdapter(
       ),
     turns: (ref, cursor, limit) =>
       guard(async () => {
-        const record = lookup(ref);
+        const record = await lookup(ref);
         if ('reason' in record)
           return (await deps.desktop?.turns?.(ref, cursor, limit)) ?? record.reason;
         return readCopilotTurnFacts(
@@ -893,11 +907,11 @@ export function createCopilotAdapter(
       ),
     async close() {
       closed = true;
-      await Promise.allSettled([...starts, ...transactions.values()]);
+      await Promise.allSettled([recovered, ...starts, ...transactions.values()]);
       const closing = [...live.values()];
       await Promise.all(
-        [...live].map(([id, owned]) => {
-          const record = lookup({ adapter: discovery.id, id });
+        [...live].map(async ([id, owned]) => {
+          const record = await lookup({ adapter: discovery.id, id });
           return 'value' in record &&
             ['queued', 'running', 'needs_you'].includes(owned.peekStatus())
             ? publish(record.value, 'unreachable')
