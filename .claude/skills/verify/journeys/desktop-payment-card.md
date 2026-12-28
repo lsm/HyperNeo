@@ -30,8 +30,9 @@ closes by itself. With the amount on the page, the card shows the site,
 amount, payee and method. Approve it in the browser after other text on the page
 changed: the input is sent. Approve a second card after the amount due changed:
 nothing is sent and the card ends as `payment_changed`. Approve a third after a
-text field's value changed: nothing is sent.
+text field's value changed: nothing is sent. With payment removed, the invoice
+submission card shows the submission heading and can send one mock click.
 
-Expect exit zero, `terms_checked=3 checkbox_cards=0`, `submit_cards=1`, `sent=4`
-and `driver_clicks=4`. Keep the `payment-card-*.png`
+Expect exit zero, `terms_checked=3 checkbox_cards=0`, `submit_cards=1`, `sent=5`
+and `driver_clicks=5`. Keep the `payment-card-*.png`
 screenshots from `EVIDENCE`.

@@ -180,7 +180,7 @@ function workerActionCard(
   }
   const kind = {
     payment: ['Payment', '付款'],
-    account: ['Account change', '账户更改'],
+    account: ['Submission or account change', '\u63d0\u4ea4\u6216\u8d26\u6237\u66f4\u6539'],
     send: ['Send', '发送'],
     delete: ['Delete', '删除'],
     clipboard: ['Clipboard', '剪贴板'],

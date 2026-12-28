@@ -351,7 +351,7 @@ fn pressed(row: &Value, read: Option<&Value>) -> Option<Card> {
 }
 
 fn submits(row: &Value) -> bool {
-    has(row, BUTTONS) && names(row).iter().any(|name| starts(name, SUBMITS))
+    row["role"] == "AXButton" && names(row).iter().any(|name| starts(name, SUBMITS))
 }
 
 /// Whether pressing some control in the window would need a card.

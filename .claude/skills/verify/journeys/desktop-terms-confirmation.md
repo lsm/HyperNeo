@@ -9,9 +9,12 @@ also needs a card. “I agree to pay $42.00”, “I agree to the terms and will
 $42.00”, and “Accept terms and confirm order” checkboxes need payment cards.
 “Accept terms and cancel order” needs a delete card. These controls require
 cards even when the worker states `continue`.
+A “Submit feedback” navigation link dispatches without a card.
 
 Run the [payment card journey](desktop-payment-card.md) to check the visible card
 in the isolated web client. Three clicks change the mock checkout's checkbox
 values and open no cards. Submit invoice pauses, and the single resulting card
 names the invoice, lists the three checked terms and consents, and shows the
 amount due. Approving it sends one click to the fake driver.
+With payment removed from the mock page, the card shows “Submission or account
+change” and names the invoice being submitted.
