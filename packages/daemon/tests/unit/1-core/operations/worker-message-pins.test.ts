@@ -147,9 +147,9 @@ describe('worker message start pins', () => {
     const h = openHarness();
     const shortTask = 'Fix the stale cache entry in the session loader and open a PR.';
     const expectedUtf16: Record<string, number> = {
-      'claude-code': 7834,
-      'codex-desktop': 7959,
-      hyperneo: 7318,
+      'claude-code': 8037,
+      'codex-desktop': 8162,
+      hyperneo: 7521,
     };
     for (const [index, adapter] of ['claude-code', 'codex-desktop', 'hyperneo'].entries()) {
       const message = await h.start(
@@ -187,8 +187,8 @@ describe('worker message start pins', () => {
     const message = await h.start(todo);
     const measured = measureWorkerMessage(message, { task: codingTask });
     expect(sumSections(measured)).toBe(Buffer.byteLength(message));
-    expect(measured.totalUtf8).toBe(8905);
-    expect(measured.utf16).toBe(8883);
+    expect(measured.totalUtf8).toBe(9108);
+    expect(measured.utf16).toBe(9086);
     expect(measured.utf16).toBeLessThanOrEqual(WORK_MESSAGE_MAX);
     expect(sectionBytes(measured, 'Computer-use desktop guide')).toBe(0);
     expect(sectionBytes(measured, 'Delegation worker preferences')).toBe(1540);
@@ -196,12 +196,12 @@ describe('worker message start pins', () => {
     expect(sectionBytes(measured, 'Artifact and folder note')).toBe(435);
     expect(message.split(NEO_WORK_GOAL)).toHaveLength(2);
     expect(message.split(NEO_NON_CODING_FILES)).toHaveLength(2);
-    expect(sectionBytes(measured, 'Checkout and worktree brief')).toBe(624);
+    expect(sectionBytes(measured, 'Checkout and worktree brief')).toBe(827);
     expect(sectionBytes(measured, 'Coding rules')).toBe(889);
     expect(sectionBytes(measured, 'Merge guidance')).toBe(1040);
     expect(sectionBytes(measured, 'Reply and blocker rules')).toBe(1029);
     expect(Buffer.byteLength(CODEX_WORKER_INSTRUCTIONS)).toBeLessThanOrEqual(410);
-    expect(addedBytes(measured, CODING_ADDED_SECTIONS)).toBe(3494);
+    expect(addedBytes(measured, CODING_ADDED_SECTIONS)).toBe(3697);
     expect(addedBytes(measured, CODING_ADDED_SECTIONS)).toBeLessThanOrEqual(
       WORKER_ADDED_BUDGETS.coding
     );
@@ -278,15 +278,15 @@ describe('worker message start pins', () => {
     const verify = measureWorkerMessage(stages[1]!.message);
     expect(sumSections(review)).toBe(Buffer.byteLength(stages[0]!.message));
     expect(sumSections(verify)).toBe(Buffer.byteLength(stages[1]!.message));
-    expect(review.totalUtf8).toBe(4985);
-    expect(review.utf16).toBe(4983);
+    expect(review.totalUtf8).toBe(5188);
+    expect(review.utf16).toBe(5186);
     expect(sectionBytes(review, 'Review brief')).toBe(3809);
     expect(sectionBytes(review, 'Review brief')).toBeLessThanOrEqual(WORKER_ADDED_BUDGETS.review);
     expect(Buffer.byteLength(CODING_VERIFY_BRIEF)).toBeLessThanOrEqual(WORKER_ADDED_BUDGETS.verify);
     expect(sectionBytes(verify, 'Verify brief')).toBe(3876);
     expect(sectionBytes(verify, 'Verify brief')).toBeLessThanOrEqual(WORKER_ADDED_BUDGETS.verify);
-    expect(verify.totalUtf8).toBe(5177);
-    expect(verify.utf16).toBe(5177);
+    expect(verify.totalUtf8).toBe(5380);
+    expect(verify.utf16).toBe(5380);
     expect(sectionBytes(review, 'Runtime identity and PR copy rules')).toBe(354);
     expect(sectionBytes(verify, 'Runtime identity and PR copy rules')).toBe(255);
     expect(sectionBytes(verify, 'Codex driver instructions')).toBe(223);
