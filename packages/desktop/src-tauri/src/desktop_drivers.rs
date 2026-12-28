@@ -1389,7 +1389,7 @@ impl Drivers {
                         }
                     }
                     let near = matches!(aim, Some(aim::Aim::CheckOnly(_)));
-                    let mut raises = aim == Some(aim::Aim::Raises);
+                    let pressless = aim == Some(aim::Aim::Raises);
                     let binding = match aim {
                         Some(aim::Aim::Menu(token)) => Some(("menu_item", token)),
                         Some(aim::Aim::Direct(token)) => Some(("checked_control", token)),
@@ -1398,9 +1398,10 @@ impl Drivers {
                     if let (Some(args), Some((_, token))) = (arguments.as_mut(), &binding) {
                         *args = aim::bound_press(args, token.clone());
                     }
-                    if let Some(args) = arguments.as_ref() {
-                        raises |= delivery::may_raise(bundle.as_str().unwrap_or_default(), tool, args, deadline).await;
-                    }
+                    let raises = pressless || match arguments.as_ref() {
+                        Some(args) => delivery::may_raise(bundle.as_str().unwrap_or_default(), tool, args, deadline).await,
+                        None => false,
+                    };
                     // A preflight read can end after a stop or shutdown began.
                     if Call::stopped(&call) {
                         acting.settled = true;
@@ -1480,7 +1481,7 @@ impl Drivers {
                         return Ok(Some(finish(bundle, class, "refused", json!("desktop_timeout"), false)));
                     }
                     let mut outcome = if raises {
-                        Ok(Ok(aim::raises()))
+                        Ok(Ok(aim::raises(pressless)))
                     } else if let Some(pid) = chrome {
                         Ok(Ok(self.open_tab(&directory, &request, pid, &observed["instance"], page.as_ref().and_then(Value::as_str))))
                     } else {

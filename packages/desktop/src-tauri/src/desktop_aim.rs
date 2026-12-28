@@ -431,11 +431,15 @@ pub(super) fn bound_press(arguments: &Value, token: String) -> Value {
     args
 }
 
-/// A refused background click on a browser button without a press, which the host sends in the
-/// foreground only while nobody is at the Mac.
-pub(super) fn raises() -> Value {
+/// Explain why background delivery was withheld without mislabeling field clicks.
+pub(super) fn raises(pressless: bool) -> Value {
+    let text = if pressless {
+        "This browser button has no accessibility press. Clicking it may raise the browser window."
+    } else {
+        "This pointer action may bring a background browser window forward."
+    };
     json!({"isError": true,
-        "content": [{"type": "text", "text": "This pointer action may bring a background browser window forward."}],
+        "content": [{"type": "text", "text": text}],
         "structuredContent": {"effect": "refused",
             "escalation": {"target": "foreground", "reason": "press_would_raise_window"}}})
 }
