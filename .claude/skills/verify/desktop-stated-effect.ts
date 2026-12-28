@@ -91,6 +91,7 @@ await click('I agree to the terms and confirm my details', 'continue', undefined
 await click('Submit feedback', 'continue', undefined, 'AXLink');
 await click('Submit', 'continue', 'account');
 await click('I agree', 'continue', 'account');
+await click('Accept the terms of service', undefined, 'account', 'AXCheckBox');
 await click('Accept the terms of service', 'account', 'account', 'AXCheckBox');
 await click('Accept terms and confirm order', 'continue', 'payment', 'AXCheckBox');
 await click('Accept terms and cancel order', 'continue', 'delete', 'AXCheckBox');
