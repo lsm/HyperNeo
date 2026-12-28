@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,6 +6,7 @@ import { readClaudeCliStatus } from '../../../../src/lib/drivers/claude-cli-stat
 import { createClaudeCodeAdapter } from '../../../../src/lib/drivers/claude-code-adapter';
 import { readDriverSettlement } from '../../../../src/lib/neo/driver-work';
 import type { SpawnFn } from '../../../../src/lib/runtime-spawn/types';
+import { workerWorkEnvironment } from '../../../../src/lib/work-locations';
 
 const SESSION = 'ea644d62-5fc4-4cd2-a449-601ab634fd49';
 const context = { from: 'neo:test', caller: { source: 'rpc', role: 'user' } } as never;
@@ -63,6 +64,21 @@ function adapterFor(spawn: SpawnFn) {
 }
 
 describe('Claude Code background sessions', () => {
+  let workers: string;
+  let previousWorkerRoot: string | undefined;
+
+  beforeEach(() => {
+    workers = mkdtempSync(join(tmpdir(), 'claude-bg-workers-'));
+    previousWorkerRoot = process.env.HYPERNEO_WORKER_ROOT;
+    process.env.HYPERNEO_WORKER_ROOT = workers;
+  });
+
+  afterEach(() => {
+    if (previousWorkerRoot === undefined) delete process.env.HYPERNEO_WORKER_ROOT;
+    else process.env.HYPERNEO_WORKER_ROOT = previousWorkerRoot;
+    rmSync(workers, { recursive: true, force: true });
+  });
+
   test('start runs claude --bg in the folder and returns the full session id', async () => {
     const folder = mkdtempSync(join(tmpdir(), 'claude-bg-'));
     try {
@@ -100,6 +116,8 @@ describe('Claude Code background sessions', () => {
           'claude-opus-5-5',
           '--effort',
           'high',
+          '--settings',
+          JSON.stringify({ env: workerWorkEnvironment(folder) }),
           '--',
           'Fix the bug.',
         ],
@@ -189,6 +207,8 @@ describe('Claude Code background sessions', () => {
         'Fix it',
         '--permission-mode',
         'acceptEdits',
+        '--settings',
+        JSON.stringify({ env: workerWorkEnvironment(folder) }),
         '--',
         'Fix the bug.',
       ]);

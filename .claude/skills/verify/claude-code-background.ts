@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import type { Result, WorkStarted } from '../../../packages/daemon/src/lib/drivers/types.ts';
+import { workerWorkEnvironment } from '../../../packages/daemon/src/lib/work-locations.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
@@ -17,15 +18,33 @@ const workspace = join(run, 'workspace');
 mkdirSync(evidence, { recursive: true });
 mkdirSync(workspace, { recursive: true });
 const log = join(evidence, 'claude.log');
+const shellOutput = join(evidence, 'cargo-build-dir.txt');
 const state = join(run, 'claude-bg.state');
 const session = 'ea644d62-5fc4-4cd2-a449-601ab634fd49';
+const todoId = process.argv.includes('--unassigned') ? undefined : 'background-cargo';
+writeFileSync(join(run, 'bin', 'gh'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
+writeFileSync(
+  join(run, 'worker-shell.ts'),
+  `import { execFileSync } from 'node:child_process';
+const args = process.argv.slice(2);
+const flags = args.slice(0, args.indexOf('--'));
+const index = flags.indexOf('--settings');
+const env = index === -1 ? {} : JSON.parse(flags[index + 1]).env;
+execFileSync('/bin/sh', ['-c', 'printenv CARGO_BUILD_BUILD_DIR || true'], {
+  env,
+  stdio: 'inherit',
+});
+`
+);
 writeFileSync(
   join(run, 'bin', 'claude'),
   `#!/bin/sh
-printf '%s\\t%s\\n' "$PWD" "$*" >> '${log}'
+printf '%s\\t%s\\n' "$PWD" "$(printf '%s' "$*" | tr '\\n' ' ')" >> '${log}'
 case "$1" in
   --version) echo '2.1.330 (Claude Code)' ;;
-  --bg) echo blocked > '${state}'; echo 'Starting background service…'; echo "backgrounded · ea644d62 · $3" ;;
+  --bg)
+    bun '${join(run, 'worker-shell.ts')}' "$@" > '${shellOutput}' || exit 1
+    echo blocked > '${state}'; echo 'Starting background service…'; echo "backgrounded · ea644d62 · $3" ;;
   agents)
     if [ -f '${state}' ]; then
       printf '[{"id":"ea644d62","kind":"background","sessionId":"${session}","name":"x","state":"%s"}]\\n' "$(cat '${state}')"
@@ -84,6 +103,7 @@ try {
     assert(capabilities?.includes(verb), JSON.stringify(capabilities));
   const started = await invoke<Result<WorkStarted>>('work.start', {
     adapter: 'claude-code',
+    todoId,
     place: { machine: hostname(), folder: workspace, name: 'Synthetic workspace' },
     title: 'TEST background worker',
     model: 'claude-opus-5-5',
@@ -96,7 +116,14 @@ try {
   assert.equal(launch[0], workspace);
   assert.match(
     launch[1],
-    /^--bg -n TEST background worker --remote-control TEST background worker --model claude-opus-5-5 --effort medium -- Synthetic first message/
+    /^--bg -n TEST background worker --remote-control TEST background worker --model claude-opus-5-5 --effort medium\b/
+  );
+  assert(launch[1].endsWith('Synthetic first message'));
+  const cargoBuildDir = workerWorkEnvironment(workspace, todoId).CARGO_BUILD_BUILD_DIR;
+  assert.equal(
+    readFileSync(shellOutput, 'utf8').trim(),
+    cargoBuildDir,
+    'Background shell Cargo build directory'
   );
   const ref = started.value.ref;
   const stop = () => invoke<Result<{ stopped: boolean }>>('work.stop', { ref });
@@ -114,7 +141,7 @@ try {
   const proof = {
     passed: true,
     capabilities,
-    started: { ref, status: started.value.status, folderMatches: true },
+    started: { ref, status: started.value.status, folderMatches: true, cargoBuildDirMatches: true },
     stopped: stopped.value,
     stoppedAgain: again.value,
     archived: archived.value,

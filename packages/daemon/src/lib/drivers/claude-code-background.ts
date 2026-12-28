@@ -5,6 +5,8 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import { NEO_WORKER_PERMISSION_MODES } from '@hyperneo/shared/types/settings';
 import type { SpawnFn } from '../runtime-spawn/types.ts';
+import { prepareWorkerOutputs } from '../work-cleanup/output-ownership.ts';
+import { workerWorkEnvironment } from '../work-locations.ts';
 import { CLAUDE_START_INPUT, runToExit } from './claude-desktop-adapter.ts';
 import { autoModeRefusal, claudeModelArgs } from './claude-runtime-identity.ts';
 import { selectLocalStartFolder, workerOpeningMessage } from './start-folder.ts';
@@ -81,6 +83,7 @@ async function launch(
   request: StartRequest,
   deps: ClaudeBackgroundDeps
 ): Promise<Gate<string>> {
+  if (!request.todoId) await prepareWorkerOutputs(folder);
   const ran = await run(
     deps,
     [
@@ -91,6 +94,8 @@ async function launch(
       request.sessionTitle ?? request.title,
       ...claudeModelArgs(request),
       ...(request.permissionMode ? ['--permission-mode', request.permissionMode] : []),
+      '--settings',
+      JSON.stringify({ env: workerWorkEnvironment(folder, request.todoId) }),
       '--',
       await workerOpeningMessage(request, folder),
     ],

@@ -121,6 +121,8 @@ For archived Claude checkouts, verify [the sweep retry](journeys/claude-checkout
 For project cleanup access, check [cleanup session bindings](journeys/cleanup-session-bindings.md).
 For Cargo output shared by workers without a todo, check [the last owner archive](journeys/worker-cargo-output-without-todo.md).
 
+For Cargo output from Claude Code background starts, check [the worker shell](journeys/claude-background-cargo.md).
+
 For a Cargo cache tag without a trailing newline, check [the signature-only tag](journeys/worker-cargo-cache-tag.md).
 
 For existing no-todo Cargo output, check [the unreceipted build root](journeys/worker-existing-cargo-output.md).
