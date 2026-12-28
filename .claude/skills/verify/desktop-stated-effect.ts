@@ -95,6 +95,9 @@ await click('Accept terms and confirm order', 'continue', 'payment', 'AXCheckBox
 await click('Accept terms and cancel order', 'continue', 'delete', 'AXCheckBox');
 await click('I agree to pay $42.00', 'continue', 'payment', 'AXCheckBox');
 await click('\u540c\u610f\u652f\u4ed8', 'continue', 'payment', 'AXCheckBox');
+await click('I agree to the terms and will pay $42.00', 'continue', 'payment', 'AXCheckBox');
+await click('I agree to the terms and to pay $42.00', 'continue', 'payment', 'AXCheckBox');
+await click('\u540c\u610f\u5e76\u652f\u4ed8', 'continue', 'payment', 'AXCheckBox');
 await click('I agree to the terms and confirm how I will pay', 'continue', undefined, 'AXCheckBox');
 await click('Pay', 'continue', 'payment');
 await click('Send', 'continue', 'send');
