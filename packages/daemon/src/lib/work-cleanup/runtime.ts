@@ -1,7 +1,7 @@
 import { releaseWorkerOutputs, withOutputObservation, type OutputObservation } from './outputs.ts';
 import { jobEnqueueWrites } from '../../storage/repositories/job-enqueue-writes.ts';
 import { writeAtomic } from '../drivers/claude-native-writes.ts';
-import { Logger } from '../logger.ts';
+import { Logger, emitStructuredLogEvent } from '../logger.ts';
 import type { JobHandlerContext } from '../../storage/job-queue-processor.ts';
 import { fingerprintDeliveryClaim } from '../agent/message-delivery-metrics.ts';
 import { mkdir, readFile, access, lstat, readdir, realpath, rm, statfs } from 'node:fs/promises';
@@ -56,6 +56,7 @@ type Progress = {
   digest: Digest;
   outputs: OutputObservation[];
   completed: string[];
+  deferred?: string[];
   outputsDone: boolean;
   report: boolean;
   unreadable: string[];
@@ -175,6 +176,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
     claim.report ||= saved?.report ?? false;
     const digest: Digest = saved?.digest ?? { removed: [], kept: {} };
     const completed = new Set(saved?.completed);
+    const deferred = new Set(saved?.deferred);
     let outputsDone = saved?.outputsDone ?? false;
     const errors = new Set<string>();
     const outputResults = new Map(saved?.outputs.map((row) => [row.directory, row]));
@@ -183,18 +185,44 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       claim.reportStage?.(phase);
       log.info({ phase, claim: claim.id, lastFolder, elapsedMs: Date.now() - started });
     };
+    const timed = async <T>(operation: string, path: string, run: () => Promise<T>) => {
+      const start = Date.now();
+      const record = (phase: string) =>
+        emitStructuredLogEvent({
+          level: 'info',
+          source: 'logger',
+          module: 'hyperneo:daemon:work.cleanup.sweep',
+          args: ['work.cleanup.output'],
+          metadata: {
+            claim: claim.id,
+            root: basename(path),
+            operation,
+            phase,
+            elapsedMs: Date.now() - start,
+          },
+        });
+      record('enter');
+      try {
+        return await run();
+      } finally {
+        record('exit');
+      }
+    };
     const checkpoint = async (phase: string, lastFolder?: string) => {
       const progress: Progress = {
         digest,
         outputs: [...outputResults.values()],
         completed: [...completed],
+        deferred: [...deferred],
         outputsDone,
         report: claim.report,
         unreadable: [...unreadable],
         live: [...codexLive],
         todos: [...todos],
       };
-      await writeAtomic(file, progress).catch(warnOnce);
+      await timed('checkpoint', lastFolder ?? file, () => writeAtomic(file, progress)).catch(
+        warnOnce
+      );
       stage(phase, lastFolder);
     };
     const recordOutput = (result: OutputObservation) => {
@@ -433,18 +461,18 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
         if (!outputsDone) stage('outputs');
         for (const kind of outputsDone ? [] : ['builds', 'scratch']) {
           const root = join(workerRoot(), 'work', kind);
-          const entries = await readdir(root, { withFileTypes: true }).catch(
-            (error: NodeJS.ErrnoException) => {
-              if (error.code !== 'ENOENT')
-                outputResults.set(root, {
-                  directory: root,
-                  files: 0,
-                  bytes: 0,
-                  reason: 'scan_error',
-                });
-              return [];
-            }
-          );
+          const entries = await timed('inventory', root, () =>
+            readdir(root, { withFileTypes: true })
+          ).catch((error: NodeJS.ErrnoException) => {
+            if (error.code !== 'ENOENT')
+              outputResults.set(root, {
+                directory: root,
+                files: 0,
+                bytes: 0,
+                reason: 'scan_error',
+              });
+            return [];
+          });
           for (const entry of entries) {
             const directory = join(root, entry.name);
             if (outputResults.has(directory)) continue;
@@ -455,11 +483,14 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
           await releaseWorkerOutputs(db, undefined, recordOutput, {
             signal,
             completed,
+            deferred,
+            timed,
             checkpoint: (path) => checkpoint('outputs', path),
           });
           signal?.throwIfAborted();
           outputsDone = true;
           completed.clear();
+          deferred.clear();
           await checkpoint('outputs-done');
         }
         stage('owners');

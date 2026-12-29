@@ -30,6 +30,8 @@ if (!attempt) {
     const saved = JSON.parse(readFileSync(checkpoint, 'utf8'));
     assert(saved.completed.includes(roots[0]));
     assert(!saved.completed.includes(roots[i]));
+    assert.deepEqual(saved.deferred, roots.slice(1, i + 1));
+    if (i === 2) assert(saved.completed.includes(outputs(rows[1].folder)[1]));
   }
 }
 const app = await createDaemonApp({ config: { ...getConfig({
@@ -79,7 +81,7 @@ try {
   await app.cleanup();
 }
 const events = readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line))
-  .filter(event => event.args[0] === 'work.cleanup.output').map(event => event.metadata);
+  .filter(event => event.message === 'work.cleanup.output').map(event => event.metadata);
 for (const operation of ['inventory', 'candidate_scan', 'open_files', 'sessions', 'checkpoint']) {
   for (const phase of ['enter', 'exit'])
     assert(events.some(row => row.operation === operation && row.phase === phase &&
