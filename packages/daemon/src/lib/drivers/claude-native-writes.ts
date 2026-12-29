@@ -111,10 +111,11 @@ function policy(root: string, roots: string[], siblings: string[], job?: string)
   };
 }
 
-export async function writeAtomic(path: string, value: unknown) {
+export async function writeAtomic(path: string, value: unknown, signal?: AbortSignal) {
   const temporary = `${path}.${crypto.randomUUID()}.tmp`;
   await writeFile(temporary, JSON.stringify(value), { flag: 'wx', mode: 0o600 });
   try {
+    signal?.throwIfAborted();
     await rename(temporary, path);
   } finally {
     await rm(temporary, { force: true });
