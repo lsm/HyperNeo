@@ -194,8 +194,10 @@ async function disposable(
   device: bigint,
   original = path,
   generated?: GeneratedFiles,
+  signal?: AbortSignal,
   cacheRoot = path
 ): Promise<boolean> {
+  signal?.throwIfAborted();
   const dir = await lstat(path, { bigint: true });
   if (
     dir.dev !== device ||
@@ -219,7 +221,7 @@ async function disposable(
         const moduleFiles = new Map<string, string>();
         const dirs: string[] = [];
         if (
-          (await disposable(child, moduleFiles, dirs, device, child, 'packageFiles')) &&
+          (await disposable(child, moduleFiles, dirs, device, child, 'packageFiles', signal)) &&
           (await matchesGoModule(cacheRoot, child, moduleFiles))
         ) {
           for (const [file, stamp] of moduleFiles) files.set(file, stamp);
@@ -239,6 +241,7 @@ async function disposable(
           device,
           join(original, entry.name),
           childKind,
+          signal,
           cacheRoot
         ))
       )
@@ -272,11 +275,18 @@ async function disposable(
   return true;
 }
 
-async function* candidates(root: string, device: bigint, perJob: boolean, cargoOnly: boolean) {
+async function* candidates(
+  root: string,
+  device: bigint,
+  perJob: boolean,
+  cargoOnly: boolean,
+  signal?: AbortSignal
+) {
   const start = cargoOnly ? join(root, cargoBuildDirectory) : root;
   if (cargoOnly && (await missing(start))) return;
   const pending = [{ path: start, ordinary: !cargoOnly }];
   for (const { path, ordinary } of pending) {
+    signal?.throwIfAborted();
     const { dev, ino, uid } = await lstat(path, { bigint: true });
     if (dev !== device || Number(uid) !== process.getuid?.() || (await realpath(path)) !== path)
       continue;
@@ -284,7 +294,7 @@ async function* candidates(root: string, device: bigint, perJob: boolean, cargoO
     if (ordinary || generated) {
       const files = new Map<string, string>();
       const directories: string[] = [];
-      const whole = await disposable(path, files, directories, dev, path, generated);
+      const whole = await disposable(path, files, directories, dev, path, generated, signal);
       if (whole || (generated && files.size)) {
         if (path === root || files.size)
           yield { canonical: path, files, directories, ino, generated, whole };
@@ -308,6 +318,12 @@ async function* candidates(root: string, device: bigint, perJob: boolean, cargoO
   }
 }
 
+type OutputSweep = {
+  signal?: AbortSignal;
+  completed: Set<string>;
+  checkpoint(path: string): Promise<void>;
+};
+
 async function reconcileInterruptedArchives(db: Database) {
   const interrupted = await db.gateway.call(workCleanupReads, 'interruptedArchives');
   if (!interrupted.length) return;
@@ -324,10 +340,17 @@ async function reconcileInterruptedArchives(db: Database) {
 }
 
 export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as PipelineAPI)
-  .input(['db', 'ref', 'observe'])
+  .input(['db', 'ref', 'observe', 'sweep'])
   .pipe(async () => new Set(await readdir(registry()).catch(() => [])), undefined, 'names')
   .pipe(
-    async (db: Database, ref: WorkRef | undefined, names: Set<string>, observe?: ObserveOutput) => {
+    async (
+      db: Database,
+      ref: WorkRef | undefined,
+      names: Set<string>,
+      observe?: ObserveOutput,
+      sweep?: OutputSweep
+    ) => {
+      const signal = sweep?.signal;
       const context = outputObservation.getStore();
       observe ??= context?.db.gateway === db.gateway ? context.observe : undefined;
       const occupied = sessionChecks.get(db.gateway);
@@ -338,6 +361,8 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
       for (const { folder, job, owners } of await finished()) {
         const key = outputOwner(folder, job);
         for (const path of outputs(folder, job)) {
+          signal?.throwIfAborted();
+          if (sweep?.completed.has(path)) continue;
           const claim = receipt(path);
           const cargoOnly = !names.has(basename(claim));
           if (cargoOnly && (job || basename(dirname(path)) !== 'builds')) {
@@ -388,8 +413,9 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
               );
             const inSession = (candidate: string, original?: string) =>
               occupied(candidate, job ? undefined : folder, original, job ? owners : undefined);
-            const jobs = candidates(root, present.dev, Boolean(job), cargoOnly);
+            const jobs = candidates(root, present.dev, Boolean(job), cargoOnly, signal);
             for await (const { canonical, files, directories, ino, generated, whole } of jobs) {
+              signal?.throwIfAborted();
               if ((await folderInUse(root, true)) || (await inSession(root))) {
                 observation.reason = 'in_use';
                 break;
@@ -413,6 +439,7 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
                 dirname(root),
                 '.' + basename(path) + '-' + crypto.randomUUID()
               );
+              signal?.throwIfAborted();
               await rename(canonical, isolated);
               try {
                 const moved = await lstat(isolated, { bigint: true });
@@ -428,8 +455,15 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
                 const current = new Map<string, string>();
                 const dirs: string[] = [];
                 if (
-                  (await disposable(isolated, current, dirs, moved.dev, canonical, generated)) !==
-                    whole ||
+                  (await disposable(
+                    isolated,
+                    current,
+                    dirs,
+                    moved.dev,
+                    canonical,
+                    generated,
+                    signal
+                  )) !== whole ||
                   current.size !== files.size ||
                   dirs.length !== directories.length ||
                   [...current].some(
@@ -444,6 +478,7 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
                   observation.reason = 'in_use';
                   break;
                 }
+                signal?.throwIfAborted();
                 if (generated === goDownloads) {
                   for (const directory of dirs) {
                     if (!/@v\d+\./.test(relative(isolated, directory))) continue;
@@ -459,6 +494,7 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
                     }
                   }
                 }
+                signal?.throwIfAborted();
                 for (const [file, stamp] of current) {
                   await unlink(file);
                   observation.files++;
@@ -487,11 +523,20 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
             )
               observation.reason = `partially_removed_${observation.reason}`;
             observe?.(observation);
+            if (sweep && !signal?.aborted) {
+              sweep.completed.add(path);
+              if (sweep.completed.size % 16 === 0) await sweep.checkpoint(path);
+            }
           }
         }
       }
     },
-    ['db', 'ref', 'names', 'observe'],
+    ['db', 'ref', 'names', 'observe', 'sweep'],
     'released'
   )
-  .endAsync('released') as (db: Database, ref?: WorkRef, observe?: ObserveOutput) => Promise<void>;
+  .endAsync('released') as (
+  db: Database,
+  ref?: WorkRef,
+  observe?: ObserveOutput,
+  sweep?: OutputSweep
+) => Promise<void>;

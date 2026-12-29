@@ -11,6 +11,27 @@ const done = {
 } as const;
 
 describe('sweepWorkCleanup', () => {
+  test('losing the claim during a fresh read stops before release', async () => {
+    const controller = new AbortController();
+    let reads = 0;
+    const released: string[] = [];
+    const deps = {
+      signal: controller.signal,
+      list: async () => ['/work/first', '/work/next'],
+      read: async (folder: string) => {
+        if (folder === '/work/first' && ++reads === 2) controller.abort();
+        return done;
+      },
+      release: async (folder: string) => {
+        released.push(folder);
+        return true as const;
+      },
+      tell: async () => {},
+    };
+    await expect(sweepWorkCleanup(deps)).rejects.toThrow();
+    expect(released).toEqual([]);
+  });
+
   test.each(['initial', 'fresh', 'release'])(
     'a folder %s failure is kept as error without losing the digest',
     async (phase) => {
