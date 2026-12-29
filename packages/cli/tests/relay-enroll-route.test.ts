@@ -17,21 +17,14 @@ async function freePort(): Promise<number> {
   });
 }
 
-async function untilListening(child: ChildProcess, port: number): Promise<void> {
+async function untilProductionReady(child: ChildProcess): Promise<void> {
   let output = '';
   child.stdout?.on('data', (data) => (output += data));
   child.stderr?.on('data', (data) => (output += data));
   const deadline = Date.now() + 40000;
   while (Date.now() < deadline) {
     if (child.exitCode !== null) throw new Error(`Server exited early\n${output}`);
-    const up = await fetch(`http://127.0.0.1:${port}/setup`, { method: 'HEAD' }).then(
-      () => true,
-      () => false
-    );
-    if (up) {
-      expect(output).toContain('Production server running!');
-      return;
-    }
+    if (output.includes('Production server running!')) return;
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
   throw new Error(`Server did not start\n${output}`);
@@ -61,7 +54,7 @@ describe('CLI server routes', () => {
         stdio: 'pipe',
       }
     );
-    await untilListening(child, port);
+    await untilProductionReady(child);
   }, 60000);
 
   afterAll(() => {
