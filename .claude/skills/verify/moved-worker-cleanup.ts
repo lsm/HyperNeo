@@ -1,3 +1,4 @@
+import { reuseIdleWorker } from '../../../packages/daemon/src/lib/drivers/work-operations.ts';
 import { retargetWorkDeliveryInput } from '../../../packages/daemon/src/storage/repositories/work-turn-todo-worker.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { releaseNeoTodoWorkers } from '../../../packages/daemon/src/lib/neo/todo-release.ts';
@@ -202,12 +203,53 @@ try {
   evidence.unknown = unknown;
   assert(unknown.kept[veto]?.includes(codexCheckout));
   assert(unknown.kept[veto]?.includes(path('clean')));
-  await reserve(now, path('clean'));
+  const reuse = process.argv.includes('--reuse');
+  const duringReuse = async () => {
+    const place = { machine: hostname(), name: 'Synthetic', folder: source };
+    const target = { verb: 'start' as const, adapter: 'codex-desktop', place };
+    const input = await sessions.inputs.accept(starting.id, neo, target, 'Reuse', now);
+    const ref = { adapter: target.adapter, id: crypto.randomUUID() };
+    const work = {
+      ref, place, status: 'done', title: 'Idle', lastActivityAt: now,
+      execution: { machine: hostname(), directory: path('clean') },
+    };
+    let observed: Digest | undefined;
+    const adapter = {
+      id: ref.adapter, find: async () => [{ work: [work] }],
+      status: async () => ({ ok: true, value: work }),
+      compact: async () => {
+        observed = await sweep();
+        return { ok: true, value: { compacted: true } };
+      },
+      send: async () => ({ ok: false, reason: 'not_open', notSent: true }),
+    };
+    const result = await reuseIdleWorker(
+      { local: adapter } as never, { ...target, message: 'Reuse', todoId: starting.id },
+      neo, { role: 'neo', source: 'internal' }, {
+        adapters: () => [adapter], freeWorkers: () => new Set([ref.id]),
+        reusePolicy: async () => ({ mode: 'per_ask', sameMatter: [ref.id] }),
+        claimWorker: async () => true,
+        reserveCheckout: (id: string, folder: string) =>
+          app.db.gateway.run(retargetWorkDeliveryInput, { id, folder }),
+        workInputs: { retarget: (id: string, ref: null | typeof work.ref) =>
+          app.db.gateway.run(retargetWorkDeliveryInput, { id, ref }) },
+      } as never, input
+    );
+    assert.equal(result, null);
+    assert(observed);
+    evidence.duringReuse = observed;
+    assert.equal(observed.removed.length, 2, 'reuse blocked unrelated checkouts');
+    const fallback = await sweep();
+    evidence.fallback = fallback;
+    assert(fallback.kept[veto]?.includes(path('dirty')), 'fallback retained stale scope');
+    return observed;
+  };
+  if (!reuse) await reserve(now, path('clean'));
   const occupant = Bun.spawn(['/bin/cat'], { cwd: path('occupied'), stdin: 'pipe', stdout: 'ignore' });
   let digest: Digest;
   try {
     assert(await folderInUse(path('occupied')));
-    digest = await sweep();
+    digest = reuse ? await duringReuse() : await sweep();
   } finally {
     occupant.stdin.end();
     assert.equal(await occupant.exited, 0);
