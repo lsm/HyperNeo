@@ -1,3 +1,5 @@
+import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
+import { releaseNeoTodoWorkers } from '../../../packages/daemon/src/lib/neo/todo-release.ts';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
@@ -81,6 +83,36 @@ try {
     id: 'cleanup-proof', sessionId: neo, projectId: null, originMessageId: null,
     title: 'Cleanup proof', request: 'Archive moved workers', createdAt: now,
   });
+  const add = (id: string) => todos.addTodo(id, matter.id, {
+    title: id, doneWhen: 'Ready', instruction: null, named: null, check: null,
+  }, now);
+  const moved = add('superseded');
+  const worker = async (title: string) => ({
+    adapter: 'hyperneo', id: await app.sessionManager.createSession({
+      title, workspacePath: source, worktreeMode: 'worktree', exclusiveWorkspace: true,
+    }),
+  });
+  const old = await worker('old');
+  const current = await worker('current');
+  sessions.create(moved.id, { verb: 'start', adapter: 'hyperneo' });
+  for (const ref of [old, current]) {
+    recordWorkerStarted(raw, ref, {
+      startedBy: neo, todoId: moved.id, machine: hostname(), folder: source,
+      checkout: app.db.getSession(ref.id)!.worktree!.worktreePath, harness: ref.adapter, role: 'do',
+    });
+    sessions.recordRef(moved.id, ref, Date.now());
+    raw.prepare("INSERT OR REPLACE INTO work_sessions (adapter,id,name,status,updated_at) VALUES (?, ?, ?, 'done', ?)").run(ref.adapter, ref.id, ref.id, Date.now());
+  }
+  todos.updateTodo(moved, { state: 'blocked', startedAt: now }, Date.now());
+  const registry = app.sessionManager.getOperationRegistry();
+  await releaseNeoTodoWorkers(sessions, (actor, name, input) => invokeOperation(registry, name, input, actor),
+    (message, error) => { throw new Error(message, { cause: error }); });
+  evidence.old = app.db.getSession(old.id)?.status;
+  evidence.current = app.db.getSession(current.id)?.status;
+  assert.equal(evidence.current, 'active');
+  const starting = add('preparing');
+  sessions.create(starting.id, { verb: 'start', adapter: 'codex-desktop' });
+  todos.updateTodo(starting, { state: 'doing', startedAt: now }, now);
   const codexTodo = todos.addTodo('desktop-receipt-mismatch', matter.id, {
     title: 'Moved to Codex', doneWhen: 'Done', instruction: null, named: null, check: null,
   }, now);
@@ -141,6 +173,8 @@ try {
     assert(checkout);
     return checkout;
   };
+  raw.prepare("INSERT INTO pack_facts (todo_id,pack,key,value_json) VALUES (?, 'core', 'reserved_checkout', ?)")
+    .run(starting.id, JSON.stringify({ startedAt: now, folder: path('clean') }));
   const occupant = Bun.spawn(['/bin/cat'], { cwd: path('occupied'), stdin: 'pipe', stdout: 'ignore' });
   let digest: Digest;
   try {
@@ -159,6 +193,9 @@ try {
   evidence.exists = Object.fromEntries([...paths].map(([label, checkout]) => [label, existsSync(checkout)]));
   const reason = (label: string) =>
     Object.entries(digest.kept).find(([, kept]) => kept.includes(path(label)))?.[0];
+  assert.deepEqual([evidence.old, reason('clean'), existsSync(codexCheckout)],
+    ['archived', 'unresolved_start:preparing', false]);
+  assert(existsSync(path('clean')));
   assert.equal(reason('legacy'), 'Exclusive ownership could not be established; kept.');
   assert.equal(reason('archived-record'), 'Exclusive ownership could not be established; kept.');
   assert.equal(reason('dirty'), 'The worktree has uncommitted changes; kept.');
@@ -169,13 +206,13 @@ try {
   );
   assert.deepEqual(
     digest.removed.map(({ directory }) => directory).sort(),
-    [path('clean'), path('receipt-mismatch'), codexCheckout].sort()
+    [path('receipt-mismatch'), codexCheckout].sort()
   );
-  for (const label of ['clean', 'receipt-mismatch']) assert(!existsSync(path(label)));
+  for (const label of ['receipt-mismatch']) assert(!existsSync(path(label)));
   for (const label of ['legacy', 'archived-record', 'dirty', 'occupied']) assert(existsSync(path(label)));
   assert.equal(readFileSync(join(path('dirty'), 'tracked.txt'), 'utf8'), 'draft');
   assert.equal(readFileSync(join(source, 'tracked.txt'), 'utf8'), 'published');
-  console.log('PASS: 3 checkouts removed, 4 kept for their recorded reasons, RPC exit 0');
+  console.log('PASS: 2 checkouts removed, 5 kept for their recorded reasons, RPC exit 0');
 } finally {
   await app.cleanup();
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(evidence, null, 2));
