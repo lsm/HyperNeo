@@ -10,6 +10,7 @@ import { spyOn } from 'bun:test';
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { WORKTREE_MARKED } from '../../../packages/daemon/src/lib/drivers/work-placement.ts';
 import { workerRoot } from '../../../packages/daemon/src/lib/data-dir.ts';
 import { requestWorkCleanupSweep } from '../../../packages/daemon/src/lib/work-cleanup/disk-guard.ts';
 import { prepareWorkerOutputs, receipt as outputReceipt } from '../../../packages/daemon/src/lib/work-cleanup/output-ownership.ts';
@@ -50,15 +51,17 @@ try {
   const trees: Record<string, string> = {};
   let todoWorker = '';
   let humanWorker = '';
-  for (const key of ['clean', 'unsaved', 'live', 'todo', 'human']) {
+  for (const key of ['clean', 'unsaved', 'marked-a', 'marked-b', 'live', 'todo', 'human']) {
     const id = crypto.randomUUID();
     const tree = await app.sessionManager.getWorktreeManager().createWorktree({ sessionId: id, repoPath: source });
     assert.ok(tree);
     trees[key] = tree.worktreePath;
     await app.db.createSession({ id, title: `Sweep ${key}`, workspacePath: tree.worktreePath, worktree: tree,
-      createdAt: now, lastActiveAt: now, status: key === 'clean' || key === 'unsaved' ? 'archived' : 'active',
+      createdAt: now, lastActiveAt: now, status: key === 'clean' || key === 'unsaved' || key.startsWith('marked-') ? 'archived' : 'active',
       config: { model: 'claude-sonnet-4-5-20250929', maxTokens: 8192, temperature: 1 },
-      metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 } });
+      metadata: { ...(key.startsWith('marked-') ? { worktreeCleanup: {
+        directory: tree.worktreePath, reason: WORKTREE_MARKED, removed: false,
+      } } : {}), messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 } });
     if (key !== 'clean' && key !== 'live') recordWorkerStarted(raw, { adapter: 'hyperneo', id });
     if (key === 'todo') todoWorker = id;
     if (key === 'human') humanWorker = id;
@@ -128,8 +131,15 @@ try {
   const gateway = app.db.gateway;
   const originalCall = gateway.call.bind(gateway);
   const originalReadFile = asyncFs.readFile;
+  const reads = { folders: 0, shared: 0, reasonReads: 0 };
   let retryFailed = false;
   gateway.call = async (...args) => {
+    const [op, method, ...params] = args;
+    if (op.name === 'work.cleanup.reads') {
+      if (!op.background?.({ method, args: params })) reads.shared++;
+      if (method === 'protection' && !params[3]) reads.folders++;
+      if (method === 'markedDirectories') reads.reasonReads++;
+    }
     const result = await originalCall(...args);
     if (args[1] === 'recordArchived' && (args[2] as { id?: string }).id === todoWorker && !existsSync(archiveFile)) {
       writeFileSync(archiveReceipt, savedReceipt);
@@ -149,6 +159,15 @@ try {
     readSpy.mockRestore();
   }
   evidence.first = first;
+  evidence.reads = reads;
+  console.log(JSON.stringify(reads));
+  for (const tree of [trees['marked-a'], trees['marked-b']]) {
+    assert(first.reply.kept[WORKTREE_MARKED]?.includes(tree), JSON.stringify(first.reply.kept));
+    assert(existsSync(tree));
+  }
+  assert(reads.folders >= 2);
+  assert.equal(reads.shared, 0);
+  assert.equal(reads.reasonReads, 1);
   assert(retryFailed, 'a redundant receipt check failed after the root was removed');
   assert.equal(existsSync(archiveFile), false, 'archive removes the finished output');
   assert.deepEqual(first.reply.outputs.removed?.find(({ directory }) => directory === archiveOutput), {
