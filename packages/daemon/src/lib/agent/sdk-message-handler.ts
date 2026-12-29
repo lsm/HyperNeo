@@ -860,6 +860,8 @@ export class SDKMessageHandler {
     ) {
       message.is_error = true;
       message.terminal_reason = 'api_error';
+      if (/^Error during compaction: API Error: 402\b/.test(message.result))
+        message.api_error_status ??= 402;
     }
 
     let releaseTurnEndGate: (() => void) | null = null;
