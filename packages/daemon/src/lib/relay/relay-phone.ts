@@ -24,7 +24,7 @@ type Check<T> = (token: unknown) => Promise<Auth<T>>;
 export type RelayTunnelHandlers<T> = {
   authenticate(credential: string, pin: RelayPin): Promise<Auth<T>>;
   handlers: Pick<RuntimeWebSocketHandler<T>, 'open' | 'close'> & {
-    message(socket: RuntimeSocket<T>, body: string): void | Promise<void>;
+    message(socket: RuntimeSocket<T>, body: string, receivedAt: number): void | Promise<void>;
   };
   http(
     peer: string,
@@ -151,10 +151,10 @@ export function createRelayTunnel<T>(options: RelayTunnelHandlers<T>) {
         timer ??= setTimeout(drain, 0);
         return bytes;
       }
-      async function dispatch(type: Type, body: string) {
+      async function dispatch(type: Type, body: string, receivedAt: number) {
         const pin = await flow.current();
         if (!peers.has(peer) || !pin) throw new Error('session closed');
-        if (type === 3 && socket) return options.handlers.message(socket, body);
+        if (type === 3 && socket) return options.handlers.message(socket, body, receivedAt);
         if (type === 1 || type === 4) {
           const reply = await options.http(id, credential, type, body, pin);
           if (!reply) throw new Error('request not allowed');
@@ -200,8 +200,10 @@ export function createRelayTunnel<T>(options: RelayTunnelHandlers<T>) {
           clearTimeout(partial);
           partial = undefined;
           const start = performance.now();
-          if (type === 3) markWait(Math.round(previous.end - input[0].at), body);
-          await dispatch(type, body);
+          const receivedAt = input[0]?.at;
+          if (receivedAt === undefined) return;
+          if (type === 3) markWait(Math.round(previous.end - receivedAt), body);
+          await dispatch(type, body, receivedAt);
           const end = performance.now();
           const queued = more || input.length > 1;
           const method = !queued ? undefined : type === 3 ? methodOf(body) : `http ${type}`;
