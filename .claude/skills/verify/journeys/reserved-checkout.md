@@ -14,6 +14,7 @@ daemon archives only the idle former worker. Check both statuses in
 
 Compare the three owner RPC replies. A stale reservation leaves the scope
 unknown and the digest names the blocking todo. A current reservation protects
-its checkout while two unrelated published checkouts disappear. Binding the
-worker advances one queued sweep. The final RPC reclaims the deferred checkout
-and leaves the draft intact. Require exit zero.
+its checkout while two unrelated published checkouts disappear. A failed
+queue write after binding leaves event delivery intact. The next event
+schedules exactly one immediate sweep. The final RPC reclaims the deferred
+checkout and leaves the draft intact. Require exit zero.

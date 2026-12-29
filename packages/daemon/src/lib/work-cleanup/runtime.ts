@@ -705,7 +705,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
   };
   let active: { claim: Claim; result: Promise<Digest> } | undefined;
   const waiting = new Set<string>();
-  const retryResolved = async () => {
+  const enqueueResolved = async () => {
     if (active || !waiting.size) return;
     const bound = await db.gateway.call(workCleanupReads, 'liveBindings');
     const resolved = [...waiting].filter(
@@ -720,6 +720,8 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
     });
     for (const id of resolved) waiting.delete(id);
   };
+  const retryResolved = () =>
+    enqueueResolved().catch((error) => log.warn('Cleanup retry failed', error));
   if (context.driverCleanup) {
     const unsubscribe = context.deps.internalEventBus.subscribe('neo.changed', retryResolved, {
       subscriberName: 'work-cleanup-binding',
@@ -761,7 +763,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
           })
           .finally(async () => {
             active = undefined;
-            await retryResolved().catch((error) => log.warn('Cleanup retry failed', error));
+            await retryResolved();
           });
         active = { claim, result };
         return result;
