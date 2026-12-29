@@ -61,7 +61,7 @@ describe('NeoPreferences', () => {
     expect(sonnet.getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('shows a model and thinking change made in the legacy view without a reload', async () => {
+  it('shows a legacy preference change only once the session applies it', async () => {
     daemon.model = 'sonnet';
     const sessionInfo = signal({
       config: { model: 'sonnet', provider: 'anthropic', thinkingLevel: 'off' },
@@ -96,7 +96,7 @@ describe('NeoPreferences', () => {
         preference={{ ...preference, model: 'haiku', thinkingLevel: 'medium' }}
       />
     );
-    await waitFor(() => expect(pill().title).toBe('Haiku · Thinking: Medium'));
+    expect(pill().title).toBe('Sonnet · Thinking: Off');
 
     daemon.model = 'haiku';
     sessionInfo.value = {
@@ -125,7 +125,9 @@ describe('NeoPreferences', () => {
     } as unknown as SessionStore;
     render(<NeoPreferences sessionId="neo:root" store={store} onError={vi.fn()} />);
 
-    await waitFor(() => expect(pill().title).toBe('Haiku · Thinking: Medium'));
-    expect(pill().textContent).toContain('switches next turn');
+    await waitFor(() => expect(pill().title).toBe('Sonnet · Thinking: Off'));
+    expect(pill().querySelector('[data-pending-model-switch]')?.textContent).toContain(
+      'Haiku · switches next turn'
+    );
   });
 });

@@ -436,22 +436,22 @@ describe('ModelSwitchHandler', () => {
       }
       const orderings = [
         {
-          name: 'idle switch announces before rewriting history',
+          name: 'idle switch rewrites history before the budget check and announcement',
           active: false,
           defer: false,
-          expected: ['budget original', 'announced original'],
+          expected: ['budget stripped', 'announced stripped'],
         },
         {
-          name: 'restart announces, stops, then rewrites history before the budget check',
+          name: 'restart stops and rewrites history before the budget check and announcement',
           active: true,
           defer: false,
-          expected: ['announced original', 'stopped original', 'budget stripped'],
+          expected: ['stopped original', 'budget stripped', 'announced stripped'],
         },
         {
-          name: 'deferred start announces, stops, then rewrites history',
+          name: 'deferred start stops and rewrites history before announcing',
           active: true,
           defer: true,
-          expected: ['announced original', 'stopped original'],
+          expected: ['stopped original', 'announced stripped'],
         },
       ];
 

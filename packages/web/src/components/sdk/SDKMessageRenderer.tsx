@@ -1,3 +1,4 @@
+import type { ContextInfo } from '@hyperneo/shared';
 import type { OxapInitDetails, OxapPartialCatalog } from '@hyperneo/shared/types/oxap-harnesses';
 import type {
   SessionToolChoiceKey,
@@ -66,6 +67,7 @@ interface Props {
   taskProgressMap?: Map<string, SDKTaskProgressMessage>;
   foldableToolUseIds?: Set<string>;
   completedHookUuids?: Set<string>;
+  contextUsage?: ContextInfo | null;
   replacementStatusMap?: Map<string, MessageReplacementStatus>;
   sessionInfo?: SystemInitMessage;
   sessionId?: string;
@@ -293,6 +295,7 @@ function SDKMessageRendererImpl({
   taskProgressMap,
   foldableToolUseIds,
   completedHookUuids,
+  contextUsage,
   replacementStatusMap,
   sessionInfo,
   sessionId,
@@ -423,6 +426,7 @@ function SDKMessageRendererImpl({
         message={sdkMessage}
         isLiveTail={isLiveTail}
         completedHookUuids={completedHookUuids}
+        contextUsage={contextUsage}
       />
     );
   } else if (isSDKToolProgressMessage(sdkMessage)) {
@@ -483,6 +487,7 @@ function areMessageRendererPropsEqual(prev: Props, next: Props): boolean {
     prev.taskProgressMap === next.taskProgressMap &&
     prev.foldableToolUseIds === next.foldableToolUseIds &&
     prev.completedHookUuids === next.completedHookUuids &&
+    prev.contextUsage === next.contextUsage &&
     prev.replacementStatusMap === next.replacementStatusMap &&
     prev.sessionInfo === next.sessionInfo &&
     prev.sessionId === next.sessionId &&

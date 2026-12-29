@@ -12,6 +12,8 @@ import type { Session } from '@hyperneo/shared';
 
 const run = resolve(process.argv.at(-1)!);
 const cancel = process.argv.includes('--cancel');
+const compact = process.argv.includes('--compact');
+const inputText = compact ? '/compact' : 'Retain this input through fallback.';
 const override = process.argv.includes('--override');
 const role = process.argv.includes('--neo') ? 'neo' : process.argv.includes('--front') ? 'front' : null;
 const ownFallback = { provider: 'anthropic', model: 'opus', thinkingLevel: 'low' as const };
@@ -86,6 +88,15 @@ mock.module('@anthropic-ai/claude-agent-sdk', () => ({
           slash_commands: [],
           output_style: 'default',
         };
+        if (compact && !first) {
+          yield {
+            type: 'system',
+            subtype: 'compact_boundary',
+            uuid: crypto.randomUUID(),
+            session_id: sdkSessionId,
+            compact_metadata: { trigger: 'manual', pre_tokens: 121975, post_tokens: 23509 },
+          };
+        }
         resultAnnounced = true;
         yield {
           type: 'result',
@@ -93,18 +104,21 @@ mock.module('@anthropic-ai/claude-agent-sdk', () => ({
           uuid: crypto.randomUUID(),
           session_id: sdkSessionId,
           parent_tool_use_id: null,
-          is_error: first,
+          is_error: first && !compact,
           result: first
-            ? 'API Error: 429 rate_limit_error: too many requests'
+            ? compact
+              ? 'Error during compaction: API Error: 402 Copilot quota exceeded: monthly quota exhausted. Retry in 2 days.'
+              : 'API Error: 429 rate_limit_error: too many requests'
             : 'FALLBACK_RECOVERED',
+          ...(compact ? { user_message_uuid: (input.value as { uuid: string }).uuid } : {}),
           duration_ms: 1,
           duration_api_ms: 1,
-          num_turns: 1,
+          num_turns: compact ? 0 : 1,
           total_cost_usd: 0,
           usage: { input_tokens: 1, output_tokens: 1 },
           modelUsage: {},
           permission_denials: [],
-          ...(first ? { api_error_status: 429, terminal_reason: 'blocking_limit' } : {}),
+          ...(first && !compact ? { api_error_status: 429, terminal_reason: 'blocking_limit' } : {}),
         };
         await held;
       },
@@ -147,6 +161,26 @@ const app = await createDaemonApp({
   },
   verbose: false,
 });
+if (compact) {
+  const { AnthropicToCopilotBridgeProvider } = await import(
+    '../../../packages/daemon/src/lib/providers/anthropic-copilot/provider.ts'
+  );
+  const { COPILOT_ANTHROPIC_MODELS } = await import(
+    '../../../packages/daemon/src/lib/providers/anthropic-copilot/models.ts'
+  );
+  const { getProviderRegistry } = await import('../../../packages/daemon/src/lib/providers/registry.ts');
+  const registry = getProviderRegistry();
+  registry.unregister('anthropic-copilot');
+  const provider = new AnthropicToCopilotBridgeProvider();
+  Object.assign(provider, {
+    getAuthStatus: async () => ({ isAuthenticated: true }),
+    isAvailable: async () => true,
+    getModels: async () => COPILOT_ANTHROPIC_MODELS,
+    ensureBridgeStarted: async () => {},
+    buildSdkConfig: () => ({ envVars: {}, isAnthropicCompatible: true, apiVersion: 'v1' }),
+  });
+  registry.register(provider);
+}
 assert.notEqual(app.server.port, 8399);
 const hub = new MessageHub({ defaultSessionId: 'global' });
 const transport = new WebSocketClientTransport({ createSocket: createLocalSocket,
@@ -158,6 +192,7 @@ const evidence: Record<string, unknown> = {
   surface: 'message.send, session.get and message.sdkMessages RPC',
   scriptedSdk: true,
   cancel,
+  compact,
   passed: false,
   starts,
   consumed,
@@ -192,7 +227,10 @@ try {
         { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'medium' },
       ],
     },
-    fallbackModels: [{ provider: 'anthropic', model: 'sonnet', thinkingLevel: 'high' }],
+    fallbackModels: [
+      ...(compact ? [{ provider: 'anthropic-copilot', model: 'gpt-5.4' }] : []),
+      { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'high' },
+    ],
   });
   let roleSessionId: string | undefined;
   if (role) {
@@ -223,11 +261,14 @@ try {
     : await hub.request<{ sessionId: string }>('session.create', {
         workspacePath: join(run, 'workspace'),
         title: 'Synthetic fallback wait',
-        config: { provider: 'anthropic', model: 'haiku', thinkingLevel: 'off' },
+        config: compact
+          ? { provider: 'anthropic-copilot', model: 'gpt-5.3-codex', thinkingLevel: 'off' }
+          : { provider: 'anthropic', model: 'haiku', thinkingLevel: 'off' },
       });
   const read = async () =>
     (await hub.request<{ session: Session }>('session.get', { sessionId })).session;
-  await hub.request('message.send', { sessionId, content: 'Retain this input through fallback.' });
+  if (compact) assert.equal((await read()).config.provider, 'anthropic-copilot');
+  await hub.request('message.send', { sessionId, content: inputText });
   await until(() => starts.length > 0, 'Initial SDK query never started');
   const agent = app.sessionManager.getSession(sessionId)!;
   const started = Date.now();
@@ -247,12 +288,18 @@ try {
     } else
       await until(async () => {
         const { sdkMessages } = await hub.request<{
-          sdkMessages: { type: string; result?: string }[];
+          sdkMessages: { type: string; subtype?: string; result?: string; user_message_uuid?: string }[];
         }>('message.sdkMessages', { sessionId });
-        evidence.results = sdkMessages.filter((message) => message.type === 'result');
-        return sdkMessages.some(
-          (message) => message.type === 'result' && message.result === 'FALLBACK_RECOVERED'
-        );
+        const results = sdkMessages.filter((message) => message.type === 'result');
+        evidence.results = results;
+        evidence.resultInputIds = results.map((message) => message.user_message_uuid);
+        const boundaries = sdkMessages.filter((message) => message.subtype === 'compact_boundary');
+        evidence.boundaries = boundaries;
+        return compact
+          ? boundaries.length === 1
+          : sdkMessages.some(
+              (message) => message.type === 'result' && message.result === 'FALLBACK_RECOVERED'
+            );
       }, 'Fallback never consumed the retained prompt while the old SDK stream stayed open');
   } finally {
     evidence.elapsedMs = Date.now() - started;
@@ -287,6 +334,11 @@ try {
     const content = (value: unknown) =>
       (value as { message: { content: unknown } }).message.content;
     assert.deepEqual(content(consumed[1]), content(consumed[0]));
+    if (compact) {
+      const id = (value: unknown) => (value as { uuid: string }).uuid;
+      assert.deepEqual(evidence.resultInputIds, [id(consumed[0]), id(consumed[0])]);
+      assert.equal((evidence.boundaries as unknown[]).length, 1);
+    }
   }
   evidence.passed = true;
 } finally {
@@ -297,7 +349,7 @@ try {
   globalThis.fetch = originalFetch;
   evidence.resourcesStopped = true;
   writeFileSync(
-    join(run, `evidence/fallback-query-wait${role ? `-${role}` : ''}.json`),
+    join(run, `evidence/fallback-query-wait${compact ? '-compact' : role ? `-${role}` : ''}.json`),
     JSON.stringify(evidence, null, 2).replaceAll(run, '<synthetic-run>')
   );
 }

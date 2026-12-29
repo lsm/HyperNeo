@@ -1,3 +1,5 @@
+import type { ContextInfo } from '@hyperneo/shared';
+import { t } from '../../lib/i18n/index.ts';
 import { CheckGlyph, ChevronDownGlyph, CloseGlyph } from '../icons/common-glyphs.tsx';
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
@@ -35,15 +37,21 @@ interface Props {
   message: SystemMessage;
   isLiveTail?: boolean;
   completedHookUuids?: Set<string>;
+  contextUsage?: ContextInfo | null;
 }
 
-export function SDKSystemMessage({ message, isLiveTail = false, completedHookUuids }: Props) {
+export function SDKSystemMessage({
+  message,
+  isLiveTail = false,
+  completedHookUuids,
+  contextUsage,
+}: Props) {
   if (isSDKSystemInit(message)) {
     return <SystemInitMessage message={message} />;
   }
 
   if (isSDKCompactBoundary(message)) {
-    return <CompactBoundaryMessage message={message} />;
+    return <CompactBoundaryMessage message={message} contextUsage={contextUsage} />;
   }
 
   if (isSDKStatusMessage(message)) {
@@ -691,8 +699,10 @@ function HookResponseCard({ message }: { message: SDKHookResponseMessage }) {
 
 function CompactBoundaryMessage({
   message,
+  contextUsage,
 }: {
   message: Extract<SystemMessage, { subtype: 'compact_boundary' }>;
+  contextUsage?: ContextInfo | null;
 }) {
   const [isExpanded, setIsExpanded] = useState(false);
 
@@ -705,7 +715,10 @@ function CompactBoundaryMessage({
   };
 
   const trigger = message.compact_metadata.trigger === 'manual' ? 'Manual' : 'Auto';
-  const preTokens = message.compact_metadata.pre_tokens;
+  const { pre_tokens: preTokens, post_tokens: postTokens } = message.compact_metadata;
+  const windowUsage = contextUsage?.totalCapacity
+    ? `${contextUsage.totalUsed.toLocaleString()} / ${contextUsage.totalCapacity.toLocaleString()}`
+    : null;
 
   return (
     <div class="my-2">
@@ -731,11 +744,16 @@ function CompactBoundaryMessage({
                 d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
               />
             </svg>
-            <span class={`font-semibold text-sm flex-shrink-0 ${colors.text}`}>Compact</span>
-            <span class={`text-sm font-mono truncate ${colors.lightText}`}>
-              {trigger}
-              {preTokens > 0 && ` • ${preTokens.toLocaleString()} tokens`}
-            </span>
+            <div class="min-w-0 text-left">
+              <span class={`font-semibold text-sm ${colors.text}`}>Compact · {trigger}</span>
+              <div class="flex flex-wrap gap-x-3 text-xs tabular-nums">
+                <span>{t('compact.before', { count: preTokens.toLocaleString() })}</span>
+                {typeof postTokens === 'number' && (
+                  <span>{t('compact.after', { count: postTokens.toLocaleString() })}</span>
+                )}
+                {windowUsage && <span>{t('compact.current', { usage: windowUsage })}</span>}
+              </div>
+            </div>
           </div>
 
           <div class="flex items-center gap-2 flex-shrink-0">

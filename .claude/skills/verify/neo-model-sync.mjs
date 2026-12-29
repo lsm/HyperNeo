@@ -65,13 +65,13 @@ try {
   await primary.waitFor();
   const primaryText = () => section.locator('[data-model-row] [title]').first().getAttribute('title');
   const titles = async () => ({ neo: await neoPill.getAttribute('title'), legacy: await legacyPill.getAttribute('title') });
-  const record = async (step, want) => {
+  const record = async (step, want, preferred = want[0]) => {
     await neo.getByRole("textbox", { name: 'Message Neo', exact: true }).focus();
     const ok = await eventually(async () => {
       const now = await titles();
       return want.every((text) => [now.neo, now.legacy].every((title) => title?.toLowerCase().includes(text.toLowerCase())));
     }, false);
-    await eventually(async () => (await primaryText())?.toLowerCase().includes(want[0]));
+    await eventually(async () => (await primaryText())?.toLowerCase().includes(preferred));
     const seen = { ...(await titles()), settings: await primaryText() };
     evidence.steps.push({ step, want, seen, ok });
     await neo.screenshot({ path: `${run}/evidence/${step}-neo.png`, animations: 'disabled' });
@@ -120,7 +120,7 @@ try {
   await settings.getByRole('button', { name: 'Confirm', exact: true }).click();
   await eventually(() => rpc('neo.snapshot').preferences?.model === haiku.id);
   assert.equal(rpc('rpc:session.model.get', { sessionId: root }).currentModel, sonnet.id);
-  await record('deferred', [short(haiku)]);
+  await record('deferred', [short(sonnet)], short(haiku));
   await legacyPill.click();
   await legacyMenu.getByRole('button', { name: `${sonnet.display_name} · Anthropic`, exact: true }).click();
   await record('restore', [short(sonnet)]);

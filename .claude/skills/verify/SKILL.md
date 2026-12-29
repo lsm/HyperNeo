@@ -27,6 +27,8 @@ into its isolated child environment and CLI subprocesses.
 Use Node 24 for focused Vitest contracts, matching CI. Keep the pinned Bun on
 PATH for daemon proof subprocesses.
 
+For Copilot quota recovery, check [compact replay](journeys/copilot-compact-replay.md).
+
 For message search maintenance, check [backup completeness](journeys/search-maintenance-backup.md).
 
 For the shared search and usage refresh, follow [transcript refresh](journeys/transcript-refresh.md).

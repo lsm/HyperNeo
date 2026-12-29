@@ -18,9 +18,9 @@ Anthropic to a custom endpoint never switches live, so the pick waits for the
 next turn:
 
 - `busy`: Neo is processing on Sonnet, Thinking: Off.
-- `picked-while-busy`: after picking Busy Target and Medium thinking, the pill
-  reads Busy Target, Thinking: Medium with "switches next turn", and the
-  session's queued switch carries `medium`.
+- `picked-while-busy`: the pill still reports the live Sonnet with Thinking: Off.
+  It names Busy Target on a separate "switches next turn" line. The daemon's
+  queued switch carries `medium`.
 - `applied`: once the reply ends, Neo runs Busy Target with `medium` and the
   "switches next turn" label is gone.
 

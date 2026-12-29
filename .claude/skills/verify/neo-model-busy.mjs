@@ -35,7 +35,12 @@ rpc('rpc:customEndpoints.add', { endpoint: {
 const listed = rpc('rpc:models.list', { forceRefresh: true }).models;
 const sonnet = find('sonnet'), target = listed.find((m) => m.provider === 'custom:busy-target');
 assert(sonnet && target, JSON.stringify(listed));
-assert.equal(rpc('neo.preferences.set', { model: sonnet.id, provider: 'anthropic', thinkingLevel: 'off' }).ok, true);
+assert.equal(rpc('neo.preferences.set', {
+  model: sonnet.id,
+  provider: 'anthropic',
+  thinkingLevel: 'off',
+  fallbacks: [{ model: target.id, provider: target.provider, thinkingLevel: 'off' }],
+}).ok, true);
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const browser = await chromium.launch({ headless: true, ...(process.env.VERIFY_BROWSER ? { executablePath: process.env.VERIFY_BROWSER } : {}) });
@@ -88,11 +93,12 @@ try {
     slider.dispatchEvent(new Event('input', { bubbles: true }));
     slider.dispatchEvent(new Event('change', { bubbles: true }));
   });
-  await eventually(async () => (await pill.getAttribute('title'))?.includes('Thinking: Medium'), false);
+  await eventually(() => row(root).pending?.thinkingLevel === 'medium');
   await page.keyboard.press('Escape');
   await record('picked-while-busy', (s) =>
-    s.title.includes('Busy Target') && s.title.includes('Thinking: Medium') &&
-    s.text.includes('switches next turn') && s.session.status === 'processing' &&
+    s.title.includes('Sonnet') && s.title.includes('Thinking: Off') &&
+    s.text.includes('Busy Target') && s.text.includes('switches next turn') &&
+    s.session.model === sonnet.id && s.session.status === 'processing' &&
     s.session.pending?.model === target.id && s.session.pending?.thinkingLevel === 'medium');
 
   rmSync(`${run}/hold`);

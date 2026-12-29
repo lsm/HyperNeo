@@ -257,6 +257,29 @@ describe('SDKSystemMessage', () => {
       expect(container.textContent).toContain('150,000 tokens');
     });
 
+    it('labels the compaction event separately from the live window', () => {
+      const message = createCompactBoundaryMessage('manual');
+      if (message.subtype !== 'compact_boundary') throw new Error('Expected compact boundary');
+      message.compact_metadata.post_tokens = 23509;
+      const { container } = render(
+        <SDKSystemMessage
+          message={message}
+          contextUsage={{
+            model: 'sonnet',
+            totalUsed: 75966,
+            totalCapacity: 200000,
+            percentUsed: 38,
+            breakdown: {},
+            lastUpdated: 1,
+          }}
+        />
+      );
+
+      expect(container.textContent).toContain('Before: 150,000 tokens');
+      expect(container.textContent).toContain('After: 23,509 tokens');
+      expect(container.textContent).toContain('Current context: 75,966 / 200,000');
+    });
+
     it('should be expandable to show metadata', () => {
       const message = createCompactBoundaryMessage('auto');
       const { container } = render(<SDKSystemMessage message={message} />);

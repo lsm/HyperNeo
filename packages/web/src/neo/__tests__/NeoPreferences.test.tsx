@@ -447,7 +447,7 @@ describe('Neo preferences', () => {
     expect((await screen.findByRole('status')).textContent).toBe(line);
     const pressed = (name: string) =>
       screen.getByRole('button', { name }).getAttribute('aria-pressed');
-    expect(screen.getByRole('button', { name: 'Model and thinking' }).title).toContain('Haiku');
+    expect(screen.getByRole('button', { name: 'Model and thinking' }).title).toContain('Sonnet');
     expect(pressed('Sonnet · Anthropic')).toBe('false');
     expect(pressed('Haiku · Anthropic')).toBe('true');
     (store.sessionInfo as unknown as { value: unknown }).value = {
@@ -555,7 +555,9 @@ describe('Neo preferences', () => {
     );
     render(<NeoPreferences sessionId="s1" store={store} onError={vi.fn()} forSession />);
     const trigger = screen.getByRole('button', { name: 'Model and thinking' });
-    expect(trigger.title).toContain('Haiku');
+    expect(trigger.title).toContain('Sonnet');
+    expect(trigger.textContent).toContain('Haiku');
+    expect(trigger.textContent).toContain('switches next turn');
     fireEvent.click(trigger);
     fireEvent.click(screen.getByRole('button', { name: 'Sonnet · Anthropic' }));
     await waitFor(() =>
@@ -589,7 +591,7 @@ describe('Neo preferences', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Model and thinking' }));
     expect(screen.getByText('Neo switches after this reply')).toBeTruthy();
   });
-  it('shows the saved Neo pick while another model runs', () => {
+  it('labels the running model while keeping the saved pick in the menu', () => {
     render(
       <NeoPreferences
         sessionId="neo:root"
@@ -598,9 +600,12 @@ describe('Neo preferences', () => {
         preference={{ model: 'haiku', provider: 'anthropic', thinkingLevel: 'off', saved: true }}
       />
     );
-    expect(screen.getByRole('button', { name: 'Model and thinking' }).textContent).toContain(
-      'Haiku'
-    );
+    const trigger = screen.getByRole('button', { name: 'Model and thinking' });
+    expect(trigger.textContent).toContain('Sonnet');
+    fireEvent.click(trigger);
+    expect(
+      screen.getByRole('button', { name: 'Haiku · Anthropic' }).getAttribute('aria-pressed')
+    ).toBe('true');
   });
   it('keeps every thinking level and keeps failed updates out of the label', async () => {
     const onError = vi.fn();

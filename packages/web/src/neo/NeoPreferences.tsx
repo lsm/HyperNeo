@@ -65,6 +65,7 @@ export function NeoPreferences({
   const level = readThinkingLevel(
     neo?.thinkingLevel ?? pending?.thinkingLevel ?? config?.thinkingLevel
   );
+  const activeLevel = readThinkingLevel(config?.thinkingLevel);
   const busy = saving || model.loading || !connected;
   useClickOutside(ref, () => setOpen(false), open);
   useEffect(() => {
@@ -97,8 +98,8 @@ export function NeoPreferences({
         (item.id === currentId || item.alias === currentId) && item.provider === info?.provider
     );
   const held = neo && heldSwitch && (!info || !isEntry(info, neo)) ? heldSwitch : null;
-  const selected = neo ? current : pending ? pendingInfo : live;
-  const name = shortenModelName(selected?.name || pending?.model || currentId || 'Model');
+  const selected = drawer && neo ? current : live;
+  const name = shortenModelName(selected?.name || config?.model || currentId || 'Model');
   const text = drawer ? t : english;
   const drawerName =
     drawer && !chain?.models.some((item) => item.available !== false)
@@ -106,7 +107,7 @@ export function NeoPreferences({
         ? '…'
         : t('neo.models.addProvider')
       : name;
-  const thinking = THINKING_LABELS[parseThinking(level) ?? 'off'];
+  const thinking = THINKING_LABELS[parseThinking(activeLevel) ?? 'off'];
 
   async function save(next: NeoModelPreference, picked = false) {
     setSaving(true);
@@ -233,6 +234,7 @@ export function NeoPreferences({
           <span class="max-w-32 truncate">{saving ? 'Switching…' : name}</span>
           {pending && !saving && (
             <span data-pending-model-switch class="max-w-full truncate text-2xs text-accent">
+              {shortenModelName(pendingInfo?.name ?? pending.model)} ·{' '}
               {t('composer.switchesNextTurn')}
             </span>
           )}
@@ -243,7 +245,7 @@ export function NeoPreferences({
           aria-label={`Thinking: ${thinking}`}
           title={`Thinking: ${thinking}`}
         >
-          <NeoThinkingIcon level={level} />
+          <NeoThinkingIcon level={activeLevel} />
         </span>
       </button>
     );
