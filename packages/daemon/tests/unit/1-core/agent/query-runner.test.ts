@@ -8270,7 +8270,6 @@ describe('QueryRunner', () => {
       const startedAt = Date.now();
       let dateSpy: ReturnType<typeof jest.spyOn> | undefined;
       const next = () => {
-        sdkQueryStarted.resolve();
         if (iterator === 'late-blip' && !yieldedBlip) {
           yieldedBlip = true;
           dateSpy = jest.spyOn(Date, 'now').mockReturnValue(startedAt + 600_000);
@@ -8324,7 +8323,8 @@ describe('QueryRunner', () => {
       jest.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] } as never);
       try {
         runner.start();
-        await Promise.race([sdkQueryStarted.promise, ctx.queryPromise]);
+        for (let i = 0; i < 500 && !settle; i++)
+          await new Promise((resolve) => setImmediate(resolve));
         if (exit) exitListener?.(1, null);
         await flushMicrotasks();
         if (iterator === 'reject') settle?.reject();
