@@ -321,6 +321,8 @@ async function* candidates(
 type OutputSweep = {
   signal?: AbortSignal;
   completed: Set<string>;
+  deferred: Set<string>;
+  timed<T>(operation: string, path: string, run: () => Promise<T>): Promise<T>;
   checkpoint(path: string): Promise<void>;
 };
 
@@ -341,12 +343,10 @@ async function reconcileInterruptedArchives(db: Database) {
 
 export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as PipelineAPI)
   .input(['db', 'ref', 'observe', 'sweep'])
-  .pipe(async () => new Set(await readdir(registry()).catch(() => [])), undefined, 'names')
   .pipe(
     async (
       db: Database,
       ref: WorkRef | undefined,
-      names: Set<string>,
       observe?: ObserveOutput,
       sweep?: OutputSweep
     ) => {
@@ -357,18 +357,30 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
       if (!occupied) return;
       const finished = (path?: string, workspace?: string) =>
         db.gateway.call(workCleanupReads, 'finishedOutputs', ref, path, workspace);
-      if (!ref) await reconcileInterruptedArchives(db);
-      for (const { folder, job, owners } of await finished()) {
+      const timeout = new Error('session_timeout');
+      const timed =
+        sweep?.timed ?? (<T>(_operation: string, _path: string, run: () => Promise<T>) => run());
+      const { names, rows } = await timed('inventory', registry(), async () => {
+        const names = new Set(await readdir(registry()).catch(() => []));
+        if (!ref) await reconcileInterruptedArchives(db);
+        return { names, rows: await finished() };
+      });
+      for (const { folder, job, owners } of rows) {
         const key = outputOwner(folder, job);
         for (const path of outputs(folder, job)) {
           signal?.throwIfAborted();
           if (sweep?.completed.has(path)) continue;
+          if (sweep?.deferred.has(path)) {
+            observe?.({ directory: path, files: 0, bytes: 0, reason: 'interrupted' });
+            continue;
+          }
           const claim = receipt(path);
           const cargoOnly = !names.has(basename(claim));
           if (cargoOnly && (job || basename(dirname(path)) !== 'builds')) {
             observe?.({ directory: path, files: 0, bytes: 0, reason: 'no_receipt' });
             continue;
           }
+          let timedOut = false;
           let release: (() => void) | undefined;
           const observation = {
             directory: path,
@@ -398,6 +410,10 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
               if (await claimMatches()) await unlink(claim);
               continue;
             }
+            if (sweep) {
+              sweep.deferred.add(path);
+              await sweep.checkpoint(path);
+            }
             const rootIdentity = await identity(key, path);
             if (!rootIdentity || (owner !== null && owner !== rootIdentity)) {
               observation.reason = 'identity_mismatch';
@@ -411,12 +427,34 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
                   row.job === job &&
                   (!job || JSON.stringify(row.owners) === JSON.stringify(owners))
               );
+            const openFiles = (candidate: string) =>
+              timed('open_files', path, () => folderInUse(candidate, true));
             const inSession = (candidate: string, original?: string) =>
-              occupied(candidate, job ? undefined : folder, original, job ? owners : undefined);
+              timed('sessions', path, async () => {
+                let timer: ReturnType<typeof setTimeout> | undefined;
+                try {
+                  return await Promise.race([
+                    occupied(
+                      candidate,
+                      job ? undefined : folder,
+                      original,
+                      job ? owners : undefined
+                    ),
+                    new Promise<never>((_, reject) => {
+                      timer = setTimeout(() => reject(timeout), 10_000);
+                    }),
+                  ]);
+                } finally {
+                  clearTimeout(timer);
+                }
+              });
             const jobs = candidates(root, present.dev, Boolean(job), cargoOnly, signal);
-            for await (const { canonical, files, directories, ino, generated, whole } of jobs) {
+            for (;;) {
+              const next = await timed('candidate_scan', path, () => jobs.next());
+              if (next.done) break;
+              const { canonical, files, directories, ino, generated, whole } = next.value;
               signal?.throwIfAborted();
-              if ((await folderInUse(root, true)) || (await inSession(root))) {
+              if ((await openFiles(root)) || (await inSession(root))) {
                 observation.reason = 'in_use';
                 break;
               }
@@ -447,7 +485,7 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
                   !moved.isDirectory() ||
                   moved.dev !== present.dev ||
                   moved.ino !== ino ||
-                  (await folderInUse(isolated, true))
+                  (await openFiles(isolated))
                 ) {
                   observation.reason = 'changed_or_in_use';
                   continue;
@@ -511,9 +549,9 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
                 release = undefined;
               }
             }
-          } catch {
-            observation.reason = 'error';
-            continue;
+          } catch (error) {
+            timedOut = error === timeout;
+            observation.reason = timedOut ? 'session_timeout' : 'error';
           } finally {
             release?.();
             if (
@@ -524,14 +562,18 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
               observation.reason = `partially_removed_${observation.reason}`;
             observe?.(observation);
             if (sweep && !signal?.aborted) {
-              sweep.completed.add(path);
-              if (sweep.completed.size % 16 === 0) await sweep.checkpoint(path);
+              const scanned = sweep.deferred.has(path);
+              if (!timedOut) {
+                sweep.deferred.delete(path);
+                sweep.completed.add(path);
+              }
+              if (scanned || sweep.completed.size % 16 === 0) await sweep.checkpoint(path);
             }
           }
         }
       }
     },
-    ['db', 'ref', 'names', 'observe', 'sweep'],
+    ['db', 'ref', 'observe', 'sweep'],
     'released'
   )
   .endAsync('released') as (
