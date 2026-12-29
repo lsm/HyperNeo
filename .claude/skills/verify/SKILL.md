@@ -138,6 +138,8 @@ For handoffs on slow storage, check [publication and reading](journeys/handoff-s
 
 For Claude SDK queries on slow storage, check [resuming while settings are written](journeys/sdk-query-settings-lag.md).
 
+For work-start paths on slow storage, check [branch browsing and checkout creation](journeys/work-start-path-lag.md).
+
 For mailbox retries, check [P2 handoff batching](journeys/neo-attention-mailbox-handoffs.md).
 For mailbox entries without a message UUID, check [fallback identity](journeys/mailbox-fallback-identity.md).
 

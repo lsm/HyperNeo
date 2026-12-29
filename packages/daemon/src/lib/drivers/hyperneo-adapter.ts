@@ -34,7 +34,7 @@ import { ModelUnavailableError } from '../session/session-lifecycle.ts';
 import { DesktopModelsExhaustedError } from '../session/desktop-model-chain.ts';
 import { matchChatsBy } from './match-chats.ts';
 import { withChatEvidence } from './places.ts';
-import { selectLocalStartFolder } from './start-folder.ts';
+import { type StartFolderDeps, selectLocalStartFolder } from './start-folder.ts';
 import { workStartConfiguration } from './start-configuration.ts';
 import type {
   FindQuery,
@@ -156,7 +156,7 @@ export interface HyperneoAdapterDeps {
   readTurnFacts: (sessionId: string, cursor?: string, limit?: number) => Promise<WorkTurnFact[]>;
   readTurnEnds: (sessionId: string, since: number) => Promise<NonNullable<WorkDetail['turnEnds']>>;
   prepareExecution?: WorkExecutionPreparer;
-  worktreeBaseDir?: (projectPath: string) => string;
+  worktreeBaseDir?: (projectPath: string) => string | Promise<string>;
   db: () => BunDatabase;
   machine: string;
   searchChats: (text: string) => Promise<readonly WorkChatMatch[]>;
@@ -170,8 +170,8 @@ export interface HyperneoAdapterDeps {
   ) => Promise<MailboxHandoffOutcome>;
   sessions: HyperneoSessionControl;
   neoFolder: () => string | Promise<string>;
-  folderExists: (folder: string) => boolean;
-  makeFolder: (folder: string) => void;
+  folderExists: StartFolderDeps['folderExists'];
+  makeFolder: StartFolderDeps['makeFolder'];
   homeDir: string;
 }
 
@@ -528,7 +528,10 @@ export async function deliverToHyperneo(
   };
 }
 
-export function selectStartFolder(request: StartRequest, deps: HyperneoAdapterDeps): Gate<string> {
+export async function selectStartFolder(
+  request: StartRequest,
+  deps: HyperneoAdapterDeps
+): Promise<Gate<string>> {
   const admitted = workStartPreparation.admit(request.preparation, !!deps.prepareExecution);
   if ('reason' in admitted) return admitted;
   return selectLocalStartFolder(request, deps, 'Start new work in a project folder.');
@@ -556,7 +559,7 @@ export async function createHyperneoSession(
     ? await deps.prepareExecution!(request.preparation, {
         directory: folder,
         destination: join(
-          (deps.worktreeBaseDir ?? getWorktreeBaseDir)(identity!.projectPath),
+          await (deps.worktreeBaseDir ?? getWorktreeBaseDir)(identity!.projectPath),
           identity!.sessionId
         ),
       })
@@ -682,7 +685,7 @@ export async function openHyperneoWork(
   const work = toWork(row, deps.machine);
   const started: WorkStarted = {
     ...work,
-    ...(request.exclusiveWorkspace && row.directory && isExclusiveWorkerPath(row.directory)
+    ...(request.exclusiveWorkspace && row.directory && (await isExclusiveWorkerPath(row.directory))
       ? workExecutionLocation(row.directory ?? undefined, deps.machine)
       : {}),
     ...(!request.inPlace && row.directory && row.directory !== row.folder

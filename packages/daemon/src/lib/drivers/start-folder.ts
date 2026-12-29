@@ -12,8 +12,8 @@ export async function workerOpeningMessage(request: StartRequest, folder: string
 }
 
 export interface StartFolderDeps {
-  folderExists: (folder: string) => boolean;
-  makeFolder: (folder: string) => void;
+  folderExists: (folder: string) => boolean | Promise<boolean>;
+  makeFolder: (folder: string) => void | Promise<void>;
   homeDir: string;
 }
 
@@ -21,12 +21,12 @@ const PROTECTED_HOME_FOLDERS = new Set(['Library', 'Applications']);
 
 type StartFolderFound = { exists: boolean; parentExists: boolean };
 
-export function readStartFolder(
+async function readStartFolder(
   folder: string,
   deps: Pick<StartFolderDeps, 'folderExists'>
-): StartFolderFound {
-  const exists = deps.folderExists(folder);
-  return { exists, parentExists: exists || deps.folderExists(dirname(folder)) };
+): Promise<StartFolderFound> {
+  const exists = await deps.folderExists(folder);
+  return { exists, parentExists: exists || (await deps.folderExists(dirname(folder))) };
 }
 
 export function requireStartFolder(
@@ -71,13 +71,13 @@ function creatableReason(
   return null;
 }
 
-export function createStartFolder(
+export async function createStartFolder(
   plan: { folder: string; create: boolean },
   deps: Pick<StartFolderDeps, 'makeFolder'>
-): { value: string } | { reason: Rejected } {
+): Promise<{ value: string } | { reason: Rejected }> {
   if (!plan.create) return { value: plan.folder };
   try {
-    deps.makeFolder(plan.folder);
+    await deps.makeFolder(plan.folder);
   } catch (error) {
     const why = error instanceof Error ? error.message : String(error);
     return { reason: reject('invalid_place', `Could not create ${plan.folder}: ${why}`) };
@@ -90,27 +90,27 @@ const runStartFolder = (superpipe({})('drivers-start-folder') as PipelineAPI)
   .pipe(readStartFolder, ['path', 'deps'], 'found')
   .pipe(requireStartFolder, ['path', 'createFolder', 'found', 'deps'], 'result:folder')
   .pipe(createStartFolder, ['folder', 'deps'], 'result:folder')
-  .end('folder') as (
+  .endAsync('folder') as (
   path: string,
   createFolder: boolean | undefined,
   deps: StartFolderDeps
-) => string | Rejected;
+) => Promise<string | Rejected>;
 
-export function ensureStartFolder(
+export async function ensureStartFolder(
   folder: string,
   createFolder: boolean | undefined,
   deps: StartFolderDeps
-): { value: string } | { reason: Rejected } {
-  const result = runStartFolder(folder, createFolder, deps);
+): Promise<{ value: string } | { reason: Rejected }> {
+  const result = await runStartFolder(folder, createFolder, deps);
   return typeof result === 'string' ? { value: result } : { reason: result };
 }
 
-export function selectLocalStartFolder(
+export async function selectLocalStartFolder(
   request: Pick<StartRequest, 'place' | 'createFolder' | 'prepareFolder'>,
   deps: StartFolderDeps & { machine: string },
   noFolder: string,
   deferPreparation = false
-): { value: string } | { reason: Rejected } {
+): Promise<{ value: string } | { reason: Rejected }> {
   const { place } = request;
   if (place.location) {
     return {

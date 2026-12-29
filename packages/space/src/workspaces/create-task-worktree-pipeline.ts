@@ -79,8 +79,10 @@ function createFindExistingRecord(ctx: CreateTaskWorktreeCtx): CreateTaskWorktre
   return ctx;
 }
 
-function createEnsureWorktreesDir(ctx: CreateTaskWorktreeCtx): CreateTaskWorktreeCtx {
-  const worktreesDir = getWorktreeBaseDir(ctx.repo!.dirKey, (msg) => ctx.logger.warn(msg));
+async function createEnsureWorktreesDir(
+  ctx: CreateTaskWorktreeCtx
+): Promise<CreateTaskWorktreeCtx> {
+  const worktreesDir = await getWorktreeBaseDir(ctx.repo!.dirKey, (msg) => ctx.logger.warn(msg));
   if (!existsSync(worktreesDir)) {
     mkdirSync(worktreesDir, { recursive: true });
   }

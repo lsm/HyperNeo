@@ -49,12 +49,6 @@
   "packages/daemon/src/lib/desktop/stop-operation.ts": {
     "io": 8
   },
-  "packages/daemon/src/lib/drivers/acp-turns.ts": {
-    "io": 1
-  },
-  "packages/daemon/src/lib/drivers/antigravity-desktop-control.ts": {
-    "io": 3
-  },
   "packages/daemon/src/lib/drivers/claude-desktop-adapter.ts": {
     "io": 1
   },
@@ -73,20 +67,11 @@
   "packages/daemon/src/lib/drivers/copilot-adapter.ts": {
     "io": 8
   },
-  "packages/daemon/src/lib/drivers/copilot-desktop-adapter.ts": {
-    "io": 1
-  },
-  "packages/daemon/src/lib/drivers/copilot-desktop-control.ts": {
-    "io": 3
-  },
   "packages/daemon/src/lib/drivers/copilot-thread.ts": {
     "io": 3
   },
   "packages/daemon/src/lib/drivers/desktop-app-connection.ts": {
     "io": 3
-  },
-  "packages/daemon/src/lib/drivers/exclusive-worker-workspace.ts": {
-    "io": 1
   },
   "packages/daemon/src/lib/drivers/file-presence.ts": {
     "io": 1
@@ -241,9 +226,6 @@
   "packages/daemon/src/lib/neo/session-policy.ts": {
     "db": 2
   },
-  "packages/daemon/src/lib/neo/start-place.ts": {
-    "io": 2
-  },
   "packages/daemon/src/lib/neo/todo-release.ts": {
     "io": 1
   },
@@ -266,7 +248,7 @@
     "io": 3
   },
   "packages/daemon/src/lib/rpc-handlers/family-operations/drivers.ts": {
-    "io": 6
+    "io": 3
   },
   "packages/daemon/src/lib/rpc-handlers/live-query-handlers.ts": {
     "db": 6
@@ -283,9 +265,6 @@
   "packages/daemon/src/lib/sdk-session-file-manager.ts": {
     "io": 8
   },
-  "packages/daemon/src/lib/session/session-lifecycle.ts": {
-    "io": 2
-  },
   "packages/daemon/src/lib/session/session-reads.ts": {
     "db": 2
   },
@@ -296,9 +275,6 @@
     "io": 1
   },
   "packages/daemon/src/lib/worktree-manager.ts": {
-    "io": 10
-  },
-  "packages/daemon/src/lib/worktree-path-utils.ts": {
     "io": 5
   },
   "packages/daemon/src/storage/backup-copy.ts": {

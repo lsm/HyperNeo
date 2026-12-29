@@ -1,5 +1,5 @@
+import { realpath, stat } from 'node:fs/promises';
 import { WORKER_COMPACTION_TIMEOUT_MS } from './worker-compaction.ts';
-import { existsSync, realpathSync, statSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { isAbsolute, join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -22,6 +22,7 @@ import { workStartPreparation } from './start-preparation.ts';
 import { COPILOT_DESKTOP_UNAVAILABLE } from './types.ts';
 import type { Result, WorkAdapter, WorkDelivery, WorkRef, WorkSummary } from './types.ts';
 import { reject } from './work-operations.ts';
+import { fileExists } from './file-presence.ts';
 
 type Controls = Pick<
   WorkAdapter,
@@ -202,11 +203,15 @@ export function createCopilotDesktopControl(
       const prep = workStartPreparation.admit(request.preparation, false);
       if ('reason' in prep) return prep.reason;
       const settings = { model: request.model, effort: request.effort };
-      const path = selectLocalStartFolder(request, deps, 'Copilot Desktop needs a local folder.');
+      const path = await selectLocalStartFolder(
+        request,
+        deps,
+        'Copilot Desktop needs a local folder.'
+      );
       if ('reason' in path) return path.reason;
-      if (!statSync(path.value).isDirectory())
+      if (!(await stat(path.value)).isDirectory())
         return reject('invalid_place', 'Copilot Desktop needs a directory.', true);
-      const canonical = realpathSync(path.value);
+      const canonical = await realpath(path.value);
       const endpoint = await connect();
       if (!endpoint) return reject('unreachable', COPILOT_DESKTOP_UNAVAILABLE, true);
       const runStart = <T>(
@@ -258,7 +263,7 @@ export function createCopilotDesktopControl(
       const created = await runStart(
         {
           type:
-            request.inPlace || request.prepareFolder || !existsSync(join(canonical, '.git'))
+            request.inPlace || request.prepareFolder || !(await fileExists(join(canonical, '.git')))
               ? 'create_folder_workspace'
               : 'create_worktree_workspace',
           [`${framePrefix}_id`]: repository.value.id,

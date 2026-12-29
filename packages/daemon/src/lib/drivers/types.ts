@@ -411,7 +411,10 @@ export interface FindQuery {
 export interface StartRequest {
   todoId?: string;
   sessionTitle?: string;
-  prepareFolder?: () => { value: string } | { reason: Rejected };
+  prepareFolder?: () =>
+    | { value: string }
+    | { reason: Rejected }
+    | Promise<{ value: string } | { reason: Rejected }>;
   inPlace?: boolean;
   exclusiveWorkspace?: true | 'auto';
   place: Place;

@@ -86,7 +86,7 @@ try {
   assert(session);
   const worker = session.workspacePath!;
   const group = projectRootOf(session);
-  const expected = join(getWorktreeBaseDir(source), session.id);
+  const expected = join(await getWorktreeBaseDir(source), session.id);
   evidence.push({ worker, expected, group, groupName: group ? projectName(group) : null, session });
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(evidence, null, 2));
   assert.equal(worker, expected, 'prepared clone belongs in its repo project and is named by session ID');
@@ -94,7 +94,7 @@ try {
   assert.equal(started.value.place.folder, source, 'work discovery uses the original project');
   const ordinary = listed.sessions.find((s) => s.id === unprepared.value.ref.id)!;
   assert.equal(projectRootOf(ordinary), source);
-  assert.equal(ordinary.workspacePath, join(getWorktreeBaseDir(source), ordinary.id));
+  assert.equal(ordinary.workspacePath, join(await getWorktreeBaseDir(source), ordinary.id));
   evidence.push({ ordinary, sameParent: true });
   assert(!existsSync(join(run, 'data/Neo/worktrees')));
   assert(statSync(join(worker, '.git')).isDirectory());
@@ -119,7 +119,7 @@ try {
       preparation: { pack: 'coding', parameters: { target: 'dev' } },
     }) as Result<WorkStarted>;
     assert(next.ok, JSON.stringify(next));
-    const path = join(getWorktreeBaseDir(source), next.value.ref.id);
+    const path = join(await getWorktreeBaseDir(source), next.value.ref.id);
     assert(existsSync(path));
     await rpc('session.archive', { sessionId: next.value.ref.id, confirmed: true }, true);
     await rpc('session.delete', { sessionId: next.value.ref.id }, true);

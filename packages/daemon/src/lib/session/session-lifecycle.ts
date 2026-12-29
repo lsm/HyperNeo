@@ -1,7 +1,7 @@
 import { releaseWorkerOutputs } from '../work-cleanup/outputs.ts';
 import { canonicalThinkingLevel, storedThinking } from '../thinking-level-write.ts';
 import { join } from 'node:path';
-import { lstatSync, realpathSync } from 'node:fs';
+import { lstat, realpath } from 'node:fs/promises';
 import { workerRoot } from '../data-dir.ts';
 import { OperationMcpHttpServer } from '../operations/operation-http-server.ts';
 import { cleanupOwnedWorktree, worktreeUnverified } from '../drivers/work-placement.ts';
@@ -150,7 +150,7 @@ export class SessionLifecycle {
 
     const providedWorkspacePath = params.workspacePath?.trim();
     const baseWorkspacePath = providedWorkspacePath ? providedWorkspacePath : undefined;
-    if (baseWorkspacePath && isExclusiveWorkerPath(baseWorkspacePath))
+    if (baseWorkspacePath && (await isExclusiveWorkerPath(baseWorkspacePath)))
       throw new ExclusiveWorkspaceError(EXCLUSIVE_WORKSPACE_REFUSAL);
 
     const requestedWorktreeMode = params.worktreeMode as unknown;
@@ -400,8 +400,8 @@ export class SessionLifecycle {
         ownershipPath: baseWorkspacePath ?? undefined,
       };
       if (exclusiveWorkspace && worktreeMetadata) {
-        const folder = realpathSync.native(worktreeMetadata.worktreePath);
-        const { dev, ino } = lstatSync(folder, { bigint: true });
+        const folder = await realpath(worktreeMetadata.worktreePath);
+        const { dev, ino } = await lstat(folder, { bigint: true });
         options.exclusiveWorkspace = { folder, identity: `${dev}:${ino}` };
       }
       await this.db.createSession(session, options);
@@ -579,7 +579,7 @@ export class SessionLifecycle {
     if (!normalizedPath) {
       throw new Error('Workspace path cannot be empty');
     }
-    if (isExclusiveWorkerPath(normalizedPath))
+    if (await isExclusiveWorkerPath(normalizedPath))
       throw new ExclusiveWorkspaceError(EXCLUSIVE_WORKSPACE_REFUSAL);
 
     const spaceId = session.context?.spaceId;
@@ -733,8 +733,8 @@ export class SessionLifecycle {
     const receipt = await cleanupOwnedWorktree(
       directory,
       [
-        lookupWorktreeBaseDir(project),
-        lookupWorktreeBaseDir(project, join(workerRoot(), 'projects')),
+        await lookupWorktreeBaseDir(project),
+        await lookupWorktreeBaseDir(project, join(workerRoot(), 'projects')),
         join(workerRoot(), 'worktrees'),
       ],
       {

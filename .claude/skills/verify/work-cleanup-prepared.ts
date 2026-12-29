@@ -50,7 +50,7 @@ try {
   }) as { ok: boolean; value: { ref: { adapter: string; id: string } } };
   assert(started.ok, JSON.stringify(started));
   const ref = started.value.ref;
-  const clone = join(getWorktreeBaseDir(source), ref.id);
+  const clone = join(await getWorktreeBaseDir(source), ref.id);
   assert(existsSync(join(clone, '.git', 'hyperneo-source-checkout')), 'a real prepared clone exists');
   for (let tries = 0; tries < 60; tries++) {
     const state = app.sessionManager.getCachedSession(ref.id)?.getProcessingState().status;

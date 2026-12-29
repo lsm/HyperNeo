@@ -62,7 +62,7 @@ export async function startInBackground(
   deps: LinkDeps & Pick<ClaudeDesktopAdapterDeps, 'spawn' | 'folderExists'>
 ): Promise<{ state: 'on'; url: string; delivered: boolean } | Rejected> {
   const cwd = record.cwd ?? record.originCwd;
-  if (!cwd || !deps.folderExists(cwd))
+  if (!cwd || !(await deps.folderExists(cwd)))
     return reject('not_found', `The folder of ${record.title} no longer exists.`);
   const jobs = await readBackgroundSessions(deps);
   if ('reason' in jobs) return jobs.reason;

@@ -22,15 +22,15 @@ function deps(existing: string[], fail?: string) {
 }
 
 describe('ensureStartFolder', () => {
-  test('uses an existing folder without creating anything', () => {
+  test('uses an existing folder without creating anything', async () => {
     const { made, deps: d } = deps(['/opt/work']);
-    expect(ensureStartFolder('/opt/work', true, d)).toEqual({ value: '/opt/work' });
+    expect(await ensureStartFolder('/opt/work', true, d)).toEqual({ value: '/opt/work' });
     expect(made).toEqual([]);
   });
 
-  test('refuses a missing folder unless createFolder is set', () => {
+  test('refuses a missing folder unless createFolder is set', async () => {
     const { made, deps: d } = deps(['/Users/me/focus']);
-    expect(ensureStartFolder('/Users/me/focus/neo-ios', undefined, d)).toEqual({
+    expect(await ensureStartFolder('/Users/me/focus/neo-ios', undefined, d)).toEqual({
       reason: {
         ok: false,
         reason: 'invalid_place',
@@ -41,9 +41,9 @@ describe('ensureStartFolder', () => {
     expect(made).toEqual([]);
   });
 
-  test('creates a new project folder under an existing parent in the home folder', () => {
+  test('creates a new project folder under an existing parent in the home folder', async () => {
     const { made, deps: d } = deps(['/Users/me/focus']);
-    expect(ensureStartFolder('/Users/me/focus/neo-ios', true, d)).toEqual({
+    expect(await ensureStartFolder('/Users/me/focus/neo-ios', true, d)).toEqual({
       value: '/Users/me/focus/neo-ios',
     });
     expect(made).toEqual(['/Users/me/focus/neo-ios']);
@@ -63,17 +63,17 @@ describe('ensureStartFolder', () => {
       '/Users/me/focus/typo/deep/neo',
       '/Users/me/focus/typo/deep does not exist, so /Users/me/focus/typo/deep/neo was not created.',
     ],
-  ])('refuses to create %s', (folder, detail) => {
+  ])('refuses to create %s', async (folder, detail) => {
     const { made, deps: d } = deps(['/Users/me', '/Users/me/focus', '/Users/me/.ssh']);
-    expect(ensureStartFolder(folder, true, d)).toEqual({
+    expect(await ensureStartFolder(folder, true, d)).toEqual({
       reason: { ok: false, reason: 'invalid_place', detail },
     });
     expect(made).toEqual([]);
   });
 
-  test('reports a folder the system could not create', () => {
+  test('reports a folder the system could not create', async () => {
     const { deps: d } = deps(['/Users/me/focus'], 'EACCES: permission denied');
-    expect(ensureStartFolder('/Users/me/focus/neo-ios', true, d)).toEqual({
+    expect(await ensureStartFolder('/Users/me/focus/neo-ios', true, d)).toEqual({
       reason: {
         ok: false,
         reason: 'invalid_place',
@@ -99,24 +99,26 @@ describe('requireStartFolder', () => {
 });
 
 describe('createStartFolder', () => {
-  test('creates only a folder the gate said to create', () => {
+  test('creates only a folder the gate said to create', async () => {
     const made: string[] = [];
     const makeFolder = (folder: string) => {
       made.push(folder);
     };
-    expect(createStartFolder({ folder: '/Users/me/old', create: false }, { makeFolder })).toEqual({
+    expect(
+      await createStartFolder({ folder: '/Users/me/old', create: false }, { makeFolder })
+    ).toEqual({
       value: '/Users/me/old',
     });
     expect(made).toEqual([]);
-    createStartFolder({ folder: '/Users/me/new', create: true }, { makeFolder });
+    await createStartFolder({ folder: '/Users/me/new', create: true }, { makeFolder });
     expect(made).toEqual(['/Users/me/new']);
   });
 });
 
-test('a place its adapter locates without a folder is refused before the folder rules', () => {
+test('a place its adapter locates without a folder is refused before the folder rules', async () => {
   const place = { machine: 'mac', location: 'space:s1', name: 'Workshop' };
   expect(
-    selectLocalStartFolder({ place }, { ...deps([]).deps, machine: 'mac' }, 'Pick a folder.')
+    await selectLocalStartFolder({ place }, { ...deps([]).deps, machine: 'mac' }, 'Pick a folder.')
   ).toEqual({
     reason: {
       ok: false,

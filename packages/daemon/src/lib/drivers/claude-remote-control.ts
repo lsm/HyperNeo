@@ -149,14 +149,16 @@ function isDesktopHelper(record: Pick<ClaudeDesktopRecord, 'title' | 'cliSession
 
 function retireFolderlessHelpers(
   records: readonly ClaudeDesktopRecord[],
-  folderExists: (folder: string) => boolean
-): ClaudeDesktopRecord[] {
-  return records.map((record) => {
-    const folder = record.cwd ?? record.originCwd;
-    return isDesktopHelper(record) && folder !== undefined && !folderExists(folder)
-      ? { ...record, isArchived: true }
-      : record;
-  });
+  folderExists: ClaudeDesktopAdapterDeps['folderExists']
+): Promise<ClaudeDesktopRecord[]> {
+  return Promise.all(
+    records.map(async (record) => {
+      const folder = record.cwd ?? record.originCwd;
+      return isDesktopHelper(record) && folder !== undefined && !(await folderExists(folder))
+        ? { ...record, isArchived: true }
+        : record;
+    })
+  );
 }
 
 async function retireUnusableHelpers(

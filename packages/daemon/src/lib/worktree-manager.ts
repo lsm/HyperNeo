@@ -1,5 +1,6 @@
+import { mkdir } from 'node:fs/promises';
 import { dirname, join, normalize } from 'node:path';
-import { existsSync, mkdirSync, realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import type {
   WorktreeMetadata,
   CommitInfo,
@@ -10,6 +11,7 @@ import { Logger } from './logger.ts';
 import { gitReader, type GitReader, requireRepositoryFolder } from './read-git.ts';
 import { exclusiveWorkerRoot } from './drivers/exclusive-worker-workspace.ts';
 import { getProjectShortKey, getWorktreeBaseDir } from './worktree-path-utils.ts';
+import { fileExists } from './drivers/file-presence.ts';
 
 export interface WorktreeInfo {
   path: string;
@@ -60,7 +62,7 @@ export class WorktreeManager {
       const root = dirname(currentPath);
 
       while (currentPath !== root) {
-        if (existsSync(join(currentPath, '.git'))) {
+        if (await fileExists(join(currentPath, '.git'))) {
           const git = this.getGit(currentPath);
           await git.raw(['rev-parse', '--git-dir']);
           return currentPath;
@@ -68,7 +70,7 @@ export class WorktreeManager {
         currentPath = dirname(currentPath);
       }
 
-      if (existsSync(join(root, '.git'))) {
+      if (await fileExists(join(root, '.git'))) {
         const git = this.getGit(root);
         await git.raw(['rev-parse', '--git-dir']);
         return root;
@@ -178,7 +180,7 @@ export class WorktreeManager {
     return getProjectShortKey(repoPath);
   }
 
-  private getWorktreeBaseDir(gitRoot: string): string {
+  private getWorktreeBaseDir(gitRoot: string): Promise<string> {
     return getWorktreeBaseDir(gitRoot, (msg) => this.logger.warn(msg));
   }
 
@@ -195,16 +197,16 @@ export class WorktreeManager {
 
     const worktreesDir = options.exclusiveWorkspace
       ? exclusiveWorkerRoot()
-      : this.getWorktreeBaseDir(gitRoot);
-    if (!existsSync(worktreesDir)) {
-      mkdirSync(worktreesDir, { recursive: true });
+      : await this.getWorktreeBaseDir(gitRoot);
+    if (!(await fileExists(worktreesDir))) {
+      await mkdir(worktreesDir, { recursive: true });
     }
 
     const safeSessionId = sessionId.replace(/:/g, '-');
     const worktreePath = join(worktreesDir, safeSessionId);
     let branchName = customBranchName || `session/${safeSessionId}`;
 
-    if (existsSync(worktreePath)) {
+    if (await fileExists(worktreePath)) {
       throw new Error(
         `Failed to create worktree: Worktree directory already exists: ${worktreePath}`
       );
