@@ -109,7 +109,7 @@ export const retargetWorkDeliveryInput = defineDbOp({
     const { id, ref } = input;
     const updated = db
       .prepare(`UPDATE work_delivery_inputs SET target = CASE WHEN ?1 IS NULL
-          THEN json_remove(target, '$.ref') ELSE json_set(target, '$.ref', json(?1)) END
+          THEN json_remove(target, '$.ref', '$.reservedCheckout') ELSE json_set(target, '$.ref', json(?1)) END
         WHERE id = ?2`)
       .run(ref ? JSON.stringify(ref) : null, id);
     if (updated.changes !== 1) throw new Error('Delivery input is missing.');

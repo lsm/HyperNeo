@@ -149,6 +149,7 @@ For nightly wake delivery, check [the mailbox recipient](journeys/nightly-wake-r
 For nightly workspace discovery, check [local project identities](journeys/nightly-identity-folders.md).
 For project cleanup, check [project history](journeys/cleanup-project-history.md).
 For cleanup during a worker start, check [reserved and superseded checkouts](journeys/reserved-checkout.md).
+For cleanup during Codex reuse, check [reuse before binding](journeys/reuse-before-binding.md).
 For checkout cleanup after a todo moves workers, check [moved worker cleanup](journeys/moved-worker-cleanup.md).
 For nightly cleanup deferral, check [recent human activity](journeys/nightly-idle.md).
 For nightly topic counts, check [all-time topic counts](journeys/nightly-topic-counts.md).
