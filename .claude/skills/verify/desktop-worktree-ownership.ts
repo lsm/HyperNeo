@@ -21,7 +21,8 @@ import {
 } from '../../../packages/daemon/src/lib/drivers/types.ts';
 import { createWorkVerbOperations } from '../../../packages/daemon/src/lib/drivers/work-operations.ts';
 import { configureLogger, getLoggerConfig, LogLevel, subscribeToStructuredLogs } from '../../../packages/daemon/src/lib/logger.ts';
-import { createNeoSessionArchiveOperation, NEO_TODO_RELEASE_PRINCIPAL } from '../../../packages/daemon/src/lib/neo/session-archive-operation.ts';
+import { WORKTREE_REFERENCED } from '../../../packages/daemon/src/lib/drivers/work-placement.ts';
+import { checkOpenWorktreeSessions, createNeoSessionArchiveOperation, NEO_TODO_RELEASE_PRINCIPAL } from '../../../packages/daemon/src/lib/neo/session-archive-operation.ts';
 import { createOperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import type { FamilyOperationContext } from '../../../packages/daemon/src/lib/rpc-handlers/family-operations/context.ts';
@@ -57,7 +58,7 @@ mkdirSync(codexHome);
 const codexState = join(codexHome, 'state_5.sqlite');
 let codexDb = new Database(codexState);
 let codexOpen = true;
-codexDb.exec('PRAGMA journal_mode = WAL');
+codexDb.exec('PRAGMA journal_mode = DELETE');
 codexDb.exec(`CREATE TABLE projects (id TEXT, name TEXT, updated_at_ms INTEGER);
   CREATE TABLE project_roots (project_id TEXT, position INTEGER, path TEXT);
   CREATE TABLE threads (id TEXT PRIMARY KEY, name TEXT, title TEXT, first_user_message TEXT,
@@ -121,6 +122,7 @@ const placement = {
 const codex = createCodexDesktopAdapter({
   ...placement,
   statePath: codexState,
+  readSnapshot: (...args) => app.db.readCodexSnapshotAsync(...args),
   worktreesDir: join(run, 'codex-worktrees'),
   spawn: spawnProcess,
   appServer: codexServer,
@@ -241,6 +243,19 @@ try {
   await app.spaceRuntimeService.ready();
   await app.jobProcessor.stop();
   configureLogger({ level: LogLevel.INFO, filter: ['hyperneo:daemon:work-placement'], excludeFilter: [] });
+  codexDb.prepare("INSERT INTO threads VALUES ('busy', 'Open', '', '', ?, 'vscode', 0, 1, ?)").run(source, codexRollout);
+  codexDb.exec('BEGIN EXCLUSIVE');
+  const began = performance.now();
+  const released = new Promise<number>((resolve) => setTimeout(() => {
+    codexDb.exec('ROLLBACK');
+    resolve(Math.round(performance.now() - began));
+  }, 300));
+  const check = await checkOpenWorktreeSessions(source, undefined, [codex]).finally(async () => {
+    console.log('Codex lock released after', await released, 'ms');
+  });
+  assert.equal(check, WORKTREE_REFERENCED);
+  assert((await released) < 1000);
+  codexDb.exec("DELETE FROM threads; PRAGMA journal_mode = WAL");
   const adapters = () => [codex, claude];
   const deps = {
     adapters,
@@ -381,6 +396,14 @@ try {
       checkpoint.close();
       rmSync(`${codexState}-wal`, { force: true });
       rmSync(`${codexState}-shm`, { force: true });
+      writeFileSync(`${codexState}-wal`, 'uncheckpointed frames');
+      chmodSync(codexHome, 0o555);
+      try {
+        await assert.rejects(checkOpenWorktreeSessions(directory, undefined, [codex]), /unable to open database file|readonly database/);
+      } finally {
+        chmodSync(codexHome, 0o755);
+        rmSync(`${codexState}-wal`);
+      }
       chmodSync(codexHome, 0o555);
       sweepEvidence['closed Codex state'] = {
         wal: existsSync(`${codexState}-wal`),
