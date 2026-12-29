@@ -1,3 +1,5 @@
+import { workerWorkEnvironment } from '../../../packages/daemon/src/lib/work-locations.ts';
+import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
 import { workerOpeningMessage } from '../../../packages/daemon/src/lib/drivers/start-folder.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
@@ -96,14 +98,32 @@ try {
   await sweep();
   assert.equal(stamp(), null);
   raw.exec("UPDATE work_started_sessions SET claimed_by = NULL WHERE id = 'interrupted'");
+  new NeoTodoSessionRepository(raw).create(active.task.id, { verb: 'start', adapter: 'codex-desktop' });
+  raw.prepare("UPDATE neo_todo_sessions SET ref = ? WHERE todo_id = 'peer'").run(JSON.stringify(interrupted.ref));
   await sweep();
+  assert.equal(stamp(), null);
+  raw.prepare("UPDATE neo_todo_sessions SET ref = ? WHERE todo_id = 'peer'").run(JSON.stringify(active.ref));
+  state.exec("UPDATE threads SET archived = 0 WHERE id = 'interrupted'");
+  await sweep();
+  assert.equal(stamp(), null);
+  state.exec("UPDATE threads SET archived = 1 WHERE id = 'interrupted'");
+  evidence.first = await sweep();
   assert(stamp(), 'fenced archived worker still has no stamp');
   assert(!interrupted.paths.some(existsSync));
   evidence.recovered = { removed: 2, liveClaimKept: true, unfencedKept: true };
 
   const native = await startJob('native-build');
   const [nativeBuilds] = native.paths;
+  const env = workerWorkEnvironment(shared, native.task.id);
+  assert.equal(env.GOCACHE, join(nativeBuilds, 'go-build'));
+  assert.equal(env.GOMODCACHE, join(nativeBuilds, 'go-mod'));
+  assert.equal(env.npm_config_cache, join(nativeBuilds, 'npm'));
+  assert.equal(env.pnpm_config_store_dir, join(nativeBuilds, 'pnpm-store'));
   const generated = [
+    `go-build/ab/${'ab'.repeat(32)}-a`,
+    'go-mod/cache/download/example.org/lib/@v/v1.2.3.mod',
+    `npm/_cacache/index-v5/ab/cd/${'0'.repeat(60)}`,
+    `pnpm-store/v10/files/ab/${'0'.repeat(126)}-exec`,
     `checkout/cache/ab/${'ab'.repeat(32)}-d`,
     'checkout/mod/cache/download/example.org/lib/@v/v1.2.3.zip',
     `checkout/npm/_cacache/content-v2/sha512/ab/cd/${'0'.repeat(124)}`,
@@ -140,6 +160,7 @@ try {
     assert.equal(readFileSync(join(active.paths[0], name), 'utf8'), name);
   }
   for (const name of protectedFiles) assert.equal(readFileSync(join(nativeBuilds, name), 'utf8'), name);
+  evidence.cache = { removed: generated.length, protected: protectedFiles.length, live: generated.length };
   state.close();
 } finally {
   ws?.close();

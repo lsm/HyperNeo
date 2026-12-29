@@ -432,6 +432,44 @@ describe('codex-desktop adapter status and send', () => {
 
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
+  test('records the native archive before a failed review lookup', async () => {
+    const events: string[] = [];
+    const driver = adapter(
+      0,
+      '',
+      async () => ({
+        call: async (method) => {
+          events.push(method);
+          return {};
+        },
+        close: () => {},
+      }),
+      undefined,
+      '',
+      {
+        readApprovalReviews: async () => {
+          events.push('reviews');
+          throw new Error('lookup failed');
+        },
+      }
+    );
+    await expect(
+      driver.archive!(
+        ref('idle'),
+        () => null,
+        undefined,
+        async () => true,
+        undefined,
+        false,
+        undefined,
+        async () => {
+          events.push('recorded');
+        }
+      )
+    ).rejects.toThrow('lookup failed');
+    expect(events).toEqual(['thread/archive', 'recorded', 'reviews']);
+  });
+
   test('archives through its own app-server when the control socket is gone', async () => {
     const calls: string[] = [];
     let closed = false;
@@ -637,6 +675,7 @@ describe('codex-desktop adapter status and send', () => {
     worktreesDir = '/codex/worktrees',
     stdout = '',
     overrides: {
+      readApprovalReviews?: CodexDesktopAdapterDeps['readApprovalReviews'];
       bootstrapServer?: () => Promise<CodexAppServer>;
       newId?: () => string;
       onSpawn?: () => void;
@@ -659,6 +698,7 @@ describe('codex-desktop adapter status and send', () => {
       };
     };
     return createCodexDesktopAdapter({
+      readApprovalReviews: overrides.readApprovalReviews,
       bootstrapServer: overrides.bootstrapServer ?? (() => Promise.reject(new Error('not used'))),
       prepareDesktopProject: async () => 'project-1',
       startDesktopTurn: async () => {

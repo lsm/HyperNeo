@@ -551,7 +551,8 @@ export interface WorkAdapter {
     admitRelated?: (ref: WorkRef) => Promise<boolean>,
     checkInput?: ArchiveInputCheck,
     byHuman?: boolean,
-    releaseCheckout?: string
+    releaseCheckout?: string,
+    onArchived?: () => Promise<void>
   ) => Promise<Result<WorkArchived>>;
   readonly unarchive?: (ref: WorkRef) => Promise<Result<WorkUnarchived>>;
 }

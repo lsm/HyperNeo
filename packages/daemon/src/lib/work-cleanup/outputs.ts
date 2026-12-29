@@ -1,13 +1,18 @@
+import { homedir } from 'node:os';
+import { findCodexStatePath } from '../../storage/codex-desktop-read.ts';
 import { bunCacheDirectory, cargoBuildDirectory, outputOwner } from '../work-locations.ts';
 import { tryOutputRemoval } from './output-lease.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { constants } from 'node:fs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { open, rename, lstat, readFile, readdir, realpath, rmdir, unlink } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, relative, sep } from 'node:path';
 import { identity, registry, receipt, outputs } from './output-ownership.ts';
 import type { Database } from '../../storage/database.ts';
-import { workCleanupReads } from '../../storage/repositories/work-cleanup-worker.ts';
+import {
+  workCleanupReads,
+  workCleanupWrites,
+} from '../../storage/repositories/work-cleanup-worker.ts';
 import type { WorkRef } from '../drivers/types.ts';
 import { folderInUse } from '../drivers/work-placement.ts';
 
@@ -46,6 +51,18 @@ const bunScopeDirectory = /^@[\w.-]+$/;
 const cargoTag = 'CACHEDIR.TAG';
 const cargoTagSignature = Buffer.from('Signature: 8a477f597d28d172789f06886806bc55');
 const cargoMetadata = new Set(['.rustc_info.json', '.cargo-build-lock']);
+const cacheFiles = new Map([
+  ['go-build', /^([a-f0-9]{2})\/\1[a-f0-9]{62}-[ad]$/],
+  [
+    'go-mod',
+    /^cache\/download\/(?:[\w.!~-]+\/)+@v\/v\d+\.\d+\.\d+[\w.+-]*\.(?:zip|ziphash|mod|info|lock)$/,
+  ],
+  [
+    'npm',
+    /^_cacache\/(?:content-v2\/sha512\/[a-f0-9]{2}\/[a-f0-9]{2}\/[a-f0-9]{124}|index-v5\/[a-f0-9]{2}\/[a-f0-9]{2}\/[a-f0-9]{60})$/,
+  ],
+  ['pnpm-store', /^v\d+\/files\/[a-f0-9]{2}\/[a-f0-9]{126}(?:-exec)?$/],
+]);
 const generatedFiles = {
   modules: /(?:\.pcm$|^(?:modules)?\.timestamp$)/,
   stats: /\.sdkstatcache$/,
@@ -55,7 +72,7 @@ const generatedFiles = {
   bunPackage: /./,
   cargo: /./,
 };
-type GeneratedFiles = keyof typeof generatedFiles;
+type GeneratedFiles = keyof typeof generatedFiles | RegExp;
 
 function generatedChild(name: string, parent: string, generated?: GeneratedFiles) {
   if (generated === 'bun') {
@@ -77,6 +94,10 @@ function generatedFilesIn(path: string, root: string, perJob: boolean): Generate
     if (name === cargoBuildDirectory) return 'cargo';
   }
   if (!perJob) return;
+  if (basename(dirname(root)) === 'builds' && (parent === root || dirname(parent) === root)) {
+    const cache = cacheFiles.get(name === 'cache' ? 'go-build' : name === 'mod' ? 'go-mod' : name);
+    if (cache) return cache;
+  }
   if (name === 'SDKExplicitPrecompiledModules' || name === 'ModuleCache.noindex') return 'modules';
   if (name === 'SDKStatCaches.noindex') return 'stats';
   if (name === 'Intermediates.noindex' && basename(parent) === 'Build') return 'intermediates';
@@ -135,7 +156,8 @@ async function disposable(
   directories: string[],
   device: bigint,
   original = path,
-  generated?: GeneratedFiles
+  generated?: GeneratedFiles,
+  cacheRoot = original
 ): Promise<boolean> {
   const dir = await lstat(path, { bigint: true });
   if (
@@ -159,7 +181,15 @@ async function disposable(
       const childKind = generatedChild(entry.name, original, generated);
       if (
         childKind !== null &&
-        (await disposable(child, files, directories, device, join(original, entry.name), childKind))
+        (await disposable(
+          child,
+          files,
+          directories,
+          device,
+          join(original, entry.name),
+          childKind,
+          cacheRoot
+        ))
       )
         continue;
     } else if (entry.isFile()) {
@@ -170,7 +200,9 @@ async function disposable(
       if (
         (generated === 'bunPackage' || marker || !protectedName.test(name)) &&
         (generated
-          ? generatedFiles[generated].test(entry.name)
+          ? generated instanceof RegExp
+            ? generated.test(relative(cacheRoot, join(original, entry.name)).split(sep).join('/'))
+            : generatedFiles[generated].test(entry.name)
           : compilerFile.test(entry.name) || (await compileCache(child, entry.name, original)))
       ) {
         const file = await lstat(child, { bigint: true });
@@ -225,6 +257,21 @@ async function* candidates(root: string, device: bigint, perJob: boolean, cargoO
   }
 }
 
+async function reconcileInterruptedArchives(db: Database) {
+  const interrupted = await db.gateway.call(workCleanupReads, 'interruptedArchives');
+  if (!interrupted.length) return;
+  const state = await findCodexStatePath(homedir(), true).catch(() => null);
+  if (!state) return;
+  const threads = await Promise.all(
+    interrupted.map(({ id }) => db.readCodexThreadAsync(state, id).catch(() => null))
+  );
+  for (const [index, { id, directory }] of interrupted.entries()) {
+    const thread = threads[index]?.thread;
+    if (thread?.archived === 1 && thread.id === id && thread.folder === directory)
+      await db.gateway.call(workCleanupWrites, 'reconcileCodexArchive', id, directory);
+  }
+}
+
 export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as PipelineAPI)
   .input(['db', 'ref', 'observe'])
   .pipe(async () => new Set(await readdir(registry()).catch(() => [])), undefined, 'names')
@@ -236,6 +283,7 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
       if (!occupied) return;
       const finished = (path?: string, workspace?: string) =>
         db.gateway.call(workCleanupReads, 'finishedOutputs', ref, path, workspace);
+      if (!ref) await reconcileInterruptedArchives(db);
       for (const { folder, job, owners } of await finished()) {
         const key = outputOwner(folder, job);
         for (const path of outputs(folder, job)) {

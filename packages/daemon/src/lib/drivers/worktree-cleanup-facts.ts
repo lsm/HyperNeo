@@ -161,6 +161,12 @@ export async function readGeneratedPaths(
                 BUN_INSTALL_CACHE_DIR: env.BUN_INSTALL_CACHE_DIR,
                 HYPERNEO_WORKTREES: env.HYPERNEO_WORKTREES,
                 HYPERNEO_BUILDS: env.HYPERNEO_BUILDS,
+                CARGO_BUILD_BUILD_DIR: env.CARGO_BUILD_BUILD_DIR,
+              },
+              {
+                BUN_INSTALL_CACHE_DIR: env.BUN_INSTALL_CACHE_DIR,
+                HYPERNEO_WORKTREES: env.HYPERNEO_WORKTREES,
+                HYPERNEO_BUILDS: env.HYPERNEO_BUILDS,
               },
               { HYPERNEO_WORKTREES: env.HYPERNEO_WORKTREES, HYPERNEO_BUILDS: env.HYPERNEO_BUILDS },
             ].some((candidate) =>
