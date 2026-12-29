@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, statSync } from 'node:fs';
+import { mkdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, isAbsolute } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -26,6 +26,7 @@ import type {
   WorkStarted,
 } from './types.ts';
 import { reject } from './work-operations.ts';
+import { fileExists } from './file-presence.ts';
 
 const STOP_TIMEOUT_MS = 10_000;
 const TURN_TIMEOUT_MINUTES = 60;
@@ -188,18 +189,28 @@ export function createAcpTurns<Options>(driver: AcpDriver<Options>) {
   const admitStart = (request: StartRequest): Gate<StartRequest> =>
     closing ? { reason: shuttingDown() } : { value: request };
 
-  const selectFolder = (request: StartRequest): Gate<string> => {
-    const selected = selectLocalStartFolder(
+  const selectFolder = async (request: StartRequest): Promise<Gate<string>> => {
+    const selected = await selectLocalStartFolder(
       request,
-      { machine, homeDir: homedir(), folderExists: existsSync, makeFolder: mkdirSync },
+      {
+        machine,
+        homeDir: homedir(),
+        folderExists: fileExists,
+        makeFolder: mkdir,
+      },
       `${name} needs a local workspace.`
     );
     if ('reason' in selected) return { reason: { ...selected.reason, notSent: true } };
     return selected;
   };
 
-  const requireDirectory = (cwd: string): Gate<string> =>
-    isAbsolute(cwd) && statSync(cwd, { throwIfNoEntry: false })?.isDirectory()
+  const requireDirectory = async (cwd: string): Promise<Gate<string>> =>
+    isAbsolute(cwd) &&
+    (
+      await stat(cwd).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error;
+      })
+    )?.isDirectory()
       ? { value: cwd }
       : { reason: reject('invalid_place', `${name} needs an absolute workspace directory.`, true) };
 

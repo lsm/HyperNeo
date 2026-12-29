@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, join, normalize } from 'node:path';
 import { workerRoot } from './data-dir.ts';
 import { hashString32 } from './runtime-hash.ts';
+import { fileExists } from './drivers/file-presence.ts';
 
 export function encodeRepoPath(repoPath: string): string {
   const normalizedPath = repoPath.replace(/\\/g, '/');
@@ -24,7 +25,7 @@ export function getProjectShortKey(repoPath: string): string {
 const defaultProjectsBase = () =>
   process.env.TEST_WORKTREE_BASE_DIR || join(workerRoot(), 'projects');
 
-function resolveWorktreeProjectDir(
+async function resolveWorktreeProjectDir(
   gitRoot: string,
   onCollision?: (message: string) => void,
   projects = defaultProjectsBase()
@@ -34,8 +35,8 @@ function resolveWorktreeProjectDir(
   const projectDir = join(projects, shortKey);
   const sentinelFile = join(projectDir, '.hyperneo-repo-root');
 
-  if (!existsSync(sentinelFile)) return projectDir;
-  const storedPath = readFileSync(sentinelFile, 'utf-8');
+  if (!(await fileExists(sentinelFile))) return projectDir;
+  const storedPath = await readFile(sentinelFile, 'utf-8');
   if (storedPath === normalizedGitRoot) return projectDir;
   onCollision?.(
     `Short key collision detected for "${shortKey}": expected "${storedPath}", got "${normalizedGitRoot}". Falling back to full encoding.`
@@ -43,20 +44,43 @@ function resolveWorktreeProjectDir(
   return join(projects, encodeRepoPath(normalizedGitRoot));
 }
 
-export function lookupWorktreeBaseDir(gitRoot: string, projects = defaultProjectsBase()): string {
-  return join(resolveWorktreeProjectDir(gitRoot, undefined, projects), 'worktrees');
+export async function lookupWorktreeBaseDir(
+  gitRoot: string,
+  projects = defaultProjectsBase()
+): Promise<string> {
+  return join(await resolveWorktreeProjectDir(gitRoot, undefined, projects), 'worktrees');
 }
 
-export function getWorktreeBaseDir(
+const pendingProjectDirs = new Map<string, Promise<string>>();
+
+export async function getWorktreeBaseDir(
   gitRoot: string,
   onCollision?: (message: string) => void,
   projects = defaultProjectsBase()
-): string {
-  const projectDir = resolveWorktreeProjectDir(gitRoot, onCollision, projects);
-  const sentinel = join(projectDir, '.hyperneo-repo-root');
-  if (!existsSync(sentinel)) {
-    mkdirSync(projectDir, { recursive: true });
-    writeFileSync(sentinel, normalize(gitRoot).replace(/\\/g, '/'));
+): Promise<string> {
+  const key = join(projects, getProjectShortKey(normalize(gitRoot).replace(/\\/g, '/')));
+  const previous = pendingProjectDirs.get(key);
+  const pending = (async () => {
+    await previous?.catch(() => {});
+    const projectDir = await resolveWorktreeProjectDir(gitRoot, onCollision, projects);
+    const sentinel = join(projectDir, '.hyperneo-repo-root');
+    if (!(await fileExists(sentinel))) {
+      await mkdir(projectDir, { recursive: true });
+      const temporary = `${sentinel}.${crypto.randomUUID()}.tmp`;
+      try {
+        await writeFile(temporary, normalize(gitRoot).replace(/\\/g, '/'), { flag: 'wx' });
+        await rename(temporary, sentinel);
+      } catch (error) {
+        await rm(temporary, { force: true }).catch(() => {});
+        throw error;
+      }
+    }
+    return join(projectDir, 'worktrees');
+  })();
+  pendingProjectDirs.set(key, pending);
+  try {
+    return await pending;
+  } finally {
+    if (pendingProjectDirs.get(key) === pending) pendingProjectDirs.delete(key);
   }
-  return join(projectDir, 'worktrees');
 }

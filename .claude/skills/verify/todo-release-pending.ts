@@ -27,7 +27,7 @@ execFileSync('git', ['init', '-q', '--bare', join(run, 'origin.git')], { stdio: 
 git('remote', 'add', 'origin', join(run, 'origin.git'));
 git('push', '-q', 'origin', 'HEAD:main');
 git('fetch', '-q', 'origin');
-const linked = join(getWorktreeBaseDir(workspace), 'pending-worker');
+const linked = join(await getWorktreeBaseDir(workspace), 'pending-worker');
 git('worktree', 'add', '-q', '--detach', linked);
 const busy = spawn('sleep', ['600'], { cwd: linked, stdio: 'ignore' });
 const start = Date.now(), realNow = Date.now;

@@ -1724,14 +1724,14 @@ describe('SessionLifecycle', () => {
       process.env.HYPERNEO_DATA_DIR = realpathSync(workerDataDir);
     });
 
-    function sessionWithUnsavedWorktree(id: string, unsaved = true, origin = true) {
+    async function sessionWithUnsavedWorktree(id: string, unsaved = true, origin = true) {
       const run = realpathSync(mkdtempSync(join(workerDataDir, 'session-repo-')));
       const { repo, git } = createPushedWorkerRepo(run);
       if (!origin) {
         git('remote', 'remove', 'origin');
         git('commit', '--allow-empty', '-m', 'local base work');
       }
-      const folder = join(getWorktreeBaseDir(repo), id);
+      const folder = join(await getWorktreeBaseDir(repo), id);
       git('worktree', 'add', '--quiet', '-b', `session/${id}`, folder, 'HEAD');
       if (unsaved) writeFileSync(join(folder, 'unsaved.txt'), 'local work');
       (mockDb.getSession as ReturnType<typeof mock>).mockReturnValue({
@@ -1744,13 +1744,13 @@ describe('SessionLifecycle', () => {
     }
 
     it('a daemon-archived session with uncommitted changes keeps its worktree', async () => {
-      const folder = sessionWithUnsavedWorktree('daemon-archive');
+      const folder = await sessionWithUnsavedWorktree('daemon-archive');
       await lifecycle.archiveResources('daemon-archive', 'work_archive');
       expect(readFileSync(join(folder, 'unsaved.txt'), 'utf8')).toBe('local work');
     });
 
     it('a daemon archive keeps a clean worktree whose base has no origin', async () => {
-      const folder = sessionWithUnsavedWorktree('local-base', false, false);
+      const folder = await sessionWithUnsavedWorktree('local-base', false, false);
       expect(await lifecycle.archiveResources('local-base', 'work_archive')).toEqual({
         directory: folder,
         removed: false,
@@ -1760,7 +1760,7 @@ describe('SessionLifecycle', () => {
     });
 
     it('a daemon archive keeps a busy worktree on the session for a later cleanup', async () => {
-      const folder = sessionWithUnsavedWorktree('busy-archive', false);
+      const folder = await sessionWithUnsavedWorktree('busy-archive', false);
       const busy = spawn('sleep', ['60'], { cwd: folder, stdio: 'ignore' });
       try {
         expect(await lifecycle.archiveResources('busy-archive', 'work_archive')).toEqual({
@@ -1792,7 +1792,7 @@ describe('SessionLifecycle', () => {
     });
 
     it('session deletion retains an uncommitted draft', async () => {
-      const folder = sessionWithUnsavedWorktree('human-delete');
+      const folder = await sessionWithUnsavedWorktree('human-delete');
       await lifecycle.deleteResources('human-delete', 'ui_session_delete');
       expect(readFileSync(join(folder, 'unsaved.txt'), 'utf8')).toBe('local work');
     });

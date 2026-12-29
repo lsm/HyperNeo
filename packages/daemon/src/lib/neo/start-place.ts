@@ -2,7 +2,6 @@ import { NEO_NON_CODING_FILES } from '@hyperneo/prompts';
 import { DESKTOP_WORKER_TEMPLATE_KEY } from '../desktop/worker-profile.ts';
 import type { NeoAsk, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { homedir } from 'node:os';
-import { existsSync, mkdirSync } from 'node:fs';
 import { isAbsolute, normalize } from 'node:path';
 import { NeoMatterRepository } from '../../storage/repositories/neo-matter-repository.ts';
 import { neoNamedFolderReads } from '../../storage/repositories/neo-named-folder-worker.ts';
@@ -15,6 +14,8 @@ import type { Place, Rejected } from '../drivers/types.ts';
 import { ensureStartFolder } from '../drivers/start-folder.ts';
 import { reject, type WorkVerbDeps } from '../drivers/work-operations.ts';
 import { neoUserFolder } from './folder.ts';
+import { mkdir } from 'node:fs/promises';
+import { fileExists } from '../drivers/file-presence.ts';
 
 async function userNamedPath(
   db: Database,
@@ -171,17 +172,15 @@ export function neoStartPlace(deps: {
     }
     const prepareFolder =
       local && folder && (!input.place || input.createFolder)
-        ? () => {
+        ? async () => {
             if (folder !== home)
               return ensureStartFolder(folder, true, {
-                folderExists: existsSync,
-                makeFolder: (path) => {
-                  mkdirSync(path);
-                },
+                folderExists: fileExists,
+                makeFolder: (path) => mkdir(path),
                 homeDir: homedir(),
               });
             try {
-              mkdirSync(folder, { recursive: true });
+              await mkdir(folder, { recursive: true });
               return { value: folder };
             } catch (error) {
               return {

@@ -73,7 +73,7 @@ import { skipLocatedQuery } from './hyperneo-adapter.ts';
 import { matchChatsBy } from './match-chats.ts';
 import { withChatEvidence } from './places.ts';
 import { workStartConfiguration } from './start-configuration.ts';
-import { selectLocalStartFolder } from './start-folder.ts';
+import { selectLocalStartFolder, type StartFolderDeps } from './start-folder.ts';
 import {
   readOlderTranscriptInput,
   readTailLines,
@@ -202,8 +202,8 @@ export interface CodexDesktopAdapterDeps {
   bootstrapServer: () => Promise<CodexAppServer>;
   prepareDesktopProject: (folder: string, server: CodexAppServer) => Promise<string>;
   startDesktopTurn: (threadId: string, request: Record<string, unknown>) => Promise<string>;
-  folderExists: (folder: string) => boolean;
-  makeFolder: (folder: string) => void;
+  folderExists: StartFolderDeps['folderExists'];
+  makeFolder: StartFolderDeps['makeFolder'];
   homeDir: string;
   gitCheckout: (folder: string) => Promise<GitCheckout | null>;
   newId: () => string;
@@ -1655,10 +1655,10 @@ const runCodexWithdraw = (superpipe({})('codex-withdraw-work') as PipelineAPI)
   deps: CodexDesktopAdapterDeps
 ) => Promise<Result<WorkWithdrawal>>;
 
-export function selectCodexStartFolder(
+export async function selectCodexStartFolder(
   request: StartRequest,
   deps: CodexDesktopAdapterDeps
-): Gate<string> {
+): Promise<Gate<string>> {
   const admitted = workStartPreparation.admit(request.preparation, !!deps.prepareExecution);
   if ('reason' in admitted) return admitted;
   return selectLocalStartFolder(request, deps, 'A Codex thread needs a folder to work in.', true);
@@ -1856,7 +1856,7 @@ export async function startCodexThread(
         server
       );
       if (!configuration.ok) return configuration;
-      const folderReady = request.prepareFolder?.();
+      const folderReady = await request.prepareFolder?.();
       if (folderReady && 'reason' in folderReady) return folderReady.reason;
       if (request.preparation) {
         const prepared = await deps.prepareExecution!(request.preparation, {

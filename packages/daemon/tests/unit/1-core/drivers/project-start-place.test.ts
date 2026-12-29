@@ -96,7 +96,7 @@ async function start(
                 reason: input.model ? 'unsupported_model' : 'unsupported_effort',
                 detail: 'Synthetic configuration refused',
               };
-            const folder = selectLocalStartFolder(
+            const folder = await selectLocalStartFolder(
               input,
               {
                 machine: 'local',

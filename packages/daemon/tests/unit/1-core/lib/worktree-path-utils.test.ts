@@ -8,9 +8,10 @@ import {
 
 const mocks = vi.hoisted(() => ({
   existsSync: vi.fn(),
-  mkdirSync: vi.fn(),
-  writeFileSync: vi.fn(),
-  readFileSync: vi.fn(),
+  mkdir: vi.fn(),
+  rename: vi.fn(),
+  writeFile: vi.fn(),
+  readFile: vi.fn(),
 }));
 
 function passthrough<Args extends unknown[], R>(
@@ -21,23 +22,27 @@ function passthrough<Args extends unknown[], R>(
     mockFn.getMockImplementation() ? (mockFn as (...args: Args) => R)(...args) : real(...args);
 }
 
-vi.mock('node:fs', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('node:fs')>();
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
   return {
     ...actual,
-    existsSync: passthrough(mocks.existsSync, actual.existsSync),
-    mkdirSync: passthrough(mocks.mkdirSync, actual.mkdirSync),
-    writeFileSync: passthrough(mocks.writeFileSync, actual.writeFileSync),
-    readFileSync: passthrough(mocks.readFileSync, actual.readFileSync),
+    access: (path: string) => {
+      if (!mocks.existsSync.getMockImplementation()) return actual.access(path);
+      return mocks.existsSync(path) ? Promise.resolve() : Promise.reject(new Error('ENOENT'));
+    },
+    mkdir: passthrough(mocks.mkdir, actual.mkdir),
+    rename: passthrough(mocks.rename, actual.rename),
+    writeFile: passthrough(mocks.writeFile, actual.writeFile),
+    readFile: passthrough(mocks.readFile, actual.readFile),
   };
 });
 
 describe('worktree-path-utils', () => {
   let existsSyncResults: Map<string, boolean>;
   const existsSyncSpy = mocks.existsSync;
-  const mkdirSyncSpy = mocks.mkdirSync;
-  const writeFileSyncSpy = mocks.writeFileSync;
-  const readFileSyncSpy = mocks.readFileSync;
+  const mkdirSpy = mocks.mkdir;
+  const writeFileSpy = mocks.writeFile;
+  const readFileSpy = mocks.readFile;
 
   beforeEach(() => {
     existsSyncResults = new Map();
@@ -46,17 +51,19 @@ describe('worktree-path-utils', () => {
       return existsSyncResults.get(path as string) ?? false;
     });
 
-    mkdirSyncSpy.mockImplementation(() => undefined as unknown as string);
-    writeFileSyncSpy.mockImplementation(() => undefined);
-    readFileSyncSpy.mockImplementation((): string => '/test/repo');
+    mkdirSpy.mockResolvedValue(undefined);
+    mocks.rename.mockResolvedValue(undefined);
+    writeFileSpy.mockResolvedValue(undefined);
+    readFileSpy.mockResolvedValue('/test/repo');
     vi.stubEnv('HOME', '/home/testuser');
   });
 
   afterEach(() => {
     existsSyncSpy.mockReset();
-    mkdirSyncSpy.mockReset();
-    writeFileSyncSpy.mockReset();
-    readFileSyncSpy.mockReset();
+    mkdirSpy.mockReset();
+    writeFileSpy.mockReset();
+    mocks.rename.mockReset();
+    readFileSpy.mockReset();
     vi.unstubAllEnvs();
   });
 
@@ -107,28 +114,35 @@ describe('worktree-path-utils', () => {
   });
 
   describe('getWorktreeBaseDir', () => {
-    test('creates project dir and sentinel on first use', () => {
+    test('creates project dir and sentinel on first use', async () => {
       const repoPath = '/Users/alice/my-app';
       const shortKey = getProjectShortKey(repoPath);
 
       existsSyncResults.set(`/home/testuser/HyperNeo/Workers/projects/${shortKey}`, false);
 
-      const result = getWorktreeBaseDir(repoPath);
+      const result = await getWorktreeBaseDir(repoPath);
 
       expect(result).toBe(`/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees`);
-      expect(mkdirSyncSpy).toHaveBeenCalledWith(
+      expect(mkdirSpy).toHaveBeenCalledWith(
         `/home/testuser/HyperNeo/Workers/projects/${shortKey}`,
         {
           recursive: true,
         }
       );
-      expect(writeFileSyncSpy).toHaveBeenCalledWith(
-        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/.hyperneo-repo-root`,
-        repoPath
+      expect(writeFileSpy).toHaveBeenCalledWith(
+        expect.stringContaining(
+          `/home/testuser/HyperNeo/Workers/projects/${shortKey}/.hyperneo-repo-root`
+        ),
+        repoPath,
+        expect.objectContaining({ flag: 'wx' })
+      );
+      expect(mocks.rename).toHaveBeenCalledWith(
+        expect.any(String),
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/.hyperneo-repo-root`
       );
     });
 
-    test('returns same path when sentinel matches (same repo)', () => {
+    test('returns same path when sentinel matches (same repo)', async () => {
       const repoPath = '/Users/bob/cool-lib';
       const shortKey = getProjectShortKey(repoPath);
 
@@ -137,14 +151,14 @@ describe('worktree-path-utils', () => {
         `/home/testuser/HyperNeo/Workers/projects/${shortKey}/.hyperneo-repo-root`,
         true
       );
-      readFileSyncSpy.mockImplementation(() => repoPath);
+      readFileSpy.mockResolvedValue(repoPath);
 
-      const result = getWorktreeBaseDir(repoPath);
+      const result = await getWorktreeBaseDir(repoPath);
 
       expect(result).toBe(`/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees`);
     });
 
-    test('falls back to encoded path on collision', () => {
+    test('falls back to encoded path on collision', async () => {
       const repoPath = '/Users/carol/projects/app';
       const shortKey = getProjectShortKey(repoPath);
       const otherPath = '/Users/dave/different-repo';
@@ -154,28 +168,32 @@ describe('worktree-path-utils', () => {
         `/home/testuser/HyperNeo/Workers/projects/${shortKey}/.hyperneo-repo-root`,
         true
       );
-      readFileSyncSpy.mockImplementation(() => otherPath);
+      readFileSpy.mockResolvedValue(otherPath);
 
       const collisions: string[] = [];
-      const result = getWorktreeBaseDir(repoPath, (msg) => collisions.push(msg));
+      const result = await getWorktreeBaseDir(repoPath, (msg) => collisions.push(msg));
 
       const encoded = encodeRepoPath(repoPath);
       expect(result).toBe(`/home/testuser/HyperNeo/Workers/projects/${encoded}/worktrees`);
       expect(collisions.length).toBe(1);
       expect(collisions[0]).toContain('collision');
-      expect(mkdirSyncSpy).toHaveBeenCalledWith(
-        `/home/testuser/HyperNeo/Workers/projects/${encoded}`,
-        {
-          recursive: true,
-        }
+      expect(mkdirSpy).toHaveBeenCalledWith(`/home/testuser/HyperNeo/Workers/projects/${encoded}`, {
+        recursive: true,
+      });
+      expect(writeFileSpy).toHaveBeenCalledWith(
+        expect.stringContaining(
+          `/home/testuser/HyperNeo/Workers/projects/${encoded}/.hyperneo-repo-root`
+        ),
+        repoPath,
+        expect.objectContaining({ flag: 'wx' })
       );
-      expect(writeFileSyncSpy).toHaveBeenCalledWith(
-        `/home/testuser/HyperNeo/Workers/projects/${encoded}/.hyperneo-repo-root`,
-        repoPath
+      expect(mocks.rename).toHaveBeenCalledWith(
+        expect.any(String),
+        `/home/testuser/HyperNeo/Workers/projects/${encoded}/.hyperneo-repo-root`
       );
     });
 
-    test('writes sentinel when dir exists but no sentinel (legacy)', () => {
+    test('writes sentinel when dir exists but no sentinel (legacy)', async () => {
       const repoPath = '/Users/legacy/app';
       const shortKey = getProjectShortKey(repoPath);
 
@@ -185,23 +203,30 @@ describe('worktree-path-utils', () => {
         false
       );
 
-      const result = getWorktreeBaseDir(repoPath);
+      const result = await getWorktreeBaseDir(repoPath);
 
       expect(result).toBe(`/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees`);
-      expect(writeFileSyncSpy).toHaveBeenCalledWith(
-        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/.hyperneo-repo-root`,
-        repoPath
+      expect(writeFileSpy).toHaveBeenCalledWith(
+        expect.stringContaining(
+          `/home/testuser/HyperNeo/Workers/projects/${shortKey}/.hyperneo-repo-root`
+        ),
+        repoPath,
+        expect.objectContaining({ flag: 'wx' })
+      );
+      expect(mocks.rename).toHaveBeenCalledWith(
+        expect.any(String),
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/.hyperneo-repo-root`
       );
     });
 
-    test('respects TEST_WORKTREE_BASE_DIR env var', () => {
+    test('respects TEST_WORKTREE_BASE_DIR env var', async () => {
       const repoPath = '/test/repo';
       const shortKey = getProjectShortKey(repoPath);
 
       process.env.TEST_WORKTREE_BASE_DIR = '/tmp/test-worktrees';
       existsSyncResults.set(`/tmp/test-worktrees/${shortKey}`, false);
 
-      const result = getWorktreeBaseDir(repoPath);
+      const result = await getWorktreeBaseDir(repoPath);
 
       expect(result).toBe(`/tmp/test-worktrees/${shortKey}/worktrees`);
       delete process.env.TEST_WORKTREE_BASE_DIR;

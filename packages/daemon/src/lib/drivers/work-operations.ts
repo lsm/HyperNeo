@@ -955,12 +955,12 @@ function supportsExclusiveWorkspace(input: StartInput, desktop: boolean): boolea
   );
 }
 
-function admitStartWorkspace(
+async function admitStartWorkspace(
   route: Route<'start'>,
   input: StartInput,
   desktop: boolean
-): Gate<Route<'start'>> {
-  if ('local' in route && input.place.folder && isExclusiveWorkerPath(input.place.folder))
+): Promise<Gate<Route<'start'>>> {
+  if ('local' in route && input.place.folder && (await isExclusiveWorkerPath(input.place.folder)))
     return { reason: reject('invalid_place', EXCLUSIVE_WORKSPACE_REFUSAL, true) };
   if (
     input.exclusiveWorkspace &&

@@ -28,9 +28,10 @@ vi.mock('../../../../src/lib/read-git', () => ({
 const fsOsMocks = vi.hoisted(() => ({
   existsSync: vi.fn(),
   realpathSync: vi.fn(),
-  mkdirSync: vi.fn(),
-  writeFileSync: vi.fn(),
-  readFileSync: vi.fn(),
+  mkdir: vi.fn(),
+  rename: vi.fn(),
+  writeFile: vi.fn(),
+  readFile: vi.fn(),
 }));
 
 function passthrough<Args extends unknown[], R>(
@@ -47,16 +48,28 @@ vi.mock('node:fs', async (importOriginal) => {
     ...actual,
     existsSync: passthrough(fsOsMocks.existsSync, actual.existsSync),
     realpathSync: passthrough(fsOsMocks.realpathSync, actual.realpathSync),
-    mkdirSync: passthrough(fsOsMocks.mkdirSync, actual.mkdirSync),
-    writeFileSync: passthrough(fsOsMocks.writeFileSync, actual.writeFileSync),
-    readFileSync: passthrough(fsOsMocks.readFileSync, actual.readFileSync),
+  };
+});
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  return {
+    ...actual,
+    access: (path: string) => {
+      if (!fsOsMocks.existsSync.getMockImplementation()) return actual.access(path);
+      return fsOsMocks.existsSync(path) ? Promise.resolve() : Promise.reject(new Error('ENOENT'));
+    },
+    mkdir: passthrough(fsOsMocks.mkdir, actual.mkdir),
+    rename: passthrough(fsOsMocks.rename, actual.rename),
+    writeFile: passthrough(fsOsMocks.writeFile, actual.writeFile),
+    readFile: passthrough(fsOsMocks.readFile, actual.readFile),
   };
 });
 
 let existsSyncResults: Map<string, boolean>;
-const mkdirSyncSpy = fsOsMocks.mkdirSync;
-const writeFileSyncSpy = fsOsMocks.writeFileSync;
-const readFileSyncSpy = fsOsMocks.readFileSync;
+const mkdirSpy = fsOsMocks.mkdir;
+const writeFileSpy = fsOsMocks.writeFile;
+const readFileSpy = fsOsMocks.readFile;
 
 describe('WorktreeManager', () => {
   let manager: WorktreeManager;
@@ -80,12 +93,12 @@ describe('WorktreeManager', () => {
 
     fsOsMocks.realpathSync.mockImplementation((path: string) => path);
 
-    mkdirSyncSpy.mockImplementation(() => undefined as unknown as string);
+    mkdirSpy.mockResolvedValue(undefined);
+    fsOsMocks.rename.mockResolvedValue(undefined);
 
-    writeFileSyncSpy.mockImplementation(() => undefined);
+    writeFileSpy.mockResolvedValue(undefined);
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    readFileSyncSpy.mockImplementation((): any => '/test/repo');
+    readFileSpy.mockResolvedValue('/test/repo');
 
     vi.stubEnv('HOME', '/home/testuser');
   });
@@ -93,9 +106,10 @@ describe('WorktreeManager', () => {
   afterEach(() => {
     existsSyncSpy.mockReset();
     fsOsMocks.realpathSync.mockReset();
-    mkdirSyncSpy.mockReset();
-    writeFileSyncSpy.mockReset();
-    readFileSyncSpy.mockReset();
+    mkdirSpy.mockReset();
+    writeFileSpy.mockReset();
+    fsOsMocks.rename.mockReset();
+    readFileSpy.mockReset();
     vi.unstubAllEnvs();
   });
 
@@ -224,7 +238,7 @@ describe('WorktreeManager', () => {
         repoPath: '/test/repo',
       });
 
-      expect(mkdirSyncSpy).toHaveBeenCalled();
+      expect(mkdirSpy).toHaveBeenCalled();
     });
 
     it('should throw if worktree directory already exists', async () => {
@@ -242,7 +256,7 @@ describe('WorktreeManager', () => {
         true
       );
       mockGitRevparse.mockResolvedValue('.git');
-      readFileSyncSpy.mockReturnValue(normalizedGitRoot as any);
+      readFileSpy.mockResolvedValue(normalizedGitRoot);
 
       await expect(
         manager.createWorktree({
@@ -266,7 +280,7 @@ describe('WorktreeManager', () => {
         false
       );
       mockGitRevparse.mockResolvedValue('.git');
-      readFileSyncSpy.mockReturnValue('/test/repo' as any);
+      readFileSpy.mockResolvedValue('/test/repo');
       mockGitRaw.mockResolvedValueOnce('').mockResolvedValue('');
 
       const result = await manager.createWorktree({
@@ -292,7 +306,7 @@ describe('WorktreeManager', () => {
         false
       );
       mockGitRevparse.mockResolvedValue('.git');
-      readFileSyncSpy.mockReturnValue('/test/repo' as any);
+      readFileSpy.mockResolvedValue('/test/repo');
       mockGitRaw.mockResolvedValueOnce('  custom-branch\n').mockResolvedValue('');
 
       const result = await manager.createWorktree({
@@ -319,7 +333,7 @@ describe('WorktreeManager', () => {
         false
       );
       mockGitRevparse.mockResolvedValue('.git');
-      readFileSyncSpy.mockReturnValue('/test/repo' as any);
+      readFileSpy.mockResolvedValue('/test/repo');
       mockGitRaw.mockResolvedValueOnce('  session/session-123\n').mockResolvedValue('');
 
       const result = await manager.createWorktree({
@@ -345,7 +359,7 @@ describe('WorktreeManager', () => {
         false
       );
       mockGitRevparse.mockResolvedValue('.git');
-      readFileSyncSpy.mockReturnValue('/test/repo' as any);
+      readFileSpy.mockResolvedValue('/test/repo');
       mockGitRaw.mockResolvedValueOnce('  task/task-42-implement-feature\n').mockResolvedValue('');
 
       const result = await manager.createWorktree({
@@ -372,7 +386,7 @@ describe('WorktreeManager', () => {
         false
       );
       mockGitRevparse.mockResolvedValue('.git');
-      readFileSyncSpy.mockReturnValue('/test/repo' as any);
+      readFileSpy.mockResolvedValue('/test/repo');
       mockGitRaw.mockResolvedValueOnce('  task/task-42-implement-feature\n').mockResolvedValue('');
       mockGitBranch.mockRejectedValueOnce(
         new Error("error: cannot delete branch 'task/task-42' checked out at '/other'")
@@ -401,7 +415,7 @@ describe('WorktreeManager', () => {
         false
       );
       mockGitRevparse.mockResolvedValue('.git');
-      readFileSyncSpy.mockReturnValue('/test/repo' as any);
+      readFileSpy.mockResolvedValue('/test/repo');
       mockGitRaw.mockResolvedValue('');
 
       const result = await manager.createWorktree({
@@ -933,9 +947,16 @@ describe('WorktreeManager', () => {
       expect(result?.worktreePath).toBe(
         `/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees/sess-1`
       );
-      expect(writeFileSyncSpy).toHaveBeenCalledWith(
-        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/.hyperneo-repo-root`,
-        repoPath
+      expect(writeFileSpy).toHaveBeenCalledWith(
+        expect.stringContaining(
+          `/home/testuser/HyperNeo/Workers/projects/${shortKey}/.hyperneo-repo-root`
+        ),
+        repoPath,
+        expect.objectContaining({ flag: 'wx' })
+      );
+      expect(fsOsMocks.rename).toHaveBeenCalledWith(
+        expect.any(String),
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/.hyperneo-repo-root`
       );
       expect(loggerWarnSpy).not.toHaveBeenCalledWith(expect.stringContaining('collision'));
     });
@@ -952,7 +973,7 @@ describe('WorktreeManager', () => {
         `/home/testuser/HyperNeo/Workers/projects/${shortKey}/.hyperneo-repo-root`,
         true
       );
-      readFileSyncSpy.mockReturnValue(repoPath as any);
+      readFileSpy.mockResolvedValue(repoPath);
 
       existsSyncResults.set(
         `/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees`,
@@ -988,7 +1009,7 @@ describe('WorktreeManager', () => {
         `/home/testuser/HyperNeo/Workers/projects/${shortKey}/.hyperneo-repo-root`,
         true
       );
-      readFileSyncSpy.mockReturnValue(repoPathA as any);
+      readFileSpy.mockResolvedValue(repoPathA);
 
       const encodedB = '-Users-carol-projects-app';
       existsSyncResults.set(
@@ -1047,9 +1068,16 @@ describe('WorktreeManager', () => {
       expect(result?.worktreePath).toBe(
         `/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees/sess-legacy`
       );
-      expect(writeFileSyncSpy).toHaveBeenCalledWith(
-        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/.hyperneo-repo-root`,
-        repoPath
+      expect(writeFileSpy).toHaveBeenCalledWith(
+        expect.stringContaining(
+          `/home/testuser/HyperNeo/Workers/projects/${shortKey}/.hyperneo-repo-root`
+        ),
+        repoPath,
+        expect.objectContaining({ flag: 'wx' })
+      );
+      expect(fsOsMocks.rename).toHaveBeenCalledWith(
+        expect.any(String),
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/.hyperneo-repo-root`
       );
     });
   });

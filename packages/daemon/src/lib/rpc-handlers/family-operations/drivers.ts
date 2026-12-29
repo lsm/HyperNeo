@@ -94,7 +94,8 @@ import {
   retargetDeliveryInput,
 } from '../../../storage/repositories/work-turn-todo-worker.ts';
 import { readDriverOutcome } from '../../neo/driver-work.ts';
-import { existsSync, mkdirSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
+import { mkdir, realpath } from 'node:fs/promises';
 import { createCodexStateSource } from '../../drivers/codex-state-source.ts';
 import { createFilePresence, fileExists } from '../../drivers/file-presence.ts';
 import { homedir, hostname, totalmem, userInfo } from 'node:os';
@@ -270,7 +271,7 @@ export async function createDriverSession(
   const sourceRoot =
     exclusiveWorkspace &&
     placement.kind === 'worktree' &&
-    realpathSync.native(workspacePath) === realpathSync.native(placement.repo);
+    (await realpath(workspacePath)) === (await realpath(placement.repo));
   if (exclusiveWorkspace === true && !sourceRoot)
     throw new ExclusiveWorkspaceError('Choose the source repository root for exclusive work.');
   const desktop = workerTemplate === DESKTOP_WORKER_TEMPLATE_KEY;
@@ -329,8 +330,8 @@ const claudeRunningLink = (session: Parameters<typeof readClaudeRunningLink>[0])
   readClaudeRunningLink(session, claudeHome('sessions'), spawnInWorker);
 
 const localFolders = () => ({
-  folderExists: existsSync,
-  makeFolder: (folder: string) => mkdirSync(folder),
+  folderExists: fileExists,
+  makeFolder: (folder: string) => mkdir(folder),
   homeDir: homedir(),
 });
 

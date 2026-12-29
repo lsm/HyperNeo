@@ -65,7 +65,7 @@ import type {
   ArchiveInputCheck,
 } from './types.ts';
 import { REMOTE_CONTROL_ON } from './types.ts';
-import { selectLocalStartFolder } from './start-folder.ts';
+import { selectLocalStartFolder, type StartFolderDeps } from './start-folder.ts';
 import { workExecutionLocation } from './execution-location.ts';
 import { reject } from './work-operations.ts';
 import { shareInFlight } from './share-in-flight.ts';
@@ -190,8 +190,8 @@ export interface ClaudeDesktopAdapterDeps {
     policy?: 'running-starter-only'
   ) => Promise<{ value: readonly ClaudeLiveSession[] } | { reason: Rejected }>;
   spawn: SpawnFn;
-  folderExists: (folder: string) => boolean;
-  makeFolder: (folder: string) => void;
+  folderExists: StartFolderDeps['folderExists'];
+  makeFolder: StartFolderDeps['makeFolder'];
   homeDir: string;
   helperDir: string;
   createsHelpers?: boolean;
@@ -1714,7 +1714,7 @@ export async function resumeIdleClaudeSession(
   if (initial.length && !idleSpare(initial)) return { value: liveSessions };
   const worker = await deps.trustedWorker?.(record.sessionId);
   if (initial.length && !worker) return { value: liveSessions };
-  if (!deps.folderExists(folder))
+  if (!(await deps.folderExists(folder)))
     return {
       reason: reject(
         'unreachable',
@@ -1890,10 +1890,10 @@ const runClaudeDesktopSend = (superpipe({})('claude-desktop-send-work') as Pipel
   context?: WorkCallContext
 ) => Promise<Result<WorkDelivery>>;
 
-export function selectClaudeStartFolder(
+export async function selectClaudeStartFolder(
   request: StartRequest,
   deps: ClaudeDesktopAdapterDeps
-): Gate<string> {
+): Promise<Gate<string>> {
   const admitted = workStartPreparation.admit(request.preparation, !!deps.prepareExecution);
   if ('reason' in admitted) return admitted;
   const refusal = autoModeRefusal(
@@ -2435,4 +2435,5 @@ async function archiveClaudeSession(
   const worktree = await cleanup();
   return { ok: true, value: { archived: true, ...(worktree ? { worktree } : {}) } };
 }
+
 import type { RemoteControlState } from '@hyperneo/shared/types/remote-control';

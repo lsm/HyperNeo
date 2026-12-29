@@ -1,6 +1,5 @@
 import { basename, isAbsolute, join } from 'node:path';
-import { existsSync, mkdirSync } from 'node:fs';
-import { lstat } from 'node:fs/promises';
+import { lstat, mkdir } from 'node:fs/promises';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { createCopilotInputReader, readCopilotHistory } from './copilot-history.ts';
 import { COPILOT_CLIENT } from './copilot-discovery.ts';
@@ -9,6 +8,7 @@ import {
   readCopilotJournal,
   readCopilotTurnFacts,
 } from './copilot-observations.ts';
+import { fileExists } from './file-presence.ts';
 import { skipLocatedQuery } from './hyperneo-adapter.ts';
 import { reject } from './work-operations.ts';
 import type { FindQuery, PlaceGroup, WorkAdapter, WorkSessionFact, WorkSummary } from './types.ts';
@@ -149,8 +149,8 @@ export function createCopilotDesktopAdapter(
     machine,
     homeDir: home,
     launcher,
-    folderExists: existsSync,
-    makeFolder: (folder) => mkdirSync(folder),
+    folderExists: fileExists,
+    makeFolder: (folder) => mkdir(folder),
     find: async (id) => (await read({ includeClosed: true, limit: 1 }, id))[0],
     summarize: (session) => summarize(session, machine),
     recordStartupNotice: (id, notice) => {

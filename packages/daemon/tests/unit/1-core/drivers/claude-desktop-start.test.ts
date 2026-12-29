@@ -35,15 +35,15 @@ describe('selectClaudeStartFolder', () => {
   const select = (at: Record<string, string>) =>
     selectClaudeStartFolder({ ...request, place: at as typeof place }, deps as never);
 
-  test('needs an existing folder on this machine', () => {
-    expect(select(place)).toEqual({ value: '/focus/dolmen' });
-    expect(select({ machine: 'laptop', name: 'Chats' })).toMatchObject({
+  test('needs an existing folder on this machine', async () => {
+    expect(await select(place)).toEqual({ value: '/focus/dolmen' });
+    expect(await select({ machine: 'laptop', name: 'Chats' })).toMatchObject({
       reason: { reason: 'invalid_place' },
     });
-    expect(select({ ...place, machine: 'imac' })).toMatchObject({
+    expect(await select({ ...place, machine: 'imac' })).toMatchObject({
       reason: { reason: 'invalid_place' },
     });
-    expect(select({ ...place, folder: '/gone' })).toMatchObject({
+    expect(await select({ ...place, folder: '/gone' })).toMatchObject({
       reason: {
         detail: '/gone does not exist. To start a new project there, pass createFolder: true.',
       },
@@ -97,7 +97,7 @@ describe('claude-desktop start', () => {
       desktop?: 'imported' | 'never' | 'hung';
     } = {}
   ) {
-    let live: {
+    const live: {
       sessionId: string;
       pid: number;
       owner: 'desktop' | 'cli';

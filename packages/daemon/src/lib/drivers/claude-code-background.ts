@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync } from 'node:fs';
+import { mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -20,6 +20,7 @@ import type {
   WorkStarted,
 } from './types.ts';
 import { reject } from './work-operations.ts';
+import { fileExists } from './file-presence.ts';
 
 export interface ClaudeBackgroundDeps {
   spawn: SpawnFn;
@@ -67,12 +68,20 @@ export async function readBackgroundSessions(
   };
 }
 
-function selectFolder(request: StartRequest, deps: ClaudeBackgroundDeps): Gate<string> {
+async function selectFolder(
+  request: StartRequest,
+  deps: ClaudeBackgroundDeps
+): Promise<Gate<string>> {
   const refusal = autoModeRefusal(request.model, request.permissionMode);
   if (refusal) return { reason: { ...reject('unsupported_model', refusal), notSent: true } };
-  const selected = selectLocalStartFolder(
+  const selected = await selectLocalStartFolder(
     request,
-    { machine: deps.machine, homeDir: homedir(), folderExists: existsSync, makeFolder: mkdirSync },
+    {
+      machine: deps.machine,
+      homeDir: homedir(),
+      folderExists: fileExists,
+      makeFolder: mkdir,
+    },
     'Claude Code needs a local workspace.'
   );
   return 'reason' in selected ? { reason: { ...selected.reason, notSent: true } } : selected;

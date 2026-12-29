@@ -1,5 +1,5 @@
+import { mkdir, realpath, stat } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, realpathSync, statSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import {
@@ -21,6 +21,7 @@ import type {
   WorkSummary,
 } from './types.ts';
 import { reject } from './work-operations.ts';
+import { fileExists } from './file-presence.ts';
 
 export const AntigravityDesktopId = z.string().regex(/^[\w-]{1,128}$/);
 const Steps = z.object({
@@ -189,20 +190,20 @@ export function createAntigravityDesktopControl(
         'Antigravity Desktop starts with the model chosen in the app. Start without a provider, model or effort.',
         true
       );
-    const path = selectLocalStartFolder(
+    const path = await selectLocalStartFolder(
       request,
       {
         machine: deps.machine,
         homeDir: deps.homeDir,
-        folderExists: existsSync,
-        makeFolder: (folder) => mkdirSync(folder),
+        folderExists: fileExists,
+        makeFolder: (folder) => mkdir(folder),
       },
       'Antigravity Desktop needs a local folder.'
     );
     if ('reason' in path) return { ...path.reason, notSent: true };
-    if (!statSync(path.value).isDirectory())
+    if (!(await stat(path.value)).isDirectory())
       return reject('invalid_place', 'Antigravity Desktop needs a directory.', true);
-    const folder = realpathSync(path.value);
+    const folder = await realpath(path.value);
     const endpoint = await connect();
     if (!endpoint) return reject('unreachable', ANTIGRAVITY_DESKTOP_UNAVAILABLE, true);
     const models = await callAntigravityDesktop(

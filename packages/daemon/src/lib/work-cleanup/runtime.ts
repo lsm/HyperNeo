@@ -339,7 +339,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
             'exclusiveWorkspace',
             ref.id
           );
-          const root = claim ? exclusiveWorkerRoot() : lookupWorktreeBaseDir(repo);
+          const root = claim ? exclusiveWorkerRoot() : await lookupWorktreeBaseDir(repo);
           if (folder === join(root, ref.id) && !(await protectWorktree(db, ref)(folder, repo)))
             await narrowIdleWorker(folder, repo, branch, claim, paths, (update) =>
               sessionManager
@@ -350,7 +350,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
         return facts;
       }
       if (!(await exists(folder))) return facts;
-      if (row.ref.adapter === 'hyperneo' && isExclusiveWorkerPath(folder)) {
+      if (row.ref.adapter === 'hyperneo' && (await isExclusiveWorkerPath(folder))) {
         const claim = await db.gateway.call(
           workStartedSessionReads,
           'exclusiveWorkspace',
