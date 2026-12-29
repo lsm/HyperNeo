@@ -4,7 +4,7 @@ import { workerOpeningMessage } from '../../../packages/daemon/src/lib/drivers/s
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { hostname } from 'node:os';
-import { closeSync, openSync } from 'node:fs';
+import { chmodSync, closeSync, openSync } from 'node:fs';
 import { workStartedSessionWrites } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
 import { strict as assert } from 'node:assert';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -145,6 +145,21 @@ try {
   };
   populate(nativeBuilds, [...generated, ...protectedFiles]);
   populate(active.paths[0], generated);
+  const moduleTree = (cache: string) => {
+    const dir = join(nativeBuilds, cache, 'example.org/lib@v1.2.3');
+    const hash = join(nativeBuilds, cache, 'cache/download/example.org/lib/@v/v1.2.3.ziphash');
+    mkdirSync(dirname(hash), { recursive: true });
+    writeFileSync(hash, 'h1:zwA3vBAgD8Gh/cVLMsx71v/RY23YQ9Wdl8Lg1k4ZSH8=');
+    mkdirSync(join(dir, 'sub'), { recursive: true });
+    writeFileSync(join(dir, 'go.mod'), 'module example.org/lib\n');
+    writeFileSync(join(dir, 'sub/lib.go'), 'package sub\n');
+    return dir;
+  };
+  const clean = moduleTree('go-mod');
+  const changed = moduleTree('checkout/mod');
+  writeFileSync(join(changed, 'proof.txt'), 'keep');
+  chmodSync(join(clean, 'sub'), 0o555);
+  chmodSync(clean, 0o555);
   todos.updateTodo(native.task, { state: 'done', finishedAt: Date.now() }, Date.now());
   await gateway.call(workStartedSessionWrites, 'recordArchived', native.ref, 'fixture');
   const nativeFd = openSync(join(nativeBuilds, generated[0]), 'r');
@@ -154,7 +169,15 @@ try {
   } finally {
     closeSync(nativeFd);
   }
-  evidence.sweep = await sweep();
+  try {
+    evidence.sweep = await sweep();
+    assert(!existsSync(clean), 'read-only extracted module was retained');
+    assert.equal(readFileSync(join(changed, 'proof.txt'), 'utf8'), 'keep');
+    assert.equal(readFileSync(join(changed, 'sub/lib.go'), 'utf8'), 'package sub\n');
+    evidence.modules = { removed: 1, changedKept: 1 };
+  } finally {
+    for (const dir of [clean, join(clean, 'sub')]) if (existsSync(dir)) chmodSync(dir, 0o755);
+  }
   for (const name of generated) {
     assert(!existsSync(join(nativeBuilds, name)), name);
     assert.equal(readFileSync(join(active.paths[0], name), 'utf8'), name);
