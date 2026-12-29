@@ -5,6 +5,7 @@ import { RelayCoreClient, RelayListStore, RelayRoutes, recoverLists } from 'hype
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import { emitStructuredLogEvent, Logger } from '../logger.ts';
+import { openMeasuredRelaySocket } from './relay-socket-timing.ts';
 
 const log = new Logger('relay-endpoint');
 const RENEW_MS = 6 * 60 * 60_000;
@@ -124,7 +125,7 @@ export function startRelayEndpoint(options: RelayEndpointOptions) {
     const opened = new RelayRoutes(
       store,
       { certificate, key: signingKey },
-      { core, open, onEnvelope, onRevoked }
+      { core, open: open ?? openMeasuredRelaySocket, onEnvelope, onRevoked }
     );
     routes = opened;
     try {

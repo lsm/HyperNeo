@@ -11,6 +11,8 @@ const GLOBAL_SESSION_ID = 'global';
 
 const MAX_MESSAGE_SIZE = 32 * 1024 * 1024;
 const MAX_MESSAGE_SIZE_MB = MAX_MESSAGE_SIZE / (1024 * 1024);
+const HEARTBEAT_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const SLOW_HEARTBEAT_MS = 100;
 
 interface WebSocketData {
   connectionSessionId: string;
@@ -52,6 +54,7 @@ export function createWebSocketHandlers(
   transport: WebSocketServerTransport,
   sessionManager: SessionManager
 ) {
+  const answeredHeartbeat = new WeakSet<RuntimeSocket<WebSocketData>>();
   return {
     drain(ws: RuntimeSocket<WebSocketData>) {
       transport.handleDrain(ws);
@@ -69,7 +72,12 @@ export function createWebSocketHandlers(
       });
     },
 
-    async message(ws: RuntimeSocket<WebSocketData>, message: string | Buffer) {
+    async message(
+      ws: RuntimeSocket<WebSocketData>,
+      message: string | Buffer,
+      relayReceivedAt?: number
+    ) {
+      const receivedAt = performance.now();
       try {
         const messageStr = typeof message === 'string' ? message : message.toString();
         const messageSize = new TextEncoder().encode(messageStr).length;
@@ -101,7 +109,7 @@ export function createWebSocketHandlers(
             transport.verifyChannelMembership(clientId, expectedChannels);
           }
 
-          const pongMsg = {
+          const pongMsg: HubMessage = {
             id: generateUUID(),
             type: MessageType.PONG,
             sessionId: data.sessionId || GLOBAL_SESSION_ID,
@@ -109,7 +117,33 @@ export function createWebSocketHandlers(
             timestamp: new Date().toISOString(),
             requestId: data.id,
           };
+          const relayIngressMs =
+            relayReceivedAt === undefined ? undefined : Math.round(receivedAt - relayReceivedAt);
+          pongMsg.data = {
+            serverProcessingMs: Math.round(performance.now() - receivedAt),
+            relayIngressMs,
+          };
           sendCapped(ws, pongMsg);
+          const processingMs = performance.now() - receivedAt;
+          const first = !answeredHeartbeat.has(ws);
+          answeredHeartbeat.add(ws);
+          emitStructuredLogEvent({
+            level:
+              first ||
+              processingMs >= SLOW_HEARTBEAT_MS ||
+              (relayIngressMs !== undefined && relayIngressMs >= SLOW_HEARTBEAT_MS)
+                ? 'info'
+                : 'debug',
+            source: 'logger',
+            module: 'hyperneo:daemon:websocket',
+            args: ['client.websocket.heartbeat'],
+            metadata: {
+              requestId:
+                typeof data.id === 'string' && HEARTBEAT_ID.test(data.id) ? data.id : undefined,
+              serverProcessingMs: Math.round(processingMs * 1000) / 1000,
+              relayIngressMs,
+            },
+          });
           return;
         }
 
