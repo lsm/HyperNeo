@@ -4,6 +4,22 @@ All notable changes to HyperNeo will be documented in this file.
 
 ## [Unreleased]
 
+## [0.81.0] - 2026-12-29
+
+### Desktop
+- Workers carry out an approved task themselves; sending, submitting, cancelling and deleting no longer stop for a separate card (#15172).
+- With payments set to ask first, a payment waits until its card is approved. One yes covers the later payment pages of that task, and a no keeps it stopped (#15176).
+- Field clicks keep their exact position, and apps whose nested programs own the window can be verified (#15156, #15169).
+- See why a click could not be verified and why Chrome could not open a tab (#15161, #15144).
+
+### Workers
+- Check free disk space before large operations, and keep native build output in the worker's own folder (#15154, #15138, #15152).
+- Reclaim build output and caches left by finished workers (#15136, #15140, #15146, #15189).
+
+### Performance
+- Keep the daemon responsive while listing, starting and cleaning up work (#15170, #15184, #15178, #15190).
+- Keep Codex, Copilot and Claude reads off the event loop (#15159, #15164, #15186, #15182).
+
 ## [0.80.0] - 2026-12-27
 
 ### Neo
