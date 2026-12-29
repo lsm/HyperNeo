@@ -1636,6 +1636,20 @@ async function selectIdleWorker(
         otherTodo: false,
         canCompact: !!adapter.compact,
       });
+      const scope =
+        inputId &&
+        todoId &&
+        caller.source === 'internal' &&
+        role === 'do' &&
+        adapter.id === 'codex-desktop' &&
+        clean.action !== 'fresh' &&
+        identity?.execution &&
+        identity.execution.machine === deps.daemonName &&
+        deps.workInputs?.retarget &&
+        deps.reserveCheckout
+          ? { inputId, folder: identity.execution.directory }
+          : null;
+      if (scope) await deps.reserveCheckout?.(scope.inputId, scope.folder);
       if (clean.action === 'compact') {
         const confirmed = await compactBeforeReuse(
           { ref: work.ref, sameMatter: true, compact: adapter.compact },
@@ -1654,6 +1668,7 @@ async function selectIdleWorker(
           });
       }
       if (clean.action === 'fresh') {
+        if (scope) await deps.workInputs?.retarget?.(scope.inputId, null);
         if (todoId) {
           await deps.unclaimWorker?.(todoId, work.ref, input.role);
           await deps.recordWorkerReuse?.(todoId, {

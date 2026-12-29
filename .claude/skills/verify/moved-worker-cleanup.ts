@@ -1,4 +1,4 @@
-import { reuseIdleWorker } from '../../../packages/daemon/src/lib/drivers/work-operations.ts';
+import { reuseIdleWorker, type WorkVerbDeps } from '../../../packages/daemon/src/lib/drivers/work-operations.ts';
 import { retargetWorkDeliveryInput } from '../../../packages/daemon/src/storage/repositories/work-turn-todo-worker.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { releaseNeoTodoWorkers } from '../../../packages/daemon/src/lib/neo/todo-release.ts';
@@ -191,7 +191,7 @@ try {
     assert.equal(exitCode, 0, body);
     return JSON.parse(body).reply;
   };
-  const veto = 'unresolved_start:preparing';
+  const veto = 'unresolved_start:unavailable:preparing';
   const reserve = async (at: number, folder: string) => {
     const input = await sessions.inputs.accept(starting.id, neo, {
       verb: 'start', adapter: 'codex-desktop', place: { machine: hostname(), name: 'Synthetic', folder: source },
@@ -214,28 +214,34 @@ try {
       execution: { machine: hostname(), directory: path('clean') },
     };
     let observed: Digest | undefined;
+    const compacted = !process.argv.includes('--reject-compaction');
+    let sent = false;
     const adapter = {
       id: ref.adapter, find: async () => [{ work: [work] }],
       status: async () => ({ ok: true, value: work }),
       compact: async () => {
         observed = await sweep();
-        return { ok: true, value: { compacted: true } };
+        return { ok: true, value: { compacted } };
       },
-      send: async () => ({ ok: false, reason: 'not_open', notSent: true }),
+      send: async () => {
+        sent = true;
+        return { ok: false, reason: 'not_open', notSent: true };
+      },
     };
     const result = await reuseIdleWorker(
-      { local: adapter } as never, { ...target, message: 'Reuse', todoId: starting.id },
+      { local: async () => { throw new Error('unexpected start'); } }, { ...target, message: 'Reuse', todoId: starting.id },
       neo, { role: 'neo', source: 'internal' }, {
-        adapters: () => [adapter], freeWorkers: () => new Set([ref.id]),
+        daemonName: hostname(), adapters: () => [adapter], freeWorkers: () => new Set([ref.id]),
         reusePolicy: async () => ({ mode: 'per_ask', sameMatter: [ref.id] }),
         claimWorker: async () => true,
         reserveCheckout: (id: string, folder: string) =>
           app.db.gateway.run(retargetWorkDeliveryInput, { id, folder }),
         workInputs: { retarget: (id: string, ref: null | typeof work.ref) =>
           app.db.gateway.run(retargetWorkDeliveryInput, { id, ref }) },
-      } as never, input
+      } as unknown as WorkVerbDeps, input
     );
     assert.equal(result, null);
+    assert.equal(sent, compacted);
     assert(observed);
     evidence.duringReuse = observed;
     assert.equal(observed.removed.length, 2, 'reuse blocked unrelated checkouts');
@@ -259,7 +265,7 @@ try {
   const reason = (label: string) =>
     Object.entries(digest.kept).find(([, kept]) => kept.includes(path(label)))?.[0];
   assert.equal(evidence.old, 'archived');
-  assert.equal(reason('clean'), veto);
+  assert.equal(reason('clean'), 'unresolved_start:overlap:preparing');
   assert(existsSync(path('clean')));
   assert.equal(reason('legacy'), 'Exclusive ownership could not be established; kept.');
   assert.equal(reason('archived-record'), 'Exclusive ownership could not be established; kept.');

@@ -339,8 +339,9 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
             ? await realpath(start.folder).catch(() => null)
             : null;
         const path = await realpath(folder).catch(() => null);
-        if (!scope || !path || insideFolder(path, scope) || insideFolder(scope, path))
-          return { ...unknownOwner(undefined), veto: `unresolved_start:${start.todoId}` };
+        if (scope && path && !insideFolder(path, scope) && !insideFolder(scope, path)) continue;
+        const reason = scope && path ? 'overlap' : 'unavailable';
+        return { ...unknownOwner(undefined), veto: `unresolved_start:${reason}:${start.todoId}` };
       }
       let owners = matched;
       if (fresh) {
@@ -789,7 +790,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
             waiting.clear();
             for (const reason of Object.keys(digest.kept))
               if (reason.startsWith('unresolved_start:'))
-                waiting.add(reason.slice('unresolved_start:'.length));
+                waiting.add(reason.replace(/^unresolved_start:(?:(?:overlap|unavailable):)?/, ''));
             return digest;
           })
           .finally(async () => {
