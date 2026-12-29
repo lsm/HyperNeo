@@ -107,7 +107,7 @@ mock.module('@anthropic-ai/claude-agent-sdk', () => ({
           is_error: first && !compact,
           result: first
             ? compact
-              ? 'Error during compaction: API Error: 402 Copilot quota exceeded: monthly quota exhausted.'
+              ? 'Error during compaction: API Error: 402 Copilot quota exceeded: monthly quota exhausted. Retry in 2 days.'
               : 'API Error: 429 rate_limit_error: too many requests'
             : 'FALLBACK_RECOVERED',
           ...(compact ? { user_message_uuid: (input.value as { uuid: string }).uuid } : {}),
@@ -143,20 +143,6 @@ const originalFetch = globalThis.fetch;
 globalThis.fetch = (() => {
   throw new Error('External HTTP disabled');
 }) as typeof fetch;
-if (compact) {
-  const { AnthropicToCopilotBridgeProvider } = await import(
-    '../../../packages/daemon/src/lib/providers/anthropic-copilot/provider.ts'
-  );
-  const { COPILOT_ANTHROPIC_MODELS } = await import(
-    '../../../packages/daemon/src/lib/providers/anthropic-copilot/models.ts'
-  );
-  Object.assign(AnthropicToCopilotBridgeProvider.prototype, {
-    isAvailable: async () => true,
-    getModels: async () => COPILOT_ANTHROPIC_MODELS,
-    ensureBridgeStarted: async () => {},
-    buildSdkConfig: () => ({ envVars: {}, isAnthropicCompatible: true, apiVersion: 'v1' }),
-  });
-}
 const { createDaemonApp } = await import('../../../packages/daemon/src/app.ts');
 const { getConfig } = await import('../../../packages/daemon/src/config.ts');
 const { MessageHub, WebSocketClientTransport } = await import(
@@ -175,6 +161,26 @@ const app = await createDaemonApp({
   },
   verbose: false,
 });
+if (compact) {
+  const { AnthropicToCopilotBridgeProvider } = await import(
+    '../../../packages/daemon/src/lib/providers/anthropic-copilot/provider.ts'
+  );
+  const { COPILOT_ANTHROPIC_MODELS } = await import(
+    '../../../packages/daemon/src/lib/providers/anthropic-copilot/models.ts'
+  );
+  const { getProviderRegistry } = await import('../../../packages/daemon/src/lib/providers/registry.ts');
+  const registry = getProviderRegistry();
+  registry.unregister('anthropic-copilot');
+  const provider = new AnthropicToCopilotBridgeProvider();
+  Object.assign(provider, {
+    getAuthStatus: async () => ({ isAuthenticated: true }),
+    isAvailable: async () => true,
+    getModels: async () => COPILOT_ANTHROPIC_MODELS,
+    ensureBridgeStarted: async () => {},
+    buildSdkConfig: () => ({ envVars: {}, isAnthropicCompatible: true, apiVersion: 'v1' }),
+  });
+  registry.register(provider);
+}
 assert.notEqual(app.server.port, 8399);
 const hub = new MessageHub({ defaultSessionId: 'global' });
 const transport = new WebSocketClientTransport({ createSocket: createLocalSocket,

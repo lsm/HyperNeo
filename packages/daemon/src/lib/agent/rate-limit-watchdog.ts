@@ -336,12 +336,11 @@ export class RateLimitWatchdog {
       this.chain = chain;
     }
 
+    const copilotQuotaExhausted =
+      provider === 'anthropic-copilot' && errorMessage.includes(COPILOT_QUOTA_MARKER);
+    if (copilotQuotaExhausted) this.lastHint = { ...this.lastHint, billingTerminal: true };
     const providerHeld = this.lastHint?.hold !== undefined;
     if (this.chain.length > 0 && (desktop || !providerHeld)) {
-      const copilotQuotaExhausted =
-        provider === 'anthropic-copilot' &&
-        hint?.billingTerminal &&
-        errorMessage.includes(COPILOT_QUOTA_MARKER);
       const availability = new Map<FallbackModelEntry, boolean>();
       const canonicalKey = new Map<FallbackModelEntry, string>();
       await Promise.all(
