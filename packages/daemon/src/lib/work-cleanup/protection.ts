@@ -27,7 +27,11 @@ export const protectWorktree =
     if (!recheckKept && pass?.db.gateway === db.gateway) {
       pass.marked ??= db.gateway
         .call(workCleanupReads, 'markedDirectories')
-        .then((paths) => new Set(paths));
+        .then((paths) => new Set(paths))
+        .catch((error: unknown) => {
+          delete pass.marked;
+          throw error;
+        });
       const marked = await pass.marked;
       const root = await realpath(directory).catch(() => directory);
       prior = { root, marked: marked.has(directory) || marked.has(root) };
