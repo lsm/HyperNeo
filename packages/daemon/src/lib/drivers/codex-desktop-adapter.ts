@@ -168,6 +168,8 @@ export interface CodexThreadRow {
   updatedAt: number;
 }
 
+export type CodexSnapshotMode = 'strict' | 'reconcile';
+
 export interface CodexSnapshot {
   roots: CodexRootRow[];
   folders: CodexFolderRow[];
@@ -186,7 +188,7 @@ export interface CodexDesktopAdapterDeps {
     includeClosed: boolean,
     idPrefix?: string,
     fullTitles?: boolean,
-    reconcileIndexed?: boolean
+    mode?: CodexSnapshotMode
   ) => Promise<CodexSnapshot>;
   readApprovalReviews?: () => Promise<CodexApprovalReview[]>;
   readThread?: (statePath: string, id: string) => Promise<CodexThreadDetail | null>;
@@ -380,16 +382,16 @@ export async function loadCodexSnapshot(
   reconcileIndexed = false
 ): Promise<CodexSnapshot> {
   return runLagPhase('scanner:codex_desktop', () =>
-    query.strict
-      ? readCompleteCodexSnapshot(deps.statePath, query.includeClosed, query.idPrefix, fullTitles)
-      : deps.readSnapshot
-        ? deps.readSnapshot(
-            deps.statePath,
-            query.includeClosed,
-            query.idPrefix,
-            fullTitles,
-            reconcileIndexed
-          )
+    deps.readSnapshot
+      ? deps.readSnapshot(
+          deps.statePath,
+          query.includeClosed,
+          query.idPrefix,
+          fullTitles,
+          query.strict ? 'strict' : reconcileIndexed ? 'reconcile' : undefined
+        )
+      : query.strict
+        ? readCompleteCodexSnapshot(deps.statePath, query.includeClosed, query.idPrefix, fullTitles)
         : readCodexSnapshot(deps.statePath, query.includeClosed, query.idPrefix, fullTitles, {
             sessionSyncIds: reconcileIndexed ? [] : undefined,
           })
