@@ -49,18 +49,23 @@ try {
     .run(root, 'Synthetic Neo', 'general', join(run, 'home'), now, now, 'active', '{}', '{}');
   new NeoRepository(raw).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   const trees: Record<string, string> = {};
+  const late = new Map<string, string>();
   let todoWorker = '';
   let humanWorker = '';
-  for (const key of ['clean', 'unsaved', 'marked-a', 'marked-b', 'live', 'todo', 'human']) {
+  for (const key of ['clean', 'unsaved', 'marked-a', 'marked-b', 'late-a', 'late-b', 'live', 'todo', 'human']) {
     const id = crypto.randomUUID();
     const tree = await app.sessionManager.getWorktreeManager().createWorktree({ sessionId: id, repoPath: source });
     assert.ok(tree);
     trees[key] = tree.worktreePath;
+    if (key.startsWith('late-')) {
+      late.set(tree.worktreePath, id);
+      writeFileSync(join(tree.worktreePath, 'pending.txt'), 'unsaved');
+    }
     await app.db.createSession({ id, title: `Sweep ${key}`, workspacePath: tree.worktreePath, worktree: tree,
-      createdAt: now, lastActiveAt: now, status: key === 'clean' || key === 'unsaved' || key.startsWith('marked-') ? 'archived' : 'active',
+      createdAt: now, lastActiveAt: now, status: key === 'clean' || key === 'unsaved' || key.startsWith('marked-') || late.has(tree.worktreePath) ? 'archived' : 'active',
       config: { model: 'claude-sonnet-4-5-20250929', maxTokens: 8192, temperature: 1 },
-      metadata: { ...(key === 'marked-a' ? { worktreeCleanup: {
-        directory: tree.worktreePath, reason: WORKTREE_MARKED, removed: false,
+      metadata: { ...(key === 'marked-a' || late.has(tree.worktreePath) ? { worktreeCleanup: {
+        directory: tree.worktreePath, reason: key === 'marked-a' ? WORKTREE_MARKED : 'busy', removed: false,
       } } : {}), messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 } });
     if (key !== 'clean' && key !== 'live') recordWorkerStarted(raw, { adapter: 'hyperneo', id });
     if (key === 'todo') todoWorker = id;
@@ -137,12 +142,19 @@ try {
   const originalCall = gateway.call.bind(gateway);
   const originalReadFile = asyncFs.readFile;
   const reads = { folders: 0, reused: 0, shared: 0, reasonReads: 0 };
+  let lateTree = '';
   let retryFailed = false;
   gateway.call = async (...args) => {
     const [op, method, ...params] = args;
     if (op.name === 'work.cleanup.reads') {
       if (!op.background?.({ method, args: params })) reads.shared++;
       if (method === 'protection' && !params[3]) {
+        if (!lateTree) {
+          lateTree = [...late.keys()].find((path) => path !== params[0])!;
+          const kept = await app.sessionManager.cleanupArchivedWorktree(late.get(lateTree)!);
+          assert.match(kept?.reason ?? '', /uncommitted changes/);
+          fs.unlinkSync(join(lateTree, 'pending.txt'));
+        }
         reads.folders++;
         if (params[4]) reads.reused++;
       }
@@ -169,7 +181,8 @@ try {
   evidence.first = first;
   evidence.reads = reads;
   console.log(JSON.stringify(reads));
-  for (const tree of [trees['marked-a'], trees['marked-b']]) {
+  assert(lateTree && !existsSync(join(lateTree, 'pending.txt')));
+  for (const tree of [trees['marked-a'], trees['marked-b'], lateTree]) {
     assert(first.reply.kept[WORKTREE_MARKED]?.includes(tree), JSON.stringify(first.reply.kept));
     assert(existsSync(tree));
   }
