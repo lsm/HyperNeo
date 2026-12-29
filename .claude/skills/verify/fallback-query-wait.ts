@@ -107,7 +107,7 @@ mock.module('@anthropic-ai/claude-agent-sdk', () => ({
           is_error: first && !compact,
           result: first
             ? compact
-              ? 'Error during compaction: API Error: 402 Copilot quota exceeded.'
+              ? 'Error during compaction: API Error: 402 Copilot quota exceeded: monthly quota exhausted.'
               : 'API Error: 429 rate_limit_error: too many requests'
             : 'FALLBACK_RECOVERED',
           ...(compact ? { user_message_uuid: (input.value as { uuid: string }).uuid } : {}),
@@ -143,6 +143,20 @@ const originalFetch = globalThis.fetch;
 globalThis.fetch = (() => {
   throw new Error('External HTTP disabled');
 }) as typeof fetch;
+if (compact) {
+  const { AnthropicToCopilotBridgeProvider } = await import(
+    '../../../packages/daemon/src/lib/providers/anthropic-copilot/provider.ts'
+  );
+  const { COPILOT_ANTHROPIC_MODELS } = await import(
+    '../../../packages/daemon/src/lib/providers/anthropic-copilot/models.ts'
+  );
+  Object.assign(AnthropicToCopilotBridgeProvider.prototype, {
+    isAvailable: async () => true,
+    getModels: async () => COPILOT_ANTHROPIC_MODELS,
+    ensureBridgeStarted: async () => {},
+    buildSdkConfig: () => ({ envVars: {}, isAnthropicCompatible: true, apiVersion: 'v1' }),
+  });
+}
 const { createDaemonApp } = await import('../../../packages/daemon/src/app.ts');
 const { getConfig } = await import('../../../packages/daemon/src/config.ts');
 const { MessageHub, WebSocketClientTransport } = await import(
@@ -207,7 +221,10 @@ try {
         { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'medium' },
       ],
     },
-    fallbackModels: [{ provider: 'anthropic', model: 'sonnet', thinkingLevel: 'high' }],
+    fallbackModels: [
+      ...(compact ? [{ provider: 'anthropic-copilot', model: 'gpt-5.4' }] : []),
+      { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'high' },
+    ],
   });
   let roleSessionId: string | undefined;
   if (role) {
@@ -238,10 +255,13 @@ try {
     : await hub.request<{ sessionId: string }>('session.create', {
         workspacePath: join(run, 'workspace'),
         title: 'Synthetic fallback wait',
-        config: { provider: 'anthropic', model: 'haiku', thinkingLevel: 'off' },
+        config: compact
+          ? { provider: 'anthropic-copilot', model: 'gpt-5.3-codex', thinkingLevel: 'off' }
+          : { provider: 'anthropic', model: 'haiku', thinkingLevel: 'off' },
       });
   const read = async () =>
     (await hub.request<{ session: Session }>('session.get', { sessionId })).session;
+  if (compact) assert.equal((await read()).config.provider, 'anthropic-copilot');
   await hub.request('message.send', { sessionId, content: inputText });
   await until(() => starts.length > 0, 'Initial SDK query never started');
   const agent = app.sessionManager.getSession(sessionId)!;
