@@ -1,18 +1,22 @@
 import { strict as assert } from 'node:assert';
+import fs from 'node:fs';
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import fsp from 'node:fs/promises';
+import { mock } from 'bun:test';
 import { hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import type { Result, WorkDetail, WorkStarted } from '../../../packages/daemon/src/lib/drivers/types.ts';
 
-const [portText, runText, mode = 'all'] = process.argv.slice(2);
+const [portText, arg, last = 'all'] = process.argv.slice(2);
+const slowResume = arg === 'resume-slow';
+const [runText, mode] = slowResume ? [last, arg] : [arg, last];
 assert(runText);
 const run = resolve(runText);
 const port = Number(portText);
-assert(Number.isInteger(port) && port > 0 && port < 65536 && port !== 8399);
+assert(Number.isInteger(port) && (slowResume ? port === 0 : port > 0 && port < 65536 && port !== 8399));
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
@@ -25,16 +29,54 @@ const installFixture = (flag = '') => writeFileSync(join(run, 'bin/copilot'), `#
 installFixture('--idle-after-abort');
 process.env.COPILOT_CLI_PATH = join(run, 'bin/copilot');
 const observations: unknown[] = [];
+const delayMs = 1200;
+let heldReceipt: string | undefined;
+const gates = {
+  check: Promise.withResolvers<{ started: number; io: string }>(),
+  publish: Promise.withResolvers<{ started: number; io: string }>(),
+};
+function hold(stage: keyof typeof gates, path: unknown, io: string) {
+  if (!heldReceipt || path !== heldReceipt) return false;
+  gates[stage].resolve({ started: performance.now(), io });
+  return true;
+}
+if (slowResume) {
+  const { existsSync: exists, renameSync: renameSyncFile } = fs;
+  const { access, rename } = fsp;
+  mock.module('node:fs', () => ({
+    ...fs,
+    existsSync(path: fs.PathLike) {
+      if (hold('check', path, 'sync')) Bun.sleepSync(delayMs);
+      return exists(path);
+    },
+    renameSync(from: fs.PathLike, to: fs.PathLike) {
+      if (hold('publish', to, 'sync')) Bun.sleepSync(delayMs);
+      return renameSyncFile(from, to);
+    },
+  }));
+  mock.module('node:fs/promises', () => ({
+    ...fsp,
+    async access(path: fs.PathLike, mode?: number) {
+      if (hold('check', path, 'async')) await Bun.sleep(delayMs);
+      return access(path, mode);
+    },
+    async rename(from: fs.PathLike, to: fs.PathLike) {
+      if (hold('publish', to, 'async')) await Bun.sleep(delayMs);
+      return rename(from, to);
+    },
+  }));
+}
+const { createDaemonApp } = await import('../../../packages/daemon/src/app.ts');
 process.chdir(run);
 const config = getConfig({ port, host: '127.0.0.1', dbPath: ['relative', 'all'].includes(mode) ? 'data/daemon.db' : join(run, 'data/daemon.db') });
 let app: Awaited<ReturnType<typeof createDaemonApp>> | undefined;
 let ws: WebSocket | undefined;
 async function connect() {
   app = await createDaemonApp({ config, verbose: false });
-  ws = createLocalSocket(`ws://127.0.0.1:${port}/ws`);
+  ws = createLocalSocket(`ws://127.0.0.1:${app.server.port}/ws`);
   await new Promise<void>((done, fail) => { ws!.onopen = () => done(); ws!.onerror = () => fail(new Error('connection failed')); });
 }
-function rpc(name: string, input: unknown): Promise<unknown> {
+function rpc(name: string, input: unknown, method = 'operation.invoke'): Promise<unknown> {
   return new Promise((done, fail) => {
     const id = crypto.randomUUID();
     const timer = setTimeout(() => { ws!.removeEventListener('message', receive); fail(new Error(`${name} timeout`)); }, 20000);
@@ -46,7 +88,7 @@ function rpc(name: string, input: unknown): Promise<unknown> {
       if (reply.error) fail(new Error(JSON.stringify(reply.error))); else done(reply.data);
     };
     ws!.addEventListener('message', receive);
-    ws!.send(JSON.stringify({ id, type: 'REQ', sessionId: 'global', method: 'operation.invoke', data: { name, input }, timestamp: new Date().toISOString(), version: '1.0.0' }));
+    ws!.send(JSON.stringify({ id, type: 'REQ', sessionId: 'global', method, data: method === 'operation.invoke' ? { name, input } : input, timestamp: new Date().toISOString(), version: '1.0.0' }));
   });
 }
 const start = async (message: string) => {
@@ -74,6 +116,54 @@ async function done(work: WorkStarted) {
 async function restart() { ws?.close(); await app!.cleanup(); app = undefined; await connect(); }
 try {
   await connect();
+  if (slowResume) {
+    const work = await start('settled');
+    await done(work);
+    const second = withReceipt(work, (await deliver(work, 'settled')).receipt);
+    const previous = await done(second);
+    assert.equal(previous.lastReply, 'REPLY_2');
+    const file = (input: string) => join(run, 'data/copilot-workers/receipts', work.ref.id, `${encodeURIComponent(input)}.json`);
+    const missing = file(second.receipt!.inputId);
+    const kept = file(work.receipt!.inputId);
+    const keptFd = openSync(kept, 'r');
+    try {
+      unlinkSync(missing);
+      await restart();
+      const baselineCalls = calls().length;
+      heldReceipt = missing;
+      const sending = deliver(work, 'settled');
+      const proof = await Promise.all(Object.entries(gates).map(async ([stage, gate]) => {
+        const { started, io } = await Promise.race([
+          gate.promise,
+          sending.then(() => { throw new Error(`Resume skipped receipt ${stage}`); }),
+        ]);
+        const health = await rpc('system.health', {}, 'system.health') as { status: string };
+        assert.equal(health.status, 'ok');
+        return { stage, io, delayMs, healthMs: performance.now() - started };
+      }));
+      const third = withReceipt(work, (await sending).receipt);
+      heldReceipt = undefined;
+      assert.equal((await done(third)).lastReply, 'REPLY_3');
+      assert.deepEqual((await done(second)).inputEvidence, previous.inputEvidence);
+      assert.equal(statSync(kept).ino, fstatSync(keptFd).ino);
+      assert.equal(JSON.parse(readFileSync(missing, 'utf8')).replyReport, 'REPLY_2');
+      const traffic = calls().slice(baselineCalls);
+      const resumes = traffic.filter(call => call.method === 'session.resume');
+      const sends = traffic.filter(call => call.method === 'session.send');
+      assert.equal(resumes.length, 1);
+      assert.equal(resumes[0].params.sessionId, work.ref.id);
+      assert.equal(resumes[0].params.continuePendingWork, false);
+      assert.equal(sends.length, 1);
+      observations.push({ proof, resumes: resumes.length, sends: sends.length });
+      console.log(JSON.stringify({ proof, resumes: resumes.length, sends: sends.length }));
+      for (const row of proof) {
+        assert.equal(row.io, 'async', `Receipt ${row.stage} still blocks the daemon`);
+        assert.ok(row.healthMs < 250, `Receipt ${row.stage} delayed system.health`);
+      }
+    } finally {
+      closeSync(keptFd);
+    }
+  }
   if (mode === 'resume' || mode === 'all') {
     const work = await start('settled');
     const before = await done(work);

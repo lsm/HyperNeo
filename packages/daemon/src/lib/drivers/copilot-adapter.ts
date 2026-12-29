@@ -7,8 +7,8 @@ import {
 import { spawnProcess, type SpawnFn } from '../runtime-spawn/index.ts';
 import { workExecutionLocation } from './execution-location.ts';
 import * as fs from 'node:fs';
-import { readFile, readdir } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { mkdir, readFile, readdir, rename as renameFile, writeFile } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import {
   CopilotEffortUnavailableError,
@@ -111,11 +111,17 @@ export function createCopilotAdapter(
   };
   const inputPath = (id: string, input: string) => inputPathFor(deps.directory, id, input);
   const open = async (record: Record, resume = false) => {
-    if (resume)
-      for (const [id, input] of Object.entries(record.snapshot.inputs))
-        if (!fs.existsSync(inputPath(record.work.ref.id, id)))
-          write(inputPath(record.work.ref.id, id), input);
     const { id } = record.work.ref;
+    if (resume) {
+      for (const [inputId, input] of Object.entries(record.snapshot.inputs)) {
+        const file = inputPath(id, inputId);
+        if (await fileExists(file)) continue;
+        await mkdir(dirname(file), { recursive: true, mode: 0o700 });
+        const temporary = `${file}.tmp`;
+        await writeFile(temporary, JSON.stringify(input), { mode: 0o600 });
+        await renameFile(temporary, file);
+      }
+    }
     let worker: LiveWorker | undefined;
     const session = await openCopilotThread({
       cliPath: await deps.resolveCliPath(),
