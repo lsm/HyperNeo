@@ -6,7 +6,8 @@ export type WorkOwner =
   | { kind: 'finished_worker'; wasArchived: boolean }
   | { kind: 'worktree'; present: boolean };
 
-type LiveVeto = 'archive_changed' | 'unresolved_start' | `unreadable_${string}` | `live_${string}`;
+type LiveVeto =
+  'archive_changed' | `unresolved_start:${string}` | `unreadable_${string}` | `live_${string}`;
 
 export type WorkFolderFacts = {
   veto?: LiveVeto;

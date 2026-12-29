@@ -1870,6 +1870,7 @@ export async function startCodexThread(
         if (!prepared.ok) return prepared;
         workFolder = prepared.value;
       }
+      await request.reserveCheckout?.(workFolder.cwd);
       const sandbox =
         request.preparation && workerSandboxOn(request.preparation.sandbox)
           ? codexWorkerSandbox(workFolder.cwd, request.todoId)

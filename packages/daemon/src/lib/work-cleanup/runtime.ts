@@ -9,7 +9,7 @@ import {
   exclusiveWorkerRoot,
   isExclusiveWorkerPath,
 } from '../drivers/exclusive-worker-workspace.ts';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 import { z } from 'zod';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import {
@@ -304,7 +304,16 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
         inUse: false,
         unsaved: false,
       });
-      if (bound.some(({ ref }) => !ref)) return unknownOwner('unresolved_start');
+      for (const start of bound) {
+        if (start.ref) continue;
+        const scope =
+          start.folder && isAbsolute(start.folder)
+            ? await realpath(start.folder).catch(() => null)
+            : null;
+        const path = await realpath(folder).catch(() => null);
+        if (!scope || !path || insideFolder(path, scope) || insideFolder(scope, path))
+          return { ...unknownOwner(undefined), veto: `unresolved_start:${start.todoId}` };
+      }
       let owners = matched;
       if (fresh) {
         const candidates = await resolveOwners(
@@ -695,6 +704,28 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
     return result;
   };
   let active: { claim: Claim; result: Promise<Digest> } | undefined;
+  const waiting = new Set<string>();
+  const retryResolved = async () => {
+    if (active || !waiting.size) return;
+    const bound = await db.gateway.call(workCleanupReads, 'liveBindings');
+    const resolved = [...waiting].filter(
+      (id) => !bound.some((row) => row.todoId === id && !row.ref)
+    );
+    if (!resolved.length) return;
+    await db.gateway.call(jobEnqueueWrites, 'enqueueOrAdvancePending', {
+      queue: WORK_CLEANUP_QUEUE,
+      payload: {},
+      matchPayload: {},
+      runAt: Date.now(),
+    });
+    for (const id of resolved) waiting.delete(id);
+  };
+  if (context.driverCleanup) {
+    const unsubscribe = context.deps.internalEventBus.subscribe('neo.changed', retryResolved, {
+      subscriberName: 'work-cleanup-binding',
+    });
+    context.driverCleanup.push(async () => unsubscribe());
+  }
   const sweep = (superpipe({})('work.cleanup.sweep') as PipelineAPI)
     .input(['user', 'claim'])
     .pipe(
@@ -720,9 +751,18 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
           log.info({ phase: 'joined', claim: claim.id, active: active.claim.id });
           return active.result;
         }
-        const result = runSweep(claim, data).finally(() => {
-          active = undefined;
-        });
+        const result = runSweep(claim, data)
+          .then((digest) => {
+            waiting.clear();
+            for (const reason of Object.keys(digest.kept))
+              if (reason.startsWith('unresolved_start:'))
+                waiting.add(reason.slice('unresolved_start:'.length));
+            return digest;
+          })
+          .finally(async () => {
+            active = undefined;
+            await retryResolved().catch((error) => log.warn('Cleanup retry failed', error));
+          });
         active = { claim, result };
         return result;
       },

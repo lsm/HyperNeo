@@ -287,6 +287,45 @@ export function recordWorkArchived(db: BunDatabase, ref: StartedWork, reason: st
   );
 }
 
+export const supersededWorkerSql = `t.state IN ('doing', 'blocked') AND json_extract(t.named, '$.session') IS NULL
+  AND w.adapter IN ('codex-desktop', 'claude-desktop', 'hyperneo')
+  AND w.claimed_by IS NULL AND s.ref IS NOT NULL AND json_extract(s.ref, '$.daemon') IS NULL
+  AND (json_extract(s.ref, '$.adapter') != w.adapter OR json_extract(s.ref, '$.id') != w.id)
+  AND NOT EXISTS (SELECT 1 FROM work_delivery_inputs d
+    WHERE json_extract(d.target, '$.ref.adapter') = w.adapter AND json_extract(d.target, '$.ref.id') = w.id
+      AND json_extract(d.target, '$.ref.daemon') IS NULL
+      AND (d.outcome IS NULL OR json_extract(d.outcome, '$.delivery.delivered') = 0))
+  AND NOT EXISTS (SELECT 1 FROM work_adoptions a JOIN neo_todos named ON named.id = a.todo_id
+    WHERE a.adapter = w.adapter AND a.id = w.id AND a.daemon IS NULL AND json_extract(named.named, '$.session') IS NOT NULL)
+  AND EXISTS (SELECT 1 FROM work_sessions idle
+    WHERE idle.adapter = w.adapter AND idle.id = w.id AND idle.status = 'done')
+  AND EXISTS (SELECT 1 FROM neo_todo_roles prior JOIN neo_todo_roles current
+    ON current.todo_id = prior.todo_id AND current.role = 'do' AND current.rowid > prior.rowid
+    WHERE prior.todo_id = t.id AND prior.role = 'do' AND prior.adapter = w.adapter AND prior.id = w.id
+      AND current.adapter = json_extract(s.ref, '$.adapter') AND current.id = json_extract(s.ref, '$.id')
+      AND current.rowid = (SELECT rowid FROM neo_todo_roles
+        WHERE todo_id = t.id AND role = 'do' ORDER BY at DESC, rowid DESC LIMIT 1))
+  AND NOT EXISTS (SELECT 1 FROM neo_todo_roles other WHERE other.todo_id = t.id
+    AND other.adapter = w.adapter AND other.id = w.id AND other.role != 'do')`;
+
+export function fenceSupersededWorker(
+  db: BunDatabase,
+  ref: StartedWork,
+  startedAt: number,
+  release: () => boolean
+) {
+  return db.transaction(() => {
+    const replaced = db
+      .prepare(`SELECT 1 FROM work_started_sessions w JOIN neo_todos t ON t.id = w.todo_id
+      JOIN neo_todo_sessions s ON s.todo_id = t.id
+      WHERE w.adapter = ? AND w.id = ? AND w.started_at = ? AND w.kind = 'worker' AND ${supersededWorkerSql}
+        AND NOT EXISTS (SELECT 1 FROM neo_todo_sessions b WHERE json_extract(b.ref, '$.adapter') = w.adapter
+          AND json_extract(b.ref, '$.id') = w.id AND json_extract(b.ref, '$.daemon') IS NULL)`)
+      .get(ref.adapter, ref.id, startedAt);
+    return !!replaced && release();
+  }, 'immediate')();
+}
+
 export function recordWorkRelease(
   db: BunDatabase,
   ref: StartedWork,
