@@ -44,6 +44,7 @@ timeReads("worker-read-cost", [
       liveBindings: [],
       evidence: ["todo-51"],
       referenced: [[folder]],
+      markedDirectories: [],
       protection: [folder, ref],
       workerFolders: [],
       reclaimedProjects: [],

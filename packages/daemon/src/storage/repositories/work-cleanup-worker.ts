@@ -266,11 +266,28 @@ class WorkCleanupRepository {
     return paths.filter((path) => stored.some((value) => mentionsFolder(value, path)));
   }
 
+  markedDirectories(): string[] {
+    const rows = this.db
+      .prepare(`SELECT ${removedDirectory} AS directory,
+        json_extract(f.value_json, '$.value.worktree.reason') AS reason
+      FROM pack_facts f LEFT JOIN neo_todo_sessions t ON t.todo_id = f.todo_id
+      WHERE f.pack = 'core' AND f.key = 'released' AND json_extract(t.ref, '$.daemon') IS NULL
+        AND ${removedDirectory} IS NOT NULL
+      UNION ALL SELECT json_extract(metadata, '$.worktreeCleanup.directory'),
+        json_extract(metadata, '$.worktreeCleanup.reason')
+      FROM sessions WHERE json_extract(metadata, '$.worktreeCleanup.directory') IS NOT NULL`)
+      .all() as { directory: string; reason: string | null }[];
+    return rows.flatMap(({ directory, reason }) =>
+      reason && worktreeKeepMarker(reason) ? [directory] : []
+    );
+  }
+
   protection(
     directory: string,
     ref: WorkRef,
     project?: string,
-    recheckKept = false
+    recheckKept = false,
+    prior?: { root: string; marked: boolean }
   ): 'unowned' | 'referenced' | 'marked' | undefined {
     const canonical = (path: string) => {
       try {
@@ -318,17 +335,14 @@ class WorkCleanupRepository {
     )
       return 'marked';
 
-    const prior = recheckKept
-      ? []
-      : (this.db
-          .prepare(`SELECT json_extract(value_json, '$.value.worktree.reason') AS reason
-      FROM pack_facts f LEFT JOIN neo_todo_sessions t ON t.todo_id = f.todo_id
-      WHERE f.pack = 'core' AND f.key = 'released' AND json_extract(t.ref, '$.daemon') IS NULL
-      AND json_extract(value_json, '$.value.worktree.directory') IN (?, ?)
-      UNION ALL SELECT json_extract(metadata, '$.worktreeCleanup.reason')
-      FROM sessions WHERE json_extract(metadata, '$.worktreeCleanup.directory') IN (?, ?)`)
-          .all(directory, root, directory, root) as { reason: string | null }[]);
-    if (prior.some(({ reason }) => reason && worktreeKeepMarker(reason))) return 'marked';
+    if (!recheckKept) {
+      if (
+        prior?.root === root
+          ? prior.marked
+          : this.markedDirectories().some((path) => path === directory || path === root)
+      )
+        return 'marked';
+    }
     const sessions = this.db
       .prepare(`SELECT id, workspace_path AS workspace, worktree_path AS tree
       FROM sessions WHERE status != 'archived'`)
@@ -479,31 +493,25 @@ class WorkCleanupRepository {
   }
 }
 
+const cleanupReads = [
+  'owners',
+  'liveBindings',
+  'evidence',
+  'referenced',
+  'markedDirectories',
+  'protection',
+  'finishedOutputs',
+  'workerFolders',
+  'reclaimedProjects',
+  'gone',
+] as const;
+
 export const workCleanupReads = defineRepositoryOp(
   'work.cleanup.reads',
   'read',
   WorkCleanupRepository,
-  [
-    'owners',
-    'liveBindings',
-    'evidence',
-    'referenced',
-    'protection',
-    'finishedOutputs',
-    'workerFolders',
-    'reclaimedProjects',
-    'gone',
-  ],
-  [
-    'finishedOutputs',
-    'owners',
-    'liveBindings',
-    'evidence',
-    'referenced',
-    'workerFolders',
-    'reclaimedProjects',
-    'gone',
-  ]
+  cleanupReads,
+  cleanupReads
 );
 
 export const workCleanupWrites = defineRepositoryOp(

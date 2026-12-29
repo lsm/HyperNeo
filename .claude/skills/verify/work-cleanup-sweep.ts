@@ -10,6 +10,7 @@ import { spyOn } from 'bun:test';
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { WORKTREE_MARKED } from '../../../packages/daemon/src/lib/drivers/work-placement.ts';
 import { workerRoot } from '../../../packages/daemon/src/lib/data-dir.ts';
 import { requestWorkCleanupSweep } from '../../../packages/daemon/src/lib/work-cleanup/disk-guard.ts';
 import { prepareWorkerOutputs, receipt as outputReceipt } from '../../../packages/daemon/src/lib/work-cleanup/output-ownership.ts';
@@ -48,17 +49,24 @@ try {
     .run(root, 'Synthetic Neo', 'general', join(run, 'home'), now, now, 'active', '{}', '{}');
   new NeoRepository(raw).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   const trees: Record<string, string> = {};
+  const late = new Map<string, string>();
   let todoWorker = '';
   let humanWorker = '';
-  for (const key of ['clean', 'unsaved', 'live', 'todo', 'human']) {
+  for (const key of ['clean', 'unsaved', 'marked-a', 'marked-b', 'late-a', 'late-b', 'live', 'todo', 'human']) {
     const id = crypto.randomUUID();
     const tree = await app.sessionManager.getWorktreeManager().createWorktree({ sessionId: id, repoPath: source });
     assert.ok(tree);
     trees[key] = tree.worktreePath;
+    if (key.startsWith('late-')) {
+      late.set(tree.worktreePath, id);
+      writeFileSync(join(tree.worktreePath, 'pending.txt'), 'unsaved');
+    }
     await app.db.createSession({ id, title: `Sweep ${key}`, workspacePath: tree.worktreePath, worktree: tree,
-      createdAt: now, lastActiveAt: now, status: key === 'clean' || key === 'unsaved' ? 'archived' : 'active',
+      createdAt: now, lastActiveAt: now, status: key === 'clean' || key === 'unsaved' || key.startsWith('marked-') || late.has(tree.worktreePath) ? 'archived' : 'active',
       config: { model: 'claude-sonnet-4-5-20250929', maxTokens: 8192, temperature: 1 },
-      metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 } });
+      metadata: { ...(key === 'marked-a' || late.has(tree.worktreePath) ? { worktreeCleanup: {
+        directory: tree.worktreePath, reason: key === 'marked-a' ? WORKTREE_MARKED : 'busy', removed: false,
+      } } : {}), messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 } });
     if (key !== 'clean' && key !== 'live') recordWorkerStarted(raw, { adapter: 'hyperneo', id });
     if (key === 'todo') todoWorker = id;
     if (key === 'human') humanWorker = id;
@@ -66,6 +74,11 @@ try {
   const todos = new NeoAskTodoRepository(raw);
   const ask = todos.openMatter({ id: 'sweep-ask', sessionId: root, projectId: null, originMessageId: null,
     title: 'Sweep proof', request: 'Retain active work', createdAt: Date.now() });
+  const prior = todos.addTodo('prior-release', ask.id, { title: 'Prior release', doneWhen: 'Done', instruction: null, named: null, check: null }, Date.now());
+  todos.updateTodo(prior, { state: 'done', finishedAt: Date.now() }, Date.now());
+  new NeoTodoSessionRepository(raw).recordReleased(prior.id, {
+    ok: true, value: { worktree: { directory: trees['marked-b'], reason: WORKTREE_MARKED, removed: false } },
+  });
   const todo = todos.addTodo('sweep-todo', ask.id, { title: 'Finished worker', doneWhen: 'Done', instruction: null, named: null, check: null }, Date.now());
   new NeoTodoSessionRepository(raw).create(todo.id, { verb: 'start', adapter: 'hyperneo' });
   raw.prepare('UPDATE neo_todo_sessions SET ref = ? WHERE todo_id = ?').run(JSON.stringify({ adapter: 'hyperneo', id: todoWorker }), todo.id);
@@ -128,8 +141,25 @@ try {
   const gateway = app.db.gateway;
   const originalCall = gateway.call.bind(gateway);
   const originalReadFile = asyncFs.readFile;
+  const reads = { folders: 0, reused: 0, shared: 0, reasonReads: 0 };
+  let lateTree = '';
   let retryFailed = false;
   gateway.call = async (...args) => {
+    const [op, method, ...params] = args;
+    if (op.name === 'work.cleanup.reads') {
+      if (!op.background?.({ method, args: params })) reads.shared++;
+      if (method === 'protection' && !params[3]) {
+        if (!lateTree) {
+          lateTree = [...late.keys()].find((path) => path !== params[0])!;
+          const kept = await app.sessionManager.cleanupArchivedWorktree(late.get(lateTree)!);
+          assert.match(kept?.reason ?? '', /uncommitted changes/);
+          fs.unlinkSync(join(lateTree, 'pending.txt'));
+        }
+        reads.folders++;
+        if (params[4]) reads.reused++;
+      }
+      if (method === 'markedDirectories') reads.reasonReads++;
+    }
     const result = await originalCall(...args);
     if (args[1] === 'recordArchived' && (args[2] as { id?: string }).id === todoWorker && !existsSync(archiveFile)) {
       writeFileSync(archiveReceipt, savedReceipt);
@@ -149,6 +179,17 @@ try {
     readSpy.mockRestore();
   }
   evidence.first = first;
+  evidence.reads = reads;
+  console.log(JSON.stringify(reads));
+  assert(lateTree && !existsSync(join(lateTree, 'pending.txt')));
+  for (const tree of [trees['marked-a'], trees['marked-b'], lateTree]) {
+    assert(first.reply.kept[WORKTREE_MARKED]?.includes(tree), JSON.stringify(first.reply.kept));
+    assert(existsSync(tree));
+  }
+  assert(reads.folders >= 2);
+  assert.equal(reads.shared, 0);
+  assert.equal(reads.reused, reads.folders);
+  assert.equal(reads.reasonReads, 1);
   assert(retryFailed, 'a redundant receipt check failed after the root was removed');
   assert.equal(existsSync(archiveFile), false, 'archive removes the finished output');
   assert.deepEqual(first.reply.outputs.removed?.find(({ directory }) => directory === archiveOutput), {
@@ -174,7 +215,23 @@ try {
   assert(!receipt.includes(humanCodex));
   assert(!receipt.includes(humanClaude));
   for (const path of oldRoots) assert(!receipt.includes(path), `old data-root folder ${path} is outside the sweep`);
-  evidence.second = await rpc();
+  let attempts = 0;
+  gateway.call = async (...args) => {
+    if (args[1] === 'markedDirectories' && ++attempts === 1)
+      throw new Error('synthetic background read failure');
+    return originalCall(...args);
+  };
+  try {
+    evidence.second = await rpc();
+  } finally {
+    gateway.call = originalCall;
+  }
+  const recovered = (evidence.second as Receipt).reply.kept[WORKTREE_MARKED] ?? [];
+  evidence.recovery = { attempts, marked: recovered.length };
+  console.log(JSON.stringify(evidence.recovery));
+  assert.equal(attempts, 2);
+  assert(recovered.length >= 2);
+  for (const tree of [trees['marked-a'], trees['marked-b'], lateTree]) assert(existsSync(tree));
   assert.equal(existsSync(trees.clean), true);
   assert((evidence.second as typeof first).reply.kept.not_started_by_us.includes(trees.clean));
   const cleanupNotes = raw.prepare("SELECT payload FROM job_queue WHERE queue = 'neo_notes' AND instr(payload, 'Work cleanup:') > 0");

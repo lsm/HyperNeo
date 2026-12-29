@@ -113,6 +113,8 @@ describe('DbGateway', () => {
       gateway.call(workStartedSessionReads, 'startedWork'),
       gateway.call(workStartedSessionReads, 'reusableWorkers', 'hyperneo', 'todo', 'neo'),
       gateway.call(workCleanupReads, 'owners'),
+      gateway.call(workCleanupReads, 'markedDirectories'),
+      gateway.call(workCleanupReads, 'protection', '/synthetic', worker),
       gateway.run(readCatchUpWorkers, 0),
       gateway.call(codingTurnPrReads, 'mentions', []),
       gateway.call(codingLedgerReads, 'ownerFacts'),
@@ -124,7 +126,6 @@ describe('DbGateway', () => {
     ];
     const card = gateway.call(neoTodoReads, 'getQuestion', 'card');
     const trusted = gateway.call(workStartedSessionReads, 'trustedWorker', worker);
-    const kept = gateway.call(workCleanupReads, 'protection', '/synthetic', worker);
     await tick();
     const reader = workers.find((w) => w.requests[0]?.lane === 'read')!;
     const sweeper = workers.find((w) => w.requests[0]?.lane === 'background')!;
@@ -133,14 +134,11 @@ describe('DbGateway', () => {
     expect(reader.requests.map(({ args }) => (args as { method: string }).method)).toEqual([
       'getQuestion',
       'trustedWorker',
-      'protection',
     ]);
     reader.emit({ id: reader.requests[0].id, result: { askId: 'matter' } });
     expect((await card)?.askId).toBe('matter');
     reader.emit({ id: reader.requests[1].id, result: true });
-    reader.emit({ id: reader.requests[2].id, result: 'marked' });
     expect(await trusted).toBe(true);
-    expect(await kept).toBe('marked');
     for (const { id } of sweeper.requests) sweeper.emit({ id, result: null });
     await Promise.all(background);
     const closed = gateway.close();
