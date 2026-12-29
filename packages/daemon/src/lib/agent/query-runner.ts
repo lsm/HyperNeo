@@ -824,7 +824,7 @@ export class QueryRunner {
     let processExitInfo: SdkStartExitInfo = { code: null, signal: null };
     let processExited = false;
     let deadReason: 'process_exit' | 'stream_closed' | 'backstop' | null = null;
-    let removeFlagSettingsFile: (() => void) | undefined;
+    let removeFlagSettingsFile: (() => Promise<void>) | undefined;
     let episodeId: string | undefined;
     let engine: SessionEngine = 'sdk';
     let oxapQuery: ReturnType<typeof createOxapQuery> | undefined;
@@ -1268,9 +1268,14 @@ export class QueryRunner {
       }
 
       startupPermit?.setPhase('sdk_first_message');
-      removeFlagSettingsFile = runLagPhase('sdk:flag_settings', () =>
+      removeFlagSettingsFile = await runLagPhase('sdk:flag_settings', () =>
         writeFlagSettingsFile(queryOptions, session.id)
       );
+      if (runAbortController.signal.aborted || !live()) {
+        const settingsAbort = new Error('SDK startup gate: query aborted while writing settings');
+        settingsAbort.name = 'AbortError';
+        throw settingsAbort;
+      }
       recoveryState.startGuard?.();
       const queryObject = runLagPhase('sdk:query_create', () =>
         this.queryFactory({
@@ -2111,7 +2116,9 @@ export class QueryRunner {
       this.ctx.attemptTokens.invalidate(attemptToken);
       this.toolInventory.end(attemptToken);
       this.notifyToolInventory();
-      removeFlagSettingsFile?.();
+      const settingsCleanup = removeFlagSettingsFile?.().catch((error) => {
+        logger.warn('Failed to remove SDK flag settings:', error);
+      });
 
       releaseStartupPermit('attempt_finished');
 
@@ -2169,6 +2176,7 @@ export class QueryRunner {
           this.ctx.queryPromise = null;
         }
       }
+      await settingsCleanup;
     }
   }
 

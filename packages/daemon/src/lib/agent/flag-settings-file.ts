@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Options } from '@anthropic-ai/claude-agent-sdk';
@@ -15,18 +15,16 @@ function processAlive(pid: number): boolean {
   }
 }
 
-function removeAbandonedDirs(root: string): void {
-  let entries: string[];
-  try {
-    entries = readdirSync(root);
-  } catch {
-    return;
-  }
+async function createSettingsDir(root: string): Promise<string> {
+  const entries = await readdir(root).catch(() => []);
   for (const entry of entries) {
     const pid = Number(DIR_PATTERN.exec(entry)?.[1]);
     if (!pid || pid === process.pid || processAlive(pid)) continue;
-    rmSync(join(root, entry), { recursive: true, force: true });
+    await rm(join(root, entry), { recursive: true, force: true });
   }
+  const dir = join(root, `hyperneo-settings-${process.pid}-${randomUUID()}`);
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  return dir;
 }
 
 export function buildFlagSettings(
@@ -45,20 +43,27 @@ export function buildFlagSettings(
 }
 
 export function createFlagSettingsFileWriter(root: string = join(tmpdir(), 'hyperneo-settings')) {
-  let dir: string | undefined;
-  return (options: Options, sessionId: string): (() => void) | undefined => {
+  let dir: Promise<string> | undefined;
+  return async (
+    options: Options,
+    sessionId: string
+  ): Promise<(() => Promise<void>) | undefined> => {
     const content = buildFlagSettings(options);
     if (!content) return undefined;
-    if (!dir) {
-      removeAbandonedDirs(root);
-      const created = join(root, `hyperneo-settings-${process.pid}-${randomUUID()}`);
-      mkdirSync(created, { recursive: true, mode: 0o700 });
-      dir = created;
+    dir ??= createSettingsDir(root).catch((error) => {
+      dir = undefined;
+      throw error;
+    });
+    const path = join(await dir, `${sessionId.replace(/[^\w-]/g, '_')}-${randomUUID()}.json`);
+    const remove = () => rm(path, { force: true });
+    try {
+      await writeFile(path, JSON.stringify(content), { mode: 0o600 });
+    } catch (error) {
+      await remove().catch(() => {});
+      throw error;
     }
-    const path = join(dir, `${sessionId.replace(/[^\w-]/g, '_')}-${randomUUID()}.json`);
-    writeFileSync(path, JSON.stringify(content), { mode: 0o600 });
     options.settings = path;
     delete options.sandbox;
-    return () => rmSync(path, { force: true });
+    return remove;
   };
 }

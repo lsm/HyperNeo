@@ -136,6 +136,8 @@ For the nightly Desktop sweep, check [the sweep line in review delivery](journey
 
 For handoffs on slow storage, check [publication and reading](journeys/handoff-slow-storage.md).
 
+For Claude SDK queries on slow storage, check [resuming while settings are written](journeys/sdk-query-settings-lag.md).
+
 For mailbox retries, check [P2 handoff batching](journeys/neo-attention-mailbox-handoffs.md).
 For mailbox entries without a message UUID, check [fallback identity](journeys/mailbox-fallback-identity.md).
 
