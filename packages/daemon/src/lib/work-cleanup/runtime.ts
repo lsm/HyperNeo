@@ -1,6 +1,20 @@
 import { releaseWorkerOutputs, withOutputObservation, type OutputObservation } from './outputs.ts';
 import { jobEnqueueWrites } from '../../storage/repositories/job-enqueue-writes.ts';
-import { access, lstat, readdir, realpath, rm, statfs } from 'node:fs/promises';
+import { writeAtomic } from '../drivers/claude-native-writes.ts';
+import { Logger } from '../logger.ts';
+import type { JobHandlerContext } from '../../storage/job-queue-processor.ts';
+import { fingerprintDeliveryClaim } from '../agent/message-delivery-metrics.ts';
+import {
+  mkdir,
+  readFile,
+  unlink,
+  access,
+  lstat,
+  readdir,
+  realpath,
+  rm,
+  statfs,
+} from 'node:fs/promises';
 import {
   exclusiveWorkerRoot,
   isExclusiveWorkerPath,
@@ -44,6 +58,20 @@ import {
 import { protectWorktree, withWorktreeProtection } from './protection.ts';
 import { lookupWorktreeBaseDir } from '../worktree-path-utils.ts';
 import { releaseWorkCleanup } from './release.ts';
+
+const log = new Logger('work.cleanup.sweep');
+type Claim = Partial<JobHandlerContext> & { id: string; report: boolean };
+type Digest = Awaited<ReturnType<typeof sweepWorkCleanup>>;
+type Progress = {
+  digest: Digest;
+  outputs: OutputObservation[];
+  completed: string[];
+  outputsDone: boolean;
+  report: boolean;
+  unreadable: string[];
+  live: string[];
+  todos: [string, string[]][];
+};
 
 const DAY = 24 * 60 * 60 * 1000;
 const SWEEP_INTERVAL_MS = 60 * 60 * 1000;
@@ -91,10 +119,12 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
   type Owners = Awaited<ReturnType<typeof readOwners>>;
   const resolveOwners = async (
     owners: (Owners[number] & { recordedFolder?: string | null })[],
-    statuses: Map<string, ReturnType<typeof invoke>>
+    statuses: Map<string, ReturnType<typeof invoke>>,
+    signal?: AbortSignal
   ) => {
     const rows: (Owners[number] & { readable: boolean; retry?: boolean })[] = [];
     for (let offset = 0; offset < owners.length; offset += 4) {
+      signal?.throwIfAborted();
       rows.push(
         ...(await Promise.all(
           owners.slice(offset, offset + 4).map(async (row) => {
@@ -136,13 +166,42 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
     }
     return rows;
   };
-  const prepareSweep = (
-    data: string,
-    before: Awaited<ReturnType<typeof readDisk>>,
-    reportWithoutRemovals: boolean
-  ): WorkCleanupDependencies => {
+  const runSweep = async (claim: Claim, data: string) => {
+    const { signal } = claim;
+    const before = await readDisk(data);
+    const file = join(data, 'work', 'sweep-progress.json');
+    await mkdir(dirname(file), { recursive: true });
+    const saved: Progress | undefined = await readFile(file, 'utf8').then(
+      (value) => JSON.parse(value),
+      (error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error;
+      }
+    );
+    claim.report ||= saved?.report ?? false;
+    const digest: Digest = saved?.digest ?? { removed: [], kept: {} };
+    const completed = new Set(saved?.completed);
+    let outputsDone = saved?.outputsDone ?? false;
     const errors = new Set<string>();
-    const outputResults = new Map<string, OutputObservation>();
+    const outputResults = new Map(saved?.outputs.map((row) => [row.directory, row]));
+    const started = Date.now();
+    const stage = (phase: string, lastFolder?: string) => {
+      claim.reportStage?.(phase);
+      log.info({ phase, claim: claim.id, lastFolder, elapsedMs: Date.now() - started });
+    };
+    const checkpoint = async (phase: string, lastFolder?: string) => {
+      const progress: Progress = {
+        digest,
+        outputs: [...outputResults.values()],
+        completed: [...completed],
+        outputsDone,
+        report: claim.report,
+        unreadable: [...unreadable],
+        live: [...codexLive],
+        todos: [...todos],
+      };
+      await writeAtomic(file, progress);
+      stage(phase, lastFolder);
+    };
     const recordOutput = (result: OutputObservation) => {
       const previous = outputResults.get(result.directory);
       if (!previous && !result.files) return;
@@ -171,7 +230,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
     };
     const list = (root: string) => children(root, errors);
     const selected = new Map<string, { ref: WorkRef; owner: WorkOwner; retry?: boolean }>();
-    const todos = new Map<string, string[]>();
+    const todos = new Map(saved?.todos);
     const statuses = new Map<string, ReturnType<typeof invoke>>();
     let initial: Awaited<ReturnType<typeof resolveOwners>> = [];
     let finished: WorkRef[] = [];
@@ -227,8 +286,8 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       if ('keep' in planWorkRelease(facts, Date.now())) return facts;
       return { ...facts, inUse: await folderInUse(folder).catch(() => 'unreadable' as const) };
     };
-    const codexLive = new Set<string>();
-    const unreadable = new Set<string>();
+    const codexLive = new Set(saved?.live);
+    const unreadable = new Set(saved?.unreadable);
     const readFolder = async (folder: string): Promise<WorkFolderFacts> => {
       if (errors.has(folder)) throw new Error('Folder listing failed');
       if (insideFolder(evidenceRoot, folder)) return readEvidence(folder);
@@ -277,7 +336,8 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
                 : []
             ),
           ],
-          new Map()
+          new Map(),
+          signal
         );
         owners = [];
         let canonicalFolder: string | undefined;
@@ -349,7 +409,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
         }
         return facts;
       }
-      if (!(await exists(folder))) return facts;
+      if (!fresh || !(await exists(folder))) return facts;
       if (row.ref.adapter === 'hyperneo' && (await isExclusiveWorkerPath(folder))) {
         const claim = await db.gateway.call(
           workStartedSessionReads,
@@ -360,9 +420,14 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       }
       return { ...facts, inUse: await folderInUse(folder).catch(() => 'unreadable' as const) };
     };
-    return {
+    const deps: WorkCleanupDependencies = {
+      signal,
+      digest,
+      checkpoint: (folder) => checkpoint('folders', folder),
       list: async () => {
-        for (const kind of ['builds', 'scratch']) {
+        signal?.throwIfAborted();
+        if (!outputsDone) stage('outputs');
+        for (const kind of outputsDone ? [] : ['builds', 'scratch']) {
           const root = join(workerRoot(), 'work', kind);
           const entries = await readdir(root, { withFileTypes: true }).catch(
             (error: NodeJS.ErrnoException) => {
@@ -378,15 +443,29 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
           );
           for (const entry of entries) {
             const directory = join(root, entry.name);
+            if (outputResults.has(directory)) continue;
             outputResults.set(directory, { directory, files: 0, bytes: 0, reason: 'not_eligible' });
           }
         }
-        await releaseWorkerOutputs(db, undefined, recordOutput);
+        if (!outputsDone) {
+          await releaseWorkerOutputs(db, undefined, recordOutput, {
+            signal,
+            completed,
+            checkpoint: (path) => checkpoint('outputs', path),
+          });
+          signal?.throwIfAborted();
+          outputsDone = true;
+          completed.clear();
+          await checkpoint('outputs-done');
+        }
+        stage('owners');
         finished = await readFinished();
         const owned = await resolveOwners(
           await readOwners(undefined, undefined, finished),
-          statuses
+          statuses,
+          signal
         );
+        stage('inventory');
         initial = owned;
         const repos = [...new Set(owned.flatMap((row) => (row.repo ? [row.repo] : [])))];
         const shared = [
@@ -434,6 +513,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
             (paths) => new Set(paths),
             () => null
           );
+        stage('folders');
         return [
           ...evidence,
           ...listWorkCleanupFolders(
@@ -453,6 +533,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       release: async (folder) => {
         if (insideFolder(evidenceRoot, folder)) {
           await insideEvidence(folder);
+          signal?.throwIfAborted();
           await rm(folder, { recursive: true, force: true });
           if (worktrees.has(basename(folder)))
             await db.gateway.call(workCleanupWrites, 'forgetGone', [basename(folder)]);
@@ -468,6 +549,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
           )
             return { keep: 'checkout_mismatch' };
         }
+        signal?.throwIfAborted();
         const session = ref.adapter === 'hyperneo' ? sessionManager.getSessionFromDB(ref.id) : null;
         if (
           session?.status !== 'archived' &&
@@ -489,6 +571,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
             return { keep: status?.success ? 'codex_not_archived' : 'unreadable_codex-desktop' };
           }
         }
+        signal?.throwIfAborted();
         if (
           session?.status === 'archived' &&
           session.metadata.worktreeCleanup?.removed === false &&
@@ -521,20 +604,24 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
             );
             return result === 'not_started_by_us' ? result : result === 'fenced';
           },
-          () =>
-            withOutputObservation(db, recordOutput, () =>
+          () => {
+            signal?.throwIfAborted();
+            return withOutputObservation(db, recordOutput, () =>
               invoke('neo.session.archive', { ref }, archiveCaller)
-            ),
+            );
+          },
           (todoId, receipt) =>
             db.gateway.call(neoTodoSessionWrites, 'recordReleased', todoId, receipt)
         );
       },
       tell: async (digest) => {
+        stage('report');
         digest.outputs = {};
         for (const { reason, ...result } of outputResults.values())
           (digest.outputs[reason] ??= []).push(result);
         const projects = await db.gateway.call(workCleanupReads, 'reclaimedProjects');
-        for (let offset = 0; offset < projects.length; offset += 4)
+        for (let offset = 0; offset < projects.length; offset += 4) {
+          signal?.throwIfAborted();
           await Promise.allSettled(
             projects.slice(offset, offset + 4).map(async ({ project, historyVersion }) => {
               const pinsRemain = await prunePublishedWorkerHistory(project);
@@ -547,6 +634,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
                 );
             })
           );
+        }
         const after = await statfs(data);
         const now = Date.now();
         const unsaved = Object.entries(digest.kept).flatMap(([reason, folders]) =>
@@ -578,7 +666,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
         );
         for (const folder of unsaved)
           await db.gateway.call(workCleanupWrites, 'markGone', `unsaved:${folder}`, now);
-        if (reportWithoutRemovals || digest.removed.length > 0) {
+        if (claim.report || digest.removed.length > 0) {
           await context.workCleanupAttention?.({
             kind: 'work.cleanup',
             subject: { type: 'work_cleanup', id: 'local' },
@@ -606,9 +694,14 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
         }
       },
     };
+    const result = await withWorktreeProtection(db, () => sweepWorkCleanup(deps));
+    await unlink(file);
+    stage('complete');
+    return result;
   };
+  let active: { claim: Claim; result: Promise<Digest> } | undefined;
   const sweep = (superpipe({})('work.cleanup.sweep') as PipelineAPI)
-    .input(['user', 'reportWithoutRemovals'])
+    .input(['user', 'claim'])
     .pipe(
       (user: OperationCaller | undefined) => {
         if (!user) return { value: true };
@@ -623,37 +716,50 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       'result:outcome'
     )
     .pipe(getDataDir, undefined, 'data')
-    .pipe(readDisk, 'data', 'before')
-    .pipe(prepareSweep, ['data', 'before', 'reportWithoutRemovals'], 'dependencies')
     .pipe(
-      (deps: WorkCleanupDependencies) => withWorktreeProtection(db, () => sweepWorkCleanup(deps)),
-      'dependencies',
+      async (claim: Claim, data: string) => {
+        if (active?.claim.signal?.aborted) await active.result.catch(() => {});
+        claim.signal?.throwIfAborted();
+        if (active) {
+          active.claim.report ||= claim.report;
+          log.info({ phase: 'joined', claim: claim.id, active: active.claim.id });
+          return claim.signal ? { joined: active.claim.id } : active.result;
+        }
+        const result = runSweep(claim, data).finally(() => {
+          active = undefined;
+        });
+        active = { claim, result };
+        return result;
+      },
+      ['claim', 'data'],
       'outcome'
     )
     .endAsync('outcome') as (
     user: OperationCaller | undefined,
-    reportWithoutRemovals: boolean
-  ) => Promise<
-    Awaited<ReturnType<typeof sweepWorkCleanup>> | { accepted: false; reason: 'human_or_neo_only' }
-  >;
+    claim: Claim
+  ) => Promise<Digest | { joined: string } | { accepted: false; reason: 'human_or_neo_only' }>;
   const queue = WORK_CLEANUP_QUEUE;
-  const schedule = async () => {
+  const schedule = async (startup = false) => {
     await db.gateway.call(jobEnqueueWrites, 'enqueueUniquePending', {
       queue,
       payload: {},
       matchPayload: {},
-      activeStatuses: ['pending'],
+      activeStatuses: startup ? ['pending', 'processing'] : ['pending'],
       runAt: Date.now() + SWEEP_INTERVAL_MS,
     });
   };
-  jobProcessor.register(queue, async (job) => {
+  jobProcessor.register(queue, async (job, handler) => {
     try {
-      return await sweep(undefined, job.payload.reason === 'disk');
+      return await sweep(undefined, {
+        ...handler,
+        id: job.id + '/' + fingerprintDeliveryClaim(job.claimToken),
+        report: job.payload.reason === 'disk',
+      });
     } finally {
       await schedule();
     }
   });
-  if (process.env.NODE_ENV !== 'test') context.startupTasks?.push(schedule());
+  if (process.env.NODE_ENV !== 'test') context.startupTasks?.push(schedule(true));
   return defineOperation({
     name: 'work.cleanup.sweep',
     description: 'Remove finished workers’ saved worktrees and tell Neo what was kept.',
@@ -670,6 +776,6 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       z.object({ accepted: z.literal(false), reason: z.literal('human_or_neo_only') }),
     ]),
     policy: { safetyClass: 'mutate', roles: ['neo'] },
-    execute: async (_input, user) => sweep(user, true),
+    execute: async (_input, user) => sweep(user, { id: crypto.randomUUID(), report: true }),
   });
 }

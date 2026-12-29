@@ -9,6 +9,9 @@ type Digest = {
   outputs?: Record<string, Omit<OutputObservation, 'reason'>[]>;
 };
 export type WorkCleanupDependencies = {
+  signal?: AbortSignal;
+  digest?: Digest;
+  checkpoint?(folder: string): Promise<void>;
   list(): Promise<string[]>;
   read(folder: string): Promise<WorkFolderFacts>;
   release(folder: string): Promise<true | { keep: string }>;
@@ -37,7 +40,12 @@ export const sweepWorkCleanup = (superpipe({})('work.cleanup.sweep.folders') as 
   .pipe((deps: WorkCleanupDependencies) => deps.list(), 'deps', 'folders')
   .pipe(
     async (folders: string[], deps: WorkCleanupDependencies) => {
-      const digest: Digest = { removed: [], kept: {} };
+      const digest: Digest = deps.digest ?? { removed: [], kept: {} };
+      const completed = new Set([
+        ...digest.removed.map(({ directory }) => directory),
+        ...Object.values(digest.kept).flat(),
+      ]);
+      const pending = [...new Set(folders)].filter((folder) => !completed.has(folder));
       const plan = async (folder: string) => {
         try {
           return planWorkRelease(await deps.read(folder), Date.now());
@@ -45,24 +53,26 @@ export const sweepWorkCleanup = (superpipe({})('work.cleanup.sweep.folders') as 
           return { keep: 'error' } as const;
         }
       };
-      const initial: { folder: string; plan: Awaited<ReturnType<typeof plan>> }[] = [];
-      for (let offset = 0; offset < folders.length; offset += 4)
-        initial.push(
-          ...(await Promise.all(
-            folders.slice(offset, offset + 4).map(async (folder) => ({
-              folder,
-              plan: await plan(folder),
-            }))
-          ))
-        );
-      for (const { folder, plan: first } of initial) {
-        const fresh = 'remove' in first ? await plan(folder) : first;
-        const released =
-          'remove' in fresh ? await deps.release(folder).catch(() => ({ keep: 'error' })) : fresh;
-        const outcome = released === true ? fresh : released;
-        if ('remove' in outcome) digest.removed.push({ directory: folder, reason: outcome.remove });
-        else (digest.kept[outcome.keep] ??= []).push(folder);
+      for (let offset = 0; offset < pending.length; offset += 4) {
+        deps.signal?.throwIfAborted();
+        const batch = pending.slice(offset, offset + 4);
+        const plans = await Promise.all(batch.map(plan));
+        for (const [index, folder] of batch.entries()) {
+          deps.signal?.throwIfAborted();
+          const first = plans[index];
+          const fresh = 'remove' in first ? await plan(folder) : first;
+          deps.signal?.throwIfAborted();
+          const released =
+            'remove' in fresh ? await deps.release(folder).catch(() => ({ keep: 'error' })) : fresh;
+          deps.signal?.throwIfAborted();
+          const outcome = released === true ? fresh : released;
+          if ('remove' in outcome)
+            digest.removed.push({ directory: folder, reason: outcome.remove });
+          else (digest.kept[outcome.keep] ??= []).push(folder);
+        }
+        await deps.checkpoint?.(batch[batch.length - 1]);
       }
+      deps.signal?.throwIfAborted();
       return digest;
     },
     ['folders', 'deps'],
