@@ -28,7 +28,10 @@ async function untilListening(child: ChildProcess, port: number): Promise<void> 
       () => true,
       () => false
     );
-    if (up) return;
+    if (up) {
+      expect(output).toContain('Production server running!');
+      return;
+    }
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
   throw new Error(`Server did not start\n${output}`);

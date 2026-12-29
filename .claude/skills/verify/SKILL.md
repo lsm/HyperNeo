@@ -14,6 +14,8 @@ For DeepSeek plan checks, verify [the thinking level at session open](journeys/d
 
 For the OpenAI Responses bridge, check [stream endings](journeys/responses-stream-end.md).
 
+For CLI route startup, check [the production listener](journeys/cli-route-startup.md).
+
 For standalone Mac builds, check [native embeddings and desktop health](journeys/mac-release-embeddings.md).
 
 For a version bump, check [release version metadata](journeys/release-version-metadata.md).
