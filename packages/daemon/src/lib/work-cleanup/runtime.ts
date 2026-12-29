@@ -47,6 +47,7 @@ import {
 } from './sweep.ts';
 import { protectWorktree, withWorktreeProtection } from './protection.ts';
 import { lookupWorktreeBaseDir } from '../worktree-path-utils.ts';
+import { cleanupSignal, CleanupTimeout, withCleanupDeadline } from './deadline.ts';
 import { releaseWorkCleanup } from './release.ts';
 
 const log = new Logger('work.cleanup.sweep');
@@ -111,7 +112,8 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
   const resolveOwners = async (
     owners: (Owners[number] & { recordedFolder?: string | null })[],
     statuses: Map<string, ReturnType<typeof invoke>>,
-    signal?: AbortSignal
+    signal: AbortSignal | undefined,
+    timed: NonNullable<WorkCleanupDependencies['timed']>
   ) => {
     const rows: (Owners[number] & { readable: boolean; retry?: boolean })[] = [];
     for (let offset = 0; offset < owners.length; offset += 4) {
@@ -125,8 +127,20 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
             if (row.path && !desktopWorker && row.ref.adapter !== 'claude-code')
               return { ...row, readable: true };
             const key = JSON.stringify([row.ref.adapter, row.ref.id]);
-            if (!statuses.has(key)) statuses.set(key, invoke('work.status', { ref: row.ref }));
-            const result = await statuses.get(key)!;
+            const root = row.path ?? row.recordedFolder ?? row.ref.adapter;
+            if (!statuses.has(key))
+              statuses.set(
+                key,
+                timed('owner_status', root, () =>
+                  withCleanupDeadline(() => invoke('work.status', { ref: row.ref }), signal, 10_000)
+                )
+              );
+            const result = await statuses.get(key)!.catch((error: unknown) => {
+              signal?.throwIfAborted();
+              if (cleanupSignal() || !(error instanceof CleanupTimeout)) throw error;
+              return null;
+            });
+            if (!result) return { ...row, readable: false };
             const parsed =
               result.kind === 'completed'
                 ? z
@@ -137,7 +151,9 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
             const directory =
               value?.execution?.directory ??
               (row.ref.adapter === 'claude-code' && row.recordedFolder
-                ? await verifiedClaudeCodeDirectory(row.ref.id, row.recordedFolder)
+                ? await timed('verify_directory', root, () =>
+                    verifiedClaudeCodeDirectory(row.ref.id, row.recordedFolder!)
+                  )
                 : null);
             return {
               ...row,
@@ -203,9 +219,12 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
         });
       record('enter');
       try {
-        return await run();
-      } finally {
+        const result = await run();
         record('exit');
+        return result;
+      } catch (error) {
+        record(error instanceof CleanupTimeout ? 'timeout' : 'error');
+        throw error;
       }
     };
     const checkpoint = async (phase: string, lastFolder?: string) => {
@@ -220,9 +239,9 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
         live: [...codexLive],
         todos: [...todos],
       };
-      await timed('checkpoint', lastFolder ?? file, () => writeAtomic(file, progress)).catch(
-        warnOnce
-      );
+      await timed('checkpoint', lastFolder ?? file, () =>
+        withCleanupDeadline(() => writeAtomic(file, progress, cleanupSignal()), signal, 10_000)
+      ).catch(warnOnce);
       stage(phase, lastFolder);
     };
     const recordOutput = (result: OutputObservation) => {
@@ -273,7 +292,10 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
     const evidenceOwner = async (folder: string): Promise<WorkFolderFacts> => {
       const name = basename(folder);
       if (!cited) throw new Error('Reference read failed');
-      const facts = await db.gateway.call(workCleanupReads, 'evidence', name);
+      const facts = await timed('evidence', folder, () =>
+        db.gateway.call(workCleanupReads, 'evidence', name)
+      );
+      cleanupSignal()?.throwIfAborted();
       const referenced = checked.has(folder)
         ? (await db.gateway.call(workCleanupReads, 'referenced', [folder])).length > 0
         : cited.has(folder);
@@ -290,6 +312,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       const paths = worktrees.get(name);
       if (!paths) return { ...settled, owner: null };
       const states = await Promise.all(paths.map(presence));
+      cleanupSignal()?.throwIfAborted();
       if (states.includes('present')) {
         await db.gateway.call(workCleanupWrites, 'forgetGone', [name]);
         return { ...settled, owner: { kind: 'worktree', present: true } };
@@ -307,7 +330,12 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       await insideEvidence(folder);
       const facts = await evidenceOwner(folder);
       if ('keep' in planWorkRelease(facts, Date.now())) return facts;
-      return { ...facts, inUse: await folderInUse(folder).catch(() => 'unreadable' as const) };
+      return {
+        ...facts,
+        inUse: await timed('open_files', folder, () => folderInUse(folder)).catch(
+          () => 'unreadable' as const
+        ),
+      };
     };
     const codexLive = new Set(saved?.live);
     const unreadable = new Set(saved?.unreadable);
@@ -325,7 +353,11 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
             (owner.kind === 'finished_worker' ||
               (owner.kind === 'todo' && (owner.state === 'done' || owner.state === 'removed')))
         );
-      const bound = fresh ? await db.gateway.call(workCleanupReads, 'liveBindings') : [];
+      const bound = fresh
+        ? await timed('live_bindings', folder, () =>
+            db.gateway.call(workCleanupReads, 'liveBindings')
+          )
+        : [];
       const unknownOwner = (veto: WorkFolderFacts['veto']): WorkFolderFacts => ({
         owner: 'unreadable',
         veto: explain ? veto : undefined,
@@ -347,12 +379,14 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       if (fresh) {
         const candidates = await resolveOwners(
           [
-            ...(await readOwners(
-              matched.map(({ ref }) => ref),
-              folder,
-              matched.some(({ owner }) => owner.kind === 'finished_worker')
-                ? await readFinished()
-                : finished
+            ...(await timed('owners', folder, async () =>
+              readOwners(
+                matched.map(({ ref }) => ref),
+                folder,
+                matched.some(({ owner }) => owner.kind === 'finished_worker')
+                  ? await timed('finished_owners', folder, readFinished)
+                  : finished
+              )
             )),
             ...bound.flatMap(({ ref, todoId, state, folder: start }) =>
               ref
@@ -370,7 +404,8 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
             ),
           ],
           new Map(),
-          signal
+          cleanupSignal(),
+          timed
         );
         owners = [];
         let canonicalFolder: string | undefined;
@@ -382,6 +417,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
           }
         }
       }
+      cleanupSignal()?.throwIfAborted();
       read.add(folder);
       const same = (row: (typeof owners)[number]) =>
         row.retry && row.ref.id === retry?.ref.id && row.path === folder;
@@ -433,12 +469,14 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
             ref.id
           );
           const root = claim ? exclusiveWorkerRoot() : await lookupWorktreeBaseDir(repo);
-          if (folder === join(root, ref.id) && !(await protectWorktree(db, ref)(folder, repo)))
+          if (folder === join(root, ref.id) && !(await protectWorktree(db, ref)(folder, repo))) {
+            cleanupSignal()?.throwIfAborted();
             await narrowIdleWorker(folder, repo, branch, claim, paths, (update) =>
               sessionManager
                 .getSessionLifecycle()
                 .updateIdleWorkspace(ref.id, () => idleBranch() === branch, update)
             );
+          }
         }
         return facts;
       }
@@ -451,10 +489,16 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
         );
         if (claim?.folder === (await canonical(folder))) return facts;
       }
-      return { ...facts, inUse: await folderInUse(folder).catch(() => 'unreadable' as const) };
+      return {
+        ...facts,
+        inUse: await timed('open_files', folder, () => folderInUse(folder)).catch(
+          () => 'unreadable' as const
+        ),
+      };
     };
     const deps: WorkCleanupDependencies = {
       signal,
+      timed,
       digest,
       checkpoint: (folder) => checkpoint('folders', folder),
       list: async () => {
@@ -495,11 +539,12 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
           await checkpoint('outputs-done');
         }
         stage('owners');
-        finished = await readFinished();
+        finished = await timed('finished_owners', data, readFinished);
         const owned = await resolveOwners(
-          await readOwners(undefined, undefined, finished),
+          await timed('owners', data, () => readOwners(undefined, undefined, finished)),
           statuses,
-          signal
+          signal,
+          timed
         );
         stage('inventory');
         initial = owned;
@@ -562,6 +607,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       },
       read: async (folder) => {
         const facts = await readFolder(folder);
+        cleanupSignal()?.throwIfAborted();
         if (facts.owner === 'unreadable') unreadable.add(folder);
         else unreadable.delete(folder);
         return facts;
@@ -569,7 +615,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       release: async (folder) => {
         if (insideFolder(evidenceRoot, folder)) {
           await insideEvidence(folder);
-          signal?.throwIfAborted();
+          cleanupSignal()?.throwIfAborted();
           await rm(folder, { recursive: true, force: true });
           if (worktrees.has(basename(folder)))
             await db.gateway.call(workCleanupWrites, 'forgetGone', [basename(folder)]);
@@ -580,23 +626,27 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
         const { ref, owner, retry } = worker;
         if (retry) {
           if ((await lstat(folder)).isSymbolicLink()) return { keep: 'checkout_alias' };
+          cleanupSignal()?.throwIfAborted();
           if (
             !(await db.gateway.call(workCleanupWrites, 'reconcileClaudeCheckout', ref.id, folder))
           )
             return { keep: 'checkout_mismatch' };
         }
-        signal?.throwIfAborted();
+        cleanupSignal()?.throwIfAborted();
         const session = ref.adapter === 'hyperneo' ? sessionManager.getSessionFromDB(ref.id) : null;
         if (
           session?.status !== 'archived' &&
           owner.kind === 'finished_worker' &&
           (owner.wasArchived ||
-            !(await readFinished()).some(
+            !(await timed('finished_owners', folder, readFinished)).some(
               (finished) => finished.adapter === ref.adapter && finished.id === ref.id
             ))
         ) {
           if (ref.adapter === 'hyperneo') return { keep: 'live' };
-          const outcome = await invoke('work.status', { ref });
+          const outcome = await timed('archive_status', folder, () =>
+            invoke('work.status', { ref })
+          );
+          cleanupSignal()?.throwIfAborted();
           const status =
             outcome.kind === 'completed'
               ? z.object({ ok: z.literal(true), value: WorkSummarySchema }).safeParse(outcome.value)
@@ -607,14 +657,14 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
             return { keep: status?.success ? 'codex_not_archived' : 'unreadable_codex-desktop' };
           }
         }
-        signal?.throwIfAborted();
+        cleanupSignal()?.throwIfAborted();
         if (
           session?.status === 'archived' &&
           session.metadata.worktreeCleanup?.removed === false &&
           (todos.get(folder)?.length ?? 0) === 0
         ) {
           const receipt = await withOutputObservation(db, recordOutput, () =>
-            sessionManager.cleanupArchivedWorktree(ref.id)
+            timed('archived_checkout', folder, () => sessionManager.cleanupArchivedWorktree(ref.id))
           );
           return receipt?.removed ? true : { keep: receipt?.reason ?? 'archive_kept' };
         }
@@ -631,23 +681,27 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
               (current.metadata?.archivedWorktree || current.metadata?.worktreeCleanup)
             )
               return false;
-            const result = await db.gateway.call(
-              neoTodoSessionWrites,
-              'fenceWorkerRelease',
-              ref,
-              Date.now(),
-              'work folder cleanup'
+            const result = await timed('fence', folder, () =>
+              db.gateway.call(
+                neoTodoSessionWrites,
+                'fenceWorkerRelease',
+                ref,
+                Date.now(),
+                'work folder cleanup'
+              )
             );
             return result === 'not_started_by_us' ? result : result === 'fenced';
           },
           () => {
-            signal?.throwIfAborted();
+            cleanupSignal()?.throwIfAborted();
             return withOutputObservation(db, recordOutput, () =>
-              invoke('neo.session.archive', { ref }, archiveCaller)
+              timed('archive', folder, () => invoke('neo.session.archive', { ref }, archiveCaller))
             );
           },
           (todoId, receipt) =>
-            db.gateway.call(neoTodoSessionWrites, 'recordReleased', todoId, receipt)
+            timed('receipt', folder, () =>
+              db.gateway.call(neoTodoSessionWrites, 'recordReleased', todoId, receipt)
+            )
         );
       },
       tell: async (digest) => {
