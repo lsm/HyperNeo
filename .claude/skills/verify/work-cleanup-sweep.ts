@@ -215,7 +215,23 @@ try {
   assert(!receipt.includes(humanCodex));
   assert(!receipt.includes(humanClaude));
   for (const path of oldRoots) assert(!receipt.includes(path), `old data-root folder ${path} is outside the sweep`);
-  evidence.second = await rpc();
+  let attempts = 0;
+  gateway.call = async (...args) => {
+    if (args[1] === 'markedDirectories' && ++attempts === 1)
+      throw new Error('synthetic background read failure');
+    return originalCall(...args);
+  };
+  try {
+    evidence.second = await rpc();
+  } finally {
+    gateway.call = originalCall;
+  }
+  const recovered = (evidence.second as Receipt).reply.kept[WORKTREE_MARKED] ?? [];
+  evidence.recovery = { attempts, marked: recovered.length };
+  console.log(JSON.stringify(evidence.recovery));
+  assert.equal(attempts, 2);
+  assert(recovered.length >= 2);
+  for (const tree of [trees['marked-a'], trees['marked-b'], lateTree]) assert(existsSync(tree));
   assert.equal(existsSync(trees.clean), true);
   assert((evidence.second as typeof first).reply.kept.not_started_by_us.includes(trees.clean));
   const cleanupNotes = raw.prepare("SELECT payload FROM job_queue WHERE queue = 'neo_notes' AND instr(payload, 'Work cleanup:') > 0");
