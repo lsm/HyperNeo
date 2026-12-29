@@ -236,7 +236,7 @@ describe('simple message.send worker handoff', () => {
 
   test('an interrupted older spill cannot poison future sends of the same report', async () => {
     const path = join(
-      handoffDraftDirectory(root, sender),
+      await handoffDraftDirectory(root, sender),
       `message-${createHash('sha256').update(report).digest('hex')}.txt`
     );
     writeFileSync(path, report.slice(0, 32));
@@ -260,7 +260,10 @@ describe('simple message.send worker handoff', () => {
   });
 
   test('at most 20 explicit references are accepted per send, with a useful limit error', async () => {
-    writeFileSync(join(handoffDraftDirectory(root, sender), 'limits.txt'), 'Synthetic attachment');
+    writeFileSync(
+      join(await handoffDraftDirectory(root, sender), 'limits.txt'),
+      'Synthetic attachment'
+    );
     const published = await publishHandoff(root, sender, 'limits.txt');
     if (published.kind !== 'published') throw new Error('fixture publication failed');
     const files = Array.from({ length: 20 }, () => published.reference);
@@ -303,7 +306,7 @@ describe('simple message.send worker handoff', () => {
   });
 
   test('attached references are explicit, verified and retain their SHA256', async () => {
-    const draft = join(handoffDraftDirectory(root, sender), 'evidence.md');
+    const draft = join(await handoffDraftDirectory(root, sender), 'evidence.md');
     writeFileSync(draft, 'Synthetic evidence');
     const published = await publishHandoff(root, sender, 'evidence.md');
     if (published.kind !== 'published') throw new Error('fixture publication failed');
@@ -326,7 +329,7 @@ describe('simple message.send worker handoff', () => {
 
   test('a worker cannot attach another session artifact or forge human provenance', async () => {
     writeFileSync(
-      join(handoffDraftDirectory(root, 'other-worker'), 'report.txt'),
+      join(await handoffDraftDirectory(root, 'other-worker'), 'report.txt'),
       'Private worker result'
     );
     const published = await publishHandoff(root, 'other-worker', 'report.txt');

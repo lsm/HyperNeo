@@ -591,7 +591,7 @@ export class QueryOptionsBuilder {
     const additionalDirectories = neo ? [] : this.getAdditionalDirectories();
     const handoffDirectory = neo
       ? undefined
-      : handoffDraftDirectory(workerRoot(), this.ctx.session.id);
+      : await handoffDraftDirectory(workerRoot(), this.ctx.session.id);
     if (handoffDirectory) additionalDirectories?.push(handoffDirectory);
     if (handoffDirectory) workerSandbox?.sandbox.filesystem.allowWrite.push(handoffDirectory);
     const rootNeo = neo?.projectId === null;

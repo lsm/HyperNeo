@@ -27,7 +27,7 @@ const worker = 'verify-worker';
 const text = 'SYNTHETIC_HANDOFF_REPORT\n'.padEnd(8192, 'x');
 assert.equal(Buffer.byteLength(text), 8192);
 const input = {to: 'neo:verify-handoff', text, idempotencyKey: 'synthetic-one-call'};
-const drafts = handoffDraftDirectory(join(run, 'data'), worker);
+const drafts = await handoffDraftDirectory(join(run, 'data'), worker);
 const interruptedDraft = join(drafts, `message-${createHash('sha256').update(text).digest('hex')}.txt`);
 writeFileSync(interruptedDraft, text.slice(0,32));
 const privateFile = join(run, 'data', 'private.md');

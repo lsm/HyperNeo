@@ -1,15 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
-import {
-  constants,
-  linkSync,
-  lstatSync,
-  mkdirSync,
-  realpathSync,
-  unlinkSync,
-  writeFileSync,
-} from 'node:fs';
-import fs, { link, unlink } from 'node:fs/promises';
-import { join, relative, resolve, sep } from 'node:path';
+import { constants, linkSync, unlinkSync, writeFileSync } from 'node:fs';
+import fs, { link, lstat, mkdir, realpath, unlink } from 'node:fs/promises';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { z } from 'zod';
 import { workerRoot } from '../data-dir.ts';
 import { secretName } from '../secret-file-name.ts';
@@ -41,43 +33,50 @@ export function publicHandoffReference(ref: Reference): PublicReference {
   return PublicHandoffReference.parse({ ...publicFields, type: 'handoff' });
 }
 
-function directory(dataDir: string, parts: string[]): string {
-  mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-  let path = realpathSync(dataDir);
+async function directory(dataDir: string, parts: string[]): Promise<string> {
+  await mkdir(dataDir, { recursive: true, mode: 0o700 });
+  let path = await realpath(dataDir);
   for (const part of parts) {
     if (!part || part === '.' || part === '..' || part.includes(sep))
       throw new Error('invalid_path');
     path = join(path, part);
     try {
-      mkdirSync(path, { mode: 0o700 });
+      await mkdir(path, { mode: 0o700 });
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
     }
-    if (!lstatSync(path).isDirectory() || realpathSync(path) !== path)
-      throw new Error('invalid_path');
+    const stat = await lstat(path);
+    if (!stat.isDirectory() || (await realpath(path)) !== path) throw new Error('invalid_path');
   }
   return path;
 }
 
-export function handoffDraftDirectory(root: string, sessionId: string): string {
+export async function handoffDraftDirectory(root: string, sessionId: string): Promise<string> {
   if (!sessionId || sessionId.length > 200) throw new Error('invalid_session');
   return directory(root, ['handoffs', encodeURIComponent(sessionId), 'drafts']);
 }
 
-async function daemonIdentity(dataDir: string, create = false): Promise<string> {
-  const path = join(realpathSync(dataDir), 'handoffs', '.daemon-id');
-  if (create) {
-    const staged = join(realpathSync(dataDir), 'handoffs', `.identity-${randomUUID()}`);
-    writeFileSync(staged, randomUUID(), { flag: 'wx', mode: 0o600, flush: true });
-    try {
-      linkSync(staged, path);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-    } finally {
-      unlinkSync(staged);
-    }
+function initializeDaemonIdentity(path: string) {
+  const staged = join(dirname(path), `.identity-${randomUUID()}`);
+  writeFileSync(staged, randomUUID(), { flag: 'wx', mode: 0o600, flush: true });
+  try {
+    linkSync(staged, path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+  } finally {
+    unlinkSync(staged);
   }
-  const { file, initial } = await regularFile(dataDir, path);
+}
+
+async function daemonIdentity(dataDir: string, create = false): Promise<string> {
+  const path = join(await realpath(dataDir), 'handoffs', '.daemon-id');
+  const { file, initial } = await regularFile(dataDir, path).catch(
+    (error: NodeJS.ErrnoException) => {
+      if (!create || error.code !== 'ENOENT') throw error;
+      initializeDaemonIdentity(path);
+      return regularFile(dataDir, path);
+    }
+  );
   try {
     if (initial.size !== 36) throw new Error('invalid_daemon_identity');
     const buffer = Buffer.alloc(36);
@@ -88,12 +87,12 @@ async function daemonIdentity(dataDir: string, create = false): Promise<string> 
   }
 }
 
-function artifactPath(
+async function artifactPath(
   dataDir: string,
   ref: Pick<Reference, 'sessionId' | 'sha256' | 'name'>
-): string {
+): Promise<string> {
   return join(
-    realpathSync(dataDir),
+    await realpath(dataDir),
     'handoffs',
     encodeURIComponent(ref.sessionId),
     'published',
@@ -103,11 +102,11 @@ function artifactPath(
 }
 
 async function regularFile(dataDir: string, path: string) {
-  const root = realpathSync(dataDir);
+  const root = await realpath(dataDir);
   const rel = relative(root, path);
-  if (rel.startsWith('..') || resolve(path) !== path || realpathSync(path) !== path)
+  if (rel.startsWith('..') || resolve(path) !== path || (await realpath(path)) !== path)
     throw new Error('invalid_path');
-  const initial = lstatSync(path);
+  const initial = await lstat(path);
   if (!initial.isFile() || initial.nlink !== 1) throw new Error('regular_unlinked_file_required');
   const file = await fs.open(
     path,
@@ -119,7 +118,7 @@ async function regularFile(dataDir: string, path: string) {
       actual.ino !== initial.ino ||
       actual.dev !== initial.dev ||
       actual.nlink !== 1 ||
-      realpathSync(path) !== path
+      (await realpath(path)) !== path
     )
       throw new Error('file_changed');
     const readChunk = (buffer: Buffer, position: number) =>
@@ -136,10 +135,10 @@ async function regularFile(dataDir: string, path: string) {
   }
 }
 
-export function publishedHandoffPath(dataDir: string, raw: string): boolean {
+async function publishedHandoffPath(dataDir: string, raw: string): Promise<boolean> {
   try {
     if (raw.split(/[\\/]/).includes('..')) return false;
-    const root = realpathSync(dataDir);
+    const root = await realpath(dataDir);
     const path = resolve(raw);
     const parts = relative(root, path).split(sep);
     if (
@@ -153,8 +152,8 @@ export function publishedHandoffPath(dataDir: string, raw: string): boolean {
       )
     )
       return false;
-    const stat = lstatSync(path);
-    return stat.isFile() && stat.nlink === 1 && realpathSync(path) === path;
+    const stat = await lstat(path);
+    return stat.isFile() && stat.nlink === 1 && (await realpath(path)) === path;
   } catch {
     return false;
   }
@@ -169,8 +168,8 @@ export async function readHandoff(
   if (ref.daemonId !== (await daemonIdentity(dataDir))) return { kind: 'unavailable' as const };
   if (
     ref.artifactId !== ref.sha256 ||
-    ref.path !== artifactPath(dataDir, ref) ||
-    !publishedHandoffPath(dataDir, ref.path)
+    ref.path !== (await artifactPath(dataDir, ref)) ||
+    !(await publishedHandoffPath(dataDir, ref.path))
   )
     return { kind: 'rejected' as const, reason: 'invalid_reference' };
   const { file, initial, readChunk, changed } = await regularFile(dataDir, ref.path);
@@ -209,7 +208,7 @@ export async function readPublicHandoff(
   length = HANDOFF_CHUNK_BYTES
 ) {
   const { type: _type, ...ref } = PublicHandoffReference.parse(input);
-  return readHandoff(dataDir, { ...ref, path: artifactPath(dataDir, ref) }, offset, length);
+  return readHandoff(dataDir, { ...ref, path: await artifactPath(dataDir, ref) }, offset, length);
 }
 
 export async function publishHandoff(dataDir: string, sessionId: string, name: string) {
@@ -217,16 +216,16 @@ export async function publishHandoff(dataDir: string, sessionId: string, name: s
   const regular = async (path: string) =>
     (await fs.stat(path, { throwIfNoEntry: false }))?.isFile() ?? false;
   let drafts = workerRoot();
-  let draft = join(handoffDraftDirectory(drafts, sessionId), parsed);
+  let draft = join(await handoffDraftDirectory(drafts, sessionId), parsed);
   if (!(await regular(draft))) {
-    const legacy = join(handoffDraftDirectory(dataDir, sessionId), parsed);
+    const legacy = join(await handoffDraftDirectory(dataDir, sessionId), parsed);
     if (await regular(legacy)) {
       drafts = dataDir;
       draft = legacy;
     }
   }
   const staged = join(
-    directory(dataDir, ['handoffs', encodeURIComponent(sessionId), '.staging']),
+    await directory(dataDir, ['handoffs', encodeURIComponent(sessionId), '.staging']),
     randomUUID()
   );
   const { file, initial, readChunk, changed } = await regularFile(drafts, draft);
@@ -252,7 +251,7 @@ export async function publishHandoff(dataDir: string, sessionId: string, name: s
       await snapshot.close();
     }
     const sha256 = hash.digest('hex');
-    const parent = directory(dataDir, [
+    const parent = await directory(dataDir, [
       'handoffs',
       encodeURIComponent(sessionId),
       'published',
