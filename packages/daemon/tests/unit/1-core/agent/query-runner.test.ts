@@ -7952,12 +7952,14 @@ describe('QueryRunner', () => {
 
   describe('startup timeout watchdog behaviors', () => {
     let queryFactory: (() => QueryLike) | null;
+    let sdkQueryStarted: PromiseWithResolvers<void>;
 
     beforeEach(() => {
       resetSdkStartupGateForTests();
       process.env.ANTHROPIC_API_KEY = 'sk-test-key';
       mockSession.workspacePath = tmpdir();
       queryFactory = null;
+      sdkQueryStarted = Promise.withResolvers<void>();
       (query as unknown as ReturnType<typeof mock>).mockImplementation(() => {
         return queryFactory ? queryFactory() : { interrupt: () => {} };
       });
@@ -7986,6 +7988,7 @@ describe('QueryRunner', () => {
     }
 
     function hangingStartupTimeoutQuery(): QueryLike {
+      sdkQueryStarted.resolve();
       return {
         close: () => {},
         interrupt: async () => {},
@@ -8010,6 +8013,12 @@ describe('QueryRunner', () => {
       for (let i = 0; i < count; i++) {
         await Promise.resolve();
       }
+    }
+
+    async function startWatchdog(ctx: QueryRunnerContext): Promise<void> {
+      runner.start();
+      await Promise.race([sdkQueryStarted.promise, ctx.queryPromise]);
+      expect(ctx.startupTimeoutTimer).not.toBeNull();
     }
 
     it('emits the interim notice and requeues consumed prompts on the consumed redeliver path', async () => {
@@ -8119,13 +8128,7 @@ describe('QueryRunner', () => {
 
       jest.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       try {
-        runner.start();
-        let spins = 0;
-        while (ctx.startupTimeoutTimer === null && spins < 100) {
-          await flushMicrotasks();
-          spins++;
-        }
-        expect(ctx.startupTimeoutTimer).not.toBeNull();
+        await startWatchdog(ctx);
         expect(jest.getTimerCount()).toBeGreaterThan(0);
         jest.advanceTimersByTime(60001);
         await ctx.queryPromise?.catch(() => {});
@@ -8162,12 +8165,7 @@ describe('QueryRunner', () => {
 
       jest.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       try {
-        runner.start();
-        let spins = 0;
-        while (ctx.startupTimeoutTimer === null && spins < 100) {
-          await flushMicrotasks();
-          spins++;
-        }
+        await startWatchdog(ctx);
         const savedBeforeNudge = saveSDKMessageSpy.mock.calls.length;
         jest.advanceTimersByTime(60_000);
         await flushMicrotasks();
@@ -8215,12 +8213,7 @@ describe('QueryRunner', () => {
 
       jest.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       try {
-        runner.start();
-        let spins = 0;
-        while (exitListeners.length === 0 && spins < 100) {
-          await flushMicrotasks();
-          spins++;
-        }
+        await startWatchdog(ctx);
         expect(exitListeners.length).toBeGreaterThan(0);
         exitListeners[0]?.(1, null);
         for (let i = 0; i < 50; i++) await Promise.resolve();
