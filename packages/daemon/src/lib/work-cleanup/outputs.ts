@@ -3,6 +3,7 @@ import { findCodexStatePath } from '../../storage/codex-desktop-read.ts';
 import { bunCacheDirectory, cargoBuildDirectory, outputOwner } from '../work-locations.ts';
 import { tryOutputRemoval } from './output-lease.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
+import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { open, rename, lstat, readFile, readdir, realpath, rmdir, unlink } from 'node:fs/promises';
@@ -51,12 +52,11 @@ const bunScopeDirectory = /^@[\w.-]+$/;
 const cargoTag = 'CACHEDIR.TAG';
 const cargoTagSignature = Buffer.from('Signature: 8a477f597d28d172789f06886806bc55');
 const cargoMetadata = new Set(['.rustc_info.json', '.cargo-build-lock']);
+const goDownloads =
+  /^cache\/download\/(?:[\w.!~-]+\/)+@v\/v\d+\.\d+\.\d+[\w.+-]*\.(?:zip|ziphash|mod|info|lock)$/;
 const cacheFiles = new Map([
   ['go-build', /^([a-f0-9]{2})\/\1[a-f0-9]{62}-[ad]$/],
-  [
-    'go-mod',
-    /^cache\/download\/(?:[\w.!~-]+\/)+@v\/v\d+\.\d+\.\d+[\w.+-]*\.(?:zip|ziphash|mod|info|lock)$/,
-  ],
+  ['go-mod', goDownloads],
   [
     'npm',
     /^_cacache\/(?:content-v2\/sha512\/[a-f0-9]{2}\/[a-f0-9]{2}\/[a-f0-9]{124}|index-v5\/[a-f0-9]{2}\/[a-f0-9]{2}\/[a-f0-9]{60})$/,
@@ -69,18 +69,18 @@ const generatedFiles = {
   intermediates: /\.(?:o|pcm|d|dia|swiftdeps|swiftmodule|swiftdoc|swiftsourceinfo)$/,
   resources: /\.flat$/,
   bun: /^[a-f0-9]{16}(?:-[a-f0-9]{16})?\.npm$/,
-  bunPackage: /./,
+  packageFiles: /./,
   cargo: /./,
 };
 type GeneratedFiles = keyof typeof generatedFiles | RegExp;
 
 function generatedChild(name: string, parent: string, generated?: GeneratedFiles) {
   if (generated === 'bun') {
-    if (bunPackageDirectory.test(name)) return 'bunPackage';
+    if (bunPackageDirectory.test(name)) return 'packageFiles';
     if (basename(parent) === bunCacheDirectory && bunScopeDirectory.test(name)) return 'bun';
     return null;
   }
-  if (generated === 'bunPackage') return generated;
+  if (generated === 'packageFiles') return generated;
   if (generated === 'cargo' && name === '.fingerprint') return generated;
   const checked = generated === 'resources' ? name.replace(/^(merge\w+)Resources$/, '$1') : name;
   return protectedName.test(checked) || protectedDirectory.test(checked) ? null : generated;
@@ -150,6 +150,43 @@ async function taggedCargoCache(path: string) {
   }
 }
 
+async function matchesGoModule(root: string, path: string, files: Map<string, string>) {
+  const name = relative(root, path).split(sep).join('/');
+  const match = /^([\w.!~-]+(?:\/[\w.!~-]+)*)@(v\d+\.\d+\.\d+[\w.+!-]*)$/.exec(name);
+  if (!match) return false;
+  const marker = join(root, 'cache/download', match[1], '@v', match[2] + '.ziphash');
+  const stat = await lstat(marker).catch(() => null);
+  if (
+    !stat?.isFile() ||
+    stat.size !== 47 ||
+    stat.nlink !== 1 ||
+    stat.uid !== process.getuid?.() ||
+    (await realpath(marker)) !== marker
+  )
+    return false;
+  const prefix = name.replace(/!([a-z])/g, (_, letter: string) => letter.toUpperCase());
+  const sum = createHash('sha256');
+  for (const file of [...files.keys()].sort((a, b) =>
+    Buffer.compare(Buffer.from(a), Buffer.from(b))
+  )) {
+    if (file.includes('\n')) return false;
+    const handle = await open(
+      file,
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+    );
+    const hash = createHash('sha256');
+    try {
+      for await (const chunk of handle.createReadStream({ autoClose: false })) hash.update(chunk);
+    } finally {
+      await handle.close();
+    }
+    sum.update(
+      hash.digest('hex') + '  ' + prefix + '/' + relative(path, file).split(sep).join('/') + '\n'
+    );
+  }
+  return (await readFile(marker, 'utf8')) === 'h1:' + sum.digest('base64');
+}
+
 async function disposable(
   path: string,
   files: Map<string, string>,
@@ -157,7 +194,7 @@ async function disposable(
   device: bigint,
   original = path,
   generated?: GeneratedFiles,
-  cacheRoot = original
+  cacheRoot = path
 ): Promise<boolean> {
   const dir = await lstat(path, { bigint: true });
   if (
@@ -178,6 +215,20 @@ async function disposable(
   for (const entry of await readdir(path, { withFileTypes: true })) {
     const child = join(path, entry.name);
     if (entry.isDirectory()) {
+      if (generated === goDownloads && /@v\d+\./.test(entry.name)) {
+        const moduleFiles = new Map<string, string>();
+        const dirs: string[] = [];
+        if (
+          (await disposable(child, moduleFiles, dirs, device, child, 'packageFiles')) &&
+          (await matchesGoModule(cacheRoot, child, moduleFiles))
+        ) {
+          for (const [file, stamp] of moduleFiles) files.set(file, stamp);
+          directories.push(...dirs);
+          continue;
+        }
+        whole = false;
+        continue;
+      }
       const childKind = generatedChild(entry.name, original, generated);
       if (
         childKind !== null &&
@@ -198,10 +249,10 @@ async function disposable(
         (generated === 'modules' && name === '.timestamp') ||
         (generated === 'cargo' && cargoMetadata.has(entry.name));
       if (
-        (generated === 'bunPackage' || marker || !protectedName.test(name)) &&
+        (generated === 'packageFiles' || marker || !protectedName.test(name)) &&
         (generated
           ? generated instanceof RegExp
-            ? generated.test(relative(cacheRoot, join(original, entry.name)).split(sep).join('/'))
+            ? generated.test(relative(cacheRoot, child).split(sep).join('/'))
             : generatedFiles[generated].test(entry.name)
           : compilerFile.test(entry.name) || (await compileCache(child, entry.name, original)))
       ) {
@@ -392,6 +443,21 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
                 if (await inSession(isolated, root)) {
                   observation.reason = 'in_use';
                   break;
+                }
+                if (generated === goDownloads) {
+                  for (const directory of dirs) {
+                    if (!/@v\d+\./.test(relative(isolated, directory))) continue;
+                    const handle = await open(
+                      directory,
+                      constants.O_DIRECTORY | constants.O_NOFOLLOW
+                    );
+                    try {
+                      const { mode } = await handle.stat();
+                      if (!(mode & 0o200)) await handle.chmod(mode | 0o200);
+                    } finally {
+                      await handle.close();
+                    }
+                  }
                 }
                 for (const [file, stamp] of current) {
                   await unlink(file);

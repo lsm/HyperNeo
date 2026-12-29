@@ -13,3 +13,7 @@ The open thread, live claimant and live binding each prevent recovery.
 An open file keeps the build root. After close, eight cache entries disappear
 across the job environment and nested layout. Five protected files and
 all eight live job entries survive.
+
+Check `modules` for one removed read-only module and one retained modified
+tree. The fixture uses Go's checksum for a synthetic module with two files.
+An extra proof file must preserve the full extracted tree.
