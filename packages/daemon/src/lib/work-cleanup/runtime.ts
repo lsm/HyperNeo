@@ -4,17 +4,7 @@ import { writeAtomic } from '../drivers/claude-native-writes.ts';
 import { Logger } from '../logger.ts';
 import type { JobHandlerContext } from '../../storage/job-queue-processor.ts';
 import { fingerprintDeliveryClaim } from '../agent/message-delivery-metrics.ts';
-import {
-  mkdir,
-  readFile,
-  unlink,
-  access,
-  lstat,
-  readdir,
-  realpath,
-  rm,
-  statfs,
-} from 'node:fs/promises';
+import { mkdir, readFile, access, lstat, readdir, realpath, rm, statfs } from 'node:fs/promises';
 import {
   exclusiveWorkerRoot,
   isExclusiveWorkerPath,
@@ -170,7 +160,12 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
     const { signal } = claim;
     const before = await readDisk(data);
     const file = join(data, 'work', 'sweep-progress.json');
-    await mkdir(dirname(file), { recursive: true });
+    let warned = false;
+    const warnOnce = (error: unknown) => {
+      if (!warned) log.warn('Could not save sweep progress', { claim: claim.id, error });
+      warned = true;
+    };
+    await mkdir(dirname(file), { recursive: true }).catch(warnOnce);
     const saved: Progress | undefined = await readFile(file, 'utf8').then(
       (value) => JSON.parse(value),
       (error: NodeJS.ErrnoException) => {
@@ -199,7 +194,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
         live: [...codexLive],
         todos: [...todos],
       };
-      await writeAtomic(file, progress);
+      await writeAtomic(file, progress).catch(warnOnce);
       stage(phase, lastFolder);
     };
     const recordOutput = (result: OutputObservation) => {
@@ -695,7 +690,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       },
     };
     const result = await withWorktreeProtection(db, () => sweepWorkCleanup(deps));
-    await unlink(file);
+    await rm(file, { force: true });
     stage('complete');
     return result;
   };
@@ -723,7 +718,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
         if (active) {
           active.claim.report ||= claim.report;
           log.info({ phase: 'joined', claim: claim.id, active: active.claim.id });
-          return claim.signal ? { joined: active.claim.id } : active.result;
+          return active.result;
         }
         const result = runSweep(claim, data).finally(() => {
           active = undefined;
@@ -737,7 +732,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
     .endAsync('outcome') as (
     user: OperationCaller | undefined,
     claim: Claim
-  ) => Promise<Digest | { joined: string } | { accepted: false; reason: 'human_or_neo_only' }>;
+  ) => Promise<Digest | { accepted: false; reason: 'human_or_neo_only' }>;
   const queue = WORK_CLEANUP_QUEUE;
   const schedule = async (startup = false) => {
     await db.gateway.call(jobEnqueueWrites, 'enqueueUniquePending', {
