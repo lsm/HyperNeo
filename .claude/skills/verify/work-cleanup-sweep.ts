@@ -59,7 +59,7 @@ try {
     await app.db.createSession({ id, title: `Sweep ${key}`, workspacePath: tree.worktreePath, worktree: tree,
       createdAt: now, lastActiveAt: now, status: key === 'clean' || key === 'unsaved' || key.startsWith('marked-') ? 'archived' : 'active',
       config: { model: 'claude-sonnet-4-5-20250929', maxTokens: 8192, temperature: 1 },
-      metadata: { ...(key.startsWith('marked-') ? { worktreeCleanup: {
+      metadata: { ...(key === 'marked-a' ? { worktreeCleanup: {
         directory: tree.worktreePath, reason: WORKTREE_MARKED, removed: false,
       } } : {}), messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 } });
     if (key !== 'clean' && key !== 'live') recordWorkerStarted(raw, { adapter: 'hyperneo', id });
@@ -69,6 +69,11 @@ try {
   const todos = new NeoAskTodoRepository(raw);
   const ask = todos.openMatter({ id: 'sweep-ask', sessionId: root, projectId: null, originMessageId: null,
     title: 'Sweep proof', request: 'Retain active work', createdAt: Date.now() });
+  const prior = todos.addTodo('prior-release', ask.id, { title: 'Prior release', doneWhen: 'Done', instruction: null, named: null, check: null }, Date.now());
+  todos.updateTodo(prior, { state: 'done', finishedAt: Date.now() }, Date.now());
+  new NeoTodoSessionRepository(raw).recordReleased(prior.id, {
+    ok: true, value: { worktree: { directory: trees['marked-b'], reason: WORKTREE_MARKED, removed: false } },
+  });
   const todo = todos.addTodo('sweep-todo', ask.id, { title: 'Finished worker', doneWhen: 'Done', instruction: null, named: null, check: null }, Date.now());
   new NeoTodoSessionRepository(raw).create(todo.id, { verb: 'start', adapter: 'hyperneo' });
   raw.prepare('UPDATE neo_todo_sessions SET ref = ? WHERE todo_id = ?').run(JSON.stringify({ adapter: 'hyperneo', id: todoWorker }), todo.id);
@@ -131,13 +136,16 @@ try {
   const gateway = app.db.gateway;
   const originalCall = gateway.call.bind(gateway);
   const originalReadFile = asyncFs.readFile;
-  const reads = { folders: 0, shared: 0, reasonReads: 0 };
+  const reads = { folders: 0, reused: 0, shared: 0, reasonReads: 0 };
   let retryFailed = false;
   gateway.call = async (...args) => {
     const [op, method, ...params] = args;
     if (op.name === 'work.cleanup.reads') {
       if (!op.background?.({ method, args: params })) reads.shared++;
-      if (method === 'protection' && !params[3]) reads.folders++;
+      if (method === 'protection' && !params[3]) {
+        reads.folders++;
+        if (params[4]) reads.reused++;
+      }
       if (method === 'markedDirectories') reads.reasonReads++;
     }
     const result = await originalCall(...args);
@@ -167,6 +175,7 @@ try {
   }
   assert(reads.folders >= 2);
   assert.equal(reads.shared, 0);
+  assert.equal(reads.reused, reads.folders);
   assert.equal(reads.reasonReads, 1);
   assert(retryFailed, 'a redundant receipt check failed after the root was removed');
   assert.equal(existsSync(archiveFile), false, 'archive removes the finished output');

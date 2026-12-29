@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { realpath } from 'node:fs/promises';
 import { randomInt } from 'node:crypto';
 import type { Database } from '../../storage/database.ts';
 import {
@@ -11,16 +13,33 @@ import {
 } from '../drivers/work-placement.ts';
 import type { WorkArchived, WorkRef } from '../drivers/types.ts';
 
+const sweep = new AsyncLocalStorage<{ db: Database; marked?: Promise<Set<string>> }>();
+
+export function withWorktreeProtection<T>(db: Database, run: () => T): T {
+  return sweep.run({ db }, run);
+}
+
 export const protectWorktree =
   (db: Database, ref: WorkRef) =>
   async (directory: string, project?: string, recheckKept = false) => {
+    const pass = sweep.getStore();
+    let prior: { root: string; marked: boolean } | undefined;
+    if (!recheckKept && pass?.db.gateway === db.gateway) {
+      pass.marked ??= db.gateway
+        .call(workCleanupReads, 'markedDirectories')
+        .then((paths) => new Set(paths));
+      const marked = await pass.marked;
+      const root = await realpath(directory).catch(() => directory);
+      prior = { root, marked: marked.has(directory) || marked.has(root) };
+    }
     const protection = await db.gateway.call(
       workCleanupReads,
       'protection',
       directory,
       ref,
       project,
-      recheckKept
+      recheckKept,
+      prior
     );
     if (protection === 'unowned') return 'The daemon does not own this worktree; kept.';
     if (protection === 'referenced') return WORKTREE_REFERENCED;

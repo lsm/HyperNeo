@@ -41,7 +41,7 @@ import {
   sweepWorkCleanup,
   type WorkCleanupDependencies,
 } from './sweep.ts';
-import { protectWorktree } from './protection.ts';
+import { protectWorktree, withWorktreeProtection } from './protection.ts';
 import { lookupWorktreeBaseDir } from '../worktree-path-utils.ts';
 import { releaseWorkCleanup } from './release.ts';
 
@@ -625,7 +625,11 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
     .pipe(getDataDir, undefined, 'data')
     .pipe(readDisk, 'data', 'before')
     .pipe(prepareSweep, ['data', 'before', 'reportWithoutRemovals'], 'dependencies')
-    .pipe(sweepWorkCleanup, 'dependencies', 'outcome')
+    .pipe(
+      (deps: WorkCleanupDependencies) => withWorktreeProtection(db, () => sweepWorkCleanup(deps)),
+      'dependencies',
+      'outcome'
+    )
     .endAsync('outcome') as (
     user: OperationCaller | undefined,
     reportWithoutRemovals: boolean
