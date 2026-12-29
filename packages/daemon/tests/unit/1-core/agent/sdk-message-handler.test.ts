@@ -6550,13 +6550,14 @@ describe('SDKMessageHandler', () => {
           api_error_status: null,
           terminal_reason: undefined,
           user_message_uuid: 'compact-prompt',
-          result: 'Error during compaction: API Error: 402 Copilot quota exceeded.',
+          result:
+            'Error during compaction: API Error: 402 Copilot quota exceeded: monthly quota exhausted. Retry in 2 days.',
         })
       );
 
       expect(onResultLimitError).toHaveBeenCalledWith(
         expect.stringContaining('Copilot quota exceeded'),
-        expect.objectContaining({ kind: 'usage_limit', billingTerminal: true }),
+        expect.objectContaining({ kind: 'usage_limit', resetAtMs: expect.any(Number) }),
         'compact-prompt',
         undefined
       );
