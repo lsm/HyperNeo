@@ -243,6 +243,20 @@ async function archiveSession(
       isRelease(caller) && ref.adapter === 'claude-desktop' ? caller.releaseCheckout : undefined;
     if (retry && retry !== checkout) return reject('busy', 'The saved checkout changed.');
     const protect = protectWorktree(deps.db, ref);
+    let attempted = false;
+    const recordArchive = async () => {
+      attempted = true;
+      try {
+        await gatewayFor(raw).call(
+          workStartedSessionWrites,
+          'recordArchived',
+          ref,
+          caller.principal === NEO_TODO_RELEASE_PRINCIPAL ? 'todo release' : 'archive requested'
+        );
+      } catch (error) {
+        log.warn('Archive provenance write failed', ref, error);
+      }
+    };
     const result = await route.local(
       ref,
       admit,
@@ -258,20 +272,16 @@ async function archiveSession(
       isRelease(caller) && started ? admitRelated : undefined,
       checkInput,
       isArchiveHuman(caller),
-      retry
+      retry,
+      recordArchive
     );
     if (result.ok) {
       try {
+        if (!attempted) await recordArchive();
         if (ref.adapter !== 'hyperneo') await recordWorktreeKeep(deps.db, result.value.worktree);
-        await gatewayFor(raw).call(
-          workStartedSessionWrites,
-          'recordArchived',
-          ref,
-          caller.principal === NEO_TODO_RELEASE_PRINCIPAL ? 'todo release' : 'archive requested'
-        );
         await releaseWorkerOutputs(deps.db, ref);
       } catch (error) {
-        log.warn('Archive provenance write failed', ref, error);
+        log.warn('Archive follow-up failed', ref, error);
       }
     }
     return result;

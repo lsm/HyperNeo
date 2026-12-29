@@ -39,9 +39,20 @@ export function workerWorkLocations(root: string, job?: string): WorkerWorkLocat
   };
 }
 
+export function jobCacheEnvironment(builds: string) {
+  return {
+    GOCACHE: join(builds, 'go-build'),
+    GOMODCACHE: join(builds, 'go-mod'),
+    npm_config_cache: join(builds, 'npm'),
+    npm_config_store_dir: join(builds, 'pnpm-store'),
+    pnpm_config_store_dir: join(builds, 'pnpm-store'),
+  };
+}
+
 export function workerWorkEnvironment(root: string, job?: string) {
   const locations = workerWorkLocations(root, job);
   return {
+    ...(job ? jobCacheEnvironment(locations.builds) : {}),
     BUN_INSTALL_CACHE_DIR: join(locations.builds, bunCacheDirectory),
     HYPERNEO_WORKTREES: locations.worktrees,
     HYPERNEO_BUILDS: locations.builds,

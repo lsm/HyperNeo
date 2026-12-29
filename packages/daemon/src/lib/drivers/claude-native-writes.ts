@@ -15,7 +15,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { z } from 'zod';
 import { readGit } from '../read-git.ts';
 import { queueSettingsWrite, resolveSettingsTarget } from '../settings-target.ts';
-import { workerWorkEnvironment } from '../work-locations.ts';
+import { jobCacheEnvironment, workerWorkEnvironment } from '../work-locations.ts';
 import { secretNamePatterns } from '../neo/secret-read-rules.ts';
 import {
   excludeWorkerConfig,
@@ -44,6 +44,7 @@ export class ClaudeSettingsPolicyError extends Error {
 }
 
 const RUNTIME_MANAGED_ENV_KEYS = [
+  ...Object.keys(jobCacheEnvironment('')),
   'BUN_INSTALL_CACHE_DIR',
   'TMPDIR',
   'TMP',

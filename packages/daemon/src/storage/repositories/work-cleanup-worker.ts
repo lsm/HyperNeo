@@ -108,6 +108,29 @@ const reconcile = (superpipe({})('work.cleanup.reconcileClaudeCheckout') as Pipe
   )
   .end('outcome') as (db: Database, id: string, directory: string) => boolean;
 
+const interruptedArchive = `w.adapter = 'codex-desktop' AND w.kind = 'worker' AND w.machine = ?1
+  AND w.released_at IS NOT NULL AND w.archived_at IS NULL AND w.folder IS NOT NULL
+  AND EXISTS (SELECT 1 FROM neo_todos t WHERE t.id = w.todo_id AND t.state IN ('done','removed'))
+  AND (w.claimed_by IS NULL OR EXISTS (SELECT 1 FROM neo_todos t
+    WHERE t.id = w.claimed_by AND t.state IN ('done','removed')))
+  AND NOT EXISTS (SELECT 1 FROM neo_todo_sessions s JOIN neo_todos t ON t.id = s.todo_id
+    WHERE t.state NOT IN ('done','removed')
+      AND COALESCE(json_extract(s.ref,'$.adapter'), json_extract(s.target,'$.ref.adapter')) = w.adapter
+      AND COALESCE(json_extract(s.ref,'$.id'), json_extract(s.target,'$.ref.id')) = w.id)`;
+
+const reconcileCodex = (superpipe({})('work.cleanup.reconcileCodexArchive') as PipelineAPI)
+  .input(['db', 'id', 'directory'])
+  .pipe(
+    (db: Database, id: string, directory: string) =>
+      db
+        .prepare(`UPDATE work_started_sessions AS w SET archived_at = ?4, archive_reason = 'todo release'
+        WHERE w.id = ?2 AND COALESCE(w.checkout,w.folder) = ?3 AND ${interruptedArchive}`)
+        .run(hostname(), id, directory, Date.now()).changes === 1,
+    ['db', 'id', 'directory'],
+    'recorded'
+  )
+  .end('recorded') as (db: Database, id: string, directory: string) => boolean;
+
 class WorkCleanupRepository {
   constructor(private db: Database) {}
 
@@ -369,11 +392,22 @@ class WorkCleanupRepository {
       return 'referenced';
   }
 
+  interruptedArchives() {
+    return this.db
+      .prepare(`SELECT id, COALESCE(checkout,folder) directory FROM work_started_sessions w
+      WHERE ${interruptedArchive}`)
+      .all(hostname()) as { id: string; directory: string }[];
+  }
+
+  reconcileCodexArchive(id: string, directory: string) {
+    return reconcileCodex(this.db, id, directory);
+  }
+
   finishedOutputs(ref?: WorkRef, path?: string, workspace?: string) {
     if (path && this.referenced([path]).length) return [];
     const rows = this.db
       .prepare(`WITH local AS (
-      SELECT w.adapter,w.id,w.kind,w.folder,w.todo_id,CASE WHEN w.archive_reason IS NOT NULL THEN w.archived_at END archived_at,
+      SELECT w.adapter,w.id,w.kind,w.folder,w.todo_id,w.claimed_by,CASE WHEN w.archive_reason IS NOT NULL THEN w.archived_at END archived_at,
         s.status = 'archived' AND CASE WHEN w.exclusive_workspace IS NOT NULL
           THEN json_extract(s.metadata, '$.exclusiveWorkspaceReleased') = 1
           ELSE json_extract(s.metadata, '$.workerResourcesReleasedAt') = s.archived_at
@@ -404,6 +438,8 @@ class WorkCleanupRepository {
     GROUP BY w.folder, w.job HAVING MAX(?2 IS NULL OR (w.adapter = ?2 AND w.id = ?3))
       AND MIN(CASE WHEN w.kind = 'worker' AND l.id IS NULL
         AND (w.todo_id IS NULL OR t.state IN ('done', 'removed'))
+        AND (w.claimed_by IS NULL OR EXISTS (SELECT 1 FROM neo_todos c
+          WHERE c.id = w.claimed_by AND c.state IN ('done','removed')))
         AND CASE WHEN w.adapter = 'hyperneo' THEN w.released
           ELSE w.archived_at IS NOT NULL END THEN 1 ELSE 0 END)`)
       .all(hostname(), ref?.adapter ?? null, ref?.id ?? null, path ?? null, workspace ?? null) as {
@@ -494,6 +530,7 @@ class WorkCleanupRepository {
 }
 
 const cleanupReads = [
+  'interruptedArchives',
   'owners',
   'liveBindings',
   'evidence',
@@ -518,5 +555,5 @@ export const workCleanupWrites = defineRepositoryOp(
   'work.cleanup.writes',
   'write',
   WorkCleanupRepository,
-  ['markGone', 'forgetGone', 'reconcileClaudeCheckout']
+  ['markGone', 'forgetGone', 'reconcileClaudeCheckout', 'reconcileCodexArchive']
 );
