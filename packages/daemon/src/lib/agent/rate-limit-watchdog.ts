@@ -1,3 +1,4 @@
+import { COPILOT_QUOTA_MARKER } from '../providers/anthropic-copilot/quota-error.ts';
 import { runLagPhase } from '../event-loop-activity.ts';
 import type {
   FallbackModelEntry,
@@ -340,7 +341,7 @@ export class RateLimitWatchdog {
       const copilotQuotaExhausted =
         provider === 'anthropic-copilot' &&
         hint?.billingTerminal &&
-        errorMessage.includes('Copilot quota exceeded:');
+        errorMessage.includes(COPILOT_QUOTA_MARKER);
       const availability = new Map<FallbackModelEntry, boolean>();
       const canonicalKey = new Map<FallbackModelEntry, string>();
       await Promise.all(

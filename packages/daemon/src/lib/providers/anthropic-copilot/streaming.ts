@@ -1,3 +1,4 @@
+import { COPILOT_QUOTA_MARKER } from './quota-error.js';
 import { sendNodeJsonError as sendJsonError } from '../shared/json-error-response.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { CopilotSession, MessageOptions, SessionEvent } from '@github/copilot-sdk';
@@ -153,7 +154,7 @@ function streamSession(
           providerErrorCode === 'quota_exceeded' ||
           /^You have exceeded your monthly quota\b/i.test(detail);
         if (quotaExhausted) {
-          replyFailure(`Copilot quota exceeded: ${detail}`, 402, 'rate_limit_error');
+          replyFailure(`${COPILOT_QUOTA_MARKER} ${detail}`, 402, 'rate_limit_error');
         } else {
           const { status, type } = classifyError(detail);
           replyFailure(detail, status, type);
