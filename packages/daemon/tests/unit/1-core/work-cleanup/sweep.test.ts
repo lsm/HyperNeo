@@ -11,6 +11,38 @@ const done = {
 } as const;
 
 describe('sweepWorkCleanup', () => {
+  test.each(['initial', 'fresh', 'release'])(
+    'a pending %s call cannot strand later folders',
+    async (stage) => {
+      let reads = 0;
+      const saved: string[] = [];
+      const stalled = new Promise<never>(() => {});
+      const deps = {
+        timeoutMs: 20,
+        list: async () => ['slow', 'next', 'third', 'fourth', 'last'],
+        read: async (folder: string) =>
+          folder === 'slow' && ++reads === (stage === 'initial' ? 1 : 2) && stage !== 'release'
+            ? stalled
+            : done,
+        release: async (folder: string) => (folder === 'slow' ? stalled : (true as const)),
+        checkpoint: async (folder: string) => {
+          saved.push(folder);
+        },
+        tell: async () => {},
+      };
+      const result = await sweepWorkCleanup(deps);
+      expect(result.kept.timeout).toEqual(['slow']);
+      expect(result.removed.map(({ directory }) => directory)).toEqual([
+        'next',
+        'third',
+        'fourth',
+        'last',
+      ]);
+      expect(saved).toContain('next');
+      expect(saved).toContain('last');
+    }
+  );
+
   test('losing the claim during a fresh read stops before release', async () => {
     const controller = new AbortController();
     let reads = 0;
