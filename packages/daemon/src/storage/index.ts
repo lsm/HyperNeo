@@ -544,20 +544,8 @@ export class Database {
     return this.getAppReader().readCodexThread(statePath, id);
   }
 
-  readCodexSnapshotAsync(
-    statePath: string,
-    includeClosed: boolean,
-    idPrefix?: string,
-    fullTitles?: boolean,
-    reconcileIndexed?: boolean
-  ) {
-    return this.getAppReader().readCodexSnapshot(
-      statePath,
-      includeClosed,
-      idPrefix,
-      fullTitles,
-      reconcileIndexed
-    );
+  readCodexSnapshotAsync(...args: Parameters<SDKStatusReader['readCodexSnapshot']>) {
+    return this.getAppReader().readCodexSnapshot(...args);
   }
 
   get gateway(): DbGateway {

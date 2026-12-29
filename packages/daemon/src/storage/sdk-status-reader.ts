@@ -2,7 +2,11 @@ import type { NeoCardSearchPage } from './neo-card-search.ts';
 import type { WorkDetail, WorkTurnFact } from '../lib/drivers/types.ts';
 import { startRuntimeWorker } from '../lib/runtime-worker-url.ts';
 import { extensionWorkerEnv } from '../lib/space-module-loader.ts';
-import type { CodexSnapshot, CodexThreadDetail } from '../lib/drivers/codex-desktop-adapter.ts';
+import type {
+  CodexSnapshot,
+  CodexSnapshotMode,
+  CodexThreadDetail,
+} from '../lib/drivers/codex-desktop-adapter.ts';
 import type { AntigravityDesktopRead } from '../lib/drivers/antigravity-desktop-discovery.ts';
 import type { AntigravitySteps, AntigravityStepsRead } from './antigravity-cli-steps-read.ts';
 import type { readAntigravityDesktop } from './antigravity-desktop-read.ts';
@@ -79,7 +83,7 @@ type SDKReadArgs =
         includeClosed: boolean;
         idPrefix?: string;
         fullTitles?: boolean;
-        reconcileIndexed?: boolean;
+        mode?: CodexSnapshotMode;
       };
     }
   | { turnVectors: { model: string; dimensions: number; limit: number | null } }
@@ -379,7 +383,7 @@ export class SDKStatusReader {
     includeClosed: boolean,
     idPrefix?: string,
     fullTitles?: boolean,
-    reconcileIndexed?: boolean
+    mode?: CodexSnapshotMode
   ): Promise<CodexSnapshot> {
     return this.enqueue({
       codexSnapshot: {
@@ -387,7 +391,7 @@ export class SDKStatusReader {
         includeClosed,
         ...(idPrefix ? { idPrefix } : {}),
         ...(fullTitles ? { fullTitles } : {}),
-        ...(reconcileIndexed ? { reconcileIndexed } : {}),
+        ...(mode ? { mode } : {}),
       },
     }) as Promise<CodexSnapshot>;
   }

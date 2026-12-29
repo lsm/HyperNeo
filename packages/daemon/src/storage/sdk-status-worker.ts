@@ -2,7 +2,12 @@ import { searchNeoCards } from './neo-card-search.ts';
 import { readHyperneoTurnEnds } from './hyperneo-turn-ends-read.ts';
 import { readHyperneoTurnFacts } from './hyperneo-turn-facts-read.ts';
 import { readClaudeDesktopRecordFiles } from './claude-desktop-read.ts';
-import { readCodexSnapshot, readCodexThreads, withCodexState } from './codex-desktop-read.ts';
+import {
+  readCompleteCodexSnapshot,
+  readCodexSnapshot,
+  readCodexThreads,
+  withCodexState,
+} from './codex-desktop-read.ts';
 import { cursorWorkspaceFolder } from './cursor-desktop-path.ts';
 import { countPendingTurns, readPendingTurns } from './turn-vectors.ts';
 import { readMessageFacts } from '../lib/neo/message-status.ts';
@@ -145,7 +150,7 @@ subscribeToStructuredLogs((log) => {
     });
 });
 
-worker.onmessage = ({ data }) => {
+worker.onmessage = async ({ data }) => {
   const { id, epoch, args } = data,
     started = performance.now(),
     queueMs = Date.now() - data.sentAt;
@@ -173,13 +178,14 @@ worker.onmessage = ({ data }) => {
     } else if ('codexThreads' in args) {
       result = readCodexThreads(args.codexThreads.statePath, args.codexThreads.ids);
     } else if ('codexSnapshot' in args) {
-      const { statePath, includeClosed, idPrefix, fullTitles, reconcileIndexed } =
-        args.codexSnapshot;
-      result = readCodexSnapshot(statePath, includeClosed, idPrefix, fullTitles, {
-        sessionSyncIds: reconcileIndexed
-          ? readIndexedOpenCodexIds(sdkReadDatabase(data))
-          : undefined,
-      });
+      const { statePath, includeClosed, idPrefix, fullTitles, mode } = args.codexSnapshot;
+      result =
+        mode === 'strict'
+          ? await readCompleteCodexSnapshot(statePath, includeClosed, idPrefix, fullTitles)
+          : readCodexSnapshot(statePath, includeClosed, idPrefix, fullTitles, {
+              sessionSyncIds:
+                mode === 'reconcile' ? readIndexedOpenCodexIds(sdkReadDatabase(data)) : undefined,
+            });
     } else {
       const database = sdkReadDatabase(data);
       repository ??= new SDKMessageRepository(database);

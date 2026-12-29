@@ -698,14 +698,7 @@ function codexDesktopAdapters(
         }),
       statePath,
       liveRequests: startLiveRequests(statePath),
-      readSnapshot: (path, includeClosed, idPrefix, fullTitles, reconcileIndexed) =>
-        context.deps.db.readCodexSnapshotAsync(
-          path,
-          includeClosed,
-          idPrefix,
-          fullTitles,
-          reconcileIndexed
-        ),
+      readSnapshot: (...args) => context.deps.db.readCodexSnapshotAsync(...args),
       readApprovalReviews: () => context.deps.db.readCodexApprovalReviewsAsync(statePath),
       readThread: (path, id) => context.deps.db.readCodexThreadAsync(path, id),
       desktopSocketPath: join(codexHome, 'ipc', 'ipc.sock'),

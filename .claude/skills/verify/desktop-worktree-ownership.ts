@@ -396,6 +396,14 @@ try {
       checkpoint.close();
       rmSync(`${codexState}-wal`, { force: true });
       rmSync(`${codexState}-shm`, { force: true });
+      writeFileSync(`${codexState}-wal`, 'uncheckpointed frames');
+      chmodSync(codexHome, 0o555);
+      try {
+        await assert.rejects(checkOpenWorktreeSessions(directory, undefined, [codex]), /unable to open database file|readonly database/);
+      } finally {
+        chmodSync(codexHome, 0o755);
+        rmSync(`${codexState}-wal`);
+      }
       chmodSync(codexHome, 0o555);
       sweepEvidence['closed Codex state'] = {
         wal: existsSync(`${codexState}-wal`),
