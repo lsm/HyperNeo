@@ -235,7 +235,12 @@ try {
   for (const label of ['legacy', 'archived-record', 'dirty', 'occupied']) assert(existsSync(path(label)));
   assert.equal(readFileSync(join(path('dirty'), 'tracked.txt'), 'utf8'), 'draft');
   assert.equal(readFileSync(join(source, 'tracked.txt'), 'utf8'), 'published');
+  for (const action of ['INSERT', 'UPDATE'])
+    raw.exec(`CREATE TRIGGER reject_retry_${action} BEFORE ${action} ON job_queue
+      WHEN NEW.queue = 'work.cleanup.sweep' BEGIN SELECT RAISE(ABORT, 'Synthetic retry failure'); END`);
   sessions.bind(starting.id, current, Date.now());
+  await app.internalEventBus.publish('neo.changed', {});
+  raw.exec('DROP TRIGGER reject_retry_INSERT; DROP TRIGGER reject_retry_UPDATE;');
   await app.internalEventBus.publish('neo.changed', {});
   const retries = app.jobQueue.listJobs({ queue: 'work.cleanup.sweep', status: 'pending', limit: 10 });
   assert.equal(retries.filter(job => job.runAt <= Date.now()).length, 1);
