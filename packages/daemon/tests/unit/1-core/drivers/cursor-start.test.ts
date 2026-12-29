@@ -241,16 +241,21 @@ describe('createCursorStart.start with model and effort', () => {
   it('restores applied options when configuration times out', async () => {
     vi.useFakeTimers();
     try {
+      const configuring = Promise.withResolvers<void>();
       peer.request
         .mockResolvedValueOnce(handshake)
         .mockResolvedValueOnce(created)
         .mockResolvedValueOnce({
           result: { configOptions: [models('claude-opus-5-5'), efforts('medium')] },
         })
-        .mockReturnValueOnce(new Promise(() => {}))
+        .mockImplementationOnce(() => {
+          configuring.resolve();
+          return new Promise(() => {});
+        })
         .mockResolvedValue({ result: { configOptions: [models('default')] } });
 
       const started = start('claude-opus-5-5', 'high');
+      await configuring.promise;
       await vi.advanceTimersByTimeAsync(31_000);
       expect(await started).toMatchObject({ ok: false, reason: 'unreachable', notSent: true });
       expect(peer.request.mock.calls.slice(4).map(([, params]) => params)).toEqual([

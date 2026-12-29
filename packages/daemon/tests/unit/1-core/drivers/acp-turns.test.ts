@@ -195,8 +195,13 @@ describe.each(drivers)('$name turns over ACP', (kind) => {
 
   it('gives up when the session does not open in time', async () => {
     vi.useFakeTimers();
-    replies['session/new'] = () => new Promise(() => {});
+    const opening = Promise.withResolvers<void>();
+    replies['session/new'] = () => {
+      opening.resolve();
+      return new Promise(() => {});
+    };
     const starting = start();
+    await opening.promise;
     await vi.advanceTimersByTimeAsync(kind.startTimeoutMs - 1);
     expect(peer.close).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
