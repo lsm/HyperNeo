@@ -111,6 +111,16 @@ describe('loadCodexSnapshot for the archive open-session check', () => {
     return statePath;
   }
 
+  test('propagates a failed background check even when the local state is readable', async () => {
+    const statePath = closedState();
+    const readSnapshot = async () => {
+      throw new Error('reader closed');
+    };
+    await expect(loadCodexSnapshot(query, { statePath, readSnapshot } as never)).rejects.toThrow(
+      'reader closed'
+    );
+  });
+
   test('reads the open threads of a closed WAL database with no write-ahead log', async () => {
     const statePath = closedState();
     const snapshot = await loadCodexSnapshot(query, { statePath } as never);
