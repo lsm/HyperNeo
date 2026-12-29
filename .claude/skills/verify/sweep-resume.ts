@@ -20,7 +20,7 @@ const app = await createDaemonApp({ config: { ...getConfig({ host: '127.0.0.1', 
 try {
   await app.spaceRuntimeService.ready();
   await app.jobProcessor.stop();
-  for (let i = 0; i < 33; i++)
+  for (let i = 0; i < (interrupt ? 4 : 33); i++)
     mkdirSync(join(run, 'data/work/evidence', String(i)), { recursive: true });
   const gateway = app.db.gateway;
   const call = gateway.call.bind(gateway);
@@ -29,7 +29,11 @@ try {
   let maxReadMs = 0;
   const paths = new Set<string>();
   gateway.call = async (...args) => {
-    if (args[1] === 'finishedOutputs' && !args[2] && !args[3]) inventories++;
+    if (args[1] === 'finishedOutputs' && !args[2] && !args[3]) {
+      inventories++;
+      if (interrupt) await app.jobProcessor.tick();
+    }
+    if (interrupt && args[1] === 'reclaimedProjects') throw new Error('synthetic interruption');
     if (args[1] === 'evidence') {
       folders++;
       paths.add(String(args[2]));
@@ -44,22 +48,21 @@ try {
   const operation = app.sessionManager.getOperationRegistry().get(queue)!;
   const manual = () => operation.execute({}, { source: 'rpc', principal: 'local' });
   if (interrupt) {
-    const rename = fs.rename;
-    const spy = spyOn(fs, 'rename').mockImplementation(async (from, to) => {
-      await rename(from, to);
-      if (to === checkpoint && folders === 4) throw new Error('synthetic interruption');
-    });
-    try {
-      await assert.rejects(async () => manual(), /synthetic interruption/);
-      assert.equal(inventories, 1);
-      assert.equal(folders, 4);
-    } finally {
-      spy.mockRestore();
-    }
-  } else {
-    const scheduled = app.jobQueue.enqueue({ queue, payload: {}, runAt: Date.now() });
     const disk = await requestWorkCleanupSweep(app.jobQueue);
     assert(disk);
+    await assert.rejects(async () => manual(), /synthetic interruption/);
+    await app.jobProcessor.stop();
+    assert.equal(inventories, 1);
+    assert.equal(folders, 4);
+    const retry = app.jobQueue.getJob(disk.id)!;
+    assert.equal(retry.status, 'pending');
+    assert.equal(retry.retryCount, 1);
+    app.jobQueue.reschedulePending(disk.id, Date.now() + 3600000);
+  } else {
+    const scheduled = app.jobQueue.enqueue({ queue, payload: {}, runAt: Date.now() });
+    const disk = app.jobQueue.listJobs({ queue, status: 'pending' }).find(job => job.payload.reason === 'disk');
+    assert(disk);
+    app.jobQueue.reschedulePending(disk.id, Date.now());
     await app.jobProcessor.tick();
     const reply = await manual() as { kept: Record<string, string[]> };
     await app.jobProcessor.stop();
@@ -75,6 +78,23 @@ try {
     assert.deepEqual(statuses, ['completed', 'completed']);
     assert.equal(inventories, 0);
     assert.equal(folders, 29);
+    const write = fs.writeFile;
+    let failedWrites = 0;
+    const spy = spyOn(fs, 'writeFile').mockImplementation(async (path, ...args) => {
+      if (String(path).startsWith(checkpoint + '.')) {
+        failedWrites++;
+        throw Object.assign(new Error('synthetic full disk'), { code: 'ENOSPC' });
+      }
+      return write(path, ...args);
+    });
+    try {
+      const result = await manual() as { kept: Record<string, string[]> };
+      assert.equal(Object.values(result.kept).flat().length, 33);
+      assert(failedWrites > 0);
+      console.log({ failedWrites, folders, retry: app.jobQueue.getJob(disk.id)?.retryCount });
+    } finally {
+      spy.mockRestore();
+    }
   }
 } finally {
   await app.cleanup();
