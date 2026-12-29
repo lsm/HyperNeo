@@ -409,6 +409,7 @@ export interface FindQuery {
 }
 
 export interface StartRequest {
+  reserveCheckout?: (folder: string) => Promise<void>;
   todoId?: string;
   sessionTitle?: string;
   prepareFolder?: () =>

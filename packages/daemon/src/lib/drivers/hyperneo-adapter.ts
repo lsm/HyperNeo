@@ -696,6 +696,7 @@ export async function openHyperneoWork(
     ...(effort ? { effort } : {}),
     ...(request.permissionMode ? { permissionMode: request.permissionMode } : {}),
   };
+  if (row.directory) await request.reserveCheckout?.(row.directory);
   await context.beforeHandoff?.(started);
   const outcome = await deps.handoff(
     sessionId,

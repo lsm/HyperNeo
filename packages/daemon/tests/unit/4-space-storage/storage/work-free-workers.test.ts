@@ -65,6 +65,43 @@ describe('readFreeWorkers', () => {
   });
 
   describe('finishedWorkers', () => {
+    test('only an idle previous doer with a proven replacement can be fenced', () => {
+      bind('moving', 'old', 'doing');
+      const old = { adapter: 'claude-desktop', id: 'old' };
+      const current = { ...old, id: 'current' };
+      const start = (ref: typeof old) =>
+        recordWorkerStarted(db, ref, {
+          todoId: 'moving',
+          startedBy: 'neo',
+          machine: 'synthetic',
+          harness: ref.adapter,
+          role: 'do',
+        });
+      start(old);
+      sessions.recordRef('moving', current, 2);
+      db.exec(
+        "INSERT INTO work_sessions (adapter,id,name,status,updated_at) VALUES ('claude-desktop','old','Old','done',2)"
+      );
+      expect(sessions.finishedWorkers(0)).toEqual([]);
+      start(current);
+      const [candidate] = sessions.finishedWorkers(0);
+      expect(candidate.ref).toEqual(old);
+      expect(candidate.supersededStart).toBeGreaterThan(0);
+      const fence = () =>
+        sessions.fenceWorkerRelease(old, 3, 'superseded worker', candidate.supersededStart);
+      db.exec("UPDATE work_sessions SET status = 'running'");
+      expect(fence()).toBe('live');
+      db.exec("UPDATE work_sessions SET status = 'done'");
+      recordStartedWork(db, old, 3, false, false, { todoId: 'moving' });
+      expect(fence()).toBe('live');
+      recordStartedWork(db, old, 3, false, false, { todoId: null });
+      db.exec("UPDATE neo_todo_sessions SET ref = NULL WHERE todo_id = 'moving'");
+      expect(sessions.finishedWorkers(0)).toEqual([]);
+      expect(fence()).toBe('live');
+      sessions.recordRef('moving', current, 4);
+      expect(fence()).toBe('fenced');
+    });
+
     test('finished todos of one worker come oldest first', () => {
       for (const id of ['z-first', 'm-second', 'a-third']) {
         bind(id, 'w-shared', 'done');

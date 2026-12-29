@@ -229,6 +229,7 @@ export interface WorkVerbDeps {
       role?: string;
     }
   ) => void | Promise<void>;
+  reserveCheckout?: (inputId: string, folder: string) => Promise<void>;
   recordPrepared?: (todoId: string, ref: WorkRef) => Promise<void>;
   reportUncertain?: (report: WorkSendUncertainty) => Promise<void>;
   preparePlanCheck?: (input: StartInput, caller: OperationCaller) => Promise<Gate<StartInput>>;
@@ -1046,6 +1047,11 @@ export async function startWork(
           }
         : input;
     const owned = !!ownedTodoId(input, caller, deps);
+    const reserve = deps.reserveCheckout;
+    const reserveCheckout =
+      inputId && owned && caller.source === 'internal' && (input.role ?? 'do') === 'do' && reserve
+        ? (folder: string) => reserve(inputId, folder)
+        : undefined;
     const preferExclusive =
       owned &&
       !input.exclusiveWorkspace &&
@@ -1056,7 +1062,11 @@ export async function startWork(
       provisional = value;
     };
     const result = await route.local(
-      preferExclusive ? { ...request, exclusiveWorkspace: 'auto' } : request,
+      {
+        ...request,
+        ...(reserveCheckout && { reserveCheckout }),
+        ...(preferExclusive && { exclusiveWorkspace: 'auto' as const }),
+      },
       { from, caller, beforeHandoff }
     );
     if (!provisional || owned || !result.ok) {

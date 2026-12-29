@@ -2125,6 +2125,7 @@ export async function startClaudeSession(
       ? join(placement.repo, '.claude', 'worktrees', worktree)
       : (prepared?.value.directory ?? folder);
   const job = request.todoId;
+  await request.reserveCheckout?.(cwd);
   if (!sandboxed) await prepareWorkerOutputs(cwd, job);
   let writeEnvironment: (() => Promise<void>) | null = null;
   if (!worktree) {

@@ -1,3 +1,6 @@
+import { retargetWorkDeliveryInput } from '../../../packages/daemon/src/storage/repositories/work-turn-todo-worker.ts';
+import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
+import { releaseNeoTodoWorkers } from '../../../packages/daemon/src/lib/neo/todo-release.ts';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
@@ -81,6 +84,44 @@ try {
     id: 'cleanup-proof', sessionId: neo, projectId: null, originMessageId: null,
     title: 'Cleanup proof', request: 'Archive moved workers', createdAt: now,
   });
+  const add = (id: string) => todos.addTodo(id, matter.id, {
+    title: id, doneWhen: 'Ready', instruction: null, named: null, check: null,
+  }, now);
+  const moved = add('superseded');
+  const worker = async (title: string) => ({
+    adapter: 'hyperneo', id: await app.sessionManager.createSession({
+      title, workspacePath: source, worktreeMode: 'worktree', exclusiveWorkspace: true,
+    }),
+  });
+  const old = await worker('old');
+  const current = await worker('current');
+  sessions.create(moved.id, { verb: 'start', adapter: 'hyperneo' });
+  for (const ref of [old, current]) {
+    recordWorkerStarted(raw, ref, {
+      startedBy: neo, todoId: moved.id, machine: hostname(), folder: source,
+      checkout: app.db.getSession(ref.id)!.worktree!.worktreePath, harness: ref.adapter, role: 'do',
+    });
+    sessions.recordRef(moved.id, ref, Date.now());
+    raw.prepare("INSERT OR REPLACE INTO work_sessions (adapter,id,name,status,updated_at) VALUES (?, ?, ?, 'done', ?)").run(ref.adapter, ref.id, ref.id, Date.now());
+  }
+  todos.updateTodo(moved, { state: 'blocked', startedAt: now }, Date.now());
+  const candidate = sessions.finishedWorkers(0).find(row => row.ref.id === old.id);
+  assert(candidate?.supersededStart);
+  const delivery = await sessions.inputs.accept(moved.id, neo, { verb: 'send', ref: old }, 'Pending', Date.now());
+  assert(!sessions.finishedWorkers(0).some(row => row.ref.id === old.id));
+  await sessions.inputs.recordOutcome(delivery, { failure: 'not sent' }, Date.now());
+  sessions.recordRef(moved.id, old, Date.now());
+  assert.equal(sessions.fenceWorkerRelease(old, Date.now(), 'superseded worker', candidate.supersededStart), 'live');
+  sessions.recordRef(moved.id, current, Date.now());
+  const registry = app.sessionManager.getOperationRegistry();
+  await releaseNeoTodoWorkers(sessions, (actor, name, input) => invokeOperation(registry, name, input, actor),
+    (message, error) => { throw new Error(message, { cause: error }); });
+  evidence.old = app.db.getSession(old.id)?.status;
+  evidence.current = app.db.getSession(current.id)?.status;
+  assert.equal(evidence.current, 'active');
+  const starting = add('preparing');
+  sessions.create(starting.id, { verb: 'start', adapter: 'codex-desktop' });
+  todos.updateTodo(starting, { state: 'doing', startedAt: now }, now);
   const codexTodo = todos.addTodo('desktop-receipt-mismatch', matter.id, {
     title: 'Moved to Codex', doneWhen: 'Done', instruction: null, named: null, check: null,
   }, now);
@@ -141,16 +182,32 @@ try {
     assert(checkout);
     return checkout;
   };
-  const occupant = Bun.spawn(['/bin/cat'], { cwd: path('occupied'), stdin: 'pipe', stdout: 'ignore' });
-  let digest: Digest;
-  try {
-    assert(await folderInUse(path('occupied')));
+  const sweep = async (): Promise<Digest> => {
     const child = Bun.spawn([process.execPath, join(import.meta.dir, 'rpc.ts'), 'work.cleanup.sweep', '{}'], {
       cwd: run, env: { ...process.env, VERIFY_PORT: String(app.server.port) }, stdout: 'pipe', stderr: 'inherit',
     });
     const [body, exitCode] = await Promise.all([new Response(child.stdout).text(), child.exited]);
     assert.equal(exitCode, 0, body);
-    digest = JSON.parse(body).reply;
+    return JSON.parse(body).reply;
+  };
+  const veto = 'unresolved_start:preparing';
+  const reserve = async (at: number, folder: string) => {
+    const input = await sessions.inputs.accept(starting.id, neo, {
+      verb: 'start', adapter: 'codex-desktop', place: { machine: hostname(), name: 'Synthetic', folder: source },
+    }, 'Prepare', at);
+    await app.db.gateway.run(retargetWorkDeliveryInput, { id: input, folder });
+  };
+  await reserve(now - 1, source);
+  const unknown = await sweep();
+  evidence.unknown = unknown;
+  assert(unknown.kept[veto]?.includes(codexCheckout));
+  assert(unknown.kept[veto]?.includes(path('clean')));
+  await reserve(now, path('clean'));
+  const occupant = Bun.spawn(['/bin/cat'], { cwd: path('occupied'), stdin: 'pipe', stdout: 'ignore' });
+  let digest: Digest;
+  try {
+    assert(await folderInUse(path('occupied')));
+    digest = await sweep();
   } finally {
     occupant.stdin.end();
     assert.equal(await occupant.exited, 0);
@@ -159,6 +216,9 @@ try {
   evidence.exists = Object.fromEntries([...paths].map(([label, checkout]) => [label, existsSync(checkout)]));
   const reason = (label: string) =>
     Object.entries(digest.kept).find(([, kept]) => kept.includes(path(label)))?.[0];
+  assert.equal(evidence.old, 'archived');
+  assert.equal(reason('clean'), veto);
+  assert(existsSync(path('clean')));
   assert.equal(reason('legacy'), 'Exclusive ownership could not be established; kept.');
   assert.equal(reason('archived-record'), 'Exclusive ownership could not be established; kept.');
   assert.equal(reason('dirty'), 'The worktree has uncommitted changes; kept.');
@@ -169,13 +229,27 @@ try {
   );
   assert.deepEqual(
     digest.removed.map(({ directory }) => directory).sort(),
-    [path('clean'), path('receipt-mismatch'), codexCheckout].sort()
+    [path('receipt-mismatch'), codexCheckout].sort()
   );
-  for (const label of ['clean', 'receipt-mismatch']) assert(!existsSync(path(label)));
+  assert(!existsSync(path('receipt-mismatch')));
   for (const label of ['legacy', 'archived-record', 'dirty', 'occupied']) assert(existsSync(path(label)));
   assert.equal(readFileSync(join(path('dirty'), 'tracked.txt'), 'utf8'), 'draft');
   assert.equal(readFileSync(join(source, 'tracked.txt'), 'utf8'), 'published');
-  console.log('PASS: 3 checkouts removed, 4 kept for their recorded reasons, RPC exit 0');
+  for (const action of ['INSERT', 'UPDATE'])
+    raw.exec(`CREATE TRIGGER reject_retry_${action} BEFORE ${action} ON job_queue
+      WHEN NEW.queue = 'work.cleanup.sweep' BEGIN SELECT RAISE(ABORT, 'Synthetic retry failure'); END`);
+  sessions.bind(starting.id, current, Date.now());
+  await app.internalEventBus.publish('neo.changed', {});
+  raw.exec('DROP TRIGGER reject_retry_INSERT; DROP TRIGGER reject_retry_UPDATE;');
+  await app.internalEventBus.publish('neo.changed', {});
+  const retries = app.jobQueue.listJobs({ queue: 'work.cleanup.sweep', status: 'pending', limit: 10 });
+  assert.equal(retries.filter(job => job.runAt <= Date.now()).length, 1);
+  const retry = await sweep();
+  evidence.retry = retry;
+  assert(retry.removed.some(item => item.directory === path('clean')));
+  assert(!existsSync(path('clean')));
+  assert(existsSync(path('dirty')));
+  console.log('PASS: old worker archived, 2 unrelated checkouts removed, 1 deferred checkout reclaimed after binding, RPC exit 0');
 } finally {
   await app.cleanup();
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(evidence, null, 2));

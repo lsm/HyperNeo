@@ -94,7 +94,19 @@ export function readTurnTodoFacts(
 export const retargetWorkDeliveryInput = defineDbOp({
   name: 'work.deliveryInput.retarget',
   mode: 'write',
-  run: (db: Database, { id, ref }: { id: string; ref: WorkRef | null }) => {
+  run: (
+    db: Database,
+    input: { id: string; ref: WorkRef | null } | { id: string; folder: string }
+  ) => {
+    if ('folder' in input) {
+      db.prepare(`UPDATE work_delivery_inputs SET target = json_set(target, '$.reservedCheckout', ?)
+        WHERE id = ? AND outcome IS NULL AND json_extract(target, '$.verb') = 'start'`).run(
+        input.folder,
+        input.id
+      );
+      return;
+    }
+    const { id, ref } = input;
     const updated = db
       .prepare(`UPDATE work_delivery_inputs SET target = CASE WHEN ?1 IS NULL
           THEN json_remove(target, '$.ref') ELSE json_set(target, '$.ref', json(?1)) END

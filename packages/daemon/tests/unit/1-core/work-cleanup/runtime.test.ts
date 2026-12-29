@@ -339,8 +339,14 @@ test.each(
         );
       const digest = result as { kept: Record<string, string[]> };
       expect((digest.kept['Unpublished branch; kept.'] ?? []).toSorted()).toEqual(kept.toSorted());
+      if (inFlight)
+        expect(digest.kept['unresolved_start:starting'].toSorted()).toEqual(folders.toSorted());
       expect(digest.kept.live.toSorted()).toEqual(
-        [...protectedFolders, paths.get('worker-6')!, paths.get('worker-7')!].toSorted()
+        [
+          ...(inFlight ? [] : protectedFolders),
+          paths.get('worker-6')!,
+          paths.get('worker-7')!,
+        ].toSorted()
       );
       if (listingFailure) expect(digest.kept.error).toContain(broken);
     } finally {

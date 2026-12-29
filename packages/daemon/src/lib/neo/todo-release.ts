@@ -286,6 +286,14 @@ async function readWorkerReleaseStatus(
     return refused.reason === 'human_input'
       ? { reason: { kept: 'human_input' } }
       : { reason: { code: 'input_unverified', pending: refused.detail } };
+  if (
+    row.supersededStart !== undefined &&
+    ref === row.ref &&
+    (!status?.ok ||
+      status.value.status !== 'done' ||
+      neoWorkerKey(status.value.ref) !== neoWorkerKey(ref))
+  )
+    return { reason: { kept: 'bound_to_live_todo' } };
   const archivedSinceDone = ref === row.ref && (row.archivedAt ?? 0) > row.finishedAt;
   if (archivedSinceDone && status?.ok && !status.value.archived)
     return { reason: { kept: 'reopened' } };
@@ -373,8 +381,14 @@ const releaseWorker = (superpipe({})('work.release') as PipelineAPI)
   )
   .pipe(planKeptWorker, ['kept', 'now'], 'result:release')
   .pipe(
-    async (ref: WorkRef, sessions: NeoTodoSessionRepository) => {
-      const fence = await sessions.write('fenceWorkerRelease', ref, Date.now());
+    async (ref: WorkRef, sessions: NeoTodoSessionRepository, row: ReleaseRow) => {
+      const fence = await sessions.write(
+        'fenceWorkerRelease',
+        ref,
+        Date.now(),
+        row.supersededStart === undefined ? 'finished todo' : 'superseded worker',
+        row.supersededStart
+      );
       if (fence === 'not_started_by_us') {
         const kept: Kept = { kept: 'not_started_by_us' };
         return { reason: kept };
@@ -383,7 +397,7 @@ const releaseWorker = (superpipe({})('work.release') as PipelineAPI)
         ? { value: ref }
         : { reason: { kept: 'bound_to_live_todo' as const } };
     },
-    ['release', 'sessions'],
+    ['release', 'sessions', 'row'],
     'result:release'
   )
   .pipe(

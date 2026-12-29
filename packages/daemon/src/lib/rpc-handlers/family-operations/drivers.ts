@@ -92,6 +92,7 @@ import {
 import {
   readQueuedDeliveries,
   retargetDeliveryInput,
+  retargetWorkDeliveryInput,
 } from '../../../storage/repositories/work-turn-todo-worker.ts';
 import { readDriverOutcome } from '../../neo/driver-work.ts';
 import { existsSync, statSync } from 'node:fs';
@@ -1224,6 +1225,10 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
           log.warn('Worker outputs unclaimed', error)
         );
     },
+    reserveCheckout: (inputId: string, folder: string) =>
+      gatewayFor(db())
+        .run(retargetWorkDeliveryInput, { id: inputId, folder })
+        .catch((error) => log.warn('Checkout scope unknown', error)),
     recordPrepared: (todoId: string, ref: WorkRef) =>
       todoSessions().write('recordPrepared', todoId, ref),
     freeWorkers: async (adapter: string, todoId?: string, sessionId?: string) =>

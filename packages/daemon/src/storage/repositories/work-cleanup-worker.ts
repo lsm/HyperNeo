@@ -511,7 +511,12 @@ class WorkCleanupRepository {
   liveBindings() {
     return (
       this.db
-        .prepare(`SELECT COALESCE(s.ref, json_extract(s.target, '$.ref')) AS ref, t.id AS todoId, t.state, w.folder
+        .prepare(`SELECT COALESCE(s.ref, json_extract(s.target, '$.ref')) AS ref, t.id AS todoId, t.state,
+          CASE WHEN s.ref IS NULL AND json_extract(s.target, '$.ref') IS NULL THEN (
+            SELECT CASE WHEN COUNT(*) = 1 THEN json_extract(d.target, '$.reservedCheckout') END
+            FROM work_delivery_inputs d WHERE d.todo_id = t.id AND d.accepted_at >= t.started_at
+              AND json_extract(d.target, '$.verb') = 'start'
+          ) ELSE w.folder END AS folder
         FROM neo_todo_sessions s JOIN neo_todos t ON t.id = s.todo_id
         LEFT JOIN work_started_sessions w ON w.adapter = 'claude-code' AND w.kind = 'worker'
           AND w.machine = ? AND w.adapter = COALESCE(json_extract(s.ref, '$.adapter'), json_extract(s.target, '$.ref.adapter'))

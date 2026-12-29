@@ -22,6 +22,8 @@ import {
 import { gatewayFor } from '../db-gateway/db-gateway.ts';
 import {
   markWorkUnusable,
+  supersededWorkerSql,
+  fenceSupersededWorker,
   readStartedIdentity,
   readReleaseState,
   readStartedWork,
@@ -989,6 +991,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     lastUse: number;
     finishedAt: number;
     archivedAt: number | null;
+    supersededStart?: number;
     releaseScope: string | null;
     shared: boolean;
     humanNamed: boolean;
@@ -1025,7 +1028,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
               ) used JOIN neo_todo_sessions o ON o.todo_id = used.id
             ), candidates AS (
               SELECT s.todo_id, s.target, s.ref, NULL AS releaseScope, owned.id IS NOT NULL AS owned,
-                owned.archived_at AS archivedAt
+                owned.archived_at AS archivedAt, NULL AS supersededStart
               FROM neo_todo_sessions s JOIN neo_todos t ON t.id = s.todo_id
               LEFT JOIN work_started_sessions owned
                 ON owned.adapter = json_extract(s.ref, '$.adapter')
@@ -1039,11 +1042,12 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
                         OR (f.key = 'released' AND json_extract(f.value_json, '$.kept') = 'manual_archive'))))
               UNION ALL
               SELECT w.todo_id, COALESCE(s.target, '{"verb":"start"}'), json_object('adapter', w.adapter, 'id', w.id),
-                ':' || json_array(w.adapter, w.id), 1, w.archived_at
+                ':' || json_array(w.adapter, w.id), 1, w.archived_at,
+                CASE WHEN t.state NOT IN ('done', 'removed') THEN w.started_at END
               FROM work_started_sessions w
               JOIN neo_todos t ON t.id = w.todo_id
               LEFT JOIN neo_todo_sessions s ON s.todo_id = w.todo_id
-              WHERE t.state IN ('done', 'removed') AND w.kind = 'worker'
+              WHERE (t.state IN ('done', 'removed') OR (${supersededWorkerSql})) AND w.kind = 'worker'
                 AND json_array(w.adapter, w.id) NOT IN (SELECT worker FROM bound_workers)
                 AND NOT EXISTS (SELECT 1 FROM neo_todos claimant
                   WHERE claimant.id = w.claimed_by
@@ -1053,7 +1057,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
                     AND f.key = 'release_pending:' || json_array(w.adapter, w.id)))
               UNION ALL
               SELECT left_open.todo_id, '{"verb":"start"}', left_open.value_json,
-                substr(left_open.key, length('prepared:')), 1, NULL
+                substr(left_open.key, length('prepared:')), 1, NULL, NULL
               FROM neo_todos t JOIN pack_facts left_open ON left_open.todo_id = t.id
                 AND left_open.pack = 'core' AND left_open.key GLOB 'prepared:*'
               WHERE t.state IN ('done', 'removed')
@@ -1065,7 +1069,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
             )
             SELECT s.todo_id AS todoId, s.target, s.ref, s.releaseScope, s.owned, s.archivedAt,
               COALESCE(t.finished_at, t.started_at, t.created_at) AS lastUse,
-              COALESCE(t.finished_at, t.updated_at) AS finishedAt,
+              s.supersededStart, COALESCE(s.supersededStart, t.finished_at, t.updated_at) AS finishedAt,
               pending.value_json AS pending,
               ${uses('named')} AS humanNamed, ${uses('live')} AS shared
              FROM candidates s JOIN neo_todos t ON t.id = s.todo_id
@@ -1089,6 +1093,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       lastUse: number;
       finishedAt: number;
       archivedAt: number | null;
+      supersededStart: number | null;
       releaseScope: string | null;
       pending: string | null;
     }[];
@@ -1096,6 +1101,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       todoId: row.todoId,
       target: JSON.parse(row.target) as NeoDriverTarget,
       ref: JSON.parse(row.ref) as WorkRef,
+      supersededStart: row.supersededStart ?? undefined,
       releaseScope: row.releaseScope,
       shared: row.shared === 1,
       humanNamed: row.humanNamed === 1,
@@ -1118,10 +1124,21 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
   fenceWorkerRelease(
     ref: WorkRef,
     now: number,
-    reason = 'finished todo'
+    reason = 'finished todo',
+    supersededStart?: number
   ): 'fenced' | 'live' | 'not_started_by_us' {
     if (readStartedWork(this.db, null, undefined, ref).length === 0) return 'not_started_by_us';
-    return this.fenceRelease(ref, now, reason) ? 'fenced' : 'live';
+    const release = () => this.fenceRelease(ref, now, reason);
+    const fenced =
+      supersededStart === undefined
+        ? release()
+        : fenceSupersededWorker(
+            this.db,
+            ref,
+            supersededStart,
+            () => !this.wasNamedByHuman(ref) && release()
+          );
+    return fenced ? 'fenced' : 'live';
   }
 
   fenceRelease(ref: WorkRef, now: number, reason = 'finished todo'): boolean {
