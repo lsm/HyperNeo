@@ -15,7 +15,7 @@ import {
   type SessionCreationOptions,
 } from '../../storage/repositories/session-repository.ts';
 import { workStartedSessionReads } from '../../storage/repositories/work-started-sessions-worker.ts';
-import { protectWorktree } from '../work-cleanup/protection.ts';
+import { protectWorktree, recordWorktreeKeep } from '../work-cleanup/protection.ts';
 import { lookupWorktreeBaseDir } from '../worktree-path-utils.ts';
 import { releaseWorkerSandbox } from '../drivers/worker-sandbox.ts';
 import type { SessionToolProfile } from '@hyperneo/shared/types/session-tool-choice';
@@ -742,6 +742,7 @@ export class SessionLifecycle {
         exclusive,
       }
     );
+    await recordWorktreeKeep(this.db, receipt);
     return (
       receipt ??
       (worktree
