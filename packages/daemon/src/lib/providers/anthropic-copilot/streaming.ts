@@ -84,7 +84,7 @@ function streamSession(
 
   function replyFailure(message: string, status = 500, type: AnthropicErrorType = 'api_error') {
     if (writer.hasStarted()) {
-      writer.sendFailed(res, 'api_error', message);
+      writer.sendFailed(res, type, message);
       res.end();
     } else {
       sendJsonError(res, status, type, message);
@@ -144,11 +144,20 @@ function streamSession(
         break;
 
       case 'session.error': {
-        const message = String(event.data.message) || 'Session error';
-        logger.warn(`Copilot session error: ${message}`);
+        const { errorCode, providerErrorCode, message } = event.data;
+        const detail = message || 'Session error';
+        logger.warn(`Copilot session error: ${detail}`);
         flushDeltas();
-        const { status, type } = classifyError(message);
-        replyFailure(message, status, type);
+        const quotaExhausted =
+          errorCode === 'quota_exceeded' ||
+          providerErrorCode === 'quota_exceeded' ||
+          /^You have exceeded your monthly quota\b/i.test(detail);
+        if (quotaExhausted) {
+          replyFailure(`Copilot quota exceeded: ${detail}`, 402, 'rate_limit_error');
+        } else {
+          const { status, type } = classifyError(detail);
+          replyFailure(detail, status, type);
+        }
         finishCompleted();
         break;
       }

@@ -41,3 +41,9 @@ processing projection after this cancellation is a separate #9095 finding.
 The scripted SDK requests the next prompt concurrently, as the real transport
 does, so the queue can acknowledge the consumed input. Await the existing
 post-settlement flush before cleanup; closed-database callbacks are not a pass.
+
+Repeat with `--compact` to send `/compact`. The scripted SDK reports an HTTP
+402 quota error inside a zero-turn result with `is_error: false`. Confirm that
+the daemon sends the same command ID and content to the configured fallback
+exactly once and records one successful compact boundary. Keep
+`fallback-query-wait-compact.json` and the proof wrapper's exit status.

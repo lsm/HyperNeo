@@ -337,14 +337,23 @@ export class RateLimitWatchdog {
 
     const providerHeld = this.lastHint?.hold !== undefined;
     if (this.chain.length > 0 && (desktop || !providerHeld)) {
+      const copilotQuotaExhausted =
+        provider === 'anthropic-copilot' &&
+        hint?.billingTerminal &&
+        errorMessage.includes('Copilot quota exceeded:');
       const availability = new Map<FallbackModelEntry, boolean>();
       const canonicalKey = new Map<FallbackModelEntry, string>();
       await Promise.all(
         this.chain.map(async (entry) => {
-          availability.set(entry, await this.deps.isEntryAvailable(entry));
           const canonical =
             (await this.deps.resolveModelId?.(entry.provider, entry.model)) ?? entry.model;
-          canonicalKey.set(entry, `${entry.provider}/${canonical}`);
+          const key = `${entry.provider}/${canonical}`;
+          canonicalKey.set(entry, key);
+          availability.set(
+            entry,
+            !(copilotQuotaExhausted && entry.provider === provider) &&
+              (await this.deps.isEntryAvailable(entry))
+          );
         })
       );
       if (entryGeneration !== this.generation || this.querySuperseded(queryGeneration)) {
@@ -352,6 +361,11 @@ export class RateLimitWatchdog {
           'Availability resolution completed but the episode was superseded; aborting.'
         );
         return true;
+      }
+      if (copilotQuotaExhausted) {
+        for (const [entry, key] of canonicalKey) {
+          if (entry.provider === provider) this.triedKeys.add(key);
+        }
       }
       const sel = selectNextFallback(
         this.chain,

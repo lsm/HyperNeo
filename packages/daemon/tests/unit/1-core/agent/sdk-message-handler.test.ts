@@ -6539,6 +6539,30 @@ describe('SDKMessageHandler', () => {
       expect(publishedTopics()).not.toContain('query.trigger');
     });
 
+    it('retries a quota-limited manual compaction even when the SDK reports success', async () => {
+      const onResultLimitError = mock(async () => true);
+      mockContext.onResultLimitError = onResultLimitError;
+
+      await handler.handleMessage(
+        makeApiErrorResult({
+          is_error: false,
+          num_turns: 0,
+          api_error_status: null,
+          terminal_reason: undefined,
+          user_message_uuid: 'compact-prompt',
+          result: 'Error during compaction: API Error: 402 Copilot quota exceeded.',
+        })
+      );
+
+      expect(onResultLimitError).toHaveBeenCalledWith(
+        expect.stringContaining('Copilot quota exceeded'),
+        expect.objectContaining({ kind: 'usage_limit', billingTerminal: true }),
+        'compact-prompt',
+        undefined
+      );
+      expect(publishedTopics()).not.toContain('query.trigger');
+    });
+
     it('ignores genuine success results', async () => {
       const onResultLimitError = mock(async () => true);
       mockContext.onResultLimitError = onResultLimitError;

@@ -77,6 +77,26 @@ describe('RateLimitWatchdog cooldown state and timers', () => {
     expect(watchdog.isPending()).toBe(false);
   });
 
+  it('retries the original compact command on the next provider after a Copilot quota failure', async () => {
+    const { deps, watchdog } = setup();
+    const fallback = { provider: 'anthropic', model: 'sonnet' };
+    const command = { uuid: 'compact', content: '/compact' };
+    deps.getCurrentModel = () => ({ provider: 'anthropic-copilot', model: 'mai-code-2' });
+    deps.resolveChain = async () => [
+      { provider: 'anthropic-copilot', model: 'another-model' },
+      fallback,
+    ];
+    const switchAndRetry = mock(async () => true);
+    deps.switchAndRetry = switchAndRetry;
+    await watchdog.scheduleRetry('Copilot quota exceeded: monthly quota exhausted', command, {
+      kind: 'usage_limit',
+      billingTerminal: true,
+    });
+
+    expect(switchAndRetry).toHaveBeenCalledTimes(1);
+    expect(switchAndRetry).toHaveBeenCalledWith(command, fallback, expect.any(Number), undefined);
+  });
+
   it('does not keep the process alive for a persisted cooldown', () => {
     const { watchdog, timerKeepsProcessAlive } = setup();
     watchdog.armPersistedCooldown(Date.now() + 60_000, 'm1');

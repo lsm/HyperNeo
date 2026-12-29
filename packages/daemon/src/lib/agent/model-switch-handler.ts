@@ -566,13 +566,9 @@ export class ModelSwitchHandler {
         });
 
       if (idle) {
-        if (nonInterrupting)
-          await this.rewriteHistoryForProviderSwitch(previousProvider, newProviderInstance.id);
+        await this.rewriteHistoryForProviderSwitch(previousProvider, newProviderInstance.id);
         const reevaluation = this.ctx.reevaluateContextBudgetAfterModelSwitch?.();
         await publishSwitch();
-
-        if (!nonInterrupting)
-          await this.rewriteHistoryForProviderSwitch(previousProvider, newProviderInstance.id);
 
         if (reevaluation) {
           try {
@@ -582,8 +578,6 @@ export class ModelSwitchHandler {
           }
         }
       } else {
-        await publishSwitch();
-
         if (live && this.ctx.queryObject?.setModel) {
           await this.ctx.queryObject.setModel(this.liveWireModel(resolvedModel, nextProvider));
           await this.ctx.reevaluateContextBudgetAfterModelSwitch?.();
@@ -602,6 +596,7 @@ export class ModelSwitchHandler {
               },
             });
         }
+        await publishSwitch();
       }
 
       const selectedModel = session.config.model;

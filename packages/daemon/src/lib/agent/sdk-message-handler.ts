@@ -850,6 +850,18 @@ export class SDKMessageHandler {
     const isTopLevelResult =
       isSDKResultMessage(message) && (parentToolUseId === null || parentToolUseId === undefined);
 
+    if (
+      isTopLevelResult &&
+      isSDKResultSuccess(message) &&
+      message.is_error !== true &&
+      message.num_turns === 0 &&
+      typeof message.user_message_uuid === 'string' &&
+      message.result?.startsWith('Error during compaction: API Error:')
+    ) {
+      message.is_error = true;
+      message.terminal_reason = 'api_error';
+    }
+
     let releaseTurnEndGate: (() => void) | null = null;
     let resultOwner: IdleOwnerScope | undefined;
     if (isTopLevelResult && !this.isInvocationStale(invocationGeneration)) {

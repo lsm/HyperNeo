@@ -251,6 +251,13 @@ export default function ChatContainer({
   const toolsModal = useModal();
   const errorDialog = useModal();
   const [contextUsage, setContextUsage] = useState(store.contextInfo.value);
+  const latestCompactIndex = useMemo(
+    () =>
+      messages.findLastIndex(
+        (message) => message.type === 'system' && message.subtype === 'compact_boundary'
+      ),
+    [messages]
+  );
   const [agentState, setAgentState] = useState(store.agentState.value);
   const [storeError, setStoreError] = useState(store.error.value);
 
@@ -398,7 +405,6 @@ export default function ChatContainer({
   const pendingQuestion = isWaitingForInput ? agentState.pendingQuestion : null;
 
   const {
-    neoPreference,
     currentModel,
     currentModelInfo,
     availableModels,
@@ -1179,6 +1185,14 @@ export default function ChatContainer({
                       >
                         <SDKMessageRenderer
                           message={msg}
+                          contextUsage={
+                            idx === latestCompactIndex &&
+                            contextUsage &&
+                            (contextUsage.lastUpdated ?? 0) >=
+                              ((msg as ChatMessage & { timestamp?: number }).timestamp ?? 0)
+                              ? contextUsage
+                              : undefined
+                          }
                           toolResultsMap={maps.toolResultsMap}
                           toolInputsMap={maps.toolInputsMap}
                           subagentMessagesMap={maps.subagentMessagesMap}
@@ -1284,7 +1298,6 @@ export default function ChatContainer({
         streamingPhase={streamingPhase}
         contextUsage={contextUsage ?? undefined}
         features={features}
-        neoPreference={neoPreference}
         currentModel={currentModel}
         currentModelInfo={currentModelInfo}
         availableModels={availableModels}

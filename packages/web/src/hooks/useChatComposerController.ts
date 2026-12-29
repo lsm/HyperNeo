@@ -35,7 +35,6 @@ export function useChatComposerController({
   const [sandboxSwitching, setSandboxSwitching] = useState(false);
 
   const {
-    neoPreference,
     currentModel,
     currentModelInfo,
     availableModels,
@@ -109,7 +108,6 @@ export function useChatComposerController({
   }, [agentState, messages]);
 
   return {
-    neoPreference,
     currentModel,
     currentModelInfo,
     availableModels,

@@ -110,7 +110,11 @@ describe('runSessionStreaming', () => {
       res
     );
     await Promise.resolve();
-    session.emit('session.error', { message: '402 You have no quota' });
+    session.emit('session.error', {
+      errorType: 'quota',
+      errorCode: 'quota_exceeded',
+      message: 'You have exceeded your monthly quota',
+    });
 
     const outcome = await p;
     expect(outcome.kind).toBe('completed');
@@ -119,7 +123,7 @@ describe('runSessionStreaming', () => {
     expect(state.headers?.['Content-Type']).toBe('application/json');
     expect(written.some((c) => c.includes('event: message_start'))).toBe(false);
     expect(written.some((c) => c.includes('"type":"rate_limit_error"'))).toBe(true);
-    expect(written.some((c) => c.includes('You have no quota'))).toBe(true);
+    expect(written.some((c) => c.includes('You have exceeded your monthly quota'))).toBe(true);
   });
 
   it('emits an SSE error when session.error happens after streaming output started', async () => {

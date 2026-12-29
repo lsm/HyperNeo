@@ -344,8 +344,10 @@ export function useModelSwitcher(
 
       if (
         !pendingSwitch &&
-        model.id === (neoPreference?.model ?? currentModel) &&
-        model.provider === (neoPreference?.provider ?? currentModelInfo?.provider)
+        model.id === currentModel &&
+        model.provider === currentModelInfo?.provider &&
+        (!neoPreference ||
+          (model.id === neoPreference.model && model.provider === neoPreference.provider))
       ) {
         toast.info(
           neoPreference
