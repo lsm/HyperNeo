@@ -2,9 +2,6 @@
   "packages/daemon/src/app.ts": {
     "io": 1
   },
-  "packages/daemon/src/lib/agent/flag-settings-file.ts": {
-    "io": 5
-  },
   "packages/daemon/src/lib/agent/message-delivery-outbox.ts": {
     "db": 34
   },

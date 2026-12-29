@@ -47,7 +47,7 @@ try {
   for (const prepared of [false, true]) {
     const options = await built(prepared);
     const sandboxEnabled = options.sandbox?.enabled === true;
-    const removeFlags = writeFlags(options, prepared ? 'prepared' : 'ordinary');
+    const removeFlags = await writeFlags(options, prepared ? 'prepared' : 'ordinary');
     if (prepared) {
       assert.equal(sandboxEnabled, true);
       const sandbox = typeof options.settings === 'string'
@@ -68,14 +68,14 @@ try {
           break;
         }
       }
-    } finally { q.close(); clearTimeout(timer); removeFlags?.(); }
+    } finally { q.close(); clearTimeout(timer); await removeFlags?.(); }
     assert(observedMode, 'native CLI did not emit system/init');
     (evidence.cases as unknown[]).push({ prepared, spawnMode: options.permissionMode ?? null, observedMode, claudeCodeVersion, sandboxEnabled });
     const expected = mode === 'baseline' ? 'auto' : prepared ? 'default' : 'bypassPermissions';
     assert.equal(observedMode, expected);
   }
   const policyOptions = await built(true);
-  const removeFlags = writeFlags(policyOptions, 'policy');
+  const removeFlags = await writeFlags(policyOptions, 'policy');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20000);
   let finish!: () => void;
@@ -85,7 +85,7 @@ try {
     await policyQuery.initializationResult();
     await assert.rejects(policyQuery.setPermissionMode('bypassPermissions'), /Cannot set permission mode to bypassPermissions because it is disabled by settings or configuration/);
     evidence.policyRefusalReproduced = true;
-  } finally { finish(); policyQuery.close(); clearTimeout(timer); removeFlags?.(); }
+  } finally { finish(); policyQuery.close(); clearTimeout(timer); await removeFlags?.(); }
   assert.equal(readFileSync(userSettings, 'utf8'), originalSettings);
   evidence.userSettingsUnchanged = true;
   evidence.pass = true;
