@@ -2296,10 +2296,12 @@ async function archiveCodexThread(
   deps: CodexDesktopAdapterDeps,
   protection?: WorktreeProtection,
   admitRelated?: AdmitRelatedArchive,
-  checkInput?: ArchiveInputCheck
+  checkInput?: ArchiveInputCheck,
+  onArchived?: () => Promise<void>
 ): Promise<Result<WorkArchived>> {
   const { id, folder, archived } = detail.thread;
   const readReviews = admitRelated ? deps.readApprovalReviews : undefined;
+  if (archived) await onArchived?.();
   const reviews = archived ? await readReviews?.() : undefined;
   const archive = async (
     server?: CodexAppServer
@@ -2324,6 +2326,7 @@ async function archiveCodexThread(
       }
     );
     if (!primary.ok) return primary;
+    if (!archived) await onArchived?.();
     if (server && admitRelated && readReviews) {
       const refused = await archiveCodexApprovalReviews(
         server,
@@ -2357,7 +2360,7 @@ async function archiveCodexThread(
 }
 
 const runCodexArchive = (superpipe({})('codex-archive-work') as PipelineAPI)
-  .input(['ref', 'admit', 'deps', 'protection', 'admitRelated', 'checkInput'])
+  .input(['ref', 'admit', 'deps', 'protection', 'admitRelated', 'checkInput', 'onArchived'])
   .pipe(requireCodexThread, ['ref', 'deps'], 'result:archive')
   .pipe(requireCodexArchiveIdle, 'archive', 'result:archive')
   .pipe(admitCodexArchive, ['archive', 'admit'], 'result:archive')
@@ -2367,11 +2370,19 @@ const runCodexArchive = (superpipe({})('codex-archive-work') as PipelineAPI)
       deps: CodexDesktopAdapterDeps,
       protection: WorktreeProtection | undefined,
       admitRelated: AdmitRelatedArchive | undefined,
-      checkInput: ArchiveInputCheck | undefined
+      checkInput: ArchiveInputCheck | undefined,
+      onArchived: (() => Promise<void>) | undefined
     ) => ({
-      value: await archiveCodexThread(detail, deps, protection, admitRelated, checkInput),
+      value: await archiveCodexThread(
+        detail,
+        deps,
+        protection,
+        admitRelated,
+        checkInput,
+        onArchived
+      ),
     }),
-    ['archive', 'deps', 'protection', 'admitRelated', 'checkInput'],
+    ['archive', 'deps', 'protection', 'admitRelated', 'checkInput', 'onArchived'],
     'result:archive'
   )
   .endAsync('archive') as (
@@ -2380,7 +2391,8 @@ const runCodexArchive = (superpipe({})('codex-archive-work') as PipelineAPI)
   deps: CodexDesktopAdapterDeps,
   protection?: WorktreeProtection,
   admitRelated?: AdmitRelatedArchive,
-  checkInput?: ArchiveInputCheck
+  checkInput?: ArchiveInputCheck,
+  onArchived?: () => Promise<void>
 ) => Promise<Result<WorkArchived>>;
 
 async function restoreCodexThread(
@@ -2536,8 +2548,8 @@ export function createCodexDesktopAdapter(deps: CodexDesktopAdapterDeps): WorkAd
       const at = 'reason' in found ? 0 : found.value.thread.updatedAt;
       return at ? at + CODEX_CACHE_MS : null;
     },
-    archive: (ref, admit, protection, admitRelated, checkInput) =>
-      runCodexArchive(ref, admit, deps, protection, admitRelated, checkInput),
+    archive: (ref, admit, protection, admitRelated, checkInput, _human, _checkout, onArchived) =>
+      runCodexArchive(ref, admit, deps, protection, admitRelated, checkInput, onArchived),
     unarchive: (ref) => runCodexUnarchive(ref, deps),
   };
 }
