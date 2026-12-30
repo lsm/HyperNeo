@@ -226,17 +226,19 @@ export async function readExpandedWorktreeHistory(
   own: string,
   head: string,
   includeRefs = false,
-  desktop: boolean | 'retained' = false,
+  historyMode: boolean | 'retained' | 'exclusive' = false,
   archiveLocked = false,
   checkout?: string
 ) {
   const files = ['HEAD', 'ORIG_HEAD', 'COMMIT_EDITMSG', 'commondir', 'gitdir', 'index'];
-  if (desktop) files.push('FETCH_HEAD', 'CLAUDE_BASE');
+  if (historyMode) files.push('FETCH_HEAD');
+  if (historyMode && historyMode !== 'exclusive') files.push('CLAUDE_BASE');
   if (archiveLocked) files.push('locked');
   const skipped = checkout ? await skippedDirectories(checkout) : [];
   const absent = new Set<string>();
   if (skipped.length && checkout) {
     const info = join(own, 'info');
+    const configuration = '[core]\n\tsparseCheckout = true\n\tsparseCheckoutCone = false\n';
     const matches = async (file: string, contents: string) => {
       const stat = await lstat(file);
       return (
@@ -253,10 +255,11 @@ export async function readExpandedWorktreeHistory(
         join(info, 'sparse-checkout'),
         ['/*', ...skipped.map((path) => `!/${path}`), ''].join('\n')
       )) ||
-      !(await matches(
-        join(own, 'config.worktree'),
-        '[core]\n\tsparseCheckout = true\n\tsparseCheckoutCone = false\n'
-      ))
+      (!(await matches(join(own, 'config.worktree'), configuration)) &&
+        !(await matches(
+          join(own, 'config.worktree'),
+          configuration + '[index]\n\tsparse = false\n'
+        )))
     )
       return null;
     files.push('config.worktree');
@@ -270,7 +273,7 @@ export async function readExpandedWorktreeHistory(
   const adminEntries = await readdir(own, { withFileTypes: true });
   const archive = 'codex-archive.config';
   if (
-    desktop === 'retained' &&
+    historyMode === 'retained' &&
     archiveLocked &&
     checkout &&
     adminEntries.some((entry) => entry.name === archive)
@@ -303,7 +306,7 @@ export async function readExpandedWorktreeHistory(
   const savedMessage = (await lstat(editMessage).catch(missingEntry))
     ? await readFile(editMessage)
     : undefined;
-  if (desktop !== 'retained' && savedMessage) {
+  if (historyMode !== 'retained' && savedMessage) {
     const commit = await git.raw(['cat-file', 'commit', head]);
     const messageAt = commit.indexOf('\n\n');
     if (messageAt < 0 || !savedMessage.equals(Buffer.from(commit.slice(messageAt + 2))))
@@ -316,12 +319,19 @@ export async function readExpandedWorktreeHistory(
     if (!entry.startsWith(excluded && absent.has(excluded) ? 'S ' : 'H ')) return null;
   }
   const history = new Set([head]);
-  if (desktop) {
+  if (historyMode) {
     for (const name of ['FETCH_HEAD', 'CLAUDE_BASE']) {
       if (!adminEntries.some((entry) => entry.name === name)) continue;
-      const text = await readFile(join(own, name), 'utf8');
+      const file = join(own, name);
+      if (historyMode === 'exclusive' && (await lstat(file)).nlink !== 1) return null;
+      const text = await readFile(file, 'utf8');
       for (const line of text.trimEnd().split('\n').filter(Boolean)) {
-        const commit = line.split('\t', 1)[0];
+        const [commit, marker, description] = line.split('\t', 3);
+        if (
+          historyMode === 'exclusive' &&
+          (!description || (marker !== '' && marker !== 'not-for-merge'))
+        )
+          return null;
         if (!oid.safeParse(commit).success) return null;
         history.add(commit);
       }
@@ -355,7 +365,7 @@ export async function readExpandedWorktreeHistory(
     if (!oid.safeParse(commit).success) return null;
     history.add(commit);
   }
-  if (desktop === 'retained' && savedMessage) {
+  if (historyMode === 'retained' && savedMessage) {
     const messages = await git.raw([
       'log',
       '--no-walk=unsorted',

@@ -45,8 +45,12 @@ bash .claude/skills/verify/proof-run.sh "$EVIDENCE" \
   .claude/skills/verify/archived-exclusive-recheck.ts
 ```
 
-The sweep removes exactly three released checkouts with stale keep markers.
-One has generated settings, one has empty ignored settings, and one also has
-a sparse checkout record that must disappear. Custom settings, a tracked
-settings edit, a hard link, an untracked deliverable, and a checkout referenced
-by an open session remain intact.
+The sweep removes five released checkouts with stale keep markers, including
+sparse checkouts with the generated nonsparse index setting and a Git fetch
+record. It removes their sparse ownership records and keeps the fetched commit
+reachable under a recovery ref. After the fixture publishes the commit, a
+second sweep removes the recovery ref.
+
+Custom and tracked settings, hard links, an untracked deliverable, an open
+session's checkout, unexpected sparse settings, and invalid or hard-linked
+fetch records remain intact.

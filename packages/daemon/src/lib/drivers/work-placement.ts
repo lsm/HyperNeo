@@ -932,7 +932,7 @@ async function readExclusiveCleanup(
       own,
       head,
       true,
-      confirmRetainedArchive ? 'retained' : desktop,
+      confirmRetainedArchive ? 'retained' : desktop || 'exclusive',
       !!initialLock,
       directory
     );

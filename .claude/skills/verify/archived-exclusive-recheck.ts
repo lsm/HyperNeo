@@ -53,22 +53,77 @@ async function verifyStickyKeep() {
   const startedAt = Date.now() - 2000;
   const matter = todos.openMatter({ id: 'sticky-keep-proof', sessionId: 'proof', projectId: null,
     sourcePlan: null, originMessageId: null, title: 'Retry archive proof', request: 'Recheck old keep', createdAt: startedAt });
+  let fetchedOid: string | undefined;
+  let fetchedOwner: string | undefined;
   const cases: { tag: string; checkout: string; settings: string; draft: string }[] = [];
   mkdirSync(join(source, 'assets'));
   writeFileSync(join(source, 'assets', 'reference.txt'), 'published content\n');
   git(source, 'add', '--', 'assets/reference.txt');
   git(source, 'commit', '-qm', 'Publish a fixture that can be excluded');
   git(source, 'push', '-q', 'origin', 'dev');
-  for (const tag of ['generated', 'empty-settings', 'empty-sparse', 'custom', 'tracked-clear', 'linked-empty', 'untracked', 'referenced'] as const) {
+  for (const tag of [
+    'generated',
+    'empty-settings',
+    'empty-sparse',
+    'empty-nonsparse-index',
+    'empty-fetch-head',
+    'empty-other-config',
+    'empty-bad-fetch',
+    'empty-nonfetch-record',
+    'empty-linked-fetch',
+    'custom',
+    'tracked-clear',
+    'linked-empty',
+    'untracked',
+    'referenced',
+  ] as const) {
     const id = crypto.randomUUID();
     const checkout = join(exclusiveWorkerRoot(), id);
     git(source, 'worktree', 'add', '--quiet', '--detach', checkout, 'HEAD');
-    if (tag === 'empty-sparse') {
+    if ([
+      'empty-sparse',
+      'empty-nonsparse-index',
+      'empty-fetch-head',
+      'empty-other-config',
+      'empty-bad-fetch',
+      'empty-nonfetch-record',
+      'empty-linked-fetch',
+    ].includes(tag)) {
       git(checkout, 'sparse-checkout', 'set', '--no-cone', '/*', '!/assets/');
       assert(!existsSync(join(checkout, 'assets')));
       const record = sparseRecord(checkout);
       mkdirSync(dirname(record), { recursive: true });
       writeFileSync(record, `${await sparseCheckoutId(checkout)}\nassets/`);
+      const own = git(checkout, 'rev-parse', '--absolute-git-dir').toString().trim();
+      if (tag === 'empty-nonsparse-index' || tag === 'empty-other-config') {
+        git(checkout, 'config', '--worktree', 'index.sparse', 'false');
+      }
+      if (tag === 'empty-other-config') git(checkout, 'config', '--worktree', 'core.ignoreCase', 'true');
+      if (tag === 'empty-fetch-head') {
+        const seed = join(run, 'fetch-only-source');
+        mkdirSync(seed);
+        git(seed, 'init', '-q', '-b', 'fetch-only');
+        writeFileSync(join(seed, 'fetched.txt'), 'published only for the fixture');
+        git(seed, 'add', '--', 'fetched.txt');
+        git(seed, 'commit', '-qm', 'Fetch-only fixture object');
+        git(seed, 'push', '-q', remote, 'HEAD:refs/heads/fetch-only');
+        git(checkout, 'fetch', '-q', '--no-tags', remote, 'refs/heads/fetch-only');
+        fetchedOid = git(checkout, 'rev-parse', 'FETCH_HEAD').toString().trim();
+        git(seed, 'push', '-q', remote, ':refs/heads/fetch-only');
+        assert.equal(git(checkout, 'for-each-ref', '--contains', fetchedOid).toString(), '');
+        fetchedOwner = id;
+      }
+      if (tag === 'empty-bad-fetch') writeFileSync(join(own, 'FETCH_HEAD'), 'not-an-object-id\n');
+      if (tag === 'empty-nonfetch-record') {
+        const head = git(checkout, 'rev-parse', 'HEAD').toString().trim();
+        writeFileSync(join(own, 'FETCH_HEAD'), head + '\n');
+      }
+      if (tag === 'empty-linked-fetch') {
+        const head = git(checkout, 'rev-parse', 'HEAD').toString().trim();
+        const external = join(run, 'external-fetch-record');
+        writeFileSync(external, head + '\t\tfixture\n');
+        await fs.link(external, join(own, 'FETCH_HEAD'));
+      }
     }
     const settings = join(checkout, '.claude', 'settings.local.json');
     mkdirSync(dirname(settings));
@@ -83,7 +138,18 @@ async function verifyStickyKeep() {
       writeFileSync(linkedSettings, '{}');
       await fs.link(linkedSettings, settings);
     }
-    const emptySettings = ['empty-settings', 'empty-sparse', 'tracked-clear', 'linked-empty'];
+    const emptySettings = [
+      'empty-settings',
+      'empty-sparse',
+      'empty-nonsparse-index',
+      'empty-fetch-head',
+      'empty-other-config',
+      'empty-bad-fetch',
+      'empty-nonfetch-record',
+      'empty-linked-fetch',
+      'tracked-clear',
+      'linked-empty',
+    ];
     const customSettings = { env: workerWorkEnvironment(checkout), permissions: { allow: ['custom setting'] } };
     const settingsValue = emptySettings.includes(tag) ? {} : { env: workerWorkEnvironment(checkout) };
     writeFileSync(settings, JSON.stringify(tag === 'custom' ? customSettings : settingsValue));
@@ -130,15 +196,15 @@ async function verifyStickyKeep() {
     removed: { directory: string }[];
     kept: Record<string, string[]>;
   };
-  assert.equal(result.removed.length, 3, JSON.stringify(result));
+  assert.equal(result.removed.length, 5, JSON.stringify(result));
   for (const { tag, checkout, settings, draft } of cases) {
     const removed = result.removed.some((entry) => entry.directory === checkout);
     const reason = Object.entries(result.kept).find(([, paths]) => paths.includes(checkout))?.[0];
 
-    if (tag === 'generated' || tag.startsWith('empty-')) {
+    if (['generated', 'empty-settings', 'empty-sparse', 'empty-nonsparse-index', 'empty-fetch-head'].includes(tag)) {
       assert(removed, JSON.stringify({ tag, reason }));
       assert(!existsSync(checkout));
-      if (tag === 'empty-sparse') assert(!existsSync(sparseRecord(checkout)));
+      if (tag !== 'generated' && tag !== 'empty-settings') assert(!existsSync(sparseRecord(checkout)));
       console.log(`PASS: sweep reclaimed the released ${tag} checkout with an old keep marker.`);
     } else {
       assert(!removed && reason, JSON.stringify({ tag, reason }));
@@ -157,6 +223,19 @@ async function verifyStickyKeep() {
     }
   }
   console.log('PASS: preserved custom and tracked settings, a hard link, an untracked deliverable, and an active checkout.');
+  assert(fetchedOid && fetchedOwner);
+  assert.equal(git(source, 'rev-parse', `refs/hyperneo/kept/${fetchedOwner}/${fetchedOid}`).toString().trim(), fetchedOid);
+  git(source, 'cat-file', '-e', `${fetchedOid}^{commit}`);
+  console.log('PASS: pinned fetch-only history and kept unexpected sparse settings and malformed fetch metadata.');
+  git(source, 'push', '-q', remote, fetchedOid + ':refs/heads/published-fetch');
+  assert.equal(git(source, 'ls-remote', remote, 'refs/heads/published-fetch').toString().split('	')[0], fetchedOid);
+  await sweep.execute({}, { source: 'rpc', principal: 'local' });
+  const retainedRef = 'refs/hyperneo/kept/' + fetchedOwner + '/' + fetchedOid;
+  assert.equal(git(source, 'for-each-ref', '--format=%(refname)', retainedRef).toString(), '');
+  git(source, 'cat-file', '-e', fetchedOid + '^{commit}');
+  console.log('PASS: removed the temporary history ref after the fetched commit was published.');
+
+
 }
 
 try {
