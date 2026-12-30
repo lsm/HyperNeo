@@ -718,7 +718,6 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
         );
       },
       tell: async (digest) => {
-        // Checkpoint worktree releases before a separate output lookup can stall.
         if (!outputsDone) {
           stage('outputs');
           await releaseWorkerOutputs(db, undefined, recordOutput, {
