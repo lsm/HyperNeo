@@ -703,12 +703,16 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
         for (const folder of unsaved)
           await db.gateway.call(workCleanupWrites, 'markGone', `unsaved:${folder}`, now);
         if (claim.report || digest.removed.length > 0) {
+          const recoveries = digest.removed.flatMap(({ recoveryDirectory }) =>
+            recoveryDirectory ? [recoveryDirectory] : []
+          );
+          const recovered = recoveries.length ? ` Saved edits: ${JSON.stringify(recoveries)}.` : '';
           await context.workCleanupAttention?.({
             kind: 'work.cleanup',
             subject: { type: 'work_cleanup', id: 'local' },
             since: now,
             facts: {
-              text: `Work cleanup: removed ${digest.removed.length} folders; volume available-space change: ${(after.bavail - before.bavail) * after.bsize} bytes. Kept by reason: ${JSON.stringify(digest.kept)}.`,
+              text: `Work cleanup: removed ${digest.removed.length} folders; volume available-space change: ${(after.bavail - before.bavail) * after.bsize} bytes. Kept by reason: ${JSON.stringify(digest.kept)}.${recovered}`,
             },
           });
         }
@@ -835,7 +839,13 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
     inputSchema: z.object({}),
     resultSchema: z.union([
       z.object({
-        removed: z.array(z.object({ directory: z.string(), reason: z.string() })),
+        removed: z.array(
+          z.object({
+            directory: z.string(),
+            reason: z.string(),
+            recoveryDirectory: z.string().optional(),
+          })
+        ),
         kept: z.record(z.string(), z.array(z.string())),
         outputs: z.record(
           z.string(),

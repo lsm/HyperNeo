@@ -1003,7 +1003,14 @@ async function readExclusiveCleanup(
         const remove = async (...flags: string[]): Promise<Cleanup> => {
           const recoveryDirectory = safe.trackedPaths.length
             ? await preserveTrackedWorktree(
-                cleanupGit(canonical, {}, AbortSignal.timeout(REMOTE_VERIFICATION_TIMEOUT_MS)),
+                {
+                  raw: (args) =>
+                    cleanupGit(
+                      canonical,
+                      {},
+                      AbortSignal.timeout(REMOTE_VERIFICATION_TIMEOUT_MS)
+                    ).raw(args),
+                },
                 canonical,
                 head,
                 safe.trackedPaths,
@@ -1021,7 +1028,16 @@ async function readExclusiveCleanup(
               typeof (await protection(directory, project, !!confirmRetainedArchive)) === 'string')
           )
             throw new Error('The worktree changed during its last removal checks.');
-          await repoGit.raw(['worktree', 'remove', ...flags, '--', canonical]);
+          if (recoveryDirectory) {
+            await repoGit.raw(['update-ref', `refs/hyperneo/recovery/${head}`, head]);
+          }
+          await repoGit.raw([
+            'worktree',
+            'remove',
+            ...((recoveryDirectory || safe.trackedSettings) && !flags.length ? ['--force'] : flags),
+            '--',
+            canonical,
+          ]);
           log.info('Removed worker worktree', {
             directory: canonical,
             reason: desktop

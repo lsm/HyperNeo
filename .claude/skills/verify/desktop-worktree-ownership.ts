@@ -273,11 +273,15 @@ async function verifyTrackedRecovery() {
   });
   const refused = await recoveryArchive.execute({ ref: recoveryRef }, caller) as Result<WorkArchived>;
   assert(!refused.ok && /file left/.test(refused.detail ?? ''), JSON.stringify(refused));
+  git(source, 'worktree', 'lock', '--reason', 'HyperNeo retained this worktree during Codex archive', '--', recoveryCheckout);
+  codexDb.prepare('UPDATE threads SET archived = 1 WHERE id = ?').run(recoverId);
   const recoveredArchive = await recoveryArchive.execute({ ref: recoveryRef }, releaseCaller) as Result<WorkArchived>;
   assert(recoveredArchive.ok, JSON.stringify(recoveredArchive));
   const outcome = WorkArchivedSchema.parse(recoveredArchive.value).worktree;
   assert(outcome?.removed && outcome.recoveryDirectory, JSON.stringify(recoveredArchive));
   assert(!existsSync(recoveryCheckout));
+  const base = git(source, 'rev-parse', 'HEAD').toString().trim();
+  assert.equal(git(source, 'rev-parse', `refs/hyperneo/recovery/${base}`).toString().trim(), base);
   const scratch = join(run, 'recovery-readback');
   git(source, 'worktree', 'add', '--quiet', '--detach', scratch, 'HEAD');
   git(scratch, 'apply', '--index', join(outcome.recoveryDirectory, 'staged.patch'));

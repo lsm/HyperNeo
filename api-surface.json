@@ -85196,6 +85196,9 @@
                     },
                     "reason": {
                       "type": "string"
+                    },
+                    "recoveryDirectory": {
+                      "type": "string"
                     }
                   },
                   "required": [

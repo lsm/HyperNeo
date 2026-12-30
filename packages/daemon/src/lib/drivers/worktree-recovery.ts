@@ -1,6 +1,16 @@
 import { createHash } from 'node:crypto';
 import { constants, createReadStream, createWriteStream, type Stats } from 'node:fs';
-import { lstat, mkdir, mkdtemp, open, realpath, rename, rm, unlink } from 'node:fs/promises';
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  open,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  unlink,
+} from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -116,6 +126,10 @@ async function prepareRecovery(
   return { source, root };
 }
 
+type SavedWorktreeFile =
+  | { path: string; file: null; mode: null }
+  | ({ path: string; file: string; mode: number } & Awaited<ReturnType<typeof fingerprint>>);
+
 async function saveRecovery(
   git: GitReader,
   checkout: string,
@@ -148,7 +162,7 @@ async function saveRecovery(
     await captureIndex(indexPath);
     const index = { file: 'staged.patch', ...(await fingerprint(createReadStream(indexPath))) };
     await syncFile(indexPath);
-    const files = [];
+    const files: SavedWorktreeFile[] = [];
     for (const [number, path] of paths.entries()) {
       const original = join(source, path);
       const expected = await regularFile(original);
@@ -190,17 +204,47 @@ async function saveRecovery(
     if ((await git.raw(['rev-parse', 'HEAD'])).trim() !== base)
       throw new Error('The checkout commit changed during recovery.');
 
+    const contents = JSON.stringify({ base, checkout, index, files });
+    const identity = createHash('sha256').update(contents).digest('hex');
+    const published = join(root, `worktree-${identity}`);
     const pendingReceipt = join(directory, 'receipt.tmp');
     const receipt = await open(pendingReceipt, 'wx', 0o600);
     try {
-      await receipt.writeFile(JSON.stringify({ base, checkout, index, files }));
+      await receipt.writeFile(contents);
       await receipt.sync();
     } finally {
       await receipt.close();
     }
     await rename(pendingReceipt, join(directory, 'receipt.json'));
+    let saved = directory;
+    try {
+      await rename(directory, published);
+      saved = published;
+    } catch (error) {
+      if (!['EEXIST', 'ENOTEMPTY'].includes((error as NodeJS.ErrnoException).code ?? ''))
+        throw error;
+      const matches = async () => {
+        if ((await readFile(join(published, 'receipt.json'), 'utf8')) !== contents) return false;
+        for (const entry of [index, ...files]) {
+          if (entry.file === null) continue;
+          const file = join(published, entry.file);
+          const stat = await regularFile(file);
+          if (
+            !stat ||
+            stat.size !== entry.bytes ||
+            (await readWorktreeFile(file, stat, fingerprint)).sha256 !== entry.sha256
+          )
+            return false;
+        }
+        return true;
+      };
+      if (await matches().catch(() => false)) {
+        await rm(directory, { recursive: true, force: true });
+        saved = published;
+      }
+    }
     if (process.platform !== 'win32') {
-      for (const path of [directory, root]) {
+      for (const path of [saved, root]) {
         const handle = await open(path, 'r');
         try {
           await handle.sync();
@@ -209,7 +253,7 @@ async function saveRecovery(
         }
       }
     }
-    return directory;
+    return saved;
   } catch (error) {
     await rm(directory, { recursive: true, force: true });
     throw error;

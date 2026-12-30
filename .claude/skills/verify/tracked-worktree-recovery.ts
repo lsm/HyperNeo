@@ -14,7 +14,7 @@ import {
 import { join } from 'node:path';
 import { workerWorkEnvironment } from '../../../packages/daemon/src/lib/work-locations.ts';
 import { readWorkerFolder } from '../../../packages/daemon/src/lib/drivers/worker-folder-status.ts';
-import { cleanupOwnedWorktree } from '../../../packages/daemon/src/lib/drivers/work-placement.ts';
+import { cleanupOwnedWorktree, withCodexArchiveWorktree } from '../../../packages/daemon/src/lib/drivers/work-placement.ts';
 import { preserveTrackedWorktree, recoverableTrackedEntry } from '../../../packages/daemon/src/lib/drivers/worktree-recovery.ts';
 
 const run = process.argv.at(-1)!;
@@ -57,6 +57,7 @@ for (const entry of ['AA conflict', ' D .claude/settings.local.json', ' M .env',
   assert(!recoverableTrackedEntry(entry));
 const reader = { raw: async (args: string[]) => git(source, ...args) };
 const saved = await preserveTrackedWorktree(reader, source, base, paths, recovery);
+assert.equal(await preserveTrackedWorktree(reader, source, base, paths, recovery), saved);
 const receipt = JSON.parse(await readFile(join(saved, 'receipt.json'), 'utf8')) as {
   base: string;
   index: { file: string };
@@ -142,8 +143,48 @@ assert.equal(keptSettings?.removed, false, JSON.stringify(keptSettings));
 assert.equal(await readFile(settings, 'utf8'), '{"permissions":{"allow":["custom"]}}');
 await writeFile(settings, JSON.stringify({ env: workerWorkEnvironment(worker) }));
 assert.equal((await readWorkerFolder(worker, true)).state, 'clean');
-const result = await cleanupOwnedWorktree(worker, [workers], preserve);
+const readLock = () =>
+  withCodexArchiveWorktree(worker, workers, async (lock, retain) => {
+    retain();
+    return lock;
+  });
+await readLock();
+const archiveLock = await readLock();
+assert(archiveLock?.existing);
+const retained = { ...preserve, archiveLock, confirmRetainedArchive: async () => true };
+const recoveryRoot = join(process.env.HYPERNEO_DATA_DIR!, 'work', 'recovery');
+const shim = join(run, 'remove-refusal');
+await mkdir(shim);
+const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+await writeFile(join(shim, 'git'), [
+  '#!/bin/sh',
+  'if [ "$1 $2 $3" = "worktree remove --force" ]; then',
+  '  echo "synthetic remove refusal" >&2; exit 74',
+  'fi',
+  `exec "${realGit}" "$@"`,
+].join('\n') + '\n', { mode: 0o700 });
+const originalPath = process.env.PATH;
+process.env.PATH = `${shim}:${originalPath}`;
+let savedRelease: string[];
+try {
+  const refused = await cleanupOwnedWorktree(worker, [workers], retained);
+  assert(refused && !refused.removed && /synthetic remove refusal/.test(refused.reason ?? ''), JSON.stringify(refused));
+  savedRelease = await readdir(recoveryRoot);
+  assert.equal(savedRelease.length, 1);
+  const retryLock = await readLock();
+  assert(retryLock?.existing);
+  const repeated = await cleanupOwnedWorktree(worker, [workers], { ...retained, archiveLock: retryLock });
+  assert.equal(repeated?.removed, false, JSON.stringify(repeated));
+  assert.deepEqual(await readdir(recoveryRoot), savedRelease);
+} finally {
+  process.env.PATH = originalPath;
+}
+const finalLock = await readLock();
+assert(finalLock?.existing);
+const result = await cleanupOwnedWorktree(worker, [workers], { ...retained, archiveLock: finalLock });
 assert(result?.removed && result.recoveryDirectory, JSON.stringify(result));
+assert.equal(result.recoveryDirectory, join(recoveryRoot, savedRelease[0]));
+assert.equal(git(source, 'rev-parse', `refs/hyperneo/recovery/${releaseBase}`).trim(), releaseBase);
 await assert.rejects(lstat(worker), { code: 'ENOENT' });
 const inspection = join(run, 'inspect-release');
 git(source, 'worktree', 'add', '--quiet', '--detach', inspection, releaseBase);

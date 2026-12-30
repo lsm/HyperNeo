@@ -168,10 +168,16 @@ const cleanFolderRequest = (pending: string) =>
   `Your work is finished, but your session cannot be archived yet (${pending}).\n${NEO_CLEAN_FOLDER_STEPS} The daemon archives the session by itself once nothing is uncommitted, untracked or ignored; do not report that it is clean.`;
 
 const keptWorktree = (released: unknown) =>
-  (released as { value?: { worktree?: { directory?: string; reason?: string } } })?.value?.worktree;
+  (
+    released as {
+      value?: { worktree?: { directory?: string; reason?: string; recoveryDirectory?: string } };
+    }
+  )?.value?.worktree;
 
 export function unsavedWorkReport(released: unknown): string | null {
   const worktree = keptWorktree(released);
+  if (worktree?.recoveryDirectory)
+    return `was archived and its local edits are recoverable at ${worktree.recoveryDirectory}`;
   return worktree?.directory && worktree.reason && worktreeKeptUnsaved(worktree.reason)
     ? `was archived with unsaved work kept at ${worktree.directory}: ${worktree.reason} Neo decides with the human whether to save or discard it`
     : null;
@@ -316,7 +322,9 @@ export function readNeoTodoArchive(
           ok?: boolean;
           reason?: string;
           detail?: string;
-          value?: { worktree?: { directory?: string; reason?: string } };
+          value?: {
+            worktree?: { directory?: string; reason?: string; recoveryDirectory?: string };
+          };
         })
       : null;
   if (result?.reason === 'not_started_by_us')
