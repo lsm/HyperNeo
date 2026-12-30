@@ -5,6 +5,9 @@ const AWAY: f64 = 5.0;
 const MISSED: &str = "Check the window for the expected change before repeating the action.";
 const KEPT: &str = "This cannot be done in the background, and HyperNeo did not bring the \
                     window forward: act by element_token, or try again later.";
+pub(super) const MENU_KEY: &str = "Nothing was pressed. This window has a menu open but could not come \
+                                   to the front, so the key would close the menu. Someone may be \
+                                   using this Mac. Wait, read the window, then try again.";
 const TOOLS: [&str; 7] = [
     "click",
     "double_click",
@@ -86,11 +89,15 @@ pub(super) fn raise_receipt(body: &mut Value, target: &Value) {
     let frontmost = (observed["frontmost_pid"] == *pid
         && focused.as_u64().is_some_and(|id| id > 0))
     .then(|| json!({"pid": pid, "window_id": focused}));
-    let verified = body["isError"] != true
+    let effect = &result["exact_window_effect"];
+    let raised = body["isError"] != true && result["activated"] == true && effect["verified"] == true;
+    // A menu the window reopens lies over it, which the driver counts as another window in front.
+    let under_menu = result["process_activated"] == true
+        && effect["focused"] == true
+        && effect["target_visible_ordinary"] == true;
+    let verified = (raised || under_menu)
         && result["pid"] == *pid
         && result["window_id"] == *window
-        && result["activated"] == true
-        && result["exact_window_effect"]["verified"] == true
         && frontmost.is_some()
         && focused == window;
     let code = match result["code"].as_str() {
@@ -135,6 +142,23 @@ async fn front_window(pid: i32, deadline: tokio::time::Instant) -> Option<Value>
     .ok()
     .and_then(Result::ok)
     .flatten()
+}
+
+/// Whether the key's own window already takes keys, so sending one moves no focus.
+pub(super) async fn in_front(args: &Value, deadline: tokio::time::Instant) -> bool {
+    let Some(pid) = args["pid"].as_i64().and_then(|pid| i32::try_from(pid).ok()) else {
+        return false;
+    };
+    front_window(pid, deadline).await.is_some_and(|front| front["window_id"] == args["window_id"])
+}
+
+/// Whether the key chooses from an open menu.
+pub(super) fn drives_menu(args: &Value) -> bool {
+    args["key"].as_str().is_some_and(|key| {
+        ["up", "down", "return", "enter", "space"]
+            .iter()
+            .any(|name| key.eq_ignore_ascii_case(name))
+    })
 }
 
 pub(super) async fn may_raise(bundle: &str, tool: &str, args: &Value, deadline: tokio::time::Instant) -> bool {
@@ -454,6 +478,30 @@ mod tests {
         body["structuredContent"]["escalation"] = Value::Null;
         body["structuredContent"]["code"] = json!("target_unverified");
         assert!(!wants_foreground(&body, true));
+    }
+
+    #[test]
+    fn a_raised_window_under_its_own_menu_is_in_front() {
+        let target = json!({"instance": {"pid": 42}, "window_id": 7});
+        let reply = |focused: u64, active: bool| {
+            json!({"isError": true, "structuredContent": {
+                "code": "bring_to_front_exact_window_unverified", "pid": 42, "window_id": 7,
+                "activated": false, "process_activated": active,
+                "exact_window_effect": {"verified": false, "focused": focused == 7,
+                    "front_in_process_on_display": false, "target_visible_ordinary": true,
+                    "unobstructed": false},
+                "observed": {"frontmost_pid": if active { json!(42) } else { Value::Null },
+                    "focused_window_id": focused, "process_front_window_on_display": 8}}})
+        };
+        let mut raised = reply(7, true);
+        raise_receipt(&mut raised, &target);
+        assert_eq!(raised["isError"], false, "{raised}");
+        assert_eq!(raised["structuredContent"]["activated"], true);
+        assert_eq!(raised["structuredContent"]["unobstructed"], false);
+        for mut behind in [reply(8, true), reply(7, false)] {
+            raise_receipt(&mut behind, &target);
+            assert_eq!(behind["isError"], true, "{behind}");
+        }
     }
 
     #[tokio::test]

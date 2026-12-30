@@ -431,6 +431,37 @@ pub(super) fn bound_press(arguments: &Value, token: String) -> Value {
     args
 }
 
+/// Whether an untitled window of the same app, such as an autofill menu, lies over `window`.
+pub(super) fn menu_open(listing: &Value, window: u64) -> bool {
+    let Some(windows) = listing["structuredContent"]["windows"].as_array() else {
+        return false;
+    };
+    let Some(target) = windows
+        .iter()
+        .find(|listed| listed["window_id"].as_u64() == Some(window))
+    else {
+        return false;
+    };
+    let edge = |listed: &Value, start: &str, size: &str| {
+        let start = listed["bounds"][start].as_f64()?;
+        Some((start, start + listed["bounds"][size].as_f64()?))
+    };
+    let meets = |other: &Value, start: &str, size: &str| {
+        edge(other, start, size)
+            .zip(edge(target, start, size))
+            .is_some_and(|(a, b)| a.0 < b.1 && b.0 < a.1 && a.1 - a.0 < b.1 - b.0)
+    };
+    windows.iter().any(|other| {
+        other["window_id"] != target["window_id"]
+            && other["pid"] == target["pid"]
+            && other["is_on_screen"] == true
+            && other["title"].as_str().is_none_or(str::is_empty)
+            && other["z_index"].as_i64() > target["z_index"].as_i64()
+            && meets(other, "x", "width")
+            && meets(other, "y", "height")
+    })
+}
+
 /// Explain why background delivery was withheld without mislabeling field clicks.
 pub(super) fn raises(pressless: bool) -> Value {
     let text = if pressless {

@@ -1466,6 +1466,39 @@ impl Drivers {
                         acting.settled = true;
                         return Ok(Some(finish(bundle, class, "refused", json!("bring_to_front_requires_idle"), false)));
                     }
+                    // A key sent to a window behind moves the app's key focus there and back, which
+                    // closes that window's open menu.
+                    let behind = match arguments.as_ref().filter(|_| tool == "press_key" && request.approved_card.is_none()) {
+                        Some(args) if args["window_id"].is_u64() && !delivery::in_front(args, deadline).await => Some(args.clone()),
+                        _ => None,
+                    };
+                    if let Some(args) = behind {
+                        let by = deadline.min(Instant::now() + RAISE_WAIT);
+                        let window = &args["window_id"];
+                        let mut raised = false;
+                        if delivery::person_away(&args) {
+                            let call = active.channel.call("bring_to_front", Some(json!({"pid": args["pid"], "window_id": window})));
+                            if let Ok(Ok(mut reply)) = timeout_at(by, call).await {
+                                delivery::raise_receipt(&mut reply, &json!({"instance": observed["instance"], "window_id": window}));
+                                raised = reply["isError"] == false;
+                            }
+                        }
+                        if !raised && delivery::drives_menu(&args) {
+                            let listing = timeout_at(by, active.channel.call("list_windows", Some(json!({})))).await;
+                            if listing.ok().and_then(|listing| listing.ok())
+                                .is_some_and(|listing| aim::menu_open(&listing, window.as_u64().unwrap_or_default()))
+                            {
+                                acting.settled = true;
+                                let mut reply = finish(bundle, class, "refused", json!("menu_key_requires_front"), false);
+                                reply["content"] = json!([{"type": "text", "text": delivery::MENU_KEY}]);
+                                return Ok(Some(reply));
+                            }
+                        }
+                        if Call::stopped(&call) {
+                            acting.settled = true;
+                            return Ok(Some(stopped()));
+                        }
+                    }
                     let track_clipboard = clipboard::tracks(tool) && !raises;
                     let before_copy = track_clipboard.then(clipboard::baseline).flatten();
                     let launch_chrome = tool == "launch_app"
