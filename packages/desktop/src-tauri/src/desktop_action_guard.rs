@@ -28,12 +28,12 @@ const WHOLE_WINDOW_MS: u64 = 3_000;
 const PAYMENT_CHANGED: &str = "payment_changed";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Key {
+pub(super) enum Key {
     Return,
     Space,
 }
 
-fn activation_key(tool: &str, args: &Value) -> Option<Key> {
+pub(super) fn activation_key(tool: &str, args: &Value) -> Option<Key> {
     let key = args["key"].as_str().filter(|_| tool == "press_key")?;
     match key.to_ascii_lowercase().replace([' ', '-', '_'], "").as_str() {
         "return" | "enter" | "kpenter" | "numpadenter" => Some(Key::Return),
@@ -68,6 +68,19 @@ unsafe fn read_error(element: ax::AXUIElementRef, attr: &str) -> ax::AXError {
         drop(CFType::wrap_under_create_rule(value));
     }
     error
+}
+
+/// Match both the menu's WindowServer id and the window that owns the focused item.
+#[cfg(target_os = "macos")]
+pub(super) fn focused_menu(pid: i32, window: u32, cover: u32) -> bool {
+    unsafe {
+        let Some(item) = exact_target::focused_element_in_window(pid, window) else {
+            return false;
+        };
+        let _owned = take(item);
+        ax::ax_get_window_id(item) == Some(cover)
+            && matches!(ax::copy_string_attr(item, "AXRole").as_deref(), Some("AXMenu" | "AXMenuItem"))
+    }
 }
 
 /// The element's role and names, or `None` when a read failed; a name it does not have is no failure.
