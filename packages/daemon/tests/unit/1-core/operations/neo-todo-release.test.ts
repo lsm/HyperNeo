@@ -1466,6 +1466,27 @@ describe('neo todo runner refresh reports a pending release', () => {
 });
 
 describe('neo todo runner refresh asks a worker to clean the folder it left dirty', () => {
+  test.each([false, true])(
+    'normal release rechecks the folder, with recovery available for an already archived worker (%s)',
+    async (archivedInApp) => {
+      const h = setup();
+      try {
+        const todo = h.add(started);
+        await h.finishTodo(todo);
+        if (archivedInApp) h.archiveInApp();
+        let required: boolean | undefined;
+        h.setArchive((caller) => {
+          required = caller.releaseRequiresCleanFolder;
+          return { ok: true, value: { archived: true } };
+        });
+        await h.refresh();
+        expect(required).toBe(!archivedInApp);
+      } finally {
+        h.db.close();
+      }
+    }
+  );
+
   const dirty = () => ({
     ok: false,
     reason: 'worker_folder_dirty',

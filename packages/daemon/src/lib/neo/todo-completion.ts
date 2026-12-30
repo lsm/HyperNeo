@@ -1,5 +1,6 @@
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { describeLeftovers, type WorkerFolder } from '../drivers/worker-folder-status.ts';
+import { WORKTREE_CLOSEOUT_STEPS } from '../work-locations.ts';
 import { Logger } from '../logger.ts';
 import type { NeoPack, NeoTodoCheckResult } from './pack-contract.ts';
 import type { NeoTodoPatch } from '../../storage/repositories/neo-ask-todo-repository.ts';
@@ -46,8 +47,7 @@ export function requireNeoTodoMayFinish<T extends { todo: NeoTodo; patch?: NeoTo
 export type NeoWorkerFolder = WorkerFolder | { state: 'unreadable'; error: string };
 
 const WORKTREE_DIRTY = 'worktree_dirty: ';
-export const NEO_CLEAN_FOLDER_STEPS =
-  'Commit and push what belongs in the work. Delete scratch files, build output and dependencies installed in the folder. Ask Neo about anything you cannot decide (report with kind question).';
+export const NEO_CLEAN_FOLDER_STEPS = WORKTREE_CLOSEOUT_STEPS;
 
 export function requireWorkerFolderClean(
   plan: { todo: NeoTodo; patch: NeoTodoPatch },

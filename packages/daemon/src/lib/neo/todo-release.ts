@@ -414,8 +414,17 @@ const releaseWorker = (superpipe({})('work.release') as PipelineAPI)
     'result:release'
   )
   .pipe(
-    async ({ ref, searchedAt }: Searched, invoke: Invoke, archivedInApp: boolean) => {
-      const outcome = await invoke(daemon, 'neo.session.archive', { ref });
+    async (
+      { ref, searchedAt }: Searched,
+      invoke: Invoke,
+      archivedInApp: boolean,
+      row: ReleaseRow
+    ) => {
+      const outcome = await invoke(
+        { ...daemon, releaseRequiresCleanFolder: row.requireCleanFolder && !archivedInApp },
+        'neo.session.archive',
+        { ref }
+      );
       const reason =
         outcome.kind === 'completed' ? (outcome.value as { reason?: string })?.reason : undefined;
       if (reason === 'human_input') {
@@ -427,7 +436,7 @@ const releaseWorker = (superpipe({})('work.release') as PipelineAPI)
         ? { reason: { ...archived.reason, searchedAt, ...(archivedInApp && { archivedInApp }) } }
         : archived;
     },
-    ['release', 'invoke', 'archivedInApp'],
+    ['release', 'invoke', 'archivedInApp', 'row'],
     'result:release'
   )
   .endAsync('release') as (
@@ -445,6 +454,7 @@ const ReleaseInput = z.object({
   humanNamed: z.boolean(),
   shared: z.boolean(),
   finishedAt: z.number().int().nonnegative(),
+  requireCleanFolder: z.literal(true).optional(),
   lastUse: z.number().int(),
   searchedAt: z.number().optional(),
   reuse: z
@@ -478,6 +488,7 @@ export function createWorkerReleaseOperation(
       const row: ReleaseRow = {
         ...input,
         ...facts,
+        requireCleanFolder: input.requireCleanFolder === true,
         humanNamed: facts.humanNamed || input.humanNamed,
         shared: facts.shared || input.shared,
         target: { verb: input.sent ? 'send' : 'start' },
@@ -513,6 +524,7 @@ async function routeWorkerRelease(
       !!(await sessions.read('doingTodoOn', row.ref, null, ['todo', 'doing', 'blocked'])),
     lastUse: row.lastUse,
     finishedAt: row.finishedAt,
+    ...(row.requireCleanFolder && { requireCleanFolder: true }),
     searchedAt: row.pending?.searchedAt,
     reuse,
   };

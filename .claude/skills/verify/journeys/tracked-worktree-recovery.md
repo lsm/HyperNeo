@@ -25,9 +25,11 @@ bash .claude/skills/verify/proof-run.sh "$ARCHIVE_EVIDENCE" \
   .claude/skills/verify/desktop-worktree-ownership.ts --tracked-recovery
 ```
 
-The manual archive refuses the dirty checkout. The internal release reclaims
-it and returns a recovery directory whose staged and working contents can be
-read after removal.
+Manual archive and normal completed-task release both refuse the dirty checkout.
+Verify that the working file, staged file and original checkout stay intact.
+Once the worker is already archived in its app, the recovery release moves
+the edited checkout and returns a recovery directory whose staged and working
+contents can be read after removal.
 
 The release relocates an edited checkout to a private recovery directory.
 Open the relocated checkout inside that directory for changes that arrived

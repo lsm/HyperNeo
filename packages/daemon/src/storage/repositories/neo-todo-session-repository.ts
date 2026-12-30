@@ -991,6 +991,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     lastUse: number;
     finishedAt: number;
     archivedAt: number | null;
+    requireCleanFolder: boolean;
     supersededStart?: number;
     releaseScope: string | null;
     shared: boolean;
@@ -1068,6 +1069,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
                     AND json_extract(s.ref, '$.daemon') = json_extract(left_open.value_json, '$.daemon'))
             )
             SELECT s.todo_id AS todoId, s.target, s.ref, s.releaseScope, s.owned, s.archivedAt,
+              (t.state = 'done' AND s.releaseScope IS NULL) AS requireCleanFolder,
               COALESCE(t.finished_at, t.started_at, t.created_at) AS lastUse,
               s.supersededStart, COALESCE(s.supersededStart, t.finished_at, t.updated_at) AS finishedAt,
               pending.value_json AS pending,
@@ -1093,6 +1095,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       lastUse: number;
       finishedAt: number;
       archivedAt: number | null;
+      requireCleanFolder: number;
       supersededStart: number | null;
       releaseScope: string | null;
       pending: string | null;
@@ -1109,6 +1112,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       lastUse: row.lastUse,
       finishedAt: row.finishedAt,
       archivedAt: row.archivedAt,
+      requireCleanFolder: row.requireCleanFolder === 1,
       pending: row.pending ? JSON.parse(row.pending) : null,
     }));
   }

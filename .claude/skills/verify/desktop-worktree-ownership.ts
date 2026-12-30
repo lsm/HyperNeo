@@ -273,6 +273,15 @@ async function verifyTrackedRecovery() {
   });
   const refused = await recoveryArchive.execute({ ref: recoveryRef }, caller) as Result<WorkArchived>;
   assert(!refused.ok && /file left/.test(refused.detail ?? ''), JSON.stringify(refused));
+  const normalRelease = await recoveryArchive.execute(
+    { ref: recoveryRef },
+    { ...releaseCaller, releaseRequiresCleanFolder: true }
+  ) as Result<WorkArchived>;
+  assert(!normalRelease.ok && normalRelease.reason === 'worker_folder_dirty', JSON.stringify(normalRelease));
+  assert.equal(readFileSync(join(recoveryCheckout, '.gitignore'), 'utf8'), 'working\n');
+  assert.equal(git(recoveryCheckout, 'show', ':.gitignore').toString(), 'staged\n');
+  assert.equal(readFileSync(join(source, '.gitignore'), 'utf8'), '/.claude/\n/ignored.local\n');
+  sweepEvidence.trackedCloseout = { normalReleaseRefused: true, indexAndWorktreeUnchanged: true };
   git(source, 'worktree', 'lock', '--reason', 'HyperNeo retained this worktree during Codex archive', '--', recoveryCheckout);
   codexDb.prepare('UPDATE threads SET archived = 1 WHERE id = ?').run(recoverId);
   const recoveredArchive = await recoveryArchive.execute({ ref: recoveryRef }, releaseCaller) as Result<WorkArchived>;

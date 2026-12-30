@@ -30,6 +30,7 @@ export interface OperationCaller {
   ) => void;
   readonly releaseSince?: number;
   readonly releaseCheckout?: string;
+  readonly releaseRequiresCleanFolder?: boolean;
   readonly scheduledTodo?: ScheduledTodoClaim;
   readonly consumedInputId?: string;
   readonly consumedInputIds?: readonly string[];
