@@ -21,6 +21,13 @@ const rows = ['first', 'after-move', 'interrupted'].map(name => ({
 }));
 const [first, afterMove, interrupted] = rows.map(({ folder }) => outputs(folder)[0]);
 const initial = process.argv.includes('--write-checkpoint');
+async function prepare(folder: string) {
+  mkdirSync(folder);
+  await prepareWorkerOutputs(folder);
+  const [builds, scratch] = outputs(folder);
+  writeFileSync(join(builds, 'compiled.o'), 'rebuildable output');
+  writeFileSync(join(scratch, 'proof.txt'), 'protected evidence');
+}
 if (!initial) {
   mkdirSync(session, { recursive: true });
   chmodSync(restricted, 0);
@@ -50,17 +57,15 @@ const app = await createDaemonApp({
 try {
   await app.jobProcessor.stop();
   if (initial) {
-    for (const { folder } of rows) {
-      mkdirSync(folder);
-      await prepareWorkerOutputs(folder);
-      const [builds, scratch] = outputs(folder);
-      writeFileSync(join(builds, 'compiled.o'), 'rebuildable output');
-      writeFileSync(join(scratch, 'proof.txt'), 'protected evidence');
-    }
+    for (const { folder } of rows.slice(1)) await prepare(folder);
   }
   const gateway = app.db.gateway;
   const call = gateway.call.bind(gateway);
-  gateway.call = async (...args) => args[1] === 'finishedOutputs' ? rows : call(...args);
+  gateway.call = async (...args) => {
+    if (args[1] === 'finishedOutputs') return rows;
+    if (args[1] === 'owners' && initial && !existsSync(first)) await prepare(rows[0].folder);
+    return call(...args);
+  };
   setOutputSessionCheck(app.db, async (candidate, _workspace, original) => {
     if (initial && candidate === interrupted) process.exit(42);
     const denied = initial && (candidate === first || original === afterMove);
