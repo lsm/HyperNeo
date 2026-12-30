@@ -25,3 +25,16 @@ bash .claude/skills/verify/proof-run.sh "$EVIDENCE" \
 The normal sweep removes and checkpoints one archived checkout before it
 checks an unrelated output whose session lookup times out. It keeps the
 unchecked output and both evidence files, and removes the eligible sibling.
+
+For a session path that the operating system refuses to read, run:
+
+```sh
+bash .claude/skills/verify/proof-run.sh "$EVIDENCE" \
+  .claude/skills/verify/output-permission-retry.ts
+```
+
+The first daemon reports permission denial before and after output relocation,
+restores the moved output, and checkpoints an interrupted sibling. The resumed
+sweep retries the two completed permission checks after access is restored.
+A subsequent sweep reclaims the interrupted sibling. All three evidence files
+remain.
