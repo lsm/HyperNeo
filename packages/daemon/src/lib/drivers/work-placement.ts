@@ -1061,10 +1061,10 @@ async function readExclusiveCleanup(
                   }
                   if (
                     (await directoryIdentity(moved)) === identity &&
-                    !(await folderInUse(moved, true)) &&
-                    !(await folderInUse(own, true)) &&
                     (!confirmRetainedArchive || (await confirmRetainedArchive())) &&
                     typeof (await protection(directory, project, true, moved)) !== 'string' &&
+                    !(await folderInUse(moved, true)) &&
+                    !(await folderInUse(own, true)) &&
                     (await historyUnchanged(reader)) &&
                     (await hasOnlyWorktreeFiles(moved, true)) &&
                     (await readSafeStatus(moved, reader))?.status === safe.status &&
