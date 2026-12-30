@@ -213,12 +213,20 @@ async function archiveSession(
       remoteSessionLifecycleTimeout(ref.adapter)
     );
   try {
+    const checkout =
+      ref.adapter === 'claude-desktop' || ref.adapter === 'codex-desktop'
+        ? await gatewayFor(raw).call(workStartedSessionReads, 'workerCheckout', ref)
+        : null;
+    const job = checkout
+      ? await gatewayFor(raw).call(workStartedSessionReads, 'outputJob', ref)
+      : undefined;
+    const recovery = isRelease(caller) && started && checkout ? { checkout, job } : undefined;
     const admitRelated = async (related: WorkRef) =>
       !(await gatewayFor(raw).call(neoTodoSessionReads, 'wasNamedByHuman', related)) &&
       !(await admitArchiveCaller(related, caller, raw, approved));
     const admit = async () =>
       (await admitSessionArchive(ref, caller, deps.db, started, approved)) ??
-      workerFolderRefusal(await runWorkFolderStatus(ref, deps));
+      workerFolderRefusal(await runWorkFolderStatus(ref, deps, recovery));
     const status = deps.adapters().find((adapter) => adapter.id === ref.adapter)?.status;
     const checkInput =
       isRelease(caller) && checksArchiveInput(ref)
@@ -235,10 +243,6 @@ async function archiveSession(
             return archiveInputRefusal(observed ?? null) ?? admit();
           }
         : undefined;
-    const checkout =
-      ref.adapter === 'claude-desktop' || ref.adapter === 'codex-desktop'
-        ? await gatewayFor(raw).call(workStartedSessionReads, 'workerCheckout', ref)
-        : null;
     const retry =
       isRelease(caller) && ref.adapter === 'claude-desktop' ? caller.releaseCheckout : undefined;
     if (retry && retry !== checkout) return reject('busy', 'The saved checkout changed.');
@@ -260,15 +264,21 @@ async function archiveSession(
     const result = await route.local(
       ref,
       admit,
-      async (directory, project, recheckKept) =>
-        (await protect(directory, project, recheckKept)) ??
-        (checkout
-          ? ((await checkOpenWorktreeSessions(directory, ref, await deps.freshAdapters())) ?? {
-              checkout,
-              job: await gatewayFor(raw).call(workStartedSessionReads, 'outputJob', ref),
-              recordHistory: (repository: string) => recordWorktreeHistory(deps.db, repository),
-            })
-          : undefined),
+      async (directory, project, recheckKept) => {
+        const saved = recovery && (await realpath(recovery.checkout).catch(() => null));
+        const recoverTracked = !!saved && saved === (await realpath(directory).catch(() => null));
+        return (
+          (await protect(directory, project, recheckKept || recoverTracked)) ??
+          (checkout
+            ? ((await checkOpenWorktreeSessions(directory, ref, await deps.freshAdapters())) ?? {
+                checkout,
+                recoverTracked,
+                job,
+                recordHistory: (repository: string) => recordWorktreeHistory(deps.db, repository),
+              })
+            : undefined)
+        );
+      },
       isRelease(caller) && started ? admitRelated : undefined,
       checkInput,
       isArchiveHuman(caller),

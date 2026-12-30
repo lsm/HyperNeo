@@ -2096,9 +2096,13 @@ const runWorkStatus = (superpipe({})('work.status') as PipelineAPI)
   .endAsync('outcome') as (input: StatusInput, deps: WorkVerbDeps) => Promise<StatusResult>;
 
 export const runWorkFolderStatus = (superpipe({})('work.folder.status') as PipelineAPI)
-  .input(['ref', 'deps'])
+  .input(['ref', 'deps', 'recovery'])
   .pipe(
-    async (ref: WorkRef, deps: WorkVerbDeps): Promise<Result<WorkerFolder>> => {
+    async (
+      ref: WorkRef,
+      deps: WorkVerbDeps,
+      recovery?: { checkout: string; job?: string }
+    ): Promise<Result<WorkerFolder>> => {
       if (ref.daemon)
         return forwardWork(
           ref.daemon,
@@ -2109,15 +2113,26 @@ export const runWorkFolderStatus = (superpipe({})('work.folder.status') as Pipel
         );
       try {
         const checkout = (await deps.workerCheckout?.(ref)) ?? null;
-        return { ok: true, value: await readWorkerFolder(checkout) };
+        return {
+          ok: true,
+          value: await readWorkerFolder(
+            checkout,
+            !!checkout && checkout === recovery?.checkout,
+            recovery?.job
+          ),
+        };
       } catch (error) {
         return reject('unreachable', error instanceof Error ? error.message : String(error));
       }
     },
-    ['ref', 'deps'],
+    ['ref', 'deps', 'recovery'],
     'outcome'
   )
-  .endAsync('outcome') as (ref: WorkRef, deps: WorkVerbDeps) => Promise<Result<WorkerFolder>>;
+  .endAsync('outcome') as (
+  ref: WorkRef,
+  deps: WorkVerbDeps,
+  recovery?: { checkout: string; job?: string }
+) => Promise<Result<WorkerFolder>>;
 
 type TurnsInput = z.infer<typeof WorkTurnsInputSchema>;
 type TurnsResult = z.infer<typeof WorkTurnsResultSchema>;

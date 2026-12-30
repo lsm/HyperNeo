@@ -29,7 +29,7 @@ import type { FamilyOperationContext } from '../../../packages/daemon/src/lib/rp
 import { createWorkCleanupRuntime } from '../../../packages/daemon/src/lib/work-cleanup/runtime.ts';
 import { spawnProcess } from '../../../packages/daemon/src/lib/runtime-spawn/index.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
-import { workStartedSessionWrites } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
+import { workStartedSessionReads, workStartedSessionWrites } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
 
 const run = resolve(process.argv.at(-1)!);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -696,6 +696,43 @@ try {
   console.log(
     'PASS: logged 2 released Desktop worktrees, kept 3 Codex worktrees, and checked 6 archive failures and 3 Git metadata cases.'
   );
+  const recoverId = 'tracked-recovery';
+  const recoveryCheckout = join(run, 'codex-worktrees', recoverId);
+  const recoveryRollout = join(run, `${recoverId}.jsonl`);
+  git(source, 'worktree', 'add', '--quiet', '--detach', recoveryCheckout, 'HEAD');
+  writeFileSync(join(recoveryCheckout, '.gitignore'), 'staged\n');
+  git(recoveryCheckout, 'add', '.gitignore');
+  writeFileSync(join(recoveryCheckout, '.gitignore'), 'working\n');
+  writeFileSync(recoveryRollout, JSON.stringify({
+    type: 'session_meta', timestamp: new Date(releaseSince - 1).toISOString(),
+  }) + '\n');
+  codexDb.prepare("INSERT INTO threads VALUES (?, '', '', '', ?, 'vscode', 0, ?, ?)")
+    .run(recoverId, recoveryCheckout, Date.now(), recoveryRollout);
+  archiveFolders.set(recoverId, recoveryCheckout);
+  const recoveryRef = { adapter: codex.id, id: recoverId };
+  await app.db.gateway.call(workStartedSessionWrites, 'recordStarted', recoveryRef, recoveryCheckout, {
+    startedBy: 'proof', machine, folder: source, checkout: recoveryCheckout, harness: codex.id,
+  });
+  const recoveryArchive = createNeoSessionArchiveOperation({
+    ...deps,
+    db: app.db,
+    freshAdapters: async () => adapters(),
+    workerCheckout: (ref) => app.db.gateway.call(workStartedSessionReads, 'workerCheckout', ref),
+  });
+  const refused = await recoveryArchive.execute({ ref: recoveryRef }, caller) as Result<WorkArchived>;
+  assert(!refused.ok && /file left/.test(refused.detail ?? ''), JSON.stringify(refused));
+  const released = await recoveryArchive.execute({ ref: recoveryRef }, releaseCaller) as Result<WorkArchived>;
+  assert(released.ok, JSON.stringify(released));
+  const outcome = WorkArchivedSchema.parse(released.value).worktree;
+  assert(outcome?.removed && outcome.recoveryDirectory, JSON.stringify(released));
+  assert(!existsSync(recoveryCheckout));
+  const scratch = join(run, 'recovery-readback');
+  git(source, 'worktree', 'add', '--quiet', '--detach', scratch, 'HEAD');
+  git(scratch, 'apply', '--index', join(outcome.recoveryDirectory, 'staged.patch'));
+  assert.equal(git(scratch, 'show', ':.gitignore').toString(), 'staged\n');
+  assert.equal(readFileSync(join(outcome.recoveryDirectory, 'working-0'), 'utf8'), 'working\n');
+  sweepEvidence.trackedRecovery = { removed: true, stageRestored: true, workingBytesVerified: true };
+  console.log('PASS: internal release reclaimed 1 tracked-edit worktree and restored the staged and working states.');
 } finally {
   mkdirSync(join(run, 'evidence'), { recursive: true });
   writeFileSync(

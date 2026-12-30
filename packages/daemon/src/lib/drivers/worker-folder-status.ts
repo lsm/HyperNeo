@@ -2,7 +2,12 @@ import { lstat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { z } from 'zod';
 import { cleanupGit, linkedCleanupStatus } from './work-placement.ts';
-import { readGeneratedPaths, statusWithoutClaudeSettings } from './worktree-cleanup-facts.ts';
+import {
+  legacyTrackedClaudeSettings,
+  readGeneratedPaths,
+  statusWithoutClaudeSettings,
+} from './worktree-cleanup-facts.ts';
+import { recoverableTrackedEntry } from './worktree-recovery.ts';
 
 const LISTED_LEFTOVERS = 20;
 
@@ -31,7 +36,11 @@ const exists = (path: string) =>
     }
   );
 
-export async function readWorkerFolder(checkout: string | null): Promise<WorkerFolder> {
+export async function readWorkerFolder(
+  checkout: string | null,
+  recoverTracked = false,
+  job?: string
+): Promise<WorkerFolder> {
   if (!checkout) return { state: 'not_owned' };
   if (!(await exists(checkout))) return { state: 'gone' };
   const git = cleanupGit(checkout, { LC_ALL: 'C' });
@@ -54,6 +63,14 @@ export async function readWorkerFolder(checkout: string | null): Promise<WorkerF
   for (const entry of status.split('\0').filter(Boolean)) {
     const path = entry.slice(3);
     const tracked = !/^(?:\?\?|!!) /.test(entry);
+    if (recoverTracked && own !== common) {
+      if (recoverableTrackedEntry(entry)) continue;
+      if (
+        legacyTrackedClaudeSettings(entry) &&
+        (await readGeneratedPaths(git, checkout, entry, true, job, true))
+      )
+        continue;
+    }
     if (
       !tracked &&
       basename(path) === '.DS_Store' &&
