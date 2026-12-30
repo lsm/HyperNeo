@@ -19,3 +19,14 @@ the log records failed writes and the digest still covers all 33 folders.
 Run the output sweep receipt and retained checkout owner journeys with a PATH
 limited to pinned Bun and system tools so installed provider CLIs cannot affect
 synthetic ownership checks.
+
+With a fresh evidence directory, verify interruption at the release boundary.
+
+```sh
+bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/sweep-release-checkpoint.ts
+```
+
+The first daemon stops after recording the release intent and before removing
+the directory. The resumed sweep keeps it and removes a sibling. A full disk
+keeps the interrupted directory again. After writes recover, the next sweep
+removes it. Check the three counts in `proof.log` and require exit code zero.
