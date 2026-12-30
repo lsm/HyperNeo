@@ -19,7 +19,8 @@ checkout and its Git registration are removed and the staged and working edits
 can be restored from the receipt. A second cleanup reports the checkout absent.
 The fixture keeps a complete recovery checkout if a session claims it after
 relocation, if a process opens a file during the last ownership check,
-or if an edit arrives during that check.
+if a session opens during the open-file scan, or if an edit arrives during
+final verification.
 
 Run the tracked recovery case of the [Desktop worktree journey](desktop-worktree-ownership.md):
 
