@@ -88,6 +88,11 @@ with channel.makefile('rb') as stream:
                 json.dump(terms, file)
         if name == 'bring_to_front':
             pid, window = arguments['pid'], arguments['window_id']
+            focus = os.path.join(os.path.dirname(home), 'on-raise.json')
+            if os.path.exists(focus):
+                os.replace(focus, os.path.join(os.path.dirname(home), 'approval.json'))
+                if os.path.exists(os.path.join(os.path.dirname(home), 'ui-stable')):
+                    os.remove(os.path.join(os.path.dirname(home), 'ui-stable'))
             result = {'structuredContent': {'pid': pid, 'window_id': window, 'activated': True,
                       'exact_window_effect': {'verified': True},
                       'observed': {'frontmost_pid': pid, 'focused_window_id': window + int(bool(arguments.get('fixture_sibling'))),
@@ -3862,6 +3867,30 @@ if CommandLine.arguments.count == 2 {
                     self.assertEqual((reply['reason'], reply['dispatched']), (reason, False), reply)
                     self.assertFalse(alive(json.loads((self.lifecycle() / 'driver.json').read_text())['pid']))
 
+    def test_a_raise_changes_the_key_target_before_dispatch(self):
+        pid = finder()
+        target = dict(pid=pid, window_id=owned_window(pid))
+        for tool in ('get_window_state', 'press_key'):
+            self.call('fixture-admit', tool=tool, arguments=target)
+        read = self.dispatch('get_window_state', dict(target, fixture_frame=True), workDir=str(self.work))['result']
+        revision = read['structuredContent']['ui_tree_revision']
+        for reason, key, row in [
+            ('secure_field', 'Down', {'role': 'AXTextField', 'subrole': 'AXSecureTextField'}),
+            ('action_needs_card', 'Space', {'role': 'AXButton', 'label': 'Pay'}),
+            ('stale_revision', 'Down', {'role': 'AXGroup'}),
+        ]:
+            with self.subTest(reason=reason):
+                (self.work / 'ui-stable').touch()
+                (self.work / 'approval.json').write_text(json.dumps({'elements': []}))
+                (self.work / 'on-raise.json').write_text(json.dumps({'elements': [dict(row, focused=True)]}))
+                args = dict(target, key=key, fixture_away=True)
+                if reason == 'stale_revision':
+                    args['ui_tree_revision'] = revision
+                reply = self.dispatch('press_key', args, workDir=str(self.work))['result']
+                self.assertFalse((self.work / 'on-raise.json').exists())
+                self.assertEqual((reply['reason'], reply['dispatched']), (reason, False), reply)
+        self.assertNotIn('call press_key ', next(self.work.glob('log-*')).read_text())
+
     def test_a_key_brings_its_window_forward_only_while_away(self):
         pid = finder()
         window = owned_window(pid)
@@ -3893,6 +3922,11 @@ if CommandLine.arguments.count == 2 {
             self.assertEqual((calls, reply['reason'], reply['dispatched']),
                              ([], 'menu_key_requires_front', False), reply)
             self.assertIn('the key would close the menu', reply['content'][0]['text'])
+        for width in (800, 900):
+            menu['bounds'].update(x=100, width=width)
+            listing.write_text(json.dumps([host, menu]))
+            calls, reply = press('Down')
+            self.assertEqual((calls, reply['reason']), ([], 'menu_key_requires_front'), reply)
         for key in ('a', 'Escape'):
             self.assertEqual(press(key)[0], ['press_key'])
         listing.write_text(json.dumps([host, dict(menu, is_on_screen=False)]))
