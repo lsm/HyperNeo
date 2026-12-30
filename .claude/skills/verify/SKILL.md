@@ -235,6 +235,8 @@ For a typed provider key, check [a replacement against a warm cache](journeys/pr
 
 For web and desktop colors, check [Accent Color](journeys/accent-color.md).
 
+For stalled file access, check [build health and restart recovery](journeys/file-health.md).
+
 ## Rules
 
 - Owned HTTP preview servers must await `app.guardRequest(request)` before
