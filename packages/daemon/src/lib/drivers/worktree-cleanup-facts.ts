@@ -161,6 +161,12 @@ export async function readGeneratedPaths(
     if (exclusive) {
       if ((await lstat(absolute)).size > 2 * 1024 * 1024) return null;
       const bytes = await readFile(absolute);
+      if (
+        path === CLAUDE_SETTINGS &&
+        bytes.toString('utf8') === '{}' &&
+        status.split('\0').includes(`!! ${CLAUDE_SETTINGS}`)
+      )
+        continue;
       const env = workerWorkEnvironment(workerDirectory, job);
       const generated =
         path === CLAUDE_SETTINGS

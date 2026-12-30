@@ -730,6 +730,8 @@ export class SessionLifecycle {
         removed: false,
         reason: 'The exclusive workspace release is incomplete; kept.',
       };
+    const recheckArchived = !!exclusive && released && session.status === 'archived';
+    const protect = protectWorktree(this.db, { adapter: 'hyperneo', id: session.id });
     const receipt = await cleanupOwnedWorktree(
       directory,
       [
@@ -738,7 +740,8 @@ export class SessionLifecycle {
         join(workerRoot(), 'worktrees'),
       ],
       {
-        protection: protectWorktree(this.db, { adapter: 'hyperneo', id: session.id }),
+        protection: (folder, project, recheckKept) =>
+          protect(folder, project, recheckArchived || recheckKept),
         exclusive,
       }
     );
