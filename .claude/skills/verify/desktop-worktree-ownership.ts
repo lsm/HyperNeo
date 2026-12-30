@@ -344,12 +344,66 @@ async function verifyTrackedRecovery() {
   console.log('PASS: the archive reclaimed the checkout and restored staged and working edits.');
 }
 
+
+async function verifyClaudeTrackedRecovery() {
+  const adapters = () => [codex, claude];
+  const archive = createNeoSessionArchiveOperation({
+    adapters,
+    remote: { list: () => [], invoke: async () => ({}) },
+    daemonName: 'proof',
+    db: app.db,
+    freshAdapters: async () => adapters(),
+    workerCheckout: (ref) => app.db.gateway.call(workStartedSessionReads, 'workerCheckout', ref),
+  });
+  for (const [layout, checkout] of [
+    ['shared', claudeDirectory],
+    ['standalone', join(run, 'home', 'HyperNeo/Workers/claude-worktrees', 'tracked-recovery')],
+  ] as const) {
+    git(source, 'worktree', 'add', '--quiet', '--detach', checkout, 'HEAD');
+    writeFileSync(join(checkout, '.gitignore'), 'claude staged\n');
+    git(checkout, 'add', '.gitignore');
+    writeFileSync(join(checkout, '.gitignore'), 'claude working\n');
+    const id = `local_claude-recovery-${layout}`;
+    const ref = { adapter: claude.id, id };
+    writeFileSync(join(scope, `${id}.json`), JSON.stringify({
+      sessionId: id,
+      cliSessionId: `claude-recovery-${layout}`,
+      title: 'Tracked Claude recovery',
+      lastActivityAt: Date.now(),
+      cwd: checkout,
+      originCwd: source,
+      isArchived: true,
+    }));
+    await app.db.gateway.call(workStartedSessionWrites, 'recordStarted', ref, checkout, {
+      startedBy: 'proof', machine, folder: source, checkout, harness: claude.id,
+    });
+    const recovered = await archive.execute({ ref }, {
+      source: 'internal', principal: NEO_TODO_RELEASE_PRINCIPAL,
+      releaseSince: Date.now(), releaseCheckout: checkout,
+    }) as Result<WorkArchived>;
+    assert(recovered.ok, JSON.stringify(recovered));
+    const outcome = WorkArchivedSchema.parse(recovered.value).worktree;
+    assert(outcome?.removed && outcome.recoveryDirectory, JSON.stringify(recovered));
+    assert(!existsSync(checkout));
+    assert.deepEqual(readdirSync(outcome.recoveryDirectory).filter((name) => name.startsWith('checkout-')),
+      [], `Claude ${layout} archive kept a full checkout after saving the edits.`);
+    const restore = join(run, `claude-readback-${layout}`);
+    git(source, 'worktree', 'add', '--quiet', '--detach', restore, 'HEAD');
+    git(restore, 'apply', '--index', join(outcome.recoveryDirectory, 'staged.patch'));
+    writeFileSync(join(restore, '.gitignore'), readFileSync(join(outcome.recoveryDirectory, 'working-0')));
+    assert.equal(git(restore, 'show', ':.gitignore').toString(), 'claude staged\n');
+    assert.equal(readFileSync(join(restore, '.gitignore'), 'utf8'), 'claude working\n');
+    console.log(`PASS: the Claude ${layout} archive reclaimed the checkout and restored its edits.`);
+  }
+}
+
 archiveProof: try {
   await app.spaceRuntimeService.ready();
   await app.jobProcessor.stop();
   configureLogger({ level: LogLevel.INFO, filter: ['hyperneo:daemon:work-placement'], excludeFilter: [] });
   if (trackedRecoveryOnly) {
     await verifyTrackedRecovery();
+    await verifyClaudeTrackedRecovery();
     break archiveProof;
   }
   codexDb.prepare("INSERT INTO threads VALUES ('busy', 'Open', '', '', ?, 'vscode', 0, 1, ?)").run(source, codexRollout);
