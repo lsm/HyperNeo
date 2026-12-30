@@ -23,6 +23,6 @@ TMPDIR="${TMPDIR:-/tmp}" bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .cl
 ```
 
 Both ordinary checkouts are reclaimed, including the one with a large index
-listing. The submodule checkout stays with its submodule entry intact. None
+listing that takes more than ten seconds. The submodule checkout stays with its submodule entry intact. None
 invokes the recursive submodule command.
 Require exit status zero.

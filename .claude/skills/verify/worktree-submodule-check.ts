@@ -62,7 +62,7 @@ writeFileSync(join(shim, 'git'), [
   'fi',
   'if [ "$PWD" = "$VERIFY_LARGE_CHECKOUT" ] && [ "$3" = ls-files ]; then',
   '  case "$4" in',
-  '    --stage) exec cat "$VERIFY_LARGE_STAGED" ;;',
+  '    --stage) sleep 11; exec cat "$VERIFY_LARGE_STAGED" ;;',
   '  esac',
   'fi',
   'exec "$VERIFY_REAL_GIT" "$@"',
@@ -93,4 +93,4 @@ try {
 } finally {
   process.env.PATH = originalPath;
 }
-console.log('PASS: reclaimed two published checkouts, including a large index, and kept one with a Git submodule.');
+console.log('PASS: reclaimed two published checkouts, including a slow, large index, and kept one with a Git submodule.');
