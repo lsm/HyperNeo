@@ -33,3 +33,13 @@ removes it. Check the three counts in `proof.log` and require exit code zero.
 
 Both proofs control when cleanup starts so host disk pressure cannot consume the
 saved checkpoint before the tested sweep.
+
+In a fresh evidence directory, exercise recovery from an invalid checkpoint.
+
+```sh
+bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/sweep-invalid-checkpoint.ts
+```
+
+One sweep starts from truncated JSON and another from a checkpoint with an
+invalid shape. Check that both original files were retained byte for byte and
+that both directories were reclaimed. Require exit code zero.
