@@ -302,3 +302,15 @@ export const relocateRecoveredWorktree = (
   checkout: string,
   recoveryRoot: string
 ) => Promise<string>;
+
+async function discardRecovery(git: GitReader, container: string) {
+  await git.raw(['worktree', 'remove', '--force', '--', join(container, 'worktree')]);
+  await rmdir(container).catch(() => {});
+}
+
+export const discardRelocatedWorktree = (
+  superpipe({})('worker-worktree-discard-relocation') as PipelineAPI
+)
+  .input(['git', 'container'])
+  .pipe(discardRecovery, ['git', 'container'], 'discarded')
+  .endAsync('discarded') as (git: GitReader, container: string) => Promise<void>;

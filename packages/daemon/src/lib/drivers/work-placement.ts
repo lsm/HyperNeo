@@ -43,6 +43,7 @@ import {
 } from './worktree-cleanup-facts.ts';
 
 import {
+  discardRelocatedWorktree,
   preserveTrackedWorktree,
   recoverableTrackedEntry,
   relocateRecoveredWorktree,
@@ -1059,10 +1060,7 @@ async function readExclusiveCleanup(
                     canonical
                   )) !== null
                 ) {
-                  await repoGit.raw(['worktree', 'remove', '--force', '--', checkout]);
-                  await rmdir(retained).catch((error) =>
-                    log.warn('Kept empty recovery container', error)
-                  );
+                  await discardRelocatedWorktree(repoGit, retained);
                   log.info('Removed generated-only worker worktree', { directory: canonical });
                   return { directory, removed: true };
                 }
