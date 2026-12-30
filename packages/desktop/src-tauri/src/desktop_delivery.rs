@@ -5,6 +5,9 @@ const AWAY: f64 = 5.0;
 const MISSED: &str = "Check the window for the expected change before repeating the action.";
 const KEPT: &str = "This cannot be done in the background, and HyperNeo did not bring the \
                     window forward: act by element_token, or try again later.";
+pub(super) const MENU_KEY: &str = "Nothing was pressed. This window has a menu open but could not come \
+                                   to the front, so the key would close the menu. Someone may be \
+                                   using this Mac. Wait, read the window, then try again.";
 const TOOLS: [&str; 7] = [
     "click",
     "double_click",
@@ -77,7 +80,32 @@ pub(super) fn focus_matches(tool: &str, args: &Value) -> bool {
     focused_window(pid as i32).is_some_and(|focus| focus["window_id"] == args["window_id"])
 }
 
-pub(super) fn raise_receipt(body: &mut Value, target: &Value) {
+pub(super) async fn raise_receipt(body: &mut Value, target: &Value, deadline: tokio::time::Instant) {
+    let result = &body["structuredContent"];
+    let observed = &result["observed"];
+    let cover = &observed["occluding_window"];
+    let menu = result["code"] == "bring_to_front_exact_window_unverified"
+        && cover["pid"] == target["instance"]["pid"]
+        && cover["window_id"] != target["window_id"]
+        && cover["window_id"] == observed["process_front_window_on_display"]
+        && menu_matches(target, &cover["window_id"], deadline).await;
+    record_raise(body, target, menu);
+}
+
+async fn menu_matches(target: &Value, cover: &Value, deadline: tokio::time::Instant) -> bool {
+    let (Some(pid), Some(window), Some(id)) = (
+        target["instance"]["pid"].as_i64().and_then(|n| i32::try_from(n).ok()),
+        target["window_id"].as_u64().and_then(|n| u32::try_from(n).ok()),
+        cover.as_u64().and_then(|n| u32::try_from(n).ok()),
+    ) else {
+        return false;
+    };
+    let by = deadline.min(tokio::time::Instant::now() + std::time::Duration::from_millis(300));
+    let check = tokio::task::spawn_blocking(move || super::action_guard::focused_menu(pid, window, id));
+    matches!(tokio::time::timeout_at(by, check).await, Ok(Ok(true)))
+}
+
+fn record_raise(body: &mut Value, target: &Value, menu: bool) {
     let result = &body["structuredContent"];
     let pid = &target["instance"]["pid"];
     let window = &target["window_id"];
@@ -86,11 +114,16 @@ pub(super) fn raise_receipt(body: &mut Value, target: &Value) {
     let frontmost = (observed["frontmost_pid"] == *pid
         && focused.as_u64().is_some_and(|id| id > 0))
     .then(|| json!({"pid": pid, "window_id": focused}));
-    let verified = body["isError"] != true
+    let effect = &result["exact_window_effect"];
+    let raised = body["isError"] != true && result["activated"] == true && effect["verified"] == true;
+    // A menu the window reopens lies over it, which the driver counts as another window in front.
+    let under_menu = menu
+        && result["process_activated"] == true
+        && effect["focused"] == true
+        && effect["target_visible_ordinary"] == true;
+    let verified = (raised || under_menu)
         && result["pid"] == *pid
         && result["window_id"] == *window
-        && result["activated"] == true
-        && result["exact_window_effect"]["verified"] == true
         && frontmost.is_some()
         && focused == window;
     let code = match result["code"].as_str() {
@@ -135,6 +168,76 @@ async fn front_window(pid: i32, deadline: tokio::time::Instant) -> Option<Value>
     .ok()
     .and_then(Result::ok)
     .flatten()
+}
+
+/// Whether the key's own window already takes keys, so sending one moves no focus.
+async fn in_front(args: &Value, deadline: tokio::time::Instant) -> bool {
+    let Some(pid) = args["pid"].as_i64().and_then(|pid| i32::try_from(pid).ok()) else {
+        return false;
+    };
+    #[cfg(test)]
+    if let Some(path) = args["fixture_focus_read"].as_str() {
+        std::fs::write(path, "").unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
+    front_window(pid, deadline).await.is_some_and(|front| front["window_id"] == args["window_id"])
+}
+
+/// Whether the key chooses from an open menu.
+fn drives_menu(args: &Value) -> bool {
+    super::action_guard::activation_key("press_key", args).is_some()
+        || args["key"].as_str().is_some_and(|key| {
+            key.eq_ignore_ascii_case("up") || key.eq_ignore_ascii_case("down")
+        })
+}
+
+/// A background key moves focus away again, closing the window's open menu.
+/// Return whether activation changed the window and requires fresh input checks.
+pub(super) async fn prepare_key(
+    channel: &mut super::channel::Channel,
+    args: &Value,
+    observed: &Value,
+    deadline: tokio::time::Instant,
+    ready: impl Fn() -> Result<(), &'static str>,
+) -> Result<bool, &'static str> {
+    use tokio::time::{timeout_at, Instant};
+    if in_front(args, deadline).await {
+        return ready().map(|_| false);
+    }
+    let by = deadline.min(Instant::now() + super::RAISE_WAIT);
+    ready()?;
+    if person_away(args) {
+        let target = json!({"pid": args["pid"], "window_id": args["window_id"]});
+        let mut reply = timeout_at(by, channel.call("bring_to_front", Some(target)))
+            .await
+            .map_err(|_| "desktop_timeout")?
+            .map_err(|_| "driver_error")?;
+        ready()?;
+        raise_receipt(&mut reply, observed, by).await;
+        ready()?;
+        return if reply["isError"] == false {
+            Ok(true)
+        } else {
+            Err("bring_to_front_exact_window_unverified")
+        };
+    }
+    if drives_menu(args) {
+        if Instant::now() >= by {
+            return Err("desktop_timeout");
+        }
+        let listing = timeout_at(by, channel.call("list_windows", Some(json!({}))))
+            .await
+            .map_err(|_| "desktop_timeout")?
+            .map_err(|_| "driver_error")?;
+        ready()?;
+        if listing["isError"] == true || !listing["structuredContent"]["windows"].is_array() {
+            return Err("driver_error");
+        }
+        if super::aim::menu_open(&listing, args["window_id"].as_u64().unwrap_or_default()) {
+            return Err("menu_key_requires_front");
+        }
+    }
+    ready().map(|_| false)
 }
 
 pub(super) async fn may_raise(bundle: &str, tool: &str, args: &Value, deadline: tokio::time::Instant) -> bool {
@@ -454,6 +557,33 @@ mod tests {
         body["structuredContent"]["escalation"] = Value::Null;
         body["structuredContent"]["code"] = json!("target_unverified");
         assert!(!wants_foreground(&body, true));
+    }
+
+    #[test]
+    fn a_raised_window_under_its_own_menu_is_in_front() {
+        let target = json!({"instance": {"pid": 42}, "window_id": 7});
+        let reply = |focused: u64, active: bool| {
+            json!({"isError": true, "structuredContent": {
+                "code": "bring_to_front_exact_window_unverified", "pid": 42, "window_id": 7,
+                "activated": false, "process_activated": active,
+                "exact_window_effect": {"verified": false, "focused": focused == 7,
+                    "front_in_process_on_display": false, "target_visible_ordinary": true,
+                    "unobstructed": false},
+                "observed": {"frontmost_pid": if active { json!(42) } else { Value::Null },
+                    "focused_window_id": focused, "process_front_window_on_display": 8}}})
+        };
+        let mut raised = reply(7, true);
+        let mut unknown = raised.clone();
+        record_raise(&mut unknown, &target, false);
+        assert_eq!(unknown["isError"], true);
+        record_raise(&mut raised, &target, true);
+        assert_eq!(raised["isError"], false, "{raised}");
+        assert_eq!(raised["structuredContent"]["activated"], true);
+        assert_eq!(raised["structuredContent"]["unobstructed"], false);
+        for mut behind in [reply(8, true), reply(7, false)] {
+            record_raise(&mut behind, &target, true);
+            assert_eq!(behind["isError"], true, "{behind}");
+        }
     }
 
     #[tokio::test]

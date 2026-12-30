@@ -173,3 +173,22 @@ python3 packages/desktop/tests/worker-drivers.py \
 ```
 
 Pass prints `run_steps_hints=dropped`, then `OK`.
+
+## Keys for a window behind
+
+A background key moves the app's key focus to its window and back, which closes
+a menu that window has open. Before `press_key`, while nobody is at the Mac, the
+host brings the window to the front and leaves it there. With a person at the
+Mac the window stays behind. An arrow, Return or Space is then refused with
+`menu_key_requires_front` if the window has a menu open. Other keys still go in
+the background. For an obstructed raise, check [menu ownership and interrupted delivery](desktop-menu-keys.md#interrupted-key-delivery).
+
+```bash
+python3 packages/desktop/tests/worker-drivers.py \
+  packages/desktop/tests/driver-host/target/debug/desktop-driver-fixture \
+  WorkerDrivers.test_a_key_brings_its_window_forward_only_while_away
+```
+
+On a real Mac, open two Safari login windows with a saved password. Open the
+password menu in the one behind and press Down there. The window must come
+forward with the first row selected.
