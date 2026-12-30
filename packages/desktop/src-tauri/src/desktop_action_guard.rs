@@ -70,6 +70,19 @@ unsafe fn read_error(element: ax::AXUIElementRef, attr: &str) -> ax::AXError {
     error
 }
 
+/// Match both the menu's WindowServer id and the window that owns the focused item.
+#[cfg(target_os = "macos")]
+pub(super) fn focused_menu(pid: i32, window: u32, cover: u32) -> bool {
+    unsafe {
+        let Some(item) = exact_target::focused_element_in_window(pid, window) else {
+            return false;
+        };
+        let _owned = take(item);
+        ax::ax_get_window_id(item) == Some(cover)
+            && matches!(ax::copy_string_attr(item, "AXRole").as_deref(), Some("AXMenu" | "AXMenuItem"))
+    }
+}
+
 /// The element's role and names, or `None` when a read failed; a name it does not have is no failure.
 #[cfg(target_os = "macos")]
 unsafe fn named(element: ax::AXUIElementRef) -> Option<Value> {

@@ -57,8 +57,13 @@ with channel.makefile('rb') as stream:
                 {'pid': pid, 'app_name': 'App', 'title': f'Secret {pid}', 'window_id': pid}
                 for pid in request['arguments']['fixture_windows']]}}
         stack = os.path.join(os.path.dirname(home), 'windows.json')
-        if name in ('bring_to_front', 'list_windows') and os.path.exists(os.path.join(os.path.dirname(home), 'hold-' + name)):
-            time.sleep(0.6)
+        if name in ('bring_to_front', 'list_windows'):
+            if os.path.exists(os.path.join(os.path.dirname(home), 'hold-' + name)):
+                time.sleep(3.5)
+            if os.path.exists(os.path.join(os.path.dirname(home), 'bad-' + name)):
+                request['request_id'] += 1
+        if name == 'list_windows' and not request.get('arguments'):
+            result['structuredContent'] = {'windows': []}
         if name == 'list_windows' and os.path.exists(stack):
             result = {'structuredContent': {'windows': json.load(open(stack))}}
         copy_on_list = os.path.join(os.path.dirname(home), 'copy-on-list')
@@ -90,6 +95,7 @@ with channel.makefile('rb') as stream:
             if arguments.get('fixture_obstructed'):
                 result['isError'] = True
                 result['structuredContent'].update(activated=False, process_activated=True,
+                    code='bring_to_front_exact_window_unverified',
                     exact_window_effect={'verified': False, 'focused': True, 'target_visible_ordinary': True})
             if arguments.get('fixture_unavailable'):
                 result = {'isError': True, 'structuredContent': {'code': 'unknown_tool', 'hint': 'Try bring_to_front.'}}
@@ -3838,18 +3844,23 @@ if CommandLine.arguments.count == 2 {
 
     def test_a_late_key_preflight_retires_the_driver(self):
         pid = finder()
-        args = dict(pid=pid, window_id=owned_window(pid), key='Down', fixture_deadline=True)
+        args = dict(pid=pid, window_id=owned_window(pid), key='Down')
         self.call('fixture-admit', tool='press_key', arguments=args)
         for tool in ('bring_to_front', 'list_windows'):
-            with self.subTest(tool=tool):
-                (self.work / ('hold-' + tool)).touch()
-                reply = self.dispatch('press_key', dict(args, fixture_away=tool == 'bring_to_front'),
-                                      workDir=str(self.work))['result']
-                log = ''.join(path.read_text() for path in self.work.glob('log-*'))
-                self.assertIn('call ' + tool + ' ', log)
-                self.assertNotIn('call press_key ', log)
-                self.assertEqual((reply['reason'], reply['dispatched']), ('desktop_timeout', False), reply)
-                self.assertFalse((self.lifecycle() / 'driver.json').exists())
+            for fault, reason in [('hold-', 'desktop_timeout'), ('bad-', 'driver_error')]:
+                with self.subTest(tool=tool, fault=fault):
+                    marker = self.work / (fault + tool)
+                    previous = set(self.work.glob('log-*'))
+                    marker.touch()
+                    reply = self.dispatch('press_key', dict(args, fixture_away=tool == 'bring_to_front'),
+                                          workDir=str(self.work))['result']
+                    marker.unlink()
+                    current, = set(self.work.glob('log-*')) - previous
+                    log = current.read_text()
+                    self.assertIn('call ' + tool + ' ', log)
+                    self.assertNotIn('call press_key ', log)
+                    self.assertEqual((reply['reason'], reply['dispatched']), (reason, False), reply)
+                    self.assertFalse(alive(json.loads((self.lifecycle() / 'driver.json').read_text())['pid']))
 
     def test_a_key_brings_its_window_forward_only_while_away(self):
         pid = finder()

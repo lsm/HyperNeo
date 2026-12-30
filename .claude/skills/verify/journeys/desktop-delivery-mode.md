@@ -181,7 +181,7 @@ a menu that window has open. Before `press_key`, while nobody is at the Mac, the
 host brings the window to the front and leaves it there. With a person at the
 Mac the window stays behind. An arrow, Return or Space is then refused with
 `menu_key_requires_front` if the window has a menu open. Other keys still go in
-the background. A window under a menu it reopened itself counts as in front.
+the background. For an obstructed raise, check [menu ownership and interrupted delivery](desktop-menu-keys.md#interrupted-key-delivery).
 
 ```bash
 python3 packages/desktop/tests/worker-drivers.py \

@@ -1466,37 +1466,31 @@ impl Drivers {
                         acting.settled = true;
                         return Ok(Some(finish(bundle, class, "refused", json!("bring_to_front_requires_idle"), false)));
                     }
-                    // A key sent to a window behind moves the app's key focus there and back, which
-                    // closes that window's open menu.
-                    let behind = match arguments.as_ref().filter(|_| tool == "press_key" && request.approved_card.is_none()) {
-                        Some(args) if args["window_id"].is_u64() && !delivery::in_front(args, deadline).await => Some(args.clone()),
-                        _ => None,
-                    };
-                    if let Some(args) = behind {
-                        let by = deadline.min(Instant::now() + RAISE_WAIT);
-                        let window = &args["window_id"];
-                        let mut raised = false;
-                        if delivery::person_away(&args) {
-                            let call = active.channel.call("bring_to_front", Some(json!({"pid": args["pid"], "window_id": window})));
-                            if let Ok(Ok(mut reply)) = timeout_at(by, call).await {
-                                delivery::raise_receipt(&mut reply, &json!({"instance": observed["instance"], "window_id": window}));
-                                raised = reply["isError"] == false;
-                            }
-                        }
-                        if !raised && delivery::drives_menu(&args) {
-                            let listing = timeout_at(by, active.channel.call("list_windows", Some(json!({})))).await;
-                            if listing.ok().and_then(|listing| listing.ok())
-                                .is_some_and(|listing| aim::menu_open(&listing, window.as_u64().unwrap_or_default()))
+                    if let Some(args) = arguments.as_ref().filter(|args| {
+                        tool == "press_key" && request.approved_card.is_none() && args["window_id"].is_u64()
+                    }) {
+                        let ready = || {
+                            if Call::stopped(&call) {
+                                Err("turn_stopped")
+                            } else if self.closing.load(std::sync::atomic::Ordering::SeqCst)
+                                || self.unconfirmed.lock().unwrap().contains(&worker_id)
                             {
-                                acting.settled = true;
-                                let mut reply = finish(bundle, class, "refused", json!("menu_key_requires_front"), false);
-                                reply["content"] = json!([{"type": "text", "text": delivery::MENU_KEY}]);
-                                return Ok(Some(reply));
+                                Err("desktop_shutting_down")
+                            } else if Instant::now() >= deadline {
+                                Err("desktop_timeout")
+                            } else {
+                                Ok(())
                             }
-                        }
-                        if Call::stopped(&call) {
-                            acting.settled = true;
-                            return Ok(Some(stopped()));
+                        };
+                        let prepared = delivery::prepare_key(&mut active.channel, args, &observed, deadline, ready).await;
+                        if let Err(reason) = prepared {
+                            acting.settled = !matches!(reason, "desktop_timeout" | "driver_error")
+                                || self.retire(&worker_id, &mut worker).await.is_ok();
+                            let mut reply = finish(bundle, class, "refused", json!(reason), false);
+                            if reason == "menu_key_requires_front" {
+                                reply["content"] = json!([{"type": "text", "text": delivery::MENU_KEY}]);
+                            }
+                            return Ok(Some(reply));
                         }
                     }
                     let track_clipboard = clipboard::tracks(tool) && !raises;
@@ -1689,7 +1683,7 @@ impl Drivers {
                         }
                     }
                     if tool == "bring_to_front" {
-                        delivery::raise_receipt(&mut body, &observed);
+                        delivery::raise_receipt(&mut body, &observed, reply_by).await;
                     }
                     // The driver reports tool failures in its result, not on the channel.
                     let structured = &body["structuredContent"];
