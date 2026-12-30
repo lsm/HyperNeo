@@ -421,6 +421,10 @@ archiveProof: try {
       }
       return original(path, options);
     });
+    let holdExit = false;
+    let starts = 0;
+    let signals = 0;
+    let release: (() => Promise<number>) | undefined;
     const spawn = Bun.spawn.bind(Bun);
     const worker = spyOn(Bun, 'spawn').mockImplementation((args, options) => {
       if (Array.isArray(args) && args[0] === process.execPath && args[1] === '-e') {
@@ -437,7 +441,18 @@ archiveProof: try {
             return resolvePath(path);
           };
         `;
-        return spawn([args[0], args[1], inject + args[2], ...args.slice(3)], options);
+        const child = spawn([args[0], args[1], inject + args[2], ...args.slice(3)], options);
+        if (!holdExit) return child;
+        starts++;
+        release = () => {
+          child.kill('SIGKILL');
+          return child.exited;
+        };
+        return {
+          stdin: child.stdin, stdout: child.stdout, exited: child.exited,
+          get exitCode() { return child.exitCode; },
+          kill: (signal) => { assert.equal(signal, 'SIGKILL'); signals++; },
+        };
       }
       return spawn(args, options);
     });
@@ -476,6 +491,28 @@ archiveProof: try {
       const kept = directories.filter((path) => existsSync(path));
       assert.equal(kept.length, 1);
       assert.deepEqual(Object.entries(result.kept).find(([key]) => /timed out/i.test(key))?.[1], kept);
+      rmSync(entered);
+      holdExit = true;
+      let overdue = false;
+      const unblock = setTimeout(() => {
+        overdue = true;
+        void release?.();
+      }, 10_000);
+      try {
+        const delayed = await runtime.execute({}, caller);
+        assert(!overdue, 'Sweep waited indefinitely for child exit');
+        assert.equal(signals, 1);
+        assert.deepEqual(Object.values(delayed.kept).flat(), kept);
+        const deferred = await runtime.execute({}, caller);
+        assert.deepEqual(Object.values(deferred.kept).flat(), kept);
+        assert.equal(starts, 1);
+        assert(existsSync(kept[0]));
+        console.log('PASS: two sweeps finished with one unconfirmed child and no replacement.');
+      } finally {
+        clearTimeout(unblock);
+        holdExit = false;
+        if (!overdue) await release?.();
+      }
       const alias = join(run, 'alias');
       symlinkSync(kept[0], alias);
       const peer = join(scope, 'local_peer.json');
