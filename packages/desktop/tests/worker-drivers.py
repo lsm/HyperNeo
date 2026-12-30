@@ -3839,7 +3839,7 @@ if CommandLine.arguments.count == 2 {
         calls, reply = press('Down', fixture_away=True)
         self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
         self.assertEqual(calls, ['bring_to_front', 'press_key'], reply)
-        for key in ('Down', 'Return'):
+        for key in ('Down', 'Return', 'numpad_enter', 'KP-Enter', 'NumPad Enter'):
             calls, reply = press(key)
             self.assertEqual((calls, reply['reason'], reply['dispatched']),
                              ([], 'menu_key_requires_front', False), reply)
