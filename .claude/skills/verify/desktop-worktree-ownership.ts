@@ -3,7 +3,7 @@ import { prepareWorkerOutputs } from '../../../packages/daemon/src/lib/work-clea
 import { releaseWorkerOutputs } from '../../../packages/daemon/src/lib/work-cleanup/outputs.ts';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
@@ -35,6 +35,7 @@ const run = resolve(process.argv.at(-1)!);
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
+process.env.HYPERNEO_TEST_OWN_PROCESSES = '1';
 const source = join(run, 'source');
 const origin = join(run, 'origin.git');
 const legacyPlace = join(source, 'subfolder');
@@ -605,13 +606,22 @@ try {
   await runtime.execute({}, caller);
   assert.equal(readFileSync(ignored, 'utf8'), 'ignored draft');
   rmSync(ignored);
-  const descriptor = openSync(join(recovered, '.gitignore'), 'r');
+  const holder = Bun.spawn(
+    ['/bin/sh', '-c', 'exec 3<"$1"; printf ready; IFS= read -r close', 'holder', join(recovered, '.gitignore')],
+    { stdin: 'pipe', stdout: 'pipe', stderr: 'inherit' }
+  );
   try {
+    const reader = holder.stdout.getReader();
+    const { value } = await reader.read();
+    reader.releaseLock();
+    assert.equal(new TextDecoder().decode(value), 'ready');
     await runtime.execute({}, caller);
     assert(existsSync(recovered));
     assert(worktreeEntry(recovered).includes(lock));
   } finally {
-    closeSync(descriptor);
+    holder.stdin.write('close\n');
+    holder.stdin.end();
+    assert.equal(await holder.exited, 0);
   }
 
   mkdirSync(join(recovered, '.claude'));
