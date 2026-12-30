@@ -1616,9 +1616,9 @@ describe('neo todo runner refresh asks a worker to clean the folder it left dirt
       h.setSend(() => ({ ok: false, reason: 'unreachable', detail: 'app closed' }));
       await h.refresh();
       h.setSend(() => ({ ok: true, value: { delivered: false, inputId: 'queued' } }));
-      clock.mockReturnValue(now + DAY);
+      clock.mockReturnValue(now + 60_000);
       await h.refresh();
-      clock.mockReturnValue(now + 2 * DAY);
+      clock.mockReturnValue(now + 120_000);
       await h.refresh();
       expect(h.sent).toHaveLength(2);
       expect(h.notices).toHaveLength(1);
