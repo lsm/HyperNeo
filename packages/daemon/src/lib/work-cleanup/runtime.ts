@@ -533,7 +533,6 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       },
       list: async () => {
         signal?.throwIfAborted();
-        if (!outputsDone) stage('outputs');
         for (const kind of outputsDone ? [] : ['builds', 'scratch']) {
           const root = join(workerRoot(), 'work', kind);
           const entries = await timed('inventory', root, () =>
@@ -553,20 +552,6 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
             if (outputResults.has(directory)) continue;
             outputResults.set(directory, { directory, files: 0, bytes: 0, reason: 'not_eligible' });
           }
-        }
-        if (!outputsDone) {
-          await releaseWorkerOutputs(db, undefined, recordOutput, {
-            signal,
-            completed,
-            deferred,
-            timed,
-            checkpoint: (path) => checkpoint('outputs', path),
-          });
-          signal?.throwIfAborted();
-          outputsDone = true;
-          completed.clear();
-          deferred.clear();
-          await checkpoint('outputs-done');
         }
         stage('owners');
         finished = await readFinished();
@@ -733,6 +718,22 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
         );
       },
       tell: async (digest) => {
+        // Checkpoint worktree releases before a separate output lookup can stall.
+        if (!outputsDone) {
+          stage('outputs');
+          await releaseWorkerOutputs(db, undefined, recordOutput, {
+            signal,
+            completed,
+            deferred,
+            timed,
+            checkpoint: (path) => checkpoint('outputs', path),
+          });
+          signal?.throwIfAborted();
+          outputsDone = true;
+          completed.clear();
+          deferred.clear();
+          await checkpoint('outputs-done');
+        }
         stage('report');
         digest.outputs = {};
         for (const { reason, ...result } of outputResults.values())
