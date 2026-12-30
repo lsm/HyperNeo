@@ -98,7 +98,7 @@ function generatedFilesIn(path: string, root: string, perJob: boolean): Generate
   if (!perJob) return;
   if (
     basename(dirname(root)) === 'scratch' &&
-    relative(root, path).endsWith(join(sep, 'Library', 'Caches', 'bun', '@t@'))
+    path.endsWith(join(sep, 'Library', 'Caches', 'bun', '@t@'))
   )
     return 'transpiler';
   if (basename(dirname(root)) === 'builds' && (parent === root || dirname(parent) === root)) {

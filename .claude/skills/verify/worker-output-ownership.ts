@@ -299,6 +299,9 @@ try {
   const pile = readdirSync(bunCache).find(name => name.endsWith('.pile'));
   assert(pile);
   const cached = join(bunCache, pile);
+  const rootPile = join(bunJob.paths[1], 'Library/Caches/bun/@t@', pile);
+  mkdirSync(dirname(rootPile), { recursive: true });
+  writeFileSync(rootPile, readFileSync(cached));
   const peerCache = join(active.paths[1], cachePath, pile);
   mkdirSync(dirname(peerCache), { recursive: true });
   writeFileSync(peerCache, readFileSync(cached));
@@ -310,10 +313,10 @@ try {
   writeFileSync(misplaced, readFileSync(cached));
   todos.updateTodo(bunJob.task, { state: 'done', finishedAt: Date.now() }, Date.now());
   await sweep();
-  assert(existsSync(cached));
+  assert(existsSync(cached) && existsSync(rootPile));
   await gateway.call(workStartedSessionWrites, 'recordArchived', bunJob.ref, 'fixture');
   await sweep();
-  assert(!existsSync(cached));
+  assert(!existsSync(cached) && !existsSync(rootPile));
   assert([peerCache, renamed, truncated, misplaced].every(existsSync));
 
   const native = await startJob('native-build');
