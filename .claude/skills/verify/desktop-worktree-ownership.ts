@@ -1,3 +1,4 @@
+import * as fs from 'node:fs/promises';
 import { workerWorkEnvironment, workerWorkLocations } from '../../../packages/daemon/src/lib/work-locations.ts';
 import { prepareWorkerOutputs } from '../../../packages/daemon/src/lib/work-cleanup/output-ownership.ts';
 import { releaseWorkerOutputs } from '../../../packages/daemon/src/lib/work-cleanup/outputs.ts';
@@ -231,7 +232,7 @@ hub.registerTransport(transport);
 const loggerConfig = getLoggerConfig();
 const removals: string[] = [];
 const unsubscribeLogs = subscribeToStructuredLogs((event) => {
-  if (event.module === 'hyperneo:daemon:work-placement' && event.message.startsWith('Removed worker worktree'))
+  if (event.module === 'hyperneo:daemon:work-placement' && /^Removed (generated-only )?worker worktree/.test(event.message))
     removals.push(event.message);
 });
 const sweepEvidence: Record<string, unknown> = {};
@@ -387,6 +388,167 @@ archiveProof: try {
     },
     neoPacks: () => [{ finishedWorktreeOwners: async () => finished }],
   } as unknown as FamilyOperationContext);
+  if (process.argv.includes('--stalled-session')) {
+    const { spyOn } = await import('bun:test');
+    const { constants } = await import('node:fs');
+    const { watch, symlinkSync } = await import('node:fs');
+    const stalled = join(run, 'session-link');
+    symlinkSync(unrelated, stalled);
+    const fifo = join(run, 'lookup');
+    const entered = join(run, 'entered');
+    execFileSync('mkfifo', [fifo]);
+    writeFileSync(join(scope, 'local_peer.json'), JSON.stringify({ sessionId: 'local_peer', cwd: stalled, originCwd: unrelated }));
+    const directories = [];
+    for (const id of ['first', 'second']) {
+      const checkout = join(codexWorktrees, id, 'repo');
+      directories.push(checkout);
+      git(source, 'worktree', 'add', '--quiet', '--detach', checkout, 'HEAD');
+      git(source, 'worktree', 'lock', '--reason', 'HyperNeo retained this worktree during Codex archive', checkout);
+      codexDb.prepare("INSERT INTO threads VALUES (?, '', '', '', ?, 'vscode', 1, ?, ?)")
+        .run(id, checkout, Date.now(), codexRollout);
+      const ref = { adapter: codex.id, id };
+      finished.push(ref);
+      await app.db.gateway.call(workStartedSessionWrites, 'recordStarted', ref, checkout, {
+        startedBy: 'proof', machine, folder: source, checkout, harness: codex.id,
+      });
+      await app.db.gateway.call(workStartedSessionWrites, 'recordArchived', ref, 'fixture');
+    }
+    const original = fs.realpath;
+    const lookup = spyOn(fs, 'realpath').mockImplementation(async (path, options) => {
+      if (path === stalled) {
+        writeFileSync(entered, String(process.pid));
+        await fs.readFile(fifo);
+      }
+      return original(path, options);
+    });
+    let blockCheckout = true;
+    let holdExit = false;
+    let starts = 0;
+    let signals = 0;
+    let release: (() => Promise<number>) | undefined;
+    const spawn = Bun.spawn.bind(Bun);
+    const worker = spyOn(Bun, 'spawn').mockImplementation((args, options) => {
+      if (Array.isArray(args) && args[0] === process.execPath && args[1] === '-e') {
+        const inject = `
+          const io = require('node:fs/promises');
+          const resolvePath = io.realpath;
+          io.realpath = async (path) => {
+            if (process.platform === 'darwin' && path === ${JSON.stringify(unrelated)})
+              throw new Error('Opened an unrelated directory');
+            if (path === ${JSON.stringify(stalled)} || path === ${JSON.stringify(directories[0])} && ${blockCheckout}) {
+              await io.writeFile(${JSON.stringify(entered)}, String(process.pid));
+              await io.readFile(${JSON.stringify(fifo)});
+            }
+            return resolvePath(path);
+          };
+        `;
+        const child = spawn([args[0], args[1], inject + args[2], ...args.slice(3)], options);
+        if (!holdExit) return child;
+        starts++;
+        release = () => {
+          child.kill('SIGKILL');
+          return child.exited;
+        };
+        return {
+          stdin: child.stdin, stdout: child.stdout, exited: child.exited,
+          get exitCode() { return child.exitCode; },
+          kill: (signal) => { assert.equal(signal, 'SIGKILL'); signals++; },
+        };
+      }
+      return spawn(args, options);
+    });
+    await transport.connect();
+    let last = performance.now();
+    let longest = 0;
+    const heartbeat = setInterval(() => {
+      const now = performance.now();
+      longest = Math.max(longest, now - last);
+      last = now;
+    }, 10);
+    let healthy = false;
+    const watcher = watch(run, async (_, name) => {
+      if (name !== 'entered') return;
+      watcher.close();
+      const status = await hub.request<{ status: string }>('system.health', {});
+      healthy = status.status === 'ok';
+    });
+    let expired = false;
+    const guard = setTimeout(() => {
+      expired = true;
+      closeSync(openSync(fifo, constants.O_RDWR | constants.O_NONBLOCK));
+    }, 15_000);
+    try {
+      const result = await runtime.execute({}, caller);
+      clearTimeout(guard);
+      console.log(JSON.stringify({ expired, healthy, entered: existsSync(entered), result }));
+      assert(!expired, 'Sweep stalled while resolving an open session path');
+      console.log({ longest });
+      assert(longest < 1_000);
+      assert(healthy);
+      const pid = Number(readFileSync(entered, 'utf8'));
+      assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+      assert.throws(() => openSync(fifo, constants.O_WRONLY | constants.O_NONBLOCK), { code: 'ENXIO' });
+      assert.equal(result.removed.length, 1);
+      const kept = directories.filter((path) => existsSync(path));
+      assert.deepEqual(kept, [directories[0]]);
+      assert.deepEqual(Object.entries(result.kept).find(([key]) => /timed out/i.test(key))?.[1], kept);
+      rmSync(entered);
+      holdExit = true;
+      let overdue = false;
+      const unblock = setTimeout(() => {
+        overdue = true;
+        void release?.();
+      }, 10_000);
+      try {
+        const delayed = await runtime.execute({}, caller);
+        assert(!overdue, 'Sweep waited indefinitely for child exit');
+        assert.equal(signals, 1);
+        assert.deepEqual(Object.values(delayed.kept).flat(), kept);
+        const deferred = await runtime.execute({}, caller);
+        assert.deepEqual(Object.values(deferred.kept).flat(), kept);
+        assert.equal(starts, 1);
+        assert(existsSync(kept[0]));
+        console.log('PASS: two sweeps finished with one unconfirmed child and no replacement.');
+      } finally {
+        clearTimeout(unblock);
+        holdExit = false;
+        if (!overdue) await release?.();
+      }
+      blockCheckout = false;
+      const alias = stalled;
+      rmSync(alias);
+      const nested = join(kept[0], 'nested');
+      mkdirSync(nested);
+      symlinkSync(nested, alias);
+      const peer = join(scope, 'local_peer.json');
+      writeFileSync(peer, JSON.stringify({ sessionId: 'local_peer', cwd: alias }));
+      const referenced = await runtime.execute({}, caller);
+      assert.deepEqual(referenced.kept[WORKTREE_REFERENCED], kept, JSON.stringify(referenced));
+      rmSync(alias);
+      await fs.rmdir(nested);
+      symlinkSync(alias, alias);
+      const direct = join(scope, 'local_direct.json');
+      writeFileSync(direct, JSON.stringify({ sessionId: 'local_direct', cwd: kept[0] }));
+      const occupied = await runtime.execute({}, caller);
+      assert.deepEqual(occupied.kept[WORKTREE_REFERENCED], kept, JSON.stringify(occupied));
+      rmSync(direct);
+      const loop = await runtime.execute({}, caller);
+      assert.deepEqual(Object.entries(loop.kept).find(([key]) => key.includes('ELOOP'))?.[1], kept, JSON.stringify(loop));
+      assert(existsSync(kept[0]));
+      rmSync(peer);
+      const retry = await runtime.execute({}, caller);
+      assert.equal(retry.removed.length, 1);
+      assert(!existsSync(kept[0]));
+      console.log('PASS: 1 stalled checkout kept, 1 sibling removed, 1 retry removed, 0 readers left.');
+    } finally {
+      watcher.close();
+      clearInterval(heartbeat);
+      clearTimeout(guard);
+      worker.mockRestore();
+      lookup.mockRestore();
+    }
+    break archiveProof;
+  }
   const pins = () => git(source, 'for-each-ref', '--format=%(objectname)', 'refs/hyperneo/kept/').toString().trim().split('\n').filter(Boolean).sort();
   const historyMarkers = () => app.db.getDatabase().prepare("SELECT key FROM work_cleanup_gone WHERE key GLOB 'history:*'").all();
   for (const adapter of adapters()) {
@@ -727,15 +889,15 @@ archiveProof: try {
   const gitWrapper = join(run, 'bin/git');
   writeFileSync(gitWrapper, [
     '#!/bin/sh',
-    'if [ "$1 $2 $3" = "worktree remove --" ] && [ "$4" = "$VERIFY_REFUSE_REMOVAL" ]; then',
-    '  echo "synthetic worktree remove refusal" >&2; exit 74',
+    'if [ "$1 $2 $3" = "worktree move --" ] && [ "$4" = "$VERIFY_REFUSE_REMOVAL" ]; then',
+    '  echo "synthetic worktree move refusal" >&2; exit 74',
     'fi',
     'exec "$VERIFY_REAL_GIT" "$@"',
   ].join('\n'), { mode: 0o755 });
   try {
     const refused = await runtime.execute({}, caller);
     sweepEvidence.retainedRemovalRefused = refused;
-    assert(JSON.stringify(refused).includes('synthetic worktree remove refusal'), JSON.stringify(refused));
+    assert(JSON.stringify(refused).includes('synthetic worktree move refusal'), JSON.stringify(refused));
     assert(worktreeEntry(recovered).includes(lock));
   } finally {
     rmSync(gitWrapper);

@@ -1,3 +1,4 @@
+import { hasSessionReference } from '../work-cleanup/session-paths.ts';
 import { releaseWorkerOutputs } from '../work-cleanup/outputs.ts';
 import {
   protectWorktree,
@@ -5,7 +6,6 @@ import {
   recordWorktreeKeep,
 } from '../work-cleanup/protection.ts';
 import { realpath } from 'node:fs/promises';
-import { resolve, sep } from 'node:path';
 import { neoToolDescription } from '@hyperneo/prompts';
 import { Logger } from '../logger.ts';
 import { errorMessage } from '../utils/error-message.ts';
@@ -163,10 +163,7 @@ export async function checkOpenWorktreeSessions(
   originalRoot?: string,
   owners?: WorkRef[]
 ) {
-  const roots = [await realpath(directory)];
-  if (originalRoot) roots.push(originalRoot);
-  const inside = (path: string) =>
-    path === workspace || roots.some((root) => path === root || path.startsWith(`${root}${sep}`));
+  const paths = new Set<string>();
   const query = {
     all: true,
     strict: true,
@@ -181,15 +178,11 @@ export async function checkOpenWorktreeSessions(
     if (owners?.some((owner) => owner.adapter === other.adapter && owner.id === other.id))
       return WORKTREE_REFERENCED;
     for (const path of [execution?.directory, place.folder]) {
-      if (!path) continue;
-      if (inside(resolve(path))) return WORKTREE_REFERENCED;
-      const canonical = await realpath(path).catch((error: NodeJS.ErrnoException) => {
-        if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return '';
-        throw error;
-      });
-      if (inside(canonical)) return WORKTREE_REFERENCED;
+      if (path) paths.add(path);
     }
   }
+  if (await hasSessionReference(directory, paths, workspace, originalRoot))
+    return WORKTREE_REFERENCED;
 }
 
 async function archiveSession(
