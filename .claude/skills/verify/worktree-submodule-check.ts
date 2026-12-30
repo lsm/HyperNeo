@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  cleanupOwnedWorktree,
+  WORKTREE_SUBMODULES,
+} from '../../../packages/daemon/src/lib/drivers/work-placement.ts';
+
+assert.equal(process.env.NODE_ENV, 'test');
+const run = process.argv.at(-1)!;
+const source = join(run, 'source');
+const origin = join(run, 'origin.git');
+const workers = join(run, 'workers');
+const clean = join(workers, 'clean');
+const submodule = join(workers, 'submodule');
+const shim = join(run, 'git-shim');
+const invoked = join(run, 'recursive-submodule-command');
+const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync(realGit, args, {
+    cwd,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      GIT_AUTHOR_NAME: 'Cleanup Fixture',
+      GIT_AUTHOR_EMAIL: 'cleanup@example.invalid',
+      GIT_COMMITTER_NAME: 'Cleanup Fixture',
+      GIT_COMMITTER_EMAIL: 'cleanup@example.invalid',
+    },
+  });
+
+for (const directory of [source, workers, shim]) mkdirSync(directory);
+git(run, 'init', '--quiet', '--bare', origin);
+git(source, 'init', '--quiet', '-b', 'verify');
+writeFileSync(join(source, 'published.txt'), 'published\n');
+git(source, 'add', '--', 'published.txt');
+git(source, 'commit', '--quiet', '-m', 'Published fixture');
+const base = git(source, 'rev-parse', 'HEAD').trim();
+git(source, 'remote', 'add', 'origin', origin);
+git(source, 'push', '--quiet', 'origin', 'verify');
+git(source, 'worktree', 'add', '--quiet', '--detach', clean, base);
+
+writeFileSync(join(source, '.gitmodules'), '[submodule "example"]\n\tpath = example\n\turl = ./origin.git\n');
+git(source, 'add', '--', '.gitmodules');
+git(source, 'update-index', '--add', '--cacheinfo', `160000,${base},example`);
+git(source, 'commit', '--quiet', '-m', 'Record a submodule');
+git(source, 'push', '--quiet', 'origin', 'verify');
+git(source, 'worktree', 'add', '--quiet', '--detach', submodule, 'HEAD');
+
+writeFileSync(join(shim, 'git'), [
+  '#!/bin/sh',
+  'if [ "$1 $2 $3" = "submodule status --recursive" ]; then',
+  '  touch "$VERIFY_RECURSIVE_SUBMODULE_MARKER"',
+  '  exit 0',
+  'fi',
+  'exec "$VERIFY_REAL_GIT" "$@"',
+].join('\n') + '\n', { mode: 0o700 });
+const originalPath = process.env.PATH;
+process.env.PATH = `${shim}:${originalPath}`;
+process.env.VERIFY_REAL_GIT = realGit;
+process.env.VERIFY_RECURSIVE_SUBMODULE_MARKER = invoked;
+try {
+  const runCleanup = (checkout: string) =>
+    cleanupOwnedWorktree(checkout, [workers], {
+      protection: async () => ({ checkout, recoverTracked: true }),
+    });
+  const removed = await runCleanup(clean);
+  assert(removed?.removed, JSON.stringify(removed));
+  assert(!existsSync(clean));
+  assert(!existsSync(invoked), 'Archive started a recursive submodule status command for a clean checkout.');
+  const held = await runCleanup(submodule);
+  assert.deepEqual(held, { directory: submodule, removed: false, reason: WORKTREE_SUBMODULES });
+  assert(existsSync(submodule));
+  assert(!existsSync(invoked));
+  assert.match(git(submodule, 'ls-files', '--stage', '--', 'example'), /^160000 /);
+} finally {
+  process.env.PATH = originalPath;
+}
+console.log('PASS: reclaimed one published checkout and kept one with a Git submodule.');
