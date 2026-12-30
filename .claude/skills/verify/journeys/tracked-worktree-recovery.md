@@ -18,7 +18,13 @@ keeps the checkout. Once that file is removed from the fixture, verify the
 checkout disappears, the staged and working edits remain recoverable, and a
 second cleanup reports the checkout absent.
 
-Run the [Desktop worktree journey](desktop-worktree-ownership.md) for the
-archive operation. The manual archive refuses the dirty checkout. The internal
-release reclaims it and returns a recovery directory whose staged and working
-contents can be read after removal.
+Run the tracked recovery case of the [Desktop worktree journey](desktop-worktree-ownership.md):
+
+```sh
+bash .claude/skills/verify/proof-run.sh "$ARCHIVE_EVIDENCE" \
+  .claude/skills/verify/desktop-worktree-ownership.ts --tracked-recovery
+```
+
+The manual archive refuses the dirty checkout. The internal release reclaims
+it and returns a recovery directory whose staged and working contents can be
+read after removal.

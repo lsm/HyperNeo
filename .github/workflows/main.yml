@@ -635,7 +635,7 @@ jobs:
           evidence="$RUNNER_TEMP/tracked-worker-recovery"
           status=0
           TMPDIR=/tmp bash .claude/skills/verify/proof-run.sh "$evidence" \
-            .claude/skills/verify/desktop-worktree-ownership.ts || status=$?
+            .claude/skills/verify/desktop-worktree-ownership.ts --tracked-recovery || status=$?
           cat "$evidence/proof.log" "$evidence/run-status.json"
           exit "$status"
 
