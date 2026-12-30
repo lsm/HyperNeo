@@ -13,7 +13,10 @@ The first archive attempt injects Codex's active-writer error for the finished
 review. The adapter returns `busy` and Codex has already archived the worker.
 After that error is lifted, retry archives the finished review. The active
 review and a finished review belonging to a different parent stay open. The archive flags
-are read from Codex's database. No account, approval action, or model is used.
+are read from Codex's database. On Unix, the retry also sees a stale review path
+backed by a named pipe before the valid review. The worker archive must finish
+without a writer opening the pipe. The pipe remains present and the valid review
+still archives. No account, approval action, or model is used.
 
 Codex indexes approval reviews as `threads.thread_source = 'guardian_review'`.
 The rollout's `session_meta.payload.parent_thread_id` links a review to its

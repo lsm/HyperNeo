@@ -1,4 +1,5 @@
 import { prepareWorkerOutputs } from '../work-cleanup/output-ownership.ts';
+import { constants } from 'node:fs';
 import { open, readFile, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { CODEX_WORKER_INSTRUCTIONS } from '@hyperneo/prompts';
@@ -76,6 +77,7 @@ import { workStartConfiguration } from './start-configuration.ts';
 import { selectLocalStartFolder, type StartFolderDeps } from './start-folder.ts';
 import {
   readOlderTranscriptInput,
+  readOpenTailLines,
   readTailLines,
   transcriptHumanInputSince,
 } from './transcript-tail.ts';
@@ -2242,17 +2244,27 @@ function codexApprovalReviewParent(line: string): unknown {
     : undefined;
 }
 
-async function readCodexApprovalReviewParent(path: string): Promise<unknown> {
-  const file = await open(path, 'r').catch((error: NodeJS.ErrnoException) => {
-    if (error.code !== 'ENOENT') throw error;
-    return null;
-  });
+async function readCodexApprovalReviewMarker(path: string, worker: string): Promise<unknown> {
+  const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK).catch(
+    (error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error;
+      return null;
+    }
+  );
   if (!file) return undefined;
-  const lines = file.readLines();
   try {
-    for await (const line of lines) return codexApprovalReviewParent(line);
+    if (!(await file.stat()).isFile()) return undefined;
+    const lines = file.readLines({ autoClose: false });
+    try {
+      for await (const line of lines) {
+        if (codexApprovalReviewParent(line) !== worker) return undefined;
+        const tail = await readOpenTailLines(file, ROLLOUT_TAIL_BYTES);
+        return latestCodexTurnMarker(tail.lines)?.type;
+      }
+    } finally {
+      lines.close();
+    }
   } finally {
-    lines.close();
     await file.close();
   }
 }
@@ -2279,8 +2291,7 @@ async function archiveCodexApprovalReviews(
   admit: AdmitRelatedArchive
 ): Promise<Rejected | null> {
   for (const { id, rolloutPath } of reviews) {
-    if ((await readCodexApprovalReviewParent(rolloutPath)) !== worker) continue;
-    const marker = latestCodexTurnMarker(await readRolloutTail(rolloutPath))?.type;
+    const marker = await readCodexApprovalReviewMarker(rolloutPath, worker);
     if (
       (marker === 'task_complete' || marker === 'turn_aborted') &&
       (await admit({ adapter: 'codex-desktop', id }))
