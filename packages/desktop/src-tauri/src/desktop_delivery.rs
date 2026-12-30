@@ -149,6 +149,11 @@ pub(super) async fn in_front(args: &Value, deadline: tokio::time::Instant) -> bo
     let Some(pid) = args["pid"].as_i64().and_then(|pid| i32::try_from(pid).ok()) else {
         return false;
     };
+    #[cfg(test)]
+    if let Some(path) = args["fixture_focus_read"].as_str() {
+        std::fs::write(path, "").unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
     front_window(pid, deadline).await.is_some_and(|front| front["window_id"] == args["window_id"])
 }
 

@@ -57,6 +57,8 @@ with channel.makefile('rb') as stream:
                 {'pid': pid, 'app_name': 'App', 'title': f'Secret {pid}', 'window_id': pid}
                 for pid in request['arguments']['fixture_windows']]}}
         stack = os.path.join(os.path.dirname(home), 'windows.json')
+        if name in ('bring_to_front', 'list_windows') and os.path.exists(os.path.join(os.path.dirname(home), 'hold-' + name)):
+            time.sleep(0.6)
         if name == 'list_windows' and os.path.exists(stack):
             result = {'structuredContent': {'windows': json.load(open(stack))}}
         copy_on_list = os.path.join(os.path.dirname(home), 'copy-on-list')
@@ -85,6 +87,10 @@ with channel.makefile('rb') as stream:
                       'exact_window_effect': {'verified': True},
                       'observed': {'frontmost_pid': pid, 'focused_window_id': window + int(bool(arguments.get('fixture_sibling'))),
                                    'occluding_window': {'pid': 99, 'window_id': 9}}}}
+            if arguments.get('fixture_obstructed'):
+                result['isError'] = True
+                result['structuredContent'].update(activated=False, process_activated=True,
+                    exact_window_effect={'verified': False, 'focused': True, 'target_visible_ordinary': True})
             if arguments.get('fixture_unavailable'):
                 result = {'isError': True, 'structuredContent': {'code': 'unknown_tool', 'hint': 'Try bring_to_front.'}}
         escalated = arguments.get('fixture_effect') and arguments.get('delivery_mode') != 'foreground'
@@ -3808,10 +3814,42 @@ if CommandLine.arguments.count == 2 {
         self.assertEqual(sibling['reason'], 'driver_error')
         self.assertFalse(sibling['structuredContent']['activated'])
         self.assertEqual(sibling['structuredContent']['frontmost'], dict(target, window_id=window + 1))
+        obstructed = send(dict(args, fixture_obstructed=True))
+        self.assertFalse(obstructed['structuredContent']['activated'], obstructed)
         missing = send(dict(args, fixture_unavailable=True))
         self.assertIn('bring_to_front_unavailable', json.dumps(missing))
         self.assertNotIn('hint', json.dumps(missing))
         print('raise=exact sibling=unverified unavailable=explicit')
+
+    def test_a_stop_during_the_focus_read_prevents_the_raise(self):
+        pid = finder()
+        reading = self.work / 'reading-focus'
+        args = dict(pid=pid, window_id=owned_window(pid), key='Down', fixture_away=True,
+                    fixture_focus_read=str(reading))
+        self.call('fixture-admit', tool='press_key', arguments=args)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(self.dispatch, 'press_key', args, workDir=str(self.work), callId='stop-focus')
+            wait_until(reading.exists)
+            self.cancel_turn('stop-focus')
+            self.assert_turn_stopped(pending.result(timeout=10)['result'])
+        log = next(self.work.glob('log-*')).read_text()
+        self.assertNotIn('call bring_to_front ', log)
+        self.assertNotIn('call press_key ', log)
+
+    def test_a_late_key_preflight_retires_the_driver(self):
+        pid = finder()
+        args = dict(pid=pid, window_id=owned_window(pid), key='Down', fixture_deadline=True)
+        self.call('fixture-admit', tool='press_key', arguments=args)
+        for tool in ('bring_to_front', 'list_windows'):
+            with self.subTest(tool=tool):
+                (self.work / ('hold-' + tool)).touch()
+                reply = self.dispatch('press_key', dict(args, fixture_away=tool == 'bring_to_front'),
+                                      workDir=str(self.work))['result']
+                log = ''.join(path.read_text() for path in self.work.glob('log-*'))
+                self.assertIn('call ' + tool + ' ', log)
+                self.assertNotIn('call press_key ', log)
+                self.assertEqual((reply['reason'], reply['dispatched']), ('desktop_timeout', False), reply)
+                self.assertFalse((self.lifecycle() / 'driver.json').exists())
 
     def test_a_key_brings_its_window_forward_only_while_away(self):
         pid = finder()
