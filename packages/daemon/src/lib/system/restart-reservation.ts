@@ -1,8 +1,9 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
-import { sleep } from '../utils/sleep.ts';
 import { SESSION_DOOR_PRINCIPAL } from '../pairing/pairing-operations.ts';
+import { sleep } from '../utils/sleep.ts';
+import { fileHealth } from './file-health.ts';
 
 type IdleFacts = { neo: string; streams: boolean; speech: boolean };
 type RestartFacts = IdleFacts & { workerTurn: boolean };
@@ -47,15 +48,15 @@ export class RestartReservation {
     void finished.then(clear, clear);
   }
 
-  reserve(read: () => IdleFacts, now = Date.now()): Reservation {
+  reserve(read: () => IdleFacts, now = Date.now(), stalled = false): Reservation {
     if (this.remaining(now)) return { ok: false, reason: 'updating' };
-    if (this.neoAdmissions) return { ok: false, reason: 'neo_busy' };
+    if (!stalled && this.neoAdmissions) return { ok: false, reason: 'neo_busy' };
     if (now - this.askedAt > UPDATE_ABANDONED_MS) this.heldSince = null;
     this.askedAt = now;
     try {
       const heldSince = this.heldSince ?? now;
       const workerTurn = this.workerTurns > 0 && now - heldSince < WORKER_HOLD_MS;
-      const plan = planRestartReservation({ ...read(), workerTurn });
+      const plan = stalled ? { value: true } : planRestartReservation({ ...read(), workerTurn });
       if ('reason' in plan) {
         if (plan.reason === 'worker_busy') this.heldSince = heldSince;
         return { ok: false, reason: plan.reason };
@@ -87,12 +88,18 @@ export function createRestartReservationOperation(
       'caller',
       'result:reservation'
     )
-    .pipe(() => reservation.reserve(read), 'reservation', 'reservation')
-    .end('reservation') as (_input: unknown, caller: OperationCaller) => Reservation;
+    .pipe(fileHealth, 'reservation', 'files')
+    .pipe(
+      (files: Awaited<ReturnType<typeof fileHealth>>) =>
+        reservation.reserve(read, Date.now(), files === 'stalled'),
+      'files',
+      'reservation'
+    )
+    .endAsync('reservation') as (_input: unknown, caller: OperationCaller) => Promise<Reservation>;
   return defineOperation({
     name: 'system.restart.reserve',
     description:
-      'Reserve an idle daemon restart for 15 seconds through the paired local session socket. Busy or unavailable state defers the restart; running worker turns defer it for at most five minutes after the first worker_busy refusal, counted afresh when nobody has asked for 30 minutes.',
+      'Reserve an idle daemon restart for 15 seconds through the paired local session socket. Unless file access stalls, busy or unavailable state defers the restart; running worker turns defer it for at most five minutes after the first worker_busy refusal, counted afresh when nobody has asked for 30 minutes.',
     inputSchema: z.strictObject({}),
     resultSchema: z.union([
       z.object({

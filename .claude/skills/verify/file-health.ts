@@ -20,8 +20,18 @@ globalThis.fetch = ((input, init) => {
   assert(['127.0.0.1', 'localhost'].includes(url.hostname), 'external requests disabled');
   return network(input, init);
 }) as typeof fetch;
-const app = await createDaemonApp({ config: { ...getConfig({ port: 0, host: '127.0.0.1',
-  dbPath: join(run, 'data/daemon.db'), workspaceRoot: run }), disableWorktrees: true }, verbose: false });
+const app = await createDaemonApp({
+  config: {
+    ...getConfig({
+      port: 0,
+      host: '127.0.0.1',
+      dbPath: join(run, 'data/daemon.db'),
+      workspaceRoot: run,
+    }),
+    disableWorktrees: true,
+  },
+  verbose: false,
+});
 const realpath = fs.realpath;
 const held = Promise.withResolvers<string>();
 try {
@@ -30,43 +40,78 @@ try {
   await app.spaceRuntimeService.ready();
   const repo = new NeoRepository(app.db.getDatabase());
   const id = repo.defaultBinding()?.sessionId ?? 'neo:10000000-0000-4000-8000-000000000001';
-  if (!app.db.getSession(id)) await app.db.createSession({ id, title: 'Restart fixture', workspacePath: run,
-    createdAt: new Date().toISOString(), lastActiveAt: new Date().toISOString(), status: 'active',
-    config: { queryMode: 'manual' }, metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0,
-      outputTokens: 0, totalCost: 0, toolCallCount: 0 } });
+  if (!app.db.getSession(id))
+    await app.db.createSession({
+      id,
+      title: 'Restart fixture',
+      workspacePath: run,
+      createdAt: new Date().toISOString(),
+      lastActiveAt: new Date().toISOString(),
+      status: 'active',
+      config: { queryMode: 'manual' },
+      metadata: {
+        messageCount: 0,
+        totalTokens: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        totalCost: 0,
+        toolCallCount: 0,
+      },
+    });
   repo.reserveBinding({ sessionId: id, kind: 'neo', projectId: null });
   const session = await app.sessionManager.getSession(id);
   const state = (session as unknown as { stateManager: ProcessingStateManager }).stateManager;
   await state.setProcessing('fixture-turn');
   const cli = async (command: string) => {
-    const child = spawnProcess([process.execPath,resolve('packages/cli/main.ts'),command], {
-      stdout:'pipe',stderr:'pipe',env:{...process.env,HYPERNEO_SESSION_ID:'deploy',HYPERNEO_SESSION_DOOR:join(run,'data/session-door.sock')},
+    const child = spawnProcess([process.execPath, resolve('packages/cli/main.ts'), command], {
+      stdout: 'pipe',
+      stderr: 'pipe',
+      env: {
+        ...process.env,
+        HYPERNEO_SESSION_ID: 'deploy',
+        HYPERNEO_SESSION_DOOR: join(run, 'data/session-door.sock'),
+      },
     });
     const text = await new Response(child.stdout).text();
-    assert(text.trim(), command);
-    return {code:await child.exited,...JSON.parse(text)};
+    assert(text.trim(), await new Response(child.stderr).text());
+    return { code: await child.exited, ...JSON.parse(text) };
   };
-  assert.equal((await cli('build')).health,'ok');
-  assert.equal((await cli('reserve-restart')).reason,'neo_busy');
-  fs.realpath = ((path, ...args) => path === process.env.HYPERNEO_DATA_DIR ? held.promise : Reflect.apply(realpath,fs,[path,...args])) as typeof realpath;
+  assert.equal((await cli('build')).health, 'ok');
+  assert.equal((await cli('reserve-restart')).reason, 'neo_busy');
+  let reads = 0;
+  fs.realpath = ((path: string, ...args: unknown[]) => {
+    if (path !== process.env.HYPERNEO_DATA_DIR) return Reflect.apply(realpath, fs, [path, ...args]);
+    reads++;
+    return held.promise;
+  }) as typeof realpath;
   const start = Date.now();
   const build = await cli('build');
   const before = Date.now();
   const lease = await cli('reserve-restart');
-  console.log({health:build.health,buildMs:before-start,reserveMs:Date.now()-before,granted:lease.ok});
-  assert.equal(build.health,'fail');
-  assert.equal(build.code,1);
-  assert(Date.now()-before < 5000);
-  assert.equal(lease.code,0);
-  assert.equal(lease.pid,process.pid);
-  assert(lease.expiresAt>Date.now() && lease.expiresAt<=Date.now()+15000);
-  assert.equal((await cli('reserve-restart')).reason,'updating');
+  console.log({
+    health: build.health,
+    buildMs: before - start,
+    reserveMs: Date.now() - before,
+    granted: lease.ok,
+  });
+  assert.equal(build.health, 'fail');
+  assert.equal(build.code, 1);
+  assert(before - start < 5000);
+  assert.equal(lease.ok, true);
+  assert(Date.now() - before < 5000);
+  assert.equal(lease.code, 0);
+  assert.equal(lease.pid, process.pid);
+  assert(lease.expiresAt > Date.now() && lease.expiresAt <= Date.now() + 15000);
+  assert.equal((await cli('reserve-restart')).reason, 'updating');
+  assert.equal(reads, 1);
   held.resolve(run);
-  fs.realpath=realpath;
-  assert.equal((await cli('build')).health,'ok');
-  console.log('PASS healthy busy, stalled build, recovery lease, duplicate refusal, restored health');
+  fs.realpath = realpath;
+  assert.equal((await cli('build')).health, 'ok');
+  console.log(
+    'PASS healthy busy, stalled build, recovery lease, duplicate refusal, restored health'
+  );
 } finally {
   held.resolve(run);
-  fs.realpath=realpath;
+  fs.realpath = realpath;
   await app.cleanup();
 }
