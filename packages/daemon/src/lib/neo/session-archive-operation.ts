@@ -220,7 +220,10 @@ async function archiveSession(
     const job = checkout
       ? await gatewayFor(raw).call(workStartedSessionReads, 'outputJob', ref)
       : undefined;
-    const recovery = isRelease(caller) && started && checkout ? { checkout, job } : undefined;
+    const recovery =
+      isRelease(caller) && started && checkout && !caller.releaseRequiresCleanFolder
+        ? { checkout, job }
+        : undefined;
     const admitRelated = async (related: WorkRef) =>
       !(await gatewayFor(raw).call(neoTodoSessionReads, 'wasNamedByHuman', related)) &&
       !(await admitArchiveCaller(related, caller, raw, approved));

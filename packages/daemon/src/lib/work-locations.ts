@@ -112,6 +112,9 @@ export function parseSkippedDirectories(value: string) {
   return paths;
 }
 
+export const WORKTREE_CLOSEOUT_STEPS =
+  'Before reporting completion, run git status --short --ignored in your assigned checkout and review what is left. Remove only disposable files you know this task created. Leave pre-existing, shared and uncertain files untouched. Keep the todo open if any task work still needs to be delivered through its normal workflow. Report remaining files and why they need to stay.';
+
 export function workerWorkLocationsBrief(root: string, job?: string, skipped: string[] = []) {
   const locations = workerWorkLocations(root, job);
   return [
@@ -132,6 +135,8 @@ export function workerWorkLocationsBrief(root: string, job?: string, skipped: st
     'Keep durable evidence, source, backups and models outside Build output and Scratch. Existing worktrees stay in place.',
     'Set up cleanup before starting the job, for example with an EXIT trap. On success, failure or interruption, stop any remaining processes started by that job and wait for its child processes to exit. Save evidence, then remove only the disposable subfolders that job created.',
     'Before reporting done or failed, stop every VM or guest you started for this job. Then delete only the disks and downloaded images you created for it. Keep logs, reports and evidence. Never touch a guest you did not start, shared base images or anything another job reads. If a guest must stay, such as when a blocked job needs it to resume, report why and give its path and size.',
+    'Before making changes, note the existing tracked, untracked and ignored files in the assigned checkout so you can preserve pre-existing work.',
+    WORKTREE_CLOSEOUT_STEPS,
     'Read card links with hyperneo read <link> using the issuing daemon data directory and its read-only agent credential.',
   ].join('\n');
 }

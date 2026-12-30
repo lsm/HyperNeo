@@ -87375,6 +87375,10 @@
             ],
             "type": "object"
           },
+          "requireCleanFolder": {
+            "const": true,
+            "type": "boolean"
+          },
           "reuse": {
             "anyOf": [
               {

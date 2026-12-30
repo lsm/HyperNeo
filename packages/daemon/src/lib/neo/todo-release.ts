@@ -144,7 +144,7 @@ export function planPendingNotice(
   pending: { code: string; since: number; at: number },
   told: { notified: boolean; leftoversTold: boolean }
 ): 'leftovers' | 'delay' | 'starter' | null {
-  if (pending.code === WORKER_FOLDER_DIRTY) return told.leftoversTold ? null : 'leftovers';
+  if (pending.code === WORKER_FOLDER_DIRTY && !told.leftoversTold) return 'leftovers';
   if (pending.code === STARTER_NOT_RUNNING) return told.notified ? null : 'starter';
   return !told.notified && pending.at - pending.since >= PENDING_NOTICE_MS ? 'delay' : null;
 }
@@ -157,7 +157,11 @@ const pendingNoticeText = (
   notice === 'starter'
     ? `cannot be archived: no Claude Desktop starter is running${daemon ? ` on ${daemon}` : ''}. The daemon retries every 10 minutes and archives every waiting Desktop worker by itself once a starter runs; if it stays stopped, the human must send the HyperNeo starter in Claude Desktop one word`
     : notice === 'delay'
-      ? `has been pending release for 24 hours: ${outcome.pending}`
+      ? `has been pending release for 24 hours: ${outcome.pending}${
+          outcome.code === WORKER_FOLDER_DIRTY
+            ? '. Decide who can finish delivery or preserve the remaining files and archive the worker'
+            : ''
+        }`
       : `cannot be archived yet (${outcome.pending}). ${
           outcome.archivedInApp
             ? 'Its session is already archived in its own app, so nobody was asked to clean the folder: decide with the human whether to save or delete the files'
@@ -165,7 +169,7 @@ const pendingNoticeText = (
         }`;
 
 const cleanFolderRequest = (pending: string) =>
-  `Your work is finished, but your session cannot be archived yet (${pending}).\n${NEO_CLEAN_FOLDER_STEPS} The daemon archives the session by itself once nothing is uncommitted, untracked or ignored; do not report that it is clean.`;
+  `Your session cannot be archived yet (${pending}).\n${NEO_CLEAN_FOLDER_STEPS} If any task changes still need a commit, push or other delivery, tell Neo to reopen the todo and follow the original delivery checks. The daemon archives the session when its folder passes the check.`;
 
 const keptWorktree = (released: unknown) =>
   (
@@ -414,8 +418,17 @@ const releaseWorker = (superpipe({})('work.release') as PipelineAPI)
     'result:release'
   )
   .pipe(
-    async ({ ref, searchedAt }: Searched, invoke: Invoke, archivedInApp: boolean) => {
-      const outcome = await invoke(daemon, 'neo.session.archive', { ref });
+    async (
+      { ref, searchedAt }: Searched,
+      invoke: Invoke,
+      archivedInApp: boolean,
+      row: ReleaseRow
+    ) => {
+      const outcome = await invoke(
+        { ...daemon, releaseRequiresCleanFolder: row.requireCleanFolder && !archivedInApp },
+        'neo.session.archive',
+        { ref }
+      );
       const reason =
         outcome.kind === 'completed' ? (outcome.value as { reason?: string })?.reason : undefined;
       if (reason === 'human_input') {
@@ -427,7 +440,7 @@ const releaseWorker = (superpipe({})('work.release') as PipelineAPI)
         ? { reason: { ...archived.reason, searchedAt, ...(archivedInApp && { archivedInApp }) } }
         : archived;
     },
-    ['release', 'invoke', 'archivedInApp'],
+    ['release', 'invoke', 'archivedInApp', 'row'],
     'result:release'
   )
   .endAsync('release') as (
@@ -445,6 +458,7 @@ const ReleaseInput = z.object({
   humanNamed: z.boolean(),
   shared: z.boolean(),
   finishedAt: z.number().int().nonnegative(),
+  requireCleanFolder: z.literal(true).optional(),
   lastUse: z.number().int(),
   searchedAt: z.number().optional(),
   reuse: z
@@ -478,6 +492,7 @@ export function createWorkerReleaseOperation(
       const row: ReleaseRow = {
         ...input,
         ...facts,
+        requireCleanFolder: input.requireCleanFolder === true,
         humanNamed: facts.humanNamed || input.humanNamed,
         shared: facts.shared || input.shared,
         target: { verb: input.sent ? 'send' : 'start' },
@@ -513,6 +528,7 @@ async function routeWorkerRelease(
       !!(await sessions.read('doingTodoOn', row.ref, null, ['todo', 'doing', 'blocked'])),
     lastUse: row.lastUse,
     finishedAt: row.finishedAt,
+    ...(row.requireCleanFolder && { requireCleanFolder: true }),
     searchedAt: row.pending?.searchedAt,
     reuse,
   };
@@ -590,16 +606,21 @@ export async function releaseNeoTodoWorkers(
             if (notice !== 'starter' || !starterTold.has(host))
               await wake(row, pendingNoticeText(notice, outcome, row.ref.daemon));
             if (notice === 'starter') starterTold.add(host);
-            notified.add(worker);
             if (notice === 'leftovers') {
               if (!outcome.archivedInApp)
                 await askWorker?.(row, cleanFolderRequest(pending.reason));
               leftoversTold.add(worker);
+            } else {
+              notified.add(worker);
             }
             await sessions.write(
               'recordReleasePending',
               row.todoId,
-              { ...pending, notified: true, leftoversTold: leftoversTold.has(worker) },
+              {
+                ...pending,
+                notified: notified.has(worker),
+                leftoversTold: leftoversTold.has(worker),
+              },
               row.releaseScope
             );
           } catch (error) {

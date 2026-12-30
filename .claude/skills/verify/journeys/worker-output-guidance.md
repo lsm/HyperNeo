@@ -12,7 +12,9 @@ Xcode derived data and disposable Bun installs into separate folders there.
 Check that it directs TMPDIR to the listed Scratch folder even when the
 shell inherits a different temporary directory. Evidence and backups must
 stay outside both roots. No compilation or dependency install is needed
-for the synthetic project.
+for the synthetic project. Check that the brief tells the worker to review
+Git status before reporting completion, remove only disposable files it
+created, preserve pre-existing work and keep the todo open if delivery is pending.
 
 For Copilot Desktop, run the synthetic peer with a free loopback port.
 Set TMPDIR to the assigned Scratch folder and EVIDENCE to a fresh absolute

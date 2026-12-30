@@ -1466,6 +1466,33 @@ describe('neo todo runner refresh reports a pending release', () => {
 });
 
 describe('neo todo runner refresh asks a worker to clean the folder it left dirty', () => {
+  test.each([false, true])(
+    'normal release rechecks the folder, with recovery available for an already archived worker (%s)',
+    async (archivedInApp) => {
+      const h = setup();
+      try {
+        const earlier = h.add(started);
+        await h.finishTodo(earlier);
+        h.db
+          .prepare("UPDATE neo_todos SET state = 'removed', updated_at = ? WHERE id = ?")
+          .run(Date.now(), earlier.id);
+        const later = h.add(started, null, 'ask', 2);
+        await h.finishTodo(later);
+        if (archivedInApp) h.archiveInApp();
+        const required: (boolean | undefined)[] = [];
+        h.setArchive((caller) => {
+          required.push(caller.releaseRequiresCleanFolder);
+          return { ok: true, value: { archived: true } };
+        });
+        await h.refresh();
+        expect(required.length).toBeGreaterThan(0);
+        expect([...new Set(required)]).toEqual([!archivedInApp]);
+      } finally {
+        h.db.close();
+      }
+    }
+  );
+
   const dirty = () => ({
     ok: false,
     reason: 'worker_folder_dirty',
@@ -1473,7 +1500,7 @@ describe('neo todo runner refresh asks a worker to clean the folder it left dirt
   });
   const DAY = 24 * 60 * 60 * 1000;
 
-  test('tells the worker and Neo once, then archives when the folder is clean', async () => {
+  test('asks the worker once, escalates stale leftovers once, and archives after cleanup', async () => {
     const h = setup();
     const now = Date.now();
     const clock = spyOn(Date, 'now').mockReturnValue(now);
@@ -1496,10 +1523,15 @@ describe('neo todo runner refresh asks a worker to clean the folder it left dirt
       await h.refresh();
       expect(h.archived).toHaveLength(3);
       expect(h.sent).toHaveLength(1);
-      expect(h.notices).toHaveLength(1);
+      expect(h.notices).toHaveLength(2);
+      expect(h.notices[1]).toContain('pending release for 24 hours');
+      expect(h.notices[1]).toContain('preserve the remaining files');
       expect(h.released()).toEqual([]);
-      h.setArchive(() => ({ ok: true, value: { archived: true } }));
       clock.mockReturnValue(now + 3 * DAY);
+      await h.refresh();
+      expect(h.notices).toHaveLength(2);
+      h.setArchive(() => ({ ok: true, value: { archived: true } }));
+      clock.mockReturnValue(now + 4 * DAY);
       await h.refresh();
       expect(h.released()).toEqual([{ todo_id: todo.id }]);
     } finally {
@@ -1584,9 +1616,9 @@ describe('neo todo runner refresh asks a worker to clean the folder it left dirt
       h.setSend(() => ({ ok: false, reason: 'unreachable', detail: 'app closed' }));
       await h.refresh();
       h.setSend(() => ({ ok: true, value: { delivered: false, inputId: 'queued' } }));
-      clock.mockReturnValue(now + DAY);
+      clock.mockReturnValue(now + 60_000);
       await h.refresh();
-      clock.mockReturnValue(now + 2 * DAY);
+      clock.mockReturnValue(now + 120_000);
       await h.refresh();
       expect(h.sent).toHaveLength(2);
       expect(h.notices).toHaveLength(1);

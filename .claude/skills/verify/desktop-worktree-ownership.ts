@@ -29,6 +29,8 @@ import type { FamilyOperationContext } from '../../../packages/daemon/src/lib/rp
 import { createWorkCleanupRuntime } from '../../../packages/daemon/src/lib/work-cleanup/runtime.ts';
 import { spawnProcess } from '../../../packages/daemon/src/lib/runtime-spawn/index.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
+import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
+import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
 import { workStartedSessionReads, workStartedSessionWrites } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
 
 const run = resolve(process.argv.at(-1)!);
@@ -56,6 +58,7 @@ git(source, 'remote', 'add', 'origin', origin);
 git(source, 'push', '-qu', 'origin', 'dev');
 
 const codexHome = join(run, 'codex');
+const codexWorktrees = join(run, 'home', '.codex', 'worktrees');
 mkdirSync(codexHome);
 const codexState = join(codexHome, 'state_5.sqlite');
 let codexDb = new Database(codexState);
@@ -125,7 +128,7 @@ const codex = createCodexDesktopAdapter({
   ...placement,
   statePath: codexState,
   readSnapshot: (...args) => app.db.readCodexSnapshotAsync(...args),
-  worktreesDir: join(run, 'codex-worktrees'),
+  worktreesDir: codexWorktrees,
   spawn: spawnProcess,
   appServer: codexServer,
   bootstrapServer: codexServer,
@@ -247,7 +250,7 @@ async function verifyTrackedRecovery() {
   const releaseCaller = { source: 'internal', principal: NEO_TODO_RELEASE_PRINCIPAL, releaseSince } as const;
   const adapters = () => [codex, claude];
   const recoverId = 'tracked-recovery';
-  const recoveryCheckout = join(run, 'codex-worktrees', recoverId);
+  const recoveryCheckout = join(codexWorktrees, 'proof-checkouts', recoverId);
   const recoveryRollout = join(run, `${recoverId}.jsonl`);
   git(source, 'worktree', 'add', '--quiet', '--detach', recoveryCheckout, 'HEAD');
   writeFileSync(join(recoveryCheckout, '.gitignore'), 'staged\n');
@@ -273,6 +276,49 @@ async function verifyTrackedRecovery() {
   });
   const refused = await recoveryArchive.execute({ ref: recoveryRef }, caller) as Result<WorkArchived>;
   assert(!refused.ok && /file left/.test(refused.detail ?? ''), JSON.stringify(refused));
+  const normalRelease = await recoveryArchive.execute(
+    { ref: recoveryRef },
+    { ...releaseCaller, releaseRequiresCleanFolder: true }
+  ) as Result<WorkArchived>;
+  assert(!normalRelease.ok && normalRelease.reason === 'worker_folder_dirty', JSON.stringify(normalRelease));
+  assert.equal(readFileSync(join(recoveryCheckout, '.gitignore'), 'utf8'), 'working\n');
+  assert.equal(git(recoveryCheckout, 'show', ':.gitignore').toString(), 'staged\n');
+  assert.equal(readFileSync(join(source, '.gitignore'), 'utf8'), '/.claude/\n/ignored.local\n');
+  const todos = new NeoAskTodoRepository(app.db.getDatabase());
+  const bindings = new NeoTodoSessionRepository(app.db.getDatabase());
+  todos.openMatter({
+    id: 'tracked-recovery-matter', sessionId: 'proof', projectId: null, sourcePlan: null,
+    originMessageId: null, title: 'Track closeout', request: 'Release a worker', createdAt: releaseSince,
+  });
+  todos.addTodo(recoverId, 'tracked-recovery-matter', {
+    title: 'Tracked closeout', doneWhen: 'The work is delivered', instruction: 'Close out', named: null,
+  }, releaseSince);
+  bindings.create(recoverId, { verb: 'send', ref: recoveryRef });
+  bindings.bind(recoverId, recoveryRef, releaseSince);
+  todos.updateTodo(todos.getTodo(recoverId)!, { state: 'removed' }, releaseSince);
+  const later = 'tracked-closeout-follow-up';
+  todos.addTodo(later, 'tracked-recovery-matter', {
+    title: 'Completed follow-up', doneWhen: 'The work is delivered', instruction: 'Close out', named: null,
+  }, releaseSince + 1);
+  bindings.create(later, { verb: 'send', ref: recoveryRef });
+  bindings.bind(later, recoveryRef, releaseSince + 1);
+  todos.updateTodo(todos.getTodo(later)!, { state: 'done', finishedAt: releaseSince + 1 }, releaseSince + 1);
+  const registry = createOperationRegistry([
+    ...createWorkVerbOperations({ adapters, remote: { list: () => [], invoke: async () => ({}) }, daemonName: 'proof' }),
+    recoveryArchive,
+  ]);
+  const sweep = createWorkCleanupRuntime({
+    deps: { db: app.db, config, jobProcessor: { register: () => {} }, sessionManager: { getOperationRegistry: () => registry } },
+    neoPacks: () => [{ finishedWorktreeOwners: async () => [recoveryRef] }],
+  } as unknown as FamilyOperationContext);
+  const swept = await sweep.execute({}, caller);
+  assert.deepEqual(swept.kept['worker_folder_dirty: 1 file left: .gitignore'], [recoveryCheckout], JSON.stringify(swept));
+  assert.equal(swept.removed.length, 0, JSON.stringify(swept));
+  assert.equal(codexDb.prepare('SELECT archived FROM threads WHERE id = ?').get(recoverId)?.archived, 0);
+  assert.equal(readFileSync(join(recoveryCheckout, '.gitignore'), 'utf8'), 'working\n');
+  sweepEvidence.trackedCloseout = { normalReleaseRefused: true, sweepRefused: true, indexAndWorktreeUnchanged: true };
+  console.log('PASS: normal release and the sweep kept the active worker and its edits.');
+
   git(source, 'worktree', 'lock', '--reason', 'HyperNeo retained this worktree during Codex archive', '--', recoveryCheckout);
   codexDb.prepare('UPDATE threads SET archived = 1 WHERE id = ?').run(recoverId);
   const recoveredArchive = await recoveryArchive.execute({ ref: recoveryRef }, releaseCaller) as Result<WorkArchived>;
@@ -525,7 +571,7 @@ archiveProof: try {
   await transport.connect();
   const retention = [];
   for (const id of retentionCases) {
-    const directory = join(run, 'codex-worktrees', id);
+    const directory = join(codexWorktrees, 'proof-checkouts', id);
     git(source, 'worktree', 'add', '--quiet', '--detach', directory, 'HEAD');
     const draft = join(directory, 'draft.txt');
     if (id === 'dirty') {
@@ -576,7 +622,7 @@ archiveProof: try {
   const failures = [];
   const failureCases = ['busy', 'rpc-error', 'human-lock', 'lost-reply'] as const;
   for (const id of failureCases) {
-    const directory = join(run, 'codex-worktrees', id);
+    const directory = join(codexWorktrees, 'proof-checkouts', id);
     git(source, 'worktree', 'add', '--quiet', '--detach', directory, 'HEAD');
     if (id === 'human-lock') git(source, 'worktree', 'lock', '--reason', 'human lock', '--', directory);
     const activeWriter = id === 'busy' || id === 'human-lock';
@@ -609,7 +655,7 @@ archiveProof: try {
   const releaseCaller = { source: 'internal', principal: NEO_TODO_RELEASE_PRINCIPAL, releaseSince } as const;
   const releases = [];
   for (const id of ['late-input', 'related-refusal']) {
-    const directory = join(run, 'codex-worktrees', id);
+    const directory = join(codexWorktrees, 'proof-checkouts', id);
     const rollout = join(run, `${id}.jsonl`);
     git(source, 'worktree', 'add', '--quiet', '--detach', directory, 'HEAD');
     writeFileSync(rollout, id === 'late-input' ? `${JSON.stringify({
@@ -712,7 +758,7 @@ archiveProof: try {
   console.log('PASS: sweeps reclaimed 2 retained worktrees and preserved the ignored draft, open file, unpublished history, and human lock until eligible.');
   const metadataCases = [];
   for (const id of ['moved-repository', 'plain-folder', 'invalid-lock']) {
-    const directory = join(run, 'codex-worktrees', id);
+    const directory = join(codexWorktrees, 'proof-checkouts', id);
     if (id === 'moved-repository') {
       const repository = join(run, 'soon-to-move');
       git(run, 'init', '-q', repository);
