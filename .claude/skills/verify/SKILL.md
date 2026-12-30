@@ -854,6 +854,7 @@ For review routing on retries, follow [assignment policy](journeys/coding-assign
 
 For file preview stalls, follow [slow native open responsiveness](journeys/live-file-open-lag.md).
 For repeated cleanup reads, check [worktree keep reasons](journeys/worktree-keep-reasons.md).
+For a stalled open session lookup, check [Desktop archive isolation](journeys/archive-session-lookup.md).
 For worktree cleanup stalls, check [slow workspace path resolution](journeys/work-cleanup-realpath.md).
 For a slow in-use check, verify [cleanup responsiveness](journeys/cleanup-in-use.md).
 

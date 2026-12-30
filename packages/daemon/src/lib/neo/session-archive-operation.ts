@@ -1,3 +1,4 @@
+import { resolveSessionPaths } from '../work-cleanup/session-paths.ts';
 import { releaseWorkerOutputs } from '../work-cleanup/outputs.ts';
 import {
   protectWorktree,
@@ -163,10 +164,7 @@ export async function checkOpenWorktreeSessions(
   originalRoot?: string,
   owners?: WorkRef[]
 ) {
-  const roots = [await realpath(directory)];
-  if (originalRoot) roots.push(originalRoot);
-  const inside = (path: string) =>
-    path === workspace || roots.some((root) => path === root || path.startsWith(`${root}${sep}`));
+  const paths = new Set<string>();
   const query = {
     all: true,
     strict: true,
@@ -181,15 +179,19 @@ export async function checkOpenWorktreeSessions(
     if (owners?.some((owner) => owner.adapter === other.adapter && owner.id === other.id))
       return WORKTREE_REFERENCED;
     for (const path of [execution?.directory, place.folder]) {
-      if (!path) continue;
-      if (inside(resolve(path))) return WORKTREE_REFERENCED;
-      const canonical = await realpath(path).catch((error: NodeJS.ErrnoException) => {
-        if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return '';
-        throw error;
-      });
-      if (inside(canonical)) return WORKTREE_REFERENCED;
+      if (path) paths.add(path);
     }
   }
+  const { root, sessions } = await resolveSessionPaths(
+    directory,
+    paths,
+    !workspace && !originalRoot
+  );
+  const roots = originalRoot ? [root, originalRoot] : [root];
+  const inside = (path: string) =>
+    path === workspace || roots.some((base) => path === base || path.startsWith(`${base}${sep}`));
+  for (const path of paths) if (inside(resolve(path))) return WORKTREE_REFERENCED;
+  for (const path of sessions) if (path && inside(path)) return WORKTREE_REFERENCED;
 }
 
 async function archiveSession(
