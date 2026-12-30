@@ -14,7 +14,7 @@ import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repos
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
 import { workerWorkLocations } from '../../../packages/daemon/src/lib/work-locations.ts';
 import { hostname } from 'node:os';
-import { closeSync, openSync, renameSync, symlinkSync } from 'node:fs';
+import { closeSync, readdirSync, openSync, renameSync, symlinkSync } from 'node:fs';
 import { prepareWorkerSandbox } from '../../../packages/daemon/src/lib/drivers/worker-sandbox.ts';
 import { workStartedSessionWrites } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
 import { strict as assert } from 'node:assert';
@@ -286,6 +286,35 @@ try {
   assert(!done.paths.some(existsSync));
   for (const path of active.paths) assert.equal(readFileSync(join(path, 'file.o'), 'utf8'), 'peer');
   evidence.sharedJobs = { distinct, reopenedKept: true, occupiedKept: true, removed: 2, liveKept: 2 };
+
+  const bunJob = await startJob('bun-cache');
+  const cachePath = 'run/home/Library/Caches/bun/@t@';
+  const bunCache = join(bunJob.paths[1], cachePath);
+  mkdirSync(bunCache, { recursive: true });
+  const sample = join(run, 'sample.ts');
+  writeFileSync(sample, Array.from({ length: 5000 }, (_, i) => `export const x${i} = ${i};`).join('\n'));
+  execFileSync(process.execPath, [sample], {
+    env: { ...process.env, BUN_RUNTIME_TRANSPILER_CACHE_PATH: bunCache },
+  });
+  const pile = readdirSync(bunCache).find(name => name.endsWith('.pile'));
+  assert(pile);
+  const cached = join(bunCache, pile);
+  const peerCache = join(active.paths[1], cachePath, pile);
+  mkdirSync(dirname(peerCache), { recursive: true });
+  writeFileSync(peerCache, readFileSync(cached));
+  const renamed = join(bunCache, '0000000000000000.pile');
+  const truncated = join(bunCache, '1111111111111111.pile');
+  const misplaced = join(bunJob.paths[1], pile);
+  writeFileSync(renamed, readFileSync(cached));
+  writeFileSync(truncated, 'draft');
+  writeFileSync(misplaced, readFileSync(cached));
+  todos.updateTodo(bunJob.task, { state: 'done', finishedAt: Date.now() }, Date.now());
+  await sweep();
+  assert(existsSync(cached));
+  await gateway.call(workStartedSessionWrites, 'recordArchived', bunJob.ref, 'fixture');
+  await sweep();
+  assert(!existsSync(cached));
+  assert([peerCache, renamed, truncated, misplaced].every(existsSync));
 
   const native = await startJob('native-build');
   const [nativeBuilds] = native.paths;

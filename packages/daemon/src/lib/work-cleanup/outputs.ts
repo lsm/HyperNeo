@@ -64,6 +64,7 @@ const cacheFiles = new Map([
   ['pnpm-store', /^v\d+\/files\/[a-f0-9]{2}\/[a-f0-9]{126}(?:-exec)?$/],
 ]);
 const generatedFiles = {
+  transpiler: /^[a-f0-9]{16}\.pile$/,
   modules: /(?:\.pcm$|^(?:modules)?\.timestamp$)/,
   stats: /\.sdkstatcache$/,
   intermediates: /\.(?:o|pcm|d|dia|swiftdeps|swiftmodule|swiftdoc|swiftsourceinfo)$/,
@@ -75,6 +76,7 @@ const generatedFiles = {
 type GeneratedFiles = keyof typeof generatedFiles | RegExp;
 
 function generatedChild(name: string, parent: string, generated?: GeneratedFiles) {
+  if (generated === 'transpiler') return null;
   if (generated === 'bun') {
     if (bunPackageDirectory.test(name)) return 'packageFiles';
     if (basename(parent) === bunCacheDirectory && bunScopeDirectory.test(name)) return 'bun';
@@ -94,6 +96,11 @@ function generatedFilesIn(path: string, root: string, perJob: boolean): Generate
     if (name === cargoBuildDirectory) return 'cargo';
   }
   if (!perJob) return;
+  if (
+    basename(dirname(root)) === 'scratch' &&
+    relative(root, path).endsWith(join(sep, 'Library', 'Caches', 'bun', '@t@'))
+  )
+    return 'transpiler';
   if (basename(dirname(root)) === 'builds' && (parent === root || dirname(parent) === root)) {
     const cache = cacheFiles.get(name === 'cache' ? 'go-build' : name === 'mod' ? 'go-mod' : name);
     if (cache) return cache;
@@ -128,6 +135,26 @@ async function compileCache(path: string, name: string, original: string) {
     const header = Buffer.alloc(4);
     if ((await handle.read(header)).bytesRead !== 4) return false;
     return header.readUInt32LE() === (name.length === 16 ? 0xb0bcace2 : 0x8adfdbb2);
+  } finally {
+    await handle.close();
+  }
+}
+
+async function bunTranspilerCache(path: string, name: string) {
+  const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const file = await handle.stat({ bigint: true });
+    if (!file.isFile()) return false;
+    const header = Buffer.alloc(102);
+    if ((await handle.read(header)).bytesRead !== header.length) return false;
+    const codeEnd = header.readBigUInt64LE(54);
+    return (
+      header.readUInt32LE(0) === 69 &&
+      header.toString('hex', 22, 30) === name.slice(0, 16) &&
+      header.readBigUInt64LE(30) === BigInt(header.length) &&
+      header.readBigUInt64LE(38) + BigInt(header.length) === codeEnd &&
+      codeEnd + header.readBigUInt64LE(62) === file.size
+    );
   } finally {
     await handle.close();
   }
@@ -261,6 +288,10 @@ async function disposable(
       ) {
         const file = await lstat(child, { bigint: true });
         if (file.isFile() && file.nlink === 1n && file.uid === dir.uid && file.dev === device) {
+          if (generated === 'transpiler' && !(await bunTranspilerCache(child, entry.name))) {
+            whole = false;
+            continue;
+          }
           files.set(child, [file.dev, file.ino, file.size, file.mtimeNs, file.ctimeNs].join(':'));
           continue;
         }
