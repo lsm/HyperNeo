@@ -31,3 +31,14 @@ Check all four flags in `races`. Change the object in place after the idle
 scan, then open it for writing during the next sweep. Both attempts must
 leave the file at its original path. Reopen a session through RPC and verify
 cleanup cannot acquire the lease during restore or remove live output afterward.
+
+For a malformed ownership receipt, run a separate isolated proof:
+
+```sh
+bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/output-receipt-rpc-proof.ts
+```
+
+The first cleanup must keep the root whose receipt was replaced by a FIFO and
+still reclaim the next completed root. A second cleanup must reclaim the first
+root after its original receipt is restored. Check the three counts in the log
+and require exit code zero. Use macOS or Linux, where the fixture can make a FIFO.

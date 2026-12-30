@@ -326,6 +326,44 @@ type OutputSweep = {
   checkpoint(path: string): Promise<void>;
 };
 
+async function readOutputReceipt(path: string) {
+  const entry = await lstat(path, { bigint: true });
+  const uid = process.getuid?.();
+  if (!entry.isFile() || entry.nlink !== 1n || (uid !== undefined && Number(entry.uid) !== uid))
+    return null;
+  const handle = await open(
+    path,
+    constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)
+  );
+  try {
+    const stat = await handle.stat({ bigint: true });
+    if (
+      !stat.isFile() ||
+      stat.nlink !== 1n ||
+      stat.uid !== entry.uid ||
+      stat.dev !== entry.dev ||
+      stat.ino !== entry.ino ||
+      stat.size < 1n ||
+      stat.size > 32_768n
+    )
+      return null;
+    const buffer = Buffer.alloc(Number(stat.size) + 1);
+    const { bytesRead } = await handle.read(buffer);
+    const after = await handle.stat({ bigint: true });
+    if (
+      BigInt(bytesRead) !== stat.size ||
+      after.nlink !== 1n ||
+      after.size !== stat.size ||
+      after.ctimeNs !== stat.ctimeNs ||
+      after.mtimeNs !== stat.mtimeNs
+    )
+      return null;
+    return buffer.subarray(0, bytesRead).toString('utf8');
+  } finally {
+    await handle.close();
+  }
+}
+
 async function reconcileInterruptedArchives(db: Database) {
   const interrupted = await db.gateway.call(workCleanupReads, 'interruptedArchives');
   if (!interrupted.length) return;
@@ -389,9 +427,13 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
             reason: 'no_disposable_files',
           };
           try {
-            const owner = cargoOnly ? null : await readFile(claim, 'utf8');
+            const owner = cargoOnly ? null : await readOutputReceipt(claim);
+            if (!cargoOnly && owner === null) {
+              observation.reason = 'invalid_receipt';
+              continue;
+            }
             const claimMatches = async () =>
-              owner === null ? missing(claim) : owner === (await readFile(claim, 'utf8'));
+              owner === null ? missing(claim) : owner === (await readOutputReceipt(claim));
             if (owner !== null && !owner.startsWith(key + '\n')) {
               observation.reason = 'receipt_owner_mismatch';
               continue;
