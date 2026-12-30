@@ -334,11 +334,14 @@ async function verifyTrackedRecovery() {
   git(scratch, 'apply', '--index', join(outcome.recoveryDirectory, 'staged.patch'));
   assert.equal(git(scratch, 'show', ':.gitignore').toString(), 'staged\n');
   assert.equal(readFileSync(join(outcome.recoveryDirectory, 'working-0'), 'utf8'), 'working\n');
-  const retained = readdirSync(outcome.recoveryDirectory).find((name) => name.startsWith('checkout-'));
-  assert(retained);
-  assert.equal(readFileSync(join(outcome.recoveryDirectory, retained, 'worktree', '.gitignore'), 'utf8'), 'working\n');
+  const retained = readdirSync(outcome.recoveryDirectory).filter((name) => name.startsWith('checkout-'));
+  assert.deepEqual(retained, [], 'Completed archive kept a full checkout after saving the edits.');
+  assert.equal(git(source, 'worktree', 'list', '--porcelain').toString().includes(outcome.recoveryDirectory), false);
+  writeFileSync(join(scratch, '.gitignore'), readFileSync(join(outcome.recoveryDirectory, 'working-0')));
+  assert.equal(readFileSync(join(scratch, '.gitignore'), 'utf8'), 'working\n');
+  assert.equal(git(scratch, 'show', ':.gitignore').toString(), 'staged\n');
   sweepEvidence.trackedRecovery = { removed: true, stageRestored: true, workingBytesVerified: true };
-  console.log('PASS: internal release relocated 1 tracked-edit worktree and restored the staged and working states.');
+  console.log('PASS: the archive reclaimed the checkout and restored staged and working edits.');
 }
 
 archiveProof: try {
