@@ -1,4 +1,4 @@
-import { open, stat } from 'node:fs/promises';
+import { type FileHandle, open, stat } from 'node:fs/promises';
 import { workEntryTime } from './work-messages.ts';
 
 const SCAN_CHUNK_BYTES = 256 * 1024;
@@ -103,13 +103,21 @@ export async function readTailLines(
 ): Promise<{ lines: string[]; truncated: boolean }> {
   const handle = await open(path, 'r');
   try {
-    const { size } = await handle.stat();
-    const start = Math.min(size, Math.max(since, size - bytes));
-    const buffer = Buffer.alloc(size - start);
-    await handle.read(buffer, 0, buffer.length, start);
-    const lines = buffer.toString('utf8').split('\n');
-    return { lines: start > since ? lines.slice(1) : lines, truncated: start > since };
+    return await readOpenTailLines(handle, bytes, since);
   } finally {
     await handle.close();
   }
+}
+
+export async function readOpenTailLines(
+  handle: FileHandle,
+  bytes: number,
+  since = 0
+): Promise<{ lines: string[]; truncated: boolean }> {
+  const { size } = await handle.stat();
+  const start = Math.min(size, Math.max(since, size - bytes));
+  const buffer = Buffer.alloc(size - start);
+  await handle.read(buffer, 0, buffer.length, start);
+  const lines = buffer.toString('utf8').split('\n');
+  return { lines: start > since ? lines.slice(1) : lines, truncated: start > since };
 }
