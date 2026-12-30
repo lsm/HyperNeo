@@ -33,7 +33,8 @@ Verify that the working file, staged file and original checkout stay intact.
 Once the worker is already archived in its app, the recovery release returns
 a receipt and reclaims the checkout. Restore the staged and working states
 in a fresh checkout. Check that the recovery directory holds no full checkout
-and that Git has no relocated worktree registration.
+and that Git has no relocated worktree registration. The Claude Desktop retry
+checks both a project worktree and a worktree under the daemon-managed root.
 
 If the final ownership, content, or receipt checks fail, open the relocated
 checkout in the recovery directory for changes that could not be compacted.
