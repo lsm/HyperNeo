@@ -1,6 +1,18 @@
 import { strict as assert } from 'node:assert';
-import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import {
+  closeSync,
+  constants,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+  writeSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import {
   CodexRequestError,
@@ -55,9 +67,13 @@ try {
     console.log('PASS throwaway thread is open on the shared app-server');
 
     let blockedReview: string | undefined;
+    let leftoverReview: { id: string; rolloutPath: string } | undefined;
     const adapter = createCodexDesktopAdapter({
       statePath,
-      readApprovalReviews: () => reader.readCodexApprovalReviews(statePath),
+      readApprovalReviews: async () => {
+        const reviews = await reader.readCodexApprovalReviews(statePath);
+        return leftoverReview ? [leftoverReview, ...reviews] : reviews;
+      },
       worktreesDir: join(codexHome, 'worktrees'),
       machine: 'synthetic',
       now: Date.now,
@@ -130,7 +146,34 @@ try {
       assert.equal(parentArchived, 1);
       blockedReview = undefined;
     }
-    const result = await archive();
+    const fifo = join(home, 'leftover-review');
+    let fifoWriterNeeded = false;
+    let releaseBlockedRead: ReturnType<typeof setTimeout> | undefined;
+    if (guardian && process.platform !== 'win32') {
+      assert.equal(spawnSync('mkfifo', [fifo]).status, 0);
+      leftoverReview = { id: crypto.randomUUID(), rolloutPath: fifo };
+      releaseBlockedRead = setTimeout(() => {
+        try {
+          const writer = openSync(fifo, constants.O_WRONLY | constants.O_NONBLOCK);
+          try {
+            fifoWriterNeeded = true;
+            writeSync(writer, '{}\n');
+          } finally {
+            closeSync(writer);
+          }
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENXIO') throw error;
+        }
+      }, 4_000);
+    }
+    const result = await Promise.resolve(archive()).finally(() =>
+      clearTimeout(releaseBlockedRead)
+    );
+    if (leftoverReview) {
+      console.log(JSON.stringify({ fifoWriterNeeded, fifoStillPresent: statSync(fifo).isFIFO() }));
+      assert.equal(fifoWriterNeeded, false, 'A stale approval-review path blocked worker archive');
+      assert(statSync(fifo).isFIFO());
+    }
     const archived = readCodexThread(statePath, threadId)?.thread.archived;
     console.log(JSON.stringify({ result, archived }));
     assert.deepEqual(result, { ok: true, value: { archived: !guardian } });
