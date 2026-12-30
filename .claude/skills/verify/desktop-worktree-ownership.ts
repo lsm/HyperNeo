@@ -4,7 +4,7 @@ import { prepareWorkerOutputs } from '../../../packages/daemon/src/lib/work-clea
 import { releaseWorkerOutputs } from '../../../packages/daemon/src/lib/work-cleanup/outputs.ts';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
@@ -245,15 +245,21 @@ const evidence: Array<{
   wrongProject: unknown;
   exists: boolean;
 }> = [];
-async function verifyTrackedRecovery() {
+async function verifyTrackedRecovery(aliased = false) {
   const caller = { source: 'rpc', principal: 'local' } as const;
   const releaseSince = Date.now() - 1_000;
   const releaseCaller = { source: 'internal', principal: NEO_TODO_RELEASE_PRINCIPAL, releaseSince } as const;
   const adapters = () => [codex, claude];
-  const recoverId = 'tracked-recovery';
-  const recoveryCheckout = join(codexWorktrees, 'proof-checkouts', recoverId);
+  const recoverId = aliased ? 'aliased-tracked-recovery' : 'tracked-recovery';
+  const checkouts = join(codexWorktrees, 'proof-checkouts');
+  const canonicalCheckout = join(checkouts, recoverId);
+  const alias = join(codexWorktrees, 'aliased-checkouts');
+  const recoveryCheckout = aliased ? join(alias, recoverId) : canonicalCheckout;
+  const matterId = `${recoverId}-matter`;
   const recoveryRollout = join(run, `${recoverId}.jsonl`);
-  git(source, 'worktree', 'add', '--quiet', '--detach', recoveryCheckout, 'HEAD');
+  git(source, 'worktree', 'add', '--quiet', '--detach', canonicalCheckout, 'HEAD');
+  if (aliased) symlinkSync(checkouts, alias, 'junction');
+  const original = realpathSync(canonicalCheckout);
   writeFileSync(join(recoveryCheckout, '.gitignore'), 'staged\n');
   git(recoveryCheckout, 'add', '.gitignore');
   writeFileSync(join(recoveryCheckout, '.gitignore'), 'working\n');
@@ -272,7 +278,13 @@ async function verifyTrackedRecovery() {
     remote: { list: () => [], invoke: async () => ({}) },
     daemonName: 'proof',
     db: app.db,
-    freshAdapters: async () => adapters(),
+    freshAdapters: async () => {
+      if (aliased && !existsSync(original)) {
+        codexDb.prepare("INSERT OR IGNORE INTO threads VALUES ('late-canonical-owner', '', '', '', ?, 'vscode', 0, ?, ?)")
+          .run(original, Date.now(), recoveryRollout);
+      }
+      return adapters();
+    },
     workerCheckout: (ref) => app.db.gateway.call(workStartedSessionReads, 'workerCheckout', ref),
   });
   const refused = await recoveryArchive.execute({ ref: recoveryRef }, caller) as Result<WorkArchived>;
@@ -288,17 +300,17 @@ async function verifyTrackedRecovery() {
   const todos = new NeoAskTodoRepository(app.db.getDatabase());
   const bindings = new NeoTodoSessionRepository(app.db.getDatabase());
   todos.openMatter({
-    id: 'tracked-recovery-matter', sessionId: 'proof', projectId: null, sourcePlan: null,
+    id: matterId, sessionId: 'proof', projectId: null, sourcePlan: null,
     originMessageId: null, title: 'Track closeout', request: 'Release a worker', createdAt: releaseSince,
   });
-  todos.addTodo(recoverId, 'tracked-recovery-matter', {
+  todos.addTodo(recoverId, matterId, {
     title: 'Tracked closeout', doneWhen: 'The work is delivered', instruction: 'Close out', named: null,
   }, releaseSince);
   bindings.create(recoverId, { verb: 'send', ref: recoveryRef });
   bindings.bind(recoverId, recoveryRef, releaseSince);
   todos.updateTodo(todos.getTodo(recoverId)!, { state: 'removed' }, releaseSince);
-  const later = 'tracked-closeout-follow-up';
-  todos.addTodo(later, 'tracked-recovery-matter', {
+  const later = `${recoverId}-follow-up`;
+  todos.addTodo(later, matterId, {
     title: 'Completed follow-up', doneWhen: 'The work is delivered', instruction: 'Close out', named: null,
   }, releaseSince + 1);
   bindings.create(later, { verb: 'send', ref: recoveryRef });
@@ -327,6 +339,16 @@ async function verifyTrackedRecovery() {
   const outcome = WorkArchivedSchema.parse(recoveredArchive.value).worktree;
   assert(outcome?.removed && outcome.recoveryDirectory, JSON.stringify(recoveredArchive));
   assert(!existsSync(recoveryCheckout));
+  const retained = readdirSync(outcome.recoveryDirectory).filter((name) => name.startsWith('checkout-'));
+  if (aliased) {
+    assert.equal(codexDb.prepare("SELECT archived FROM threads WHERE id = 'late-canonical-owner'").get()?.archived, 0);
+    assert.equal(retained.length, 1, 'The new session references the physical location of the original checkout.');
+    const moved = join(outcome.recoveryDirectory, retained[0], 'worktree');
+    assert.equal(git(moved, 'show', ':.gitignore').toString(), 'staged\n');
+    assert.equal(readFileSync(join(moved, '.gitignore'), 'utf8'), 'working\n');
+    console.log('PASS: the archive kept the checkout for the new session using its original physical path.');
+    return;
+  }
   const base = git(source, 'rev-parse', 'HEAD').toString().trim();
   assert.equal(git(source, 'rev-parse', `refs/hyperneo/recovery/${base}`).toString().trim(), base);
   const scratch = join(run, 'recovery-readback');
@@ -334,11 +356,71 @@ async function verifyTrackedRecovery() {
   git(scratch, 'apply', '--index', join(outcome.recoveryDirectory, 'staged.patch'));
   assert.equal(git(scratch, 'show', ':.gitignore').toString(), 'staged\n');
   assert.equal(readFileSync(join(outcome.recoveryDirectory, 'working-0'), 'utf8'), 'working\n');
-  const retained = readdirSync(outcome.recoveryDirectory).find((name) => name.startsWith('checkout-'));
-  assert(retained);
-  assert.equal(readFileSync(join(outcome.recoveryDirectory, retained, 'worktree', '.gitignore'), 'utf8'), 'working\n');
+  assert.deepEqual(retained, [], 'Completed archive kept a full checkout after saving the edits.');
+  assert.equal(git(source, 'worktree', 'list', '--porcelain').toString().includes(outcome.recoveryDirectory), false);
+  writeFileSync(join(scratch, '.gitignore'), readFileSync(join(outcome.recoveryDirectory, 'working-0')));
+  assert.equal(readFileSync(join(scratch, '.gitignore'), 'utf8'), 'working\n');
+  assert.equal(git(scratch, 'show', ':.gitignore').toString(), 'staged\n');
   sweepEvidence.trackedRecovery = { removed: true, stageRestored: true, workingBytesVerified: true };
-  console.log('PASS: internal release relocated 1 tracked-edit worktree and restored the staged and working states.');
+  console.log('PASS: the archive reclaimed the checkout and restored staged and working edits.');
+}
+
+
+async function verifyClaudeTrackedRecovery() {
+  const adapters = () => [codex, claude];
+  const archive = createNeoSessionArchiveOperation({
+    adapters,
+    remote: { list: () => [], invoke: async () => ({}) },
+    daemonName: 'proof',
+    db: app.db,
+    freshAdapters: async () => adapters(),
+    workerCheckout: (ref) => app.db.gateway.call(workStartedSessionReads, 'workerCheckout', ref),
+  });
+  const sourceAlias = join(run, 'aliased-project');
+  symlinkSync(source, sourceAlias, 'junction');
+  for (const [layout, canonicalCheckout] of [
+    ['shared', claudeDirectory],
+    ['standalone', join(run, 'home', 'HyperNeo/Workers/claude-worktrees', 'tracked-recovery')],
+  ] as const) {
+    git(source, 'worktree', 'add', '--quiet', '--detach', canonicalCheckout, 'HEAD');
+    const checkout = layout === 'shared'
+      ? join(sourceAlias, '.claude', 'worktrees', basename(canonicalCheckout))
+      : canonicalCheckout;
+    writeFileSync(join(checkout, '.gitignore'), 'claude staged\n');
+    git(checkout, 'add', '.gitignore');
+    writeFileSync(join(checkout, '.gitignore'), 'claude working\n');
+    const id = `local_claude-recovery-${layout}`;
+    const ref = { adapter: claude.id, id };
+    writeFileSync(join(scope, `${id}.json`), JSON.stringify({
+      sessionId: id,
+      cliSessionId: `claude-recovery-${layout}`,
+      title: 'Tracked Claude recovery',
+      lastActivityAt: Date.now(),
+      cwd: checkout,
+      originCwd: source,
+      isArchived: true,
+    }));
+    await app.db.gateway.call(workStartedSessionWrites, 'recordStarted', ref, checkout, {
+      startedBy: 'proof', machine, folder: source, checkout, harness: claude.id,
+    });
+    const recovered = await archive.execute({ ref }, {
+      source: 'internal', principal: NEO_TODO_RELEASE_PRINCIPAL,
+      releaseSince: Date.now(), releaseCheckout: checkout,
+    }) as Result<WorkArchived>;
+    assert(recovered.ok, JSON.stringify(recovered));
+    const outcome = WorkArchivedSchema.parse(recovered.value).worktree;
+    assert(outcome?.removed && outcome.recoveryDirectory, JSON.stringify(recovered));
+    assert(!existsSync(checkout));
+    assert.deepEqual(readdirSync(outcome.recoveryDirectory).filter((name) => name.startsWith('checkout-')),
+      [], `Claude ${layout} archive kept a full checkout after saving the edits.`);
+    const restore = join(run, `claude-readback-${layout}`);
+    git(source, 'worktree', 'add', '--quiet', '--detach', restore, 'HEAD');
+    git(restore, 'apply', '--index', join(outcome.recoveryDirectory, 'staged.patch'));
+    writeFileSync(join(restore, '.gitignore'), readFileSync(join(outcome.recoveryDirectory, 'working-0')));
+    assert.equal(git(restore, 'show', ':.gitignore').toString(), 'claude staged\n');
+    assert.equal(readFileSync(join(restore, '.gitignore'), 'utf8'), 'claude working\n');
+    console.log(`PASS: the Claude ${layout} archive reclaimed the checkout and restored its edits.`);
+  }
 }
 
 archiveProof: try {
@@ -347,6 +429,8 @@ archiveProof: try {
   configureLogger({ level: LogLevel.INFO, filter: ['hyperneo:daemon:work-placement'], excludeFilter: [] });
   if (trackedRecoveryOnly) {
     await verifyTrackedRecovery();
+    await verifyClaudeTrackedRecovery();
+    await verifyTrackedRecovery(true);
     break archiveProof;
   }
   codexDb.prepare("INSERT INTO threads VALUES ('busy', 'Open', '', '', ?, 'vscode', 0, 1, ?)").run(source, codexRollout);

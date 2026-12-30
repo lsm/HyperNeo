@@ -160,7 +160,7 @@ export async function checkOpenWorktreeSessions(
   ref: WorkRef | undefined,
   adapters: readonly WorkAdapter[],
   workspace?: string,
-  originalRoot?: string,
+  originalRoots?: readonly string[],
   owners?: WorkRef[]
 ) {
   const paths = new Set<string>();
@@ -181,7 +181,7 @@ export async function checkOpenWorktreeSessions(
       if (path) paths.add(path);
     }
   }
-  if (await hasSessionReference(directory, paths, workspace, originalRoot))
+  if (await hasSessionReference(directory, paths, workspace, originalRoots))
     return WORKTREE_REFERENCED;
 }
 
@@ -260,13 +260,19 @@ async function archiveSession(
     const result = await route.local(
       ref,
       admit,
-      async (directory, project, recheckKept) => {
+      async (directory, project, recheckKept, relocation) => {
         const saved = recovery && (await realpath(recovery.checkout).catch(() => null));
         const recoverTracked = !!saved && saved === (await realpath(directory).catch(() => null));
         return (
           (await protect(directory, project, recheckKept || recoverTracked)) ??
           (checkout
-            ? ((await checkOpenWorktreeSessions(directory, ref, await deps.freshAdapters())) ?? {
+            ? ((await checkOpenWorktreeSessions(
+                relocation?.destination ?? directory,
+                ref,
+                await deps.freshAdapters(),
+                undefined,
+                relocation ? [directory, relocation.original] : undefined
+              )) ?? {
                 checkout,
                 recoverTracked,
                 job,

@@ -15,8 +15,12 @@ and publish no second receipt.
 The same fixture calls the production Git cleanup against a finished worktree
 with a local bare origin. Verify it retains an unexplained untracked file and
 keeps the checkout. Once that file is removed from the fixture, verify the
-checkout leaves its original location, the staged and working edits remain recoverable, and a
-second cleanup reports the checkout absent.
+checkout and its Git registration are removed and the staged and working edits
+can be restored from the receipt. A second cleanup reports the checkout absent.
+The fixture keeps a complete recovery checkout if a session claims it after
+relocation, if a process opens a file during the last ownership check,
+if a session opens during the open-file scan, or if an edit arrives during
+final verification.
 
 Run the tracked recovery case of the [Desktop worktree journey](desktop-worktree-ownership.md):
 
@@ -28,11 +32,15 @@ bash .claude/skills/verify/proof-run.sh "$ARCHIVE_EVIDENCE" \
 Manual archive, normal completed-task release and the cleanup sweep all refuse
 the dirty checkout while the worker is open.
 Verify that the working file, staged file and original checkout stay intact.
-Once the worker is already archived in its app, the recovery release moves
-the edited checkout and returns a recovery directory whose staged and working
-contents can be read after removal.
+Once the worker is already archived in its app, the recovery release returns
+a receipt and reclaims the checkout. Restore the staged and working states
+in a fresh checkout. Check that the recovery directory holds no full checkout
+and that Git has no relocated worktree registration. The Claude Desktop retry
+checks both a project worktree opened through a symlinked project path and a
+worktree under the daemon-managed root. The Codex retry also checks that a
+session opened during relocation using the original physical path keeps the
+relocated checkout and its edits, even when the archived session used a
+symlinked path.
 
-The release relocates an edited checkout to a private recovery directory.
-Open the relocated checkout inside that directory for changes that arrived
-after the portable snapshot was written. The whole checkout stays on disk
-until it can be compacted under the appropriate ownership checks.
+If the final ownership, content, or receipt checks fail, open the relocated
+checkout in the recovery directory for changes that could not be compacted.

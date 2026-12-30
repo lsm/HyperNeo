@@ -9,12 +9,12 @@ const lookup = `
   let input = '';
   for await (const chunk of process.stdin.setEncoding('utf8')) input += chunk;
   const { resolve, sep } = require('node:path');
-  const { directory, paths, workspace, originalRoot } = JSON.parse(input);
+  const { directory, paths, workspace, originalRoots } = JSON.parse(input);
   const root = await fs.realpath(directory);
-  const roots = originalRoot ? [root, originalRoot] : [root];
+  const roots = [root, ...originalRoots.map(path => resolve(path))];
   const inside = path => path === workspace || roots.some(base => path === base || path.startsWith(base + sep));
   if (paths.some(path => inside(resolve(path)))) return true;
-  const identity = !workspace && !originalRoot && process.platform !== 'win32' && await fs.stat(root, { bigint: true });
+  const identity = !workspace && !originalRoots.length && process.platform !== 'win32' && await fs.stat(root, { bigint: true });
   async function sessionPath(path) {
     if (!identity) return fs.realpath(path);
     let entry = await fs.stat(path, { bigint: true });
@@ -47,7 +47,7 @@ export async function hasSessionReference(
   directory: string,
   paths: Set<string>,
   workspace?: string,
-  originalRoot?: string
+  originalRoots: readonly string[] = []
 ) {
   if (pendingExits.size) throw new Error('Previous open session path lookup has not exited');
   const cwd = process.cwd();
@@ -56,7 +56,7 @@ export async function hasSessionReference(
     directory: absolute(directory),
     paths: Array.from(paths, absolute),
     workspace,
-    originalRoot,
+    originalRoots: originalRoots.map(absolute),
   };
   const child = spawnProcess([process.execPath, '-e', lookup], {
     cwd: parse(cwd).root,
