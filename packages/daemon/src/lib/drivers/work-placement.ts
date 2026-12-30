@@ -291,10 +291,14 @@ type CleanupFacts = {
   protectedReason?: string;
 };
 export async function workerWorktreeHasSubmodules(directory: string): Promise<boolean> {
-  const modules = await readGit(directory, ['submodule', 'status', '--recursive'], {
-    timeoutMs: null,
-  });
-  return modules.trim() !== '';
+  const entries = await readGit(directory, [
+    '-c',
+    'core.fsmonitor=false',
+    'ls-files',
+    '--stage',
+    '-z',
+  ]);
+  return entries.split('\0').some((entry) => entry.startsWith('160000 '));
 }
 
 export function planOwnedWorktreeCleanup(
