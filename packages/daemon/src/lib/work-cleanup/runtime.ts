@@ -4,7 +4,17 @@ import { writeAtomic } from '../drivers/claude-native-writes.ts';
 import { Logger, emitStructuredLogEvent } from '../logger.ts';
 import type { JobHandlerContext } from '../../storage/job-queue-processor.ts';
 import { fingerprintDeliveryClaim } from '../agent/message-delivery-metrics.ts';
-import { mkdir, readFile, access, lstat, readdir, realpath, rm, statfs } from 'node:fs/promises';
+import {
+  mkdir,
+  readFile,
+  access,
+  lstat,
+  open,
+  readdir,
+  realpath,
+  rm,
+  statfs,
+} from 'node:fs/promises';
 import {
   exclusiveWorkerRoot,
   isExclusiveWorkerPath,
@@ -60,6 +70,7 @@ type Progress = {
   outputs: OutputObservation[];
   completed: string[];
   deferred?: string[];
+  releaseInProgress?: string;
   outputsDone: boolean;
   report: boolean;
   unreadable: string[];
@@ -183,6 +194,9 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
     );
     claim.report ||= saved?.report ?? false;
     const digest: Digest = saved?.digest ?? { removed: [], kept: {} };
+    if (saved?.releaseInProgress)
+      (digest.kept.interrupted_release ??= []).push(saved.releaseInProgress);
+    let releaseInProgress: string | undefined;
     const completed = new Set(saved?.completed);
     const deferred = new Set(saved?.deferred);
     let outputsDone = saved?.outputsDone ?? false;
@@ -216,21 +230,35 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
         record('exit');
       }
     };
-    const checkpoint = async (phase: string, lastFolder?: string) => {
+    const checkpoint = async (phase: string, lastFolder?: string, required = false) => {
       const progress: Progress = {
         digest,
         outputs: [...outputResults.values()],
         completed: [...completed],
         deferred: [...deferred],
+        releaseInProgress,
         outputsDone,
         report: claim.report,
         unreadable: [...unreadable],
         live: [...codexLive],
         todos: [...todos],
       };
-      await timed('checkpoint', lastFolder ?? file, () => writeAtomic(file, progress)).catch(
-        warnOnce
-      );
+      await timed('checkpoint', lastFolder ?? file, async () => {
+        await writeAtomic(file, progress);
+        if (!required) return;
+        const paths = process.platform === 'win32' ? [file] : [file, dirname(file)];
+        for (const path of paths) {
+          const handle = await open(path, path === file ? 'r+' : 'r');
+          try {
+            await handle.sync();
+          } finally {
+            await handle.close();
+          }
+        }
+      }).catch((error: unknown) => {
+        warnOnce(error);
+        if (required) throw error;
+      });
       stage(phase, lastFolder);
     };
     const recordOutput = (result: OutputObservation) => {
@@ -467,7 +495,14 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
     const deps: WorkCleanupDependencies = {
       signal,
       digest,
-      checkpoint: (folder) => checkpoint('folders', folder),
+      beforeRelease: async (folder) => {
+        releaseInProgress = folder;
+        await checkpoint('release', folder, true);
+      },
+      checkpoint: (folder) => {
+        releaseInProgress = undefined;
+        return checkpoint('folders', folder);
+      },
       list: async () => {
         signal?.throwIfAborted();
         if (!outputsDone) stage('outputs');

@@ -11,6 +11,7 @@ type Digest = {
 export type WorkCleanupDependencies = {
   signal?: AbortSignal;
   digest?: Digest;
+  beforeRelease?(folder: string): Promise<void>;
   checkpoint?(folder: string): Promise<void>;
   list(): Promise<string[]>;
   read(folder: string): Promise<WorkFolderFacts>;
@@ -62,8 +63,16 @@ export const sweepWorkCleanup = (superpipe({})('work.cleanup.sweep.folders') as 
           const first = plans[index];
           const fresh = 'remove' in first ? await plan(folder) : first;
           deps.signal?.throwIfAborted();
-          const released =
-            'remove' in fresh ? await deps.release(folder).catch(() => ({ keep: 'error' })) : fresh;
+          const release = async () => {
+            try {
+              await deps.beforeRelease?.(folder);
+            } catch {
+              return { keep: 'release_checkpoint_unavailable' } as const;
+            }
+            deps.signal?.throwIfAborted();
+            return deps.release(folder).catch(() => ({ keep: 'error' }));
+          };
+          const released = 'remove' in fresh ? await release() : fresh;
           deps.signal?.throwIfAborted();
           const recovery =
             released !== true && 'recoveryDirectory' in released ? released : undefined;
