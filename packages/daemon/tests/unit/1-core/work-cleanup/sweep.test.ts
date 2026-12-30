@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, jest, test } from 'bun:test';
 import {
   listWorkCleanupFolders,
   sweepWorkCleanup,
@@ -11,6 +11,38 @@ const done = {
 } as const;
 
 describe('sweepWorkCleanup', () => {
+  test('a release that never returns starts no later folder and keeps saved removals', async () => {
+    jest.useFakeTimers();
+    const stalled = Promise.withResolvers<true>();
+    const reached = Promise.withResolvers<void>();
+    const released: string[] = [];
+    const saved: string[] = [];
+    const sweep = sweepWorkCleanup({
+      list: async () => ['first', 'slow', 'third', 'fourth', 'last'],
+      read: async () => done,
+      release: async (folder) => {
+        released.push(folder);
+        if (folder !== 'slow') return true;
+        reached.resolve();
+        return stalled.promise;
+      },
+      checkpoint: async (folder) => {
+        saved.push(folder);
+      },
+      tell: async () => {},
+    });
+    await reached.promise;
+    jest.advanceTimersByTime(60_000);
+    jest.useRealTimers();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(released).toEqual(['first', 'slow']);
+    expect(saved).toEqual(['first']);
+    stalled.resolve(true);
+    const digest = await sweep;
+    expect(released).toEqual(['first', 'slow', 'third', 'fourth', 'last']);
+    expect(digest.removed).toHaveLength(5);
+  });
+
   test('losing the claim during a fresh read stops before release', async () => {
     const controller = new AbortController();
     let reads = 0;

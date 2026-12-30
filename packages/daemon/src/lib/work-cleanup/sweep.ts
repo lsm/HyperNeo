@@ -69,8 +69,8 @@ export const sweepWorkCleanup = (superpipe({})('work.cleanup.sweep.folders') as 
           if ('remove' in outcome)
             digest.removed.push({ directory: folder, reason: outcome.remove });
           else (digest.kept[outcome.keep] ??= []).push(folder);
+          await deps.checkpoint?.(folder);
         }
-        await deps.checkpoint?.(batch[batch.length - 1]);
       }
       deps.signal?.throwIfAborted();
       return digest;
