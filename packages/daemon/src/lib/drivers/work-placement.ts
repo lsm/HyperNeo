@@ -35,7 +35,6 @@ import {
   fetchVerificationTips,
   hasOnlyWorktreeFiles,
   headMatchesLandedSquash,
-  legacyTrackedClaudeSettings,
   missingEntry,
   readExpandedWorktreeHistory,
   readGeneratedPaths,
@@ -43,7 +42,11 @@ import {
   statusWithoutClaudeSettings,
 } from './worktree-cleanup-facts.ts';
 
-import { preserveTrackedWorktree, recoverableTrackedEntry } from './worktree-recovery.ts';
+import {
+  preserveTrackedWorktree,
+  recoverableTrackedEntry,
+  relocateRecoveredWorktree,
+} from './worktree-recovery.ts';
 
 const log = new Logger('work-placement');
 const execFileAsync = promisify(execFile);
@@ -916,12 +919,7 @@ async function readExclusiveCleanup(
       )) === null
     )
       return undefined;
-    return {
-      status,
-      trackedPaths,
-      trackedSettings:
-        desktop && claim.recoverTracked && remaining.some(legacyTrackedClaudeSettings),
-    };
+    return { status, trackedPaths };
   };
   const readHistory = () =>
     readExpandedWorktreeHistory(
@@ -1000,6 +998,8 @@ async function readExclusiveCleanup(
           return kept(directory, WORKTREE_REFERENCED);
         if (!(await matchesIdentity())) return kept(directory, WORKTREE_EXCLUSIVITY_UNPROVEN);
         const repoGit = gitReader(common, { timeoutMs: null });
+        const recoverEdits = desktop && claim.recoverTracked;
+        const relocate = recoverEdits && safe.status !== '';
         const remove = async (...flags: string[]): Promise<Cleanup> => {
           const recoveryDirectory = safe.trackedPaths.length
             ? await preserveTrackedWorktree(
@@ -1018,7 +1018,7 @@ async function readExclusiveCleanup(
               )
             : undefined;
           if (
-            (recoveryDirectory || safe.trackedSettings) &&
+            relocate &&
             ((await readSafeStatus())?.status !== safe.status ||
               (await git.raw(['rev-parse', 'HEAD'])).trim() !== head ||
               !(await historyUnchanged()) ||
@@ -1028,16 +1028,19 @@ async function readExclusiveCleanup(
               typeof (await protection(directory, project, !!confirmRetainedArchive)) === 'string')
           )
             throw new Error('The worktree changed during its last removal checks.');
-          if (recoveryDirectory) {
-            await repoGit.raw(['update-ref', `refs/hyperneo/recovery/${head}`, head]);
+          if (relocate) {
+            if (recoveryDirectory) {
+              await repoGit.raw(['update-ref', `refs/hyperneo/recovery/${head}`, head]);
+            }
+            const retained = await relocateRecoveredWorktree(
+              repoGit,
+              canonical,
+              recoveryDirectory ?? join(getDataDir(), 'work', 'recovery')
+            );
+            log.info('Relocated worker worktree for recovery', { directory: canonical, retained });
+            return { directory, removed: true, recoveryDirectory: recoveryDirectory ?? retained };
           }
-          await repoGit.raw([
-            'worktree',
-            'remove',
-            ...((recoveryDirectory || safe.trackedSettings) && !flags.length ? ['--force'] : flags),
-            '--',
-            canonical,
-          ]);
+          await repoGit.raw(['worktree', 'remove', ...flags, '--', canonical]);
           log.info('Removed worker worktree', {
             directory: canonical,
             reason: desktop
@@ -1052,14 +1055,14 @@ async function readExclusiveCleanup(
               log.warn(`Kept worker branch ${branchRef}:`, error);
             }
           }
-          return { directory, removed: true, ...(recoveryDirectory && { recoveryDirectory }) };
+          return { directory, removed: true };
         };
-        if (confirmRetainedArchive && archiveLock)
+        if ((confirmRetainedArchive || recoverEdits) && archiveLock)
           return { archiveLock, directory, sameDirectories, remove };
         const lock = desktop ? await readWorktreeLock(lockFile) : undefined;
         if (lock?.identity !== initialLock?.identity || (lock && !matchesArchiveLock(lock)))
           return kept(directory, WORKTREE_LOCKED);
-        return remove('--force', ...(lock ? ['--force'] : []));
+        return recoverEdits ? remove() : remove('--force', ...(lock ? ['--force'] : []));
       },
     },
   };

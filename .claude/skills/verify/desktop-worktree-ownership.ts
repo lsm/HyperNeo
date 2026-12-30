@@ -3,7 +3,7 @@ import { prepareWorkerOutputs } from '../../../packages/daemon/src/lib/work-clea
 import { releaseWorkerOutputs } from '../../../packages/daemon/src/lib/work-cleanup/outputs.ts';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
@@ -287,8 +287,11 @@ async function verifyTrackedRecovery() {
   git(scratch, 'apply', '--index', join(outcome.recoveryDirectory, 'staged.patch'));
   assert.equal(git(scratch, 'show', ':.gitignore').toString(), 'staged\n');
   assert.equal(readFileSync(join(outcome.recoveryDirectory, 'working-0'), 'utf8'), 'working\n');
+  const retained = readdirSync(outcome.recoveryDirectory).find((name) => name.startsWith('checkout-'));
+  assert(retained);
+  assert.equal(readFileSync(join(outcome.recoveryDirectory, retained, 'worktree', '.gitignore'), 'utf8'), 'working\n');
   sweepEvidence.trackedRecovery = { removed: true, stageRestored: true, workingBytesVerified: true };
-  console.log('PASS: internal release reclaimed 1 tracked-edit worktree and restored the staged and working states.');
+  console.log('PASS: internal release relocated 1 tracked-edit worktree and restored the staged and working states.');
 }
 
 archiveProof: try {

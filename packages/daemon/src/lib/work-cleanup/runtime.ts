@@ -706,13 +706,15 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
           const recoveries = digest.removed.flatMap(({ recoveryDirectory }) =>
             recoveryDirectory ? [recoveryDirectory] : []
           );
-          const recovered = recoveries.length ? ` Saved edits: ${JSON.stringify(recoveries)}.` : '';
+          const recovered = recoveries.length
+            ? ` Relocated checkouts and recovery data: ${JSON.stringify(recoveries)}.`
+            : '';
           await context.workCleanupAttention?.({
             kind: 'work.cleanup',
             subject: { type: 'work_cleanup', id: 'local' },
             since: now,
             facts: {
-              text: `Work cleanup: removed ${digest.removed.length} folders; volume available-space change: ${(after.bavail - before.bavail) * after.bsize} bytes. Kept by reason: ${JSON.stringify(digest.kept)}.${recovered}`,
+              text: `Work cleanup: cleared ${digest.removed.length} worker paths; volume available-space change: ${(after.bavail - before.bavail) * after.bsize} bytes. Kept by reason: ${JSON.stringify(digest.kept)}.${recovered}`,
             },
           });
         }

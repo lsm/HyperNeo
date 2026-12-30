@@ -15,7 +15,7 @@ and publish no second receipt.
 The same fixture calls the production Git cleanup against a finished worktree
 with a local bare origin. Verify it retains an unexplained untracked file and
 keeps the checkout. Once that file is removed from the fixture, verify the
-checkout disappears, the staged and working edits remain recoverable, and a
+checkout leaves its original location, the staged and working edits remain recoverable, and a
 second cleanup reports the checkout absent.
 
 Run the tracked recovery case of the [Desktop worktree journey](desktop-worktree-ownership.md):
@@ -28,3 +28,8 @@ bash .claude/skills/verify/proof-run.sh "$ARCHIVE_EVIDENCE" \
 The manual archive refuses the dirty checkout. The internal release reclaims
 it and returns a recovery directory whose staged and working contents can be
 read after removal.
+
+The release relocates an edited checkout to a private recovery directory.
+Open the relocated checkout inside that directory for changes that arrived
+after the portable snapshot was written. The whole checkout stays on disk
+until it can be compacted under the appropriate ownership checks.

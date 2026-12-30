@@ -9,6 +9,7 @@ import {
   realpath,
   rename,
   rm,
+  rmdir,
   unlink,
 } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -110,6 +111,10 @@ async function prepareRecovery(
   )
     throw new Error('Recovery requires a commit and relative tracked paths.');
 
+  return privateRecoveryRoot(checkout, recoveryRoot);
+}
+
+async function privateRecoveryRoot(checkout: string, recoveryRoot: string) {
   const source = await realpath(checkout);
   if (insideCheckout(source, await resolveRecoveryPath(resolve(recoveryRoot))))
     throw new Error('Recovery requires a private directory outside the worker checkout.');
@@ -269,5 +274,31 @@ export const preserveTrackedWorktree = (superpipe({})('worker-worktree-recovery'
   checkout: string,
   base: string,
   paths: readonly string[],
+  recoveryRoot: string
+) => Promise<string>;
+
+async function moveRecovery(
+  git: GitReader,
+  { source, root }: Awaited<ReturnType<typeof privateRecoveryRoot>>
+) {
+  const container = await mkdtemp(join(root, 'checkout-'));
+  try {
+    await git.raw(['worktree', 'move', '--', source, join(container, 'worktree')]);
+    return container;
+  } catch (error) {
+    await rmdir(container).catch(() => {});
+    throw error;
+  }
+}
+
+export const relocateRecoveredWorktree = (
+  superpipe({})('worker-worktree-relocation') as PipelineAPI
+)
+  .input(['git', 'checkout', 'recoveryRoot'])
+  .pipe(privateRecoveryRoot, ['checkout', 'recoveryRoot'], 'destination')
+  .pipe(moveRecovery, ['git', 'destination'], 'retained')
+  .endAsync('retained') as (
+  git: GitReader,
+  checkout: string,
   recoveryRoot: string
 ) => Promise<string>;

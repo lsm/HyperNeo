@@ -158,8 +158,13 @@ await mkdir(shim);
 const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
 await writeFile(join(shim, 'git'), [
   '#!/bin/sh',
-  'if [ "$1 $2 $3" = "worktree remove --force" ]; then',
-  '  echo "synthetic remove refusal" >&2; exit 74',
+  'if [ "$1 $2 $3" = "worktree move --" ]; then',
+  `  if [ ! -f "${join(run, 'allow-relocation')}" ]; then`,
+  '    echo "synthetic move refusal" >&2; exit 74',
+  '  fi',
+  '  printf "later staged edit\\n" > "$4/notes.txt"',
+  `  "${realGit}" -C "$4" add notes.txt`,
+  '  printf "later working edit\\n" > "$4/notes.txt"',
   'fi',
   `exec "${realGit}" "$@"`,
 ].join('\n') + '\n', { mode: 0o700 });
@@ -168,7 +173,7 @@ process.env.PATH = `${shim}:${originalPath}`;
 let savedRelease: string[];
 try {
   const refused = await cleanupOwnedWorktree(worker, [workers], retained);
-  assert(refused && !refused.removed && /synthetic remove refusal/.test(refused.reason ?? ''), JSON.stringify(refused));
+  assert(refused && !refused.removed && /synthetic move refusal/.test(refused.reason ?? ''), JSON.stringify(refused));
   savedRelease = await readdir(recoveryRoot);
   assert.equal(savedRelease.length, 1);
   const retryLock = await readLock();
@@ -181,7 +186,10 @@ try {
 }
 const finalLock = await readLock();
 assert(finalLock?.existing);
-const result = await cleanupOwnedWorktree(worker, [workers], { ...retained, archiveLock: finalLock });
+await writeFile(join(run, 'allow-relocation'), '');
+process.env.PATH = `${shim}:${originalPath}`;
+const result = await cleanupOwnedWorktree(worker, [workers], { ...retained, archiveLock: finalLock })
+  .finally(() => { process.env.PATH = originalPath; });
 assert(result?.removed && result.recoveryDirectory, JSON.stringify(result));
 assert.equal(result.recoveryDirectory, join(recoveryRoot, savedRelease[0]));
 assert.equal(git(source, 'rev-parse', `refs/hyperneo/recovery/${releaseBase}`).trim(), releaseBase);
@@ -191,8 +199,13 @@ git(source, 'worktree', 'add', '--quiet', '--detach', inspection, releaseBase);
 git(inspection, 'apply', '--index', join(result.recoveryDirectory, 'staged.patch'));
 assert.equal(git(inspection, 'show', ':notes.txt'), 'staged release\n');
 assert.equal(await readFile(join(result.recoveryDirectory, 'working-0'), 'utf8'), 'working release\n');
+const retainedContainer = (await readdir(result.recoveryDirectory)).find((name) => name.startsWith('checkout-'));
+assert(retainedContainer);
+const relocated = join(result.recoveryDirectory, retainedContainer, 'worktree');
+assert.equal(git(relocated, 'show', ':notes.txt'), 'later staged edit\n');
+assert.equal(await readFile(join(relocated, 'notes.txt'), 'utf8'), 'later working edit\n');
 assert.deepEqual(await cleanupOwnedWorktree(worker, [workers], preserve), {
   directory: worker,
   removed: true,
 });
-console.log('PASS: production cleanup kept an untracked deliverable and custom settings, then reclaimed a worktree with generated settings and a verified recovery receipt. Retry found it absent.');
+console.log('PASS: production cleanup kept an untracked deliverable and custom settings, then relocated a worktree. The snapshot and edits made after capture were both recoverable.');
