@@ -628,6 +628,17 @@ jobs:
           cat "$evidence/proof.log" "$evidence/run-status.json"
           exit "$status"
 
+      - name: Verify tracked worker recovery through Desktop archive
+        if: matrix.shard == 'shared'
+        timeout-minutes: 5
+        run: |
+          evidence="$RUNNER_TEMP/tracked-worker-recovery"
+          status=0
+          TMPDIR=/tmp bash .claude/skills/verify/proof-run.sh "$evidence" \
+            .claude/skills/verify/desktop-worktree-ownership.ts || status=$?
+          cat "$evidence/proof.log" "$evidence/run-status.json"
+          exit "$status"
+
       - name: Gate the Neo timeline RPC at 20 ms p95
         if: matrix.shard == 'shared'
         timeout-minutes: 8
