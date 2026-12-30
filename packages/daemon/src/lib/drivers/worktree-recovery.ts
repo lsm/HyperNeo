@@ -3,6 +3,7 @@ import { constants, createReadStream, createWriteStream, type Stats } from 'node
 import { lstat, mkdir, mkdtemp, open, realpath, rename, rm, unlink } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import superpipe, { type PipelineAPI } from 'superpipe';
 import type { GitReader } from '../read-git.ts';
 
 export function recoverableTrackedEntry(entry: string): boolean {
@@ -78,13 +79,12 @@ async function readWorktreeFile<T>(
   }
 }
 
-export async function preserveTrackedWorktree(
-  git: GitReader,
+async function prepareRecovery(
   checkout: string,
   base: string,
   paths: readonly string[],
   recoveryRoot: string
-): Promise<string> {
+) {
   if (
     !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(base) ||
     !paths.length ||
@@ -113,6 +113,16 @@ export async function preserveTrackedWorktree(
   )
     throw new Error('Recovery requires a private directory outside the worker checkout.');
 
+  return { source, root };
+}
+
+async function saveRecovery(
+  git: GitReader,
+  checkout: string,
+  base: string,
+  paths: readonly string[],
+  { source, root }: Awaited<ReturnType<typeof prepareRecovery>>
+): Promise<string> {
   const directory = await mkdtemp(join(root, 'worktree-'));
   const captureIndex = (file: string) =>
     git.raw([
@@ -205,3 +215,15 @@ export async function preserveTrackedWorktree(
     throw error;
   }
 }
+
+export const preserveTrackedWorktree = (superpipe({})('worker-worktree-recovery') as PipelineAPI)
+  .input(['git', 'checkout', 'base', 'paths', 'recoveryRoot'])
+  .pipe(prepareRecovery, ['checkout', 'base', 'paths', 'recoveryRoot'], 'destination')
+  .pipe(saveRecovery, ['git', 'checkout', 'base', 'paths', 'destination'], 'receipt')
+  .endAsync('receipt') as (
+  git: GitReader,
+  checkout: string,
+  base: string,
+  paths: readonly string[],
+  recoveryRoot: string
+) => Promise<string>;
