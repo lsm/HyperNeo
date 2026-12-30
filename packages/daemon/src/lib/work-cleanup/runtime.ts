@@ -12,6 +12,7 @@ import {
   open,
   readdir,
   realpath,
+  rename,
   rm,
   statfs,
 } from 'node:fs/promises';
@@ -65,18 +66,50 @@ import { releaseWorkCleanup } from './release.ts';
 const log = new Logger('work.cleanup.sweep');
 type Claim = Partial<JobHandlerContext> & { id: string; report: boolean };
 type Digest = Awaited<ReturnType<typeof sweepWorkCleanup>>;
-type Progress = {
-  digest: Digest;
-  outputs: OutputObservation[];
-  completed: string[];
-  deferred?: string[];
-  releaseInProgress?: string;
-  outputsDone: boolean;
-  report: boolean;
-  unreadable: string[];
-  live: string[];
-  todos: [string, string[]][];
-};
+const outputSchema = z.object({ directory: z.string(), files: z.number(), bytes: z.number() });
+const digestSchema = z.object({
+  removed: z.array(
+    z.object({
+      directory: z.string(),
+      reason: z.string(),
+      recoveryDirectory: z.string().optional(),
+    })
+  ),
+  kept: z.record(z.string(), z.array(z.string())),
+  outputs: z.record(z.string(), z.array(outputSchema)).optional(),
+});
+const progressSchema = z.object({
+  digest: digestSchema,
+  outputs: z.array(outputSchema.extend({ reason: z.string() })),
+  completed: z.array(z.string()),
+  deferred: z.array(z.string()).optional(),
+  releaseInProgress: z.string().optional(),
+  outputsDone: z.boolean(),
+  report: z.boolean(),
+  unreadable: z.array(z.string()),
+  live: z.array(z.string()),
+  todos: z.array(z.tuple([z.string(), z.array(z.string())])),
+});
+type Progress = z.infer<typeof progressSchema>;
+
+async function readSweepProgress(file: string): Promise<Progress | undefined> {
+  const serialized = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error;
+    return undefined;
+  });
+  if (serialized === undefined) return;
+  let decoded: unknown;
+  try {
+    decoded = JSON.parse(serialized);
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+  }
+  const progress = progressSchema.safeParse(decoded);
+  if (progress.success) return progress.data;
+  const retained = `${file}.invalid-${crypto.randomUUID()}`;
+  await rename(file, retained);
+  log.warn('Kept an unreadable sweep checkpoint and restarted inventory', { retained });
+}
 
 const DAY = 24 * 60 * 60 * 1000;
 const SWEEP_INTERVAL_MS = 60 * 60 * 1000;
@@ -186,12 +219,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       warned = true;
     };
     await mkdir(dirname(file), { recursive: true }).catch(warnOnce);
-    const saved: Progress | undefined = await readFile(file, 'utf8').then(
-      (value) => JSON.parse(value),
-      (error: NodeJS.ErrnoException) => {
-        if (error.code !== 'ENOENT') throw error;
-      }
-    );
+    const saved = await readSweepProgress(file);
     claim.report ||= saved?.report ?? false;
     const digest: Digest = saved?.digest ?? { removed: [], kept: {} };
     if (saved?.releaseInProgress)
@@ -894,20 +922,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
     description: 'Remove finished workers’ saved worktrees and tell Neo what was kept.',
     inputSchema: z.object({}),
     resultSchema: z.union([
-      z.object({
-        removed: z.array(
-          z.object({
-            directory: z.string(),
-            reason: z.string(),
-            recoveryDirectory: z.string().optional(),
-          })
-        ),
-        kept: z.record(z.string(), z.array(z.string())),
-        outputs: z.record(
-          z.string(),
-          z.array(z.object({ directory: z.string(), files: z.number(), bytes: z.number() }))
-        ),
-      }),
+      digestSchema.required({ outputs: true }),
       z.object({ accepted: z.literal(false), reason: z.literal('human_or_neo_only') }),
     ]),
     policy: { safetyClass: 'mutate', roles: ['neo'] },
