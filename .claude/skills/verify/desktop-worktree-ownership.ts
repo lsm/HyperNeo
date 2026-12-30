@@ -527,6 +527,11 @@ archiveProof: try {
       rmSync(alias);
       await fs.rmdir(nested);
       symlinkSync(alias, alias);
+      const direct = join(scope, 'local_direct.json');
+      writeFileSync(direct, JSON.stringify({ sessionId: 'local_direct', cwd: kept[0] }));
+      const occupied = await runtime.execute({}, caller);
+      assert.deepEqual(occupied.kept[WORKTREE_REFERENCED], kept, JSON.stringify(occupied));
+      rmSync(direct);
       const loop = await runtime.execute({}, caller);
       assert.deepEqual(Object.entries(loop.kept).find(([key]) => key.includes('ELOOP'))?.[1], kept, JSON.stringify(loop));
       assert(existsSync(kept[0]));
