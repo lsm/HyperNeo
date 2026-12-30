@@ -482,6 +482,11 @@ archiveProof: try {
       writeFileSync(peer, JSON.stringify({ sessionId: 'local_peer', cwd: alias }));
       const referenced = await runtime.execute({}, caller);
       assert.deepEqual(referenced.kept[WORKTREE_REFERENCED], kept, JSON.stringify(referenced));
+      rmSync(alias);
+      symlinkSync(alias, alias);
+      const loop = await runtime.execute({}, caller);
+      assert.deepEqual(Object.entries(loop.kept).find(([key]) => key.includes('ELOOP'))?.[1], kept, JSON.stringify(loop));
+      assert(existsSync(kept[0]));
       rmSync(peer);
       const retry = await runtime.execute({}, caller);
       assert.equal(retry.removed.length, 1);
