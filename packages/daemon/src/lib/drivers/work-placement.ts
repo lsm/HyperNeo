@@ -1041,7 +1041,6 @@ async function readExclusiveCleanup(
             if (!recoveryDirectory) {
               const checkout = join(retained, 'worktree');
               const movedGit = cleanupGit(checkout);
-              // Recheck the isolated checkout before discarding generated-only leftovers.
               try {
                 if (
                   (await directoryIdentity(checkout)) === identity &&
