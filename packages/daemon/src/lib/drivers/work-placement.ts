@@ -17,7 +17,7 @@ import { promisify } from 'node:util';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { getDataDir } from '../data-dir.ts';
 import { Logger } from '../logger.ts';
-import { type GitReader, gitReader, readGit } from '../read-git.ts';
+import { gitOutputHasRecordPrefix, type GitReader, gitReader, readGit } from '../read-git.ts';
 import type { SpawnFn } from '../runtime-spawn/index.ts';
 import {
   parseSkippedDirectories,
@@ -291,14 +291,11 @@ type CleanupFacts = {
   protectedReason?: string;
 };
 export async function workerWorktreeHasSubmodules(directory: string): Promise<boolean> {
-  const entries = await readGit(directory, [
-    '-c',
-    'core.fsmonitor=false',
-    'ls-files',
-    '--stage',
-    '-z',
-  ]);
-  return entries.split('\0').some((entry) => entry.startsWith('160000 '));
+  return gitOutputHasRecordPrefix(
+    directory,
+    ['-c', 'core.fsmonitor=false', 'ls-files', '--stage', '-z'],
+    '160000 '
+  );
 }
 
 export function planOwnedWorktreeCleanup(

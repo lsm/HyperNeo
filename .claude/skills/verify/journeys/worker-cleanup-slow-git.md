@@ -19,9 +19,10 @@ On macOS and Linux, also exercise the production linked checkout cleanup
 with a published ordinary checkout and another checkout with a Git submodule.
 
 ```sh
-bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/worktree-submodule-check.ts
+TMPDIR="${TMPDIR:-/tmp}" bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/worktree-submodule-check.ts
 ```
 
-The ordinary checkout is reclaimed, the submodule checkout stays with its
-submodule entry intact, and neither invokes the recursive submodule command.
+Both ordinary checkouts are reclaimed, including the one with a large index
+listing. The submodule checkout stays with its submodule entry intact. None
+invokes the recursive submodule command.
 Require exit status zero.
