@@ -1,7 +1,6 @@
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { planWorkRelease, type WorkFolderFacts } from './plan.ts';
-import { CleanupTimeout, withCleanupDeadline } from './deadline.ts';
 import type { OutputObservation } from './outputs.ts';
 
 type Digest = {
@@ -12,8 +11,6 @@ type Digest = {
 export type WorkCleanupDependencies = {
   signal?: AbortSignal;
   digest?: Digest;
-  timeoutMs?: number;
-  timed?<T>(stage: string, folder: string, run: () => Promise<T>): Promise<T>;
   checkpoint?(folder: string): Promise<void>;
   list(): Promise<string[]>;
   read(folder: string): Promise<WorkFolderFacts>;
@@ -49,37 +46,24 @@ export const sweepWorkCleanup = (superpipe({})('work.cleanup.sweep.folders') as 
         ...Object.values(digest.kept).flat(),
       ]);
       const pending = [...new Set(folders)].filter((folder) => !completed.has(folder));
-      const attempt = async <T>(stage: string, folder: string, run: () => Promise<T>) => {
-        const bounded = () =>
-          withCleanupDeadline(
-            run,
-            deps.signal,
-            deps.timeoutMs ?? (stage === 'read' ? 10_000 : 30_000)
-          );
+      const plan = async (folder: string) => {
         try {
-          return await (deps.timed ? deps.timed(stage, folder, bounded) : bounded());
-        } catch (error) {
-          deps.signal?.throwIfAborted();
-          return {
-            keep: error instanceof CleanupTimeout ? 'timeout' : 'error',
-          } as const;
+          return planWorkRelease(await deps.read(folder), Date.now());
+        } catch {
+          return { keep: 'error' } as const;
         }
       };
-      const plan = (folder: string, stage: string) =>
-        attempt(stage, folder, async () => planWorkRelease(await deps.read(folder), Date.now()));
       for (let offset = 0; offset < pending.length; offset += 4) {
         deps.signal?.throwIfAborted();
         const batch = pending.slice(offset, offset + 4);
-        const plans = await Promise.all(batch.map((folder) => plan(folder, 'read')));
+        const plans = await Promise.all(batch.map(plan));
         for (const [index, folder] of batch.entries()) {
           deps.signal?.throwIfAborted();
           const first = plans[index];
-          const fresh = 'remove' in first ? await plan(folder, 'recheck') : first;
+          const fresh = 'remove' in first ? await plan(folder) : first;
           deps.signal?.throwIfAborted();
           const released =
-            'remove' in fresh
-              ? await attempt('release', folder, () => deps.release(folder))
-              : fresh;
+            'remove' in fresh ? await deps.release(folder).catch(() => ({ keep: 'error' })) : fresh;
           deps.signal?.throwIfAborted();
           const outcome = released === true ? fresh : released;
           if ('remove' in outcome)

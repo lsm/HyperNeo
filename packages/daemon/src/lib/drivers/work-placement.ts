@@ -1,4 +1,3 @@
-import { cleanupSignal } from '../work-cleanup/deadline.ts';
 import { execFile } from 'node:child_process';
 import {
   link,
@@ -729,7 +728,6 @@ async function removeVerifiedWorktree(outcome: Cleanup | RetainedRemoval): Promi
   const lock = await readWorktreeLock(file);
   if (!lock?.ours || lock.identity !== identity || !(await outcome.sameDirectories()))
     return kept(outcome.directory, WORKTREE_LOCKED);
-  cleanupSignal()?.throwIfAborted();
   await unlink(file);
   try {
     return await outcome.remove();
@@ -979,7 +977,6 @@ async function readExclusiveCleanup(
         if (!(await matchesIdentity())) return kept(directory, WORKTREE_EXCLUSIVITY_UNPROVEN);
         const repoGit = gitReader(common, { timeoutMs: null });
         const remove = async (...flags: string[]): Promise<Cleanup> => {
-          cleanupSignal()?.throwIfAborted();
           await repoGit.raw(['worktree', 'remove', ...flags, '--', canonical]);
           log.info('Removed worker worktree', {
             directory: canonical,

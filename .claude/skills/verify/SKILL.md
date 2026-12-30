@@ -787,7 +787,6 @@ For a finished job sharing its output root with retained files, check
 
 For Xcode and AAPT2 intermediates, check [native worker output](journeys/native-worker-output.md).
 For restarts inside a build root, check [output recovery](journeys/output-restart.md).
-For stalled folder cleanup, check [folder timeouts](journeys/sweep-stall.md).
 For overlapping cleanup claims, check [sweep recovery](journeys/sweep-resume.md).
 
 For interrupted Codex archives, check [job cache recovery](journeys/fenced-output.md).
