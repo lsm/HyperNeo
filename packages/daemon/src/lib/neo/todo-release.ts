@@ -165,7 +165,7 @@ const pendingNoticeText = (
         }`;
 
 const cleanFolderRequest = (pending: string) =>
-  `Your work is finished, but your session cannot be archived yet (${pending}).\n${NEO_CLEAN_FOLDER_STEPS} The daemon archives the session by itself once nothing is uncommitted, untracked or ignored; do not report that it is clean.`;
+  `Your session cannot be archived yet (${pending}).\n${NEO_CLEAN_FOLDER_STEPS} If any task changes still need a commit, push or other delivery, tell Neo to reopen the todo and follow the original delivery checks. The daemon archives the session when its folder passes the check.`;
 
 const keptWorktree = (released: unknown) =>
   (

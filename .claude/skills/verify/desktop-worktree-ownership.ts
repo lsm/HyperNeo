@@ -29,6 +29,8 @@ import type { FamilyOperationContext } from '../../../packages/daemon/src/lib/rp
 import { createWorkCleanupRuntime } from '../../../packages/daemon/src/lib/work-cleanup/runtime.ts';
 import { spawnProcess } from '../../../packages/daemon/src/lib/runtime-spawn/index.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
+import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
+import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
 import { workStartedSessionReads, workStartedSessionWrites } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
 
 const run = resolve(process.argv.at(-1)!);
@@ -281,7 +283,36 @@ async function verifyTrackedRecovery() {
   assert.equal(readFileSync(join(recoveryCheckout, '.gitignore'), 'utf8'), 'working\n');
   assert.equal(git(recoveryCheckout, 'show', ':.gitignore').toString(), 'staged\n');
   assert.equal(readFileSync(join(source, '.gitignore'), 'utf8'), '/.claude/\n/ignored.local\n');
-  sweepEvidence.trackedCloseout = { normalReleaseRefused: true, indexAndWorktreeUnchanged: true };
+  const todos = new NeoAskTodoRepository(app.db.getDatabase());
+  const bindings = new NeoTodoSessionRepository(app.db.getDatabase());
+  todos.openMatter({
+    id: 'tracked-recovery-matter', sessionId: 'proof', projectId: null, sourcePlan: null,
+    originMessageId: null, title: 'Track closeout', request: 'Release a worker', createdAt: releaseSince,
+  });
+  todos.addTodo(recoverId, 'tracked-recovery-matter', {
+    title: 'Tracked closeout', doneWhen: 'The work is delivered', instruction: 'Close out', named: null,
+  }, releaseSince);
+  bindings.create(recoverId, {
+    verb: 'start', adapter: codex.id, place: { folder: source, name: 'Proof repo', machine },
+  });
+  bindings.bind(recoverId, recoveryRef, releaseSince);
+  todos.updateTodo(todos.getTodo(recoverId)!, { state: 'done', finishedAt: releaseSince }, releaseSince);
+  const registry = createOperationRegistry([
+    ...createWorkVerbOperations({ adapters, remote: { list: () => [], invoke: async () => ({}) }, daemonName: 'proof' }),
+    recoveryArchive,
+  ]);
+  const sweep = createWorkCleanupRuntime({
+    deps: { db: app.db, config, jobProcessor: { register: () => {} }, sessionManager: { getOperationRegistry: () => registry } },
+    neoPacks: () => [],
+  } as unknown as FamilyOperationContext);
+  const swept = await sweep.execute({}, caller);
+  assert.deepEqual(swept.kept['worker_folder_dirty: 1 file left: .gitignore'], [recoveryCheckout], JSON.stringify(swept));
+  assert.equal(swept.removed.length, 0, JSON.stringify(swept));
+  assert.equal(codexDb.prepare('SELECT archived FROM threads WHERE id = ?').get(recoverId)?.archived, 0);
+  assert.equal(readFileSync(join(recoveryCheckout, '.gitignore'), 'utf8'), 'working\n');
+  sweepEvidence.trackedCloseout = { normalReleaseRefused: true, sweepRefused: true, indexAndWorktreeUnchanged: true };
+  console.log('PASS: normal release and the sweep kept the active worker and its edits.');
+
   git(source, 'worktree', 'lock', '--reason', 'HyperNeo retained this worktree during Codex archive', '--', recoveryCheckout);
   codexDb.prepare('UPDATE threads SET archived = 1 WHERE id = ?').run(recoverId);
   const recoveredArchive = await recoveryArchive.execute({ ref: recoveryRef }, releaseCaller) as Result<WorkArchived>;

@@ -113,7 +113,8 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
     statuses: Map<string, ReturnType<typeof invoke>>,
     signal?: AbortSignal
   ) => {
-    const rows: (Owners[number] & { readable: boolean; retry?: boolean })[] = [];
+    const rows: (Owners[number] & { readable: boolean; archived?: boolean; retry?: boolean })[] =
+      [];
     for (let offset = 0; offset < owners.length; offset += 4) {
       signal?.throwIfAborted();
       rows.push(
@@ -134,6 +135,11 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
                     .safeParse(result.value)
                 : null;
             const value = parsed?.success ? parsed.data.value : null;
+            const archived =
+              value?.archived === true &&
+              value.ref.id === row.ref.id &&
+              value.ref.adapter === row.ref.adapter &&
+              !value.ref.daemon;
             const directory =
               value?.execution?.directory ??
               (row.ref.adapter === 'claude-code' && row.recordedFolder
@@ -144,11 +150,10 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
               path: directory ?? row.path,
               repo: row.repo ?? value?.place.folder ?? null,
               readable: directory !== null || (row.ref.adapter === 'claude-code' && !!row.path),
+              archived,
               retry:
                 row.ref.adapter === 'claude-desktop' &&
-                value?.archived === true &&
-                value.ref.id === row.ref.id &&
-                value.ref.adapter === row.ref.adapter &&
+                archived &&
                 (value.status === 'stopped' || value.status === 'done'),
             };
           })
@@ -252,7 +257,10 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       });
     };
     const list = (root: string) => children(root, errors);
-    const selected = new Map<string, { ref: WorkRef; owner: WorkOwner; retry?: boolean }>();
+    const selected = new Map<
+      string,
+      { ref: WorkRef; owner: WorkOwner; requireCleanFolder: boolean; retry?: boolean }
+    >();
     const todos = new Map(saved?.todos);
     const statuses = new Map<string, ReturnType<typeof invoke>>();
     let initial: Awaited<ReturnType<typeof resolveOwners>> = [];
@@ -388,7 +396,16 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       const row = owners.find(isLive) ?? (retry ? owners.find(same) : owners[0]);
       if (retry && !row) return unknownOwner('archive_changed');
       if (!row) return { owner: null, inUse: false, unsaved: false };
-      selected.set(folder, row);
+      const requireCleanFolder =
+        !row.archived &&
+        owners.some(
+          ({ ref, owner }) =>
+            ref.adapter === row.ref.adapter &&
+            ref.id === row.ref.id &&
+            owner.kind === 'todo' &&
+            owner.state === 'done'
+        );
+      selected.set(folder, { ...row, requireCleanFolder });
       todos.set(
         folder,
         owners.flatMap(({ todoId }) => (todoId ? [todoId] : []))
@@ -577,7 +594,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
         }
         const worker = selected.get(folder);
         if (!worker) return { keep: 'unknown' };
-        const { ref, owner, retry } = worker;
+        const { ref, owner, retry, requireCleanFolder } = worker;
         if (retry) {
           if ((await lstat(folder)).isSymbolicLink()) return { keep: 'checkout_alias' };
           if (
@@ -618,7 +635,11 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
           );
           return receipt?.removed ? true : { keep: receipt?.reason ?? 'archive_kept' };
         }
-        const archiveCaller = retry ? { ...caller, releaseCheckout: folder } : caller;
+        const archiveCaller = {
+          ...caller,
+          ...(retry && { releaseCheckout: folder }),
+          releaseRequiresCleanFolder: requireCleanFolder && session?.status !== 'archived',
+        };
         return releaseWorkCleanup(
           folder,
           todos.get(folder) ?? [],
