@@ -30,3 +30,6 @@ The first daemon stops after recording the release intent and before removing
 the directory. The resumed sweep keeps it and removes a sibling. A full disk
 keeps the interrupted directory again. After writes recover, the next sweep
 removes it. Check the three counts in `proof.log` and require exit code zero.
+
+Both proofs control when cleanup starts so host disk pressure cannot consume the
+saved checkpoint before the tested sweep.

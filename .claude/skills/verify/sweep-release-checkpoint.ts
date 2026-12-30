@@ -31,7 +31,6 @@ if (!interrupt) {
   mkdirSync(sibling);
 }
 
-// Keep host disk-pressure jobs from consuming the interrupted fixture before the manual sweep.
 const backgroundSweep = spyOn(NeoService.prototype, 'sweepPacks').mockResolvedValue(undefined);
 const app = await createDaemonApp({
   config: getConfig({ host: '127.0.0.1', port: 0, dbPath: join(run, 'data/daemon.db') }),

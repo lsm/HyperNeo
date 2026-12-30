@@ -16,7 +16,6 @@ assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 const queue = 'work.cleanup.sweep';
 const interrupt = process.argv.at(-2) === 'interrupt';
 if (!interrupt) execFileSync(process.execPath, [import.meta.path, 'interrupt', run], { stdio: 'inherit' });
-// This fixture queues its own disk-pressure work, independent of the host's free space.
 const backgroundSweep = spyOn(NeoService.prototype, 'sweepPacks').mockResolvedValue(undefined);
 const app = await createDaemonApp({ config: { ...getConfig({ host: '127.0.0.1', port: 0,
   dbPath: join(run, 'data/daemon.db'), workspaceRoot: join(run, 'home') }), disableGoalProcessing: true }, verbose: false });
