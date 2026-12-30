@@ -26,3 +26,12 @@ On a Mac with a disposable Safari window, open the autofill menu and leave
 the Mac idle. Raise the window through Desktop. When the driver reports an
 obstruction, only a focused menu or menu item owned by the target and mapped
 to that exact covering window can confirm the raise. Stop before submitting.
+
+## Focus after activation
+
+Run `WorkerDrivers.test_a_raise_changes_the_key_target_before_dispatch`
+with the same fixture. When activation restores a secure field, focuses a
+payment button or changes the checked revision, expect `secure_field`,
+`action_needs_card` or `stale_revision` respectively. No key may reach the
+driver. The background window journey also checks an open popup as wide as
+the window and one wider than it. Both must block Down while a person is present.

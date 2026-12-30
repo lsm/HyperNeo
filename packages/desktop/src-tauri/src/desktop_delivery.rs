@@ -192,16 +192,17 @@ fn drives_menu(args: &Value) -> bool {
 }
 
 /// A background key moves focus away again, closing the window's open menu.
+/// Return whether activation changed the window and requires fresh input checks.
 pub(super) async fn prepare_key(
     channel: &mut super::channel::Channel,
     args: &Value,
     observed: &Value,
     deadline: tokio::time::Instant,
     ready: impl Fn() -> Result<(), &'static str>,
-) -> Result<(), &'static str> {
+) -> Result<bool, &'static str> {
     use tokio::time::{timeout_at, Instant};
     if in_front(args, deadline).await {
-        return ready();
+        return ready().map(|_| false);
     }
     let by = deadline.min(Instant::now() + super::RAISE_WAIT);
     ready()?;
@@ -215,7 +216,7 @@ pub(super) async fn prepare_key(
         raise_receipt(&mut reply, observed, by).await;
         ready()?;
         return if reply["isError"] == false {
-            Ok(())
+            Ok(true)
         } else {
             Err("bring_to_front_exact_window_unverified")
         };
@@ -236,7 +237,7 @@ pub(super) async fn prepare_key(
             return Err("menu_key_requires_front");
         }
     }
-    ready()
+    ready().map(|_| false)
 }
 
 pub(super) async fn may_raise(bundle: &str, tool: &str, args: &Value, deadline: tokio::time::Instant) -> bool {

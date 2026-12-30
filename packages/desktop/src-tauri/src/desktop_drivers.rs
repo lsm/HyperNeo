@@ -1338,29 +1338,6 @@ impl Drivers {
                         .or(request.effect.filter(|_| class != "observe"));
                     let aims = request.approved_card.is_none();
                     let held = !request.worker_pays;
-                    let mut aim = None;
-                    if let Some(args) = arguments.as_ref() {
-                        let by = deadline.min(Instant::now() + limit);
-                        let frame = active.frame(args);
-                        let args = action_guard::sourced(args, &seen);
-                        match action_guard::commitment(&mut active.channel, tool, &args, effect, frame, aims, held, by).await {
-                            Ok(Some(judged)) => {
-                                judgement = json!({"card": judged.card, "label": judged.label});
-                                match commitment::admit(&judged, request.card_kind) {
-                                    Ok(()) => aim = judged.aim,
-                                    Err(reason) => {
-                                        acting.settled = true;
-                                        return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
-                                    }
-                                }
-                            }
-                            Ok(None) => {}
-                            Err(reason) => {
-                                acting.settled = reason != "desktop_timeout" || self.retire(&worker_id, &mut worker).await.is_ok();
-                                return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
-                            }
-                        }
-                    }
                     let facts = request.payment_facts.as_ref();
                     let rows = arguments.as_ref()
                         .and_then(|args| args["window_id"].as_u64())
@@ -1369,32 +1346,97 @@ impl Drivers {
                     let refresh = !self.records.join("revision-refresh.off").exists();
                     let approval = active.approval.take().filter(|_| (tool == "click" || facts.is_some()) && request.approved_card.is_some());
                     let secured = matches!(tool, "set_value" | "type_text" | "press_key") || self.listed(tool);
-                    // This read can move the window's revision, so it comes before the revision is settled.
-                    if let Some(args) = arguments.as_ref().filter(|_| secured) {
-                        let by = deadline.min(Instant::now() + limit);
-                        let args = action_guard::sourced(args, &seen);
-                        if let Err(reason) = action_guard::no_secure_field(&mut active.channel, tool, &args, &rows, share, by).await {
-                            acting.settled = !matches!(reason, "desktop_timeout" | "driver_error")
-                                || self.retire(&worker_id, &mut worker).await.is_ok();
-                            return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
+                    let mut key = request.arguments.as_ref().filter(|args| {
+                        tool == "press_key" && aims && args["window_id"].is_u64()
+                    });
+                    let aim = loop {
+                        let mut aim = None;
+                        if let Some(args) = arguments.as_ref() {
+                            let by = deadline.min(Instant::now() + limit);
+                            let frame = active.frame(args);
+                            let args = action_guard::sourced(args, &seen);
+                            match action_guard::commitment(&mut active.channel, tool, &args, effect, frame, aims, held, by).await {
+                                Ok(Some(judged)) => {
+                                    judgement = json!({"card": judged.card, "label": judged.label});
+                                    match commitment::admit(&judged, request.card_kind) {
+                                        Ok(()) => aim = judged.aim,
+                                        Err(reason) => {
+                                            acting.settled = true;
+                                            return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
+                                        }
+                                    }
+                                }
+                                Ok(None) => {}
+                                Err(reason) => {
+                                    acting.settled = reason != "desktop_timeout" || self.retire(&worker_id, &mut worker).await.is_ok();
+                                    return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
+                                }
+                            }
                         }
-                    }
-                    if let Some(args) = arguments.as_mut().filter(|args| !args["ui_tree_revision"].is_null() || facts.is_some()) {
-                        let by = deadline.min(Instant::now() + limit);
-                        if let Err(reason) = action_guard::revision(&mut active.channel, &active.views, &rows, args, approval.as_ref(), request.card_compare, facts, refresh, by).await {
-                            acting.settled = matches!(reason, "stale_revision" | "payment_changed") || self.retire(&worker_id, &mut worker).await.is_ok();
-                            return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
+                        // This read can move the window's revision, so it comes before the revision is settled.
+                        if let Some(args) = arguments.as_ref().filter(|_| secured) {
+                            let by = deadline.min(Instant::now() + limit);
+                            let args = action_guard::sourced(args, &seen);
+                            if let Err(reason) = action_guard::no_secure_field(&mut active.channel, tool, &args, &rows, share, by).await {
+                                acting.settled = !matches!(reason, "desktop_timeout" | "driver_error")
+                                    || self.retire(&worker_id, &mut worker).await.is_ok();
+                                return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
+                            }
                         }
-                    }
-                    if let Some(args) = arguments.as_ref().filter(|_| request.approved_card.is_none()) {
-                        let by = deadline.min(Instant::now() + limit);
-                        let args = action_guard::sourced(args, &seen);
-                        if let Err(reason) = action_guard::in_view(&mut active.channel, tool, &args, by).await {
-                            acting.settled = !matches!(reason, "desktop_timeout" | "driver_error")
-                                || self.retire(&worker_id, &mut worker).await.is_ok();
-                            return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
+                        if let Some(args) = arguments.as_mut().filter(|args| !args["ui_tree_revision"].is_null() || facts.is_some()) {
+                            let by = deadline.min(Instant::now() + limit);
+                            if let Err(reason) = action_guard::revision(&mut active.channel, &active.views, &rows, args, approval.as_ref(), request.card_compare, facts, refresh, by).await {
+                                acting.settled = matches!(reason, "stale_revision" | "payment_changed") || self.retire(&worker_id, &mut worker).await.is_ok();
+                                return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
+                            }
                         }
-                    }
+                        if let Some(args) = arguments.as_ref().filter(|_| request.approved_card.is_none()) {
+                            let by = deadline.min(Instant::now() + limit);
+                            let args = action_guard::sourced(args, &seen);
+                            if let Err(reason) = action_guard::in_view(&mut active.channel, tool, &args, by).await {
+                                acting.settled = !matches!(reason, "desktop_timeout" | "driver_error")
+                                    || self.retire(&worker_id, &mut worker).await.is_ok();
+                                return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
+                            }
+                        }
+                        let Some(args) = key.take() else {
+                            break aim;
+                        };
+                        let ready = || {
+                            if Call::stopped(&call) {
+                                Err("turn_stopped")
+                            } else if self.closing.load(std::sync::atomic::Ordering::SeqCst)
+                                || self.unconfirmed.lock().unwrap().contains(&worker_id)
+                            {
+                                Err("desktop_shutting_down")
+                            } else if Instant::now() >= deadline {
+                                Err("desktop_timeout")
+                            } else {
+                                Ok(())
+                            }
+                        };
+                        match delivery::prepare_key(&mut active.channel, args, &observed, deadline, ready).await {
+                            Ok(false) => break aim,
+                            Ok(true) => {}
+                            Err(reason) => {
+                                acting.settled = !matches!(reason, "desktop_timeout" | "driver_error")
+                                    || self.retire(&worker_id, &mut worker).await.is_ok();
+                                let mut reply = finish(bundle, class, "refused", json!(reason), false);
+                                if reason == "menu_key_requires_front" {
+                                    reply["content"] = json!([{"type": "text", "text": delivery::MENU_KEY}]);
+                                }
+                                return Ok(Some(reply));
+                            }
+                        }
+                        if self.resolve(tool, args, observed.get("instance"))["value"] != observed {
+                            acting.settled = true;
+                            return Ok(Some(finish(bundle, class, "refused", json!("target_mismatch"), false)));
+                        }
+                        // Activation can restore focus. Check again against the revision the worker saw.
+                        if let Some(input) = arguments.as_mut().filter(|_| !args["ui_tree_revision"].is_null()) {
+                            input["ui_tree_revision"] = args["ui_tree_revision"].clone();
+                        }
+                    };
                     let near = matches!(aim, Some(aim::Aim::CheckOnly(_)));
                     let pressless = aim == Some(aim::Aim::Raises);
                     let binding = match aim {
@@ -1465,33 +1507,6 @@ impl Drivers {
                     if tool == "bring_to_front" && !arguments.as_ref().is_some_and(delivery::person_away) {
                         acting.settled = true;
                         return Ok(Some(finish(bundle, class, "refused", json!("bring_to_front_requires_idle"), false)));
-                    }
-                    if let Some(args) = arguments.as_ref().filter(|args| {
-                        tool == "press_key" && request.approved_card.is_none() && args["window_id"].is_u64()
-                    }) {
-                        let ready = || {
-                            if Call::stopped(&call) {
-                                Err("turn_stopped")
-                            } else if self.closing.load(std::sync::atomic::Ordering::SeqCst)
-                                || self.unconfirmed.lock().unwrap().contains(&worker_id)
-                            {
-                                Err("desktop_shutting_down")
-                            } else if Instant::now() >= deadline {
-                                Err("desktop_timeout")
-                            } else {
-                                Ok(())
-                            }
-                        };
-                        let prepared = delivery::prepare_key(&mut active.channel, args, &observed, deadline, ready).await;
-                        if let Err(reason) = prepared {
-                            acting.settled = !matches!(reason, "desktop_timeout" | "driver_error")
-                                || self.retire(&worker_id, &mut worker).await.is_ok();
-                            let mut reply = finish(bundle, class, "refused", json!(reason), false);
-                            if reason == "menu_key_requires_front" {
-                                reply["content"] = json!([{"type": "text", "text": delivery::MENU_KEY}]);
-                            }
-                            return Ok(Some(reply));
-                        }
                     }
                     let track_clipboard = clipboard::tracks(tool) && !raises;
                     let before_copy = track_clipboard.then(clipboard::baseline).flatten();

@@ -449,7 +449,7 @@ pub(super) fn menu_open(listing: &Value, window: u64) -> bool {
     let meets = |other: &Value, start: &str, size: &str| {
         edge(other, start, size)
             .zip(edge(target, start, size))
-            .is_some_and(|(a, b)| a.0 < b.1 && b.0 < a.1 && a.1 - a.0 < b.1 - b.0)
+            .is_some_and(|(a, b)| a.0 < b.1 && b.0 < a.1)
     };
     windows.iter().any(|other| {
         other["window_id"] != target["window_id"]
