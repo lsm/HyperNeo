@@ -62,21 +62,27 @@ export async function readGit(
 export function gitOutputHasRecordPrefix(
   folder: string,
   args: string[],
-  prefix: string
+  prefix: string,
+  options?: GitOptions
 ): Promise<boolean> {
   const needle = Buffer.from(`\0${prefix}`);
-  return runGit(folder, args, async (stream) => {
-    if (!stream) return false;
-    let overlap = Buffer.from([0]);
-    let found = false;
-    for await (const chunk of stream) {
-      if (found) continue;
-      const bytes = Buffer.concat([overlap, chunk]);
-      found = bytes.includes(needle);
-      overlap = Buffer.from(bytes.subarray(Math.max(0, bytes.length - needle.length + 1)));
-    }
-    return found;
-  });
+  return runGit(
+    folder,
+    args,
+    async (stream) => {
+      if (!stream) return false;
+      let overlap = Buffer.from([0]);
+      let found = false;
+      for await (const chunk of stream) {
+        if (found) continue;
+        const bytes = Buffer.concat([overlap, chunk]);
+        found = bytes.includes(needle);
+        overlap = Buffer.from(bytes.subarray(Math.max(0, bytes.length - needle.length + 1)));
+      }
+      return found;
+    },
+    options
+  );
 }
 
 export const gitReader = (folder: string, options?: GitOptions): GitReader => ({

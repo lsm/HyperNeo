@@ -294,7 +294,8 @@ export async function workerWorktreeHasSubmodules(directory: string): Promise<bo
   return gitOutputHasRecordPrefix(
     directory,
     ['-c', 'core.fsmonitor=false', 'ls-files', '--stage', '-z'],
-    '160000 '
+    '160000 ',
+    { timeoutMs: null }
   );
 }
 
