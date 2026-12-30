@@ -11,7 +11,8 @@ The fixture blocks one open session lookup on a pipe during a sweep of two
 archived Codex checkouts. Require a successful health RPC during the lookup,
 one timeout in the kept report, one sibling removed and no remaining child
 or pipe reader. An open session pointing through a symlink must still prevent
-removal. Once the fixture clears that reference, the next sweep must remove
+removal. A symlink loop must keep the checkout and report `ELOOP`.
+Once the fixture clears that reference, the next sweep must remove
 the remaining checkout. Require exit code zero.
 
 On macOS the fixture also rejects opening an unrelated ordinary directory

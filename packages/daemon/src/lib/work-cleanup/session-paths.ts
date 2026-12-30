@@ -30,7 +30,10 @@ const lookup = `
     }
   }
   process.stdout.write(JSON.stringify(resolved));
-})().catch(() => { process.exitCode = 1; });
+})().catch((error) => {
+  process.exitCode = 1;
+  if (typeof error.code === 'string') process.stdout.write(error.code);
+});
 `;
 
 export async function resolveSessionPaths(
@@ -62,7 +65,10 @@ export async function resolveSessionPaths(
     await child.stdin!.end();
     const [code, output] = await Promise.all([child.exited, new Response(child.stdout).text()]);
     if (expired) throw new Error('Open session path lookup timed out');
-    if (code !== 0) throw new Error('Could not resolve open session paths');
+    if (code !== 0) {
+      const detail = /^E[A-Z0-9_]{1,31}$/.test(output) ? `: ${output}` : '';
+      throw new Error(`Could not resolve open session paths${detail}`);
+    }
     const [root, ...sessions] = z
       .tuple([z.string()])
       .rest(z.string().nullable())
