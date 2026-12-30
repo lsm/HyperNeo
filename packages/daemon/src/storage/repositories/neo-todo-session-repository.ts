@@ -1037,6 +1037,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
                 AND owned.kind = 'worker' AND json_extract(s.ref, '$.daemon') IS NULL
               WHERE t.state IN ('done', 'removed') AND s.ref IS NOT NULL
                 AND (CASE t.state WHEN 'removed' THEN t.updated_at ELSE t.finished_at END > ?
+                  OR (owned.id IS NOT NULL AND owned.archived_at IS NULL)
                   OR EXISTS (SELECT 1 FROM pack_facts f
                     WHERE f.todo_id = s.todo_id AND f.pack = 'core'
                       AND (f.key IN ('release_kept', 'release_pending')
