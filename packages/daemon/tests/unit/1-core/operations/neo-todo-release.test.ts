@@ -1471,16 +1471,22 @@ describe('neo todo runner refresh asks a worker to clean the folder it left dirt
     async (archivedInApp) => {
       const h = setup();
       try {
-        const todo = h.add(started);
-        await h.finishTodo(todo);
+        const earlier = h.add(started);
+        await h.finishTodo(earlier);
+        h.db
+          .prepare("UPDATE neo_todos SET state = 'removed', updated_at = ? WHERE id = ?")
+          .run(Date.now(), earlier.id);
+        const later = h.add(started, null, 'ask', 2);
+        await h.finishTodo(later);
         if (archivedInApp) h.archiveInApp();
-        let required: boolean | undefined;
+        const required: (boolean | undefined)[] = [];
         h.setArchive((caller) => {
-          required = caller.releaseRequiresCleanFolder;
+          required.push(caller.releaseRequiresCleanFolder);
           return { ok: true, value: { archived: true } };
         });
         await h.refresh();
-        expect(required).toBe(!archivedInApp);
+        expect(required.length).toBeGreaterThan(0);
+        expect([...new Set(required)]).toEqual([!archivedInApp]);
       } finally {
         h.db.close();
       }

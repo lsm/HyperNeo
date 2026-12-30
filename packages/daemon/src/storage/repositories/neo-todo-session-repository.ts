@@ -1009,7 +1009,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
   }[] {
     const bound = (key: string) =>
       `COALESCE(json_extract(o.ref, '$.${key}'), json_extract(o.target, '$.ref.${key}'))`;
-    const uses = (kind: 'named' | 'live') =>
+    const uses = (kind: 'named' | 'live' | 'completed') =>
       `json_array(json_extract(s.ref, '$.adapter'), json_extract(s.ref, '$.id'), json_extract(s.ref, '$.daemon'))
         IN (SELECT worker FROM worker_uses WHERE ${kind})`;
     const rows = this.db
@@ -1020,12 +1020,14 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
               WHERE ref IS NOT NULL AND json_extract(ref, '$.daemon') IS NULL
             ), worker_uses AS MATERIALIZED (
               SELECT json_array(${bound('adapter')}, ${bound('id')}, ${bound('daemon')}) AS worker,
-                used.named, used.live
+                used.named, used.live, used.completed
               FROM (
-                SELECT id, 1 AS named, 0 AS live FROM neo_todos
+                SELECT id, 1 AS named, 0 AS live, 0 AS completed FROM neo_todos
                 WHERE json_extract(named, '$.session') IS NOT NULL
                 UNION ALL
-                SELECT id, 0, 1 FROM neo_todos WHERE state IN ('todo', 'doing', 'blocked')
+                SELECT id, 0, 1, 0 FROM neo_todos WHERE state IN ('todo', 'doing', 'blocked')
+                UNION ALL
+                SELECT id, 0, 0, 1 FROM neo_todos WHERE state = 'done'
               ) used JOIN neo_todo_sessions o ON o.todo_id = used.id
             ), candidates AS (
               SELECT s.todo_id, s.target, s.ref, NULL AS releaseScope, owned.id IS NOT NULL AS owned,
@@ -1069,7 +1071,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
                     AND json_extract(s.ref, '$.daemon') = json_extract(left_open.value_json, '$.daemon'))
             )
             SELECT s.todo_id AS todoId, s.target, s.ref, s.releaseScope, s.owned, s.archivedAt,
-              (t.state = 'done' AND s.releaseScope IS NULL) AS requireCleanFolder,
+              ${uses('completed')} AS requireCleanFolder,
               COALESCE(t.finished_at, t.started_at, t.created_at) AS lastUse,
               s.supersededStart, COALESCE(s.supersededStart, t.finished_at, t.updated_at) AS finishedAt,
               pending.value_json AS pending,

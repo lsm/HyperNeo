@@ -16,7 +16,10 @@ import {
   workCleanupReads,
   workCleanupWrites,
 } from '../../storage/repositories/work-cleanup-worker.ts';
-import { neoTodoSessionWrites } from '../../storage/repositories/neo-todo-session-repository.ts';
+import {
+  neoTodoSessionReads,
+  neoTodoSessionWrites,
+} from '../../storage/repositories/neo-todo-session-repository.ts';
 import { workStartedSessionReads } from '../../storage/repositories/work-started-sessions-worker.ts';
 import { getDataDir, workerRoot } from '../data-dir.ts';
 import {
@@ -259,7 +262,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
     const list = (root: string) => children(root, errors);
     const selected = new Map<
       string,
-      { ref: WorkRef; owner: WorkOwner; requireCleanFolder: boolean; retry?: boolean }
+      { ref: WorkRef; owner: WorkOwner; archived?: boolean; retry?: boolean }
     >();
     const todos = new Map(saved?.todos);
     const statuses = new Map<string, ReturnType<typeof invoke>>();
@@ -396,16 +399,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       const row = owners.find(isLive) ?? (retry ? owners.find(same) : owners[0]);
       if (retry && !row) return unknownOwner('archive_changed');
       if (!row) return { owner: null, inUse: false, unsaved: false };
-      const requireCleanFolder =
-        !row.archived &&
-        owners.some(
-          ({ ref, owner }) =>
-            ref.adapter === row.ref.adapter &&
-            ref.id === row.ref.id &&
-            owner.kind === 'todo' &&
-            owner.state === 'done'
-        );
-      selected.set(folder, { ...row, requireCleanFolder });
+      selected.set(folder, row);
       todos.set(
         folder,
         owners.flatMap(({ todoId }) => (todoId ? [todoId] : []))
@@ -594,7 +588,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
         }
         const worker = selected.get(folder);
         if (!worker) return { keep: 'unknown' };
-        const { ref, owner, retry, requireCleanFolder } = worker;
+        const { ref, owner, retry, archived } = worker;
         if (retry) {
           if ((await lstat(folder)).isSymbolicLink()) return { keep: 'checkout_alias' };
           if (
@@ -635,11 +629,6 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
           );
           return receipt?.removed ? true : { keep: receipt?.reason ?? 'archive_kept' };
         }
-        const archiveCaller = {
-          ...caller,
-          ...(retry && { releaseCheckout: folder }),
-          releaseRequiresCleanFolder: requireCleanFolder && session?.status !== 'archived',
-        };
         return releaseWorkCleanup(
           folder,
           todos.get(folder) ?? [],
@@ -661,7 +650,16 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
             );
             return result === 'not_started_by_us' ? result : result === 'fenced';
           },
-          () => {
+          async () => {
+            const completed =
+              !archived &&
+              session?.status !== 'archived' &&
+              (await db.gateway.call(neoTodoSessionReads, 'doingTodoOn', ref, null, ['done']));
+            const archiveCaller = {
+              ...caller,
+              ...(retry && { releaseCheckout: folder }),
+              releaseRequiresCleanFolder: !!completed,
+            };
             signal?.throwIfAborted();
             return withOutputObservation(db, recordOutput, () =>
               invoke('neo.session.archive', { ref }, archiveCaller)

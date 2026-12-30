@@ -58,6 +58,7 @@ git(source, 'remote', 'add', 'origin', origin);
 git(source, 'push', '-qu', 'origin', 'dev');
 
 const codexHome = join(run, 'codex');
+const codexWorktrees = join(run, 'home', '.codex', 'worktrees');
 mkdirSync(codexHome);
 const codexState = join(codexHome, 'state_5.sqlite');
 let codexDb = new Database(codexState);
@@ -127,7 +128,7 @@ const codex = createCodexDesktopAdapter({
   ...placement,
   statePath: codexState,
   readSnapshot: (...args) => app.db.readCodexSnapshotAsync(...args),
-  worktreesDir: join(run, 'codex-worktrees'),
+  worktreesDir: codexWorktrees,
   spawn: spawnProcess,
   appServer: codexServer,
   bootstrapServer: codexServer,
@@ -249,7 +250,7 @@ async function verifyTrackedRecovery() {
   const releaseCaller = { source: 'internal', principal: NEO_TODO_RELEASE_PRINCIPAL, releaseSince } as const;
   const adapters = () => [codex, claude];
   const recoverId = 'tracked-recovery';
-  const recoveryCheckout = join(run, 'codex-worktrees', recoverId);
+  const recoveryCheckout = join(codexWorktrees, 'proof-checkouts', recoverId);
   const recoveryRollout = join(run, `${recoverId}.jsonl`);
   git(source, 'worktree', 'add', '--quiet', '--detach', recoveryCheckout, 'HEAD');
   writeFileSync(join(recoveryCheckout, '.gitignore'), 'staged\n');
@@ -296,7 +297,14 @@ async function verifyTrackedRecovery() {
     verb: 'start', adapter: codex.id, place: { folder: source, name: 'Proof repo', machine },
   });
   bindings.bind(recoverId, recoveryRef, releaseSince);
-  todos.updateTodo(todos.getTodo(recoverId)!, { state: 'done', finishedAt: releaseSince }, releaseSince);
+  todos.updateTodo(todos.getTodo(recoverId)!, { state: 'removed' }, releaseSince);
+  const later = 'tracked-closeout-follow-up';
+  todos.addTodo(later, 'tracked-recovery-matter', {
+    title: 'Completed follow-up', doneWhen: 'The work is delivered', instruction: 'Close out', named: null,
+  }, releaseSince + 1);
+  bindings.create(later, { verb: 'send', ref: recoveryRef });
+  bindings.bind(later, recoveryRef, releaseSince + 1);
+  todos.updateTodo(todos.getTodo(later)!, { state: 'done', finishedAt: releaseSince + 1 }, releaseSince + 1);
   const registry = createOperationRegistry([
     ...createWorkVerbOperations({ adapters, remote: { list: () => [], invoke: async () => ({}) }, daemonName: 'proof' }),
     recoveryArchive,
@@ -565,7 +573,7 @@ archiveProof: try {
   await transport.connect();
   const retention = [];
   for (const id of retentionCases) {
-    const directory = join(run, 'codex-worktrees', id);
+    const directory = join(codexWorktrees, 'proof-checkouts', id);
     git(source, 'worktree', 'add', '--quiet', '--detach', directory, 'HEAD');
     const draft = join(directory, 'draft.txt');
     if (id === 'dirty') {
@@ -616,7 +624,7 @@ archiveProof: try {
   const failures = [];
   const failureCases = ['busy', 'rpc-error', 'human-lock', 'lost-reply'] as const;
   for (const id of failureCases) {
-    const directory = join(run, 'codex-worktrees', id);
+    const directory = join(codexWorktrees, 'proof-checkouts', id);
     git(source, 'worktree', 'add', '--quiet', '--detach', directory, 'HEAD');
     if (id === 'human-lock') git(source, 'worktree', 'lock', '--reason', 'human lock', '--', directory);
     const activeWriter = id === 'busy' || id === 'human-lock';
@@ -649,7 +657,7 @@ archiveProof: try {
   const releaseCaller = { source: 'internal', principal: NEO_TODO_RELEASE_PRINCIPAL, releaseSince } as const;
   const releases = [];
   for (const id of ['late-input', 'related-refusal']) {
-    const directory = join(run, 'codex-worktrees', id);
+    const directory = join(codexWorktrees, 'proof-checkouts', id);
     const rollout = join(run, `${id}.jsonl`);
     git(source, 'worktree', 'add', '--quiet', '--detach', directory, 'HEAD');
     writeFileSync(rollout, id === 'late-input' ? `${JSON.stringify({
@@ -752,7 +760,7 @@ archiveProof: try {
   console.log('PASS: sweeps reclaimed 2 retained worktrees and preserved the ignored draft, open file, unpublished history, and human lock until eligible.');
   const metadataCases = [];
   for (const id of ['moved-repository', 'plain-folder', 'invalid-lock']) {
-    const directory = join(run, 'codex-worktrees', id);
+    const directory = join(codexWorktrees, 'proof-checkouts', id);
     if (id === 'moved-repository') {
       const repository = join(run, 'soon-to-move');
       git(run, 'init', '-q', repository);
