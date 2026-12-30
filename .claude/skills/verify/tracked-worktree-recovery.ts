@@ -106,6 +106,46 @@ async function verifyCompaction() {
     await readFile(join(changed.recoveryDirectory, changedContainer, 'worktree', 'notes.txt'), 'utf8'),
     'version written during final protection check\n'
   );
+  const openedLate = join(workers, 'opened-during-protection');
+  git(source, 'worktree', 'add', '--quiet', '--detach', openedLate, releaseBase);
+  await writeFile(join(openedLate, 'notes.txt'), 'still in use\n');
+  let holder: ReturnType<typeof Bun.spawn> | undefined;
+  try {
+    const result = await cleanupOwnedWorktree(openedLate, [workers], {
+      protection: async (_directory, _project, _recheck, moved) => {
+        if (moved) {
+          holder = Bun.spawn([
+            process.execPath,
+            '-e',
+            `const fd = require('node:fs').openSync(process.argv.at(-1), 'r+');
+             process.stdout.write('ready');
+             process.stdin.resume();
+             process.stdin.on('end', () => require('node:fs').closeSync(fd));`,
+            join(moved, 'notes.txt'),
+          ], { stdin: 'pipe', stdout: 'pipe', stderr: 'inherit' });
+          const stream = holder.stdout;
+          assert(stream instanceof ReadableStream);
+          const reader = stream.getReader();
+          try {
+            const first = await reader.read();
+            assert.equal(Buffer.from(first.value ?? []).toString(), 'ready');
+          } finally {
+            reader.releaseLock();
+          }
+        }
+        return { checkout: openedLate, recoverTracked: true };
+      },
+    });
+    assert(holder, 'The fixture did not open a live descriptor after relocation.');
+    assert(result?.removed && result.recoveryDirectory, JSON.stringify(result));
+    const container = (await readdir(result.recoveryDirectory)).find((entry) => entry.startsWith('checkout-'));
+    assert(container, 'Removal discarded a file still open after the final ownership check.');
+    assert.equal(await readFile(join(result.recoveryDirectory, container, 'worktree', 'notes.txt'), 'utf8'), 'still in use\n');
+  } finally {
+    holder?.kill('SIGKILL');
+    await holder?.exited;
+  }
+  console.log('PASS: the relocated checkout was kept when a process opened it during final protection.');
   console.log('PASS: reclaimed one relocated checkout, restored its edits, and kept late ownership and file changes.');
 }
 
