@@ -8,9 +8,13 @@ const lookup = `
   const fs = require('node:fs/promises');
   let input = '';
   for await (const chunk of process.stdin.setEncoding('utf8')) input += chunk;
-  const { directory, paths, checkoutOnly } = JSON.parse(input);
+  const { resolve, sep } = require('node:path');
+  const { directory, paths, workspace, originalRoot } = JSON.parse(input);
   const root = await fs.realpath(directory);
-  const identity = checkoutOnly && process.platform !== 'win32' && await fs.stat(root, { bigint: true });
+  const roots = originalRoot ? [root, originalRoot] : [root];
+  const inside = path => path === workspace || roots.some(base => path === base || path.startsWith(base + sep));
+  if (paths.some(path => inside(resolve(path)))) return true;
+  const identity = !workspace && !originalRoot && process.platform !== 'win32' && await fs.stat(root, { bigint: true });
   async function sessionPath(path) {
     if (!identity) return fs.realpath(path);
     let entry = await fs.stat(path, { bigint: true });
@@ -23,17 +27,15 @@ const lookup = `
       entry = parent;
     }
   }
-  const resolved = [root];
   for (const path of paths) {
     try {
-      resolved.push(await sessionPath(path));
+      if (inside(await sessionPath(path))) return true;
     } catch (error) {
       if (!['ENOENT', 'ENOTDIR'].includes(error.code)) throw error;
-      resolved.push(null);
     }
   }
-  process.stdout.write(JSON.stringify(resolved));
-})().catch((error) => {
+  return false;
+})().then(found => process.stdout.write(JSON.stringify(found))).catch((error) => {
   process.exitCode = 1;
   if (typeof error.code === 'string') process.stdout.write(error.code);
 });
@@ -41,10 +43,11 @@ const lookup = `
 
 const pendingExits = new Set<Promise<number>>();
 
-export async function resolveSessionPaths(
+export async function hasSessionReference(
   directory: string,
   paths: Set<string>,
-  checkoutOnly: boolean
+  workspace?: string,
+  originalRoot?: string
 ) {
   if (pendingExits.size) throw new Error('Previous open session path lookup has not exited');
   const cwd = process.cwd();
@@ -52,7 +55,8 @@ export async function resolveSessionPaths(
   const input = {
     directory: absolute(directory),
     paths: Array.from(paths, absolute),
-    checkoutOnly,
+    workspace,
+    originalRoot,
   };
   const child = spawnProcess([process.execPath, '-e', lookup], {
     cwd: parse(cwd).root,
@@ -77,12 +81,7 @@ export async function resolveSessionPaths(
       const detail = /^E[A-Z0-9_]{1,31}$/.test(output) ? `: ${output}` : '';
       throw new Error(`Could not resolve open session paths${detail}`);
     }
-    const [root, ...sessions] = z
-      .tuple([z.string()])
-      .rest(z.string().nullable())
-      .parse(JSON.parse(output));
-    if (sessions.length !== paths.size) throw new Error('Incomplete open session path lookup');
-    return { root, sessions };
+    return z.boolean().parse(JSON.parse(output));
   } finally {
     clearTimeout(timer);
     if (child.exitCode === null) {

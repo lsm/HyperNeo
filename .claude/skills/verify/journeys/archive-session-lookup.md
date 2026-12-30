@@ -12,7 +12,8 @@ sweep of two archived Codex checkouts. A separate pipe stall affects only
 the first checkout root. Require a successful health RPC during the lookup,
 one timeout in the kept report, one sibling removed and no remaining child
 or pipe reader. Retargeting the same symlink into a checkout subdirectory must
-still prevent removal. A symlink loop must keep the checkout and report `ELOOP`.
+still prevent removal. A direct reference must take priority over a separate symlink loop.
+After removing that reference, the loop must keep the checkout and report `ELOOP`.
 Once the fixture clears that reference, the next sweep must remove
 the remaining checkout. Require exit code zero.
 

@@ -1,4 +1,4 @@
-import { resolveSessionPaths } from '../work-cleanup/session-paths.ts';
+import { hasSessionReference } from '../work-cleanup/session-paths.ts';
 import { releaseWorkerOutputs } from '../work-cleanup/outputs.ts';
 import {
   protectWorktree,
@@ -6,7 +6,6 @@ import {
   recordWorktreeKeep,
 } from '../work-cleanup/protection.ts';
 import { realpath } from 'node:fs/promises';
-import { resolve, sep } from 'node:path';
 import { neoToolDescription } from '@hyperneo/prompts';
 import { Logger } from '../logger.ts';
 import { errorMessage } from '../utils/error-message.ts';
@@ -182,16 +181,8 @@ export async function checkOpenWorktreeSessions(
       if (path) paths.add(path);
     }
   }
-  const { root, sessions } = await resolveSessionPaths(
-    directory,
-    paths,
-    !workspace && !originalRoot
-  );
-  const roots = originalRoot ? [root, originalRoot] : [root];
-  const inside = (path: string) =>
-    path === workspace || roots.some((base) => path === base || path.startsWith(`${base}${sep}`));
-  for (const path of paths) if (inside(resolve(path))) return WORKTREE_REFERENCED;
-  for (const path of sessions) if (path && inside(path)) return WORKTREE_REFERENCED;
+  if (await hasSessionReference(directory, paths, workspace, originalRoot))
+    return WORKTREE_REFERENCED;
 }
 
 async function archiveSession(
