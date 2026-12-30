@@ -37,3 +37,16 @@ reachable from an origin branch, sweep drops its recovery ref and preserves a
 separate unpublished draft.
 
 Read `observed.json` and require a zero exit code from the wrapper.
+
+For the retry of previously retained archived work, run:
+
+```sh
+bash .claude/skills/verify/proof-run.sh "$EVIDENCE" \
+  .claude/skills/verify/archived-exclusive-recheck.ts
+```
+
+The sweep removes exactly three released checkouts with stale keep markers.
+One has generated settings, one has empty ignored settings, and one also has
+a sparse checkout record that must disappear. Custom settings, a tracked
+settings edit, a hard link, an untracked deliverable, and a checkout referenced
+by an open session remain intact.
