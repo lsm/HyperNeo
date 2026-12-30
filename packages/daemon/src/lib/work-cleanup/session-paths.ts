@@ -43,6 +43,12 @@ const lookup = `
 
 const pendingExits = new Set<Promise<number>>();
 
+export class OpenSessionPathPermissionDenied extends Error {
+  constructor() {
+    super('Permission denied while checking an open session path');
+  }
+}
+
 export async function hasSessionReference(
   directory: string,
   paths: Set<string>,
@@ -78,6 +84,7 @@ export async function hasSessionReference(
   try {
     const [code, output] = await Promise.race([exchange(), deadline]);
     if (code !== 0) {
+      if (output === 'EACCES' || output === 'EPERM') throw new OpenSessionPathPermissionDenied();
       const detail = /^E[A-Z0-9_]{1,31}$/.test(output) ? `: ${output}` : '';
       throw new Error(`Could not resolve open session paths${detail}`);
     }

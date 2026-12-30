@@ -2,6 +2,7 @@ import { homedir } from 'node:os';
 import { findCodexStatePath } from '../../storage/codex-desktop-read.ts';
 import { bunCacheDirectory, cargoBuildDirectory, outputOwner } from '../work-locations.ts';
 import { tryOutputRemoval } from './output-lease.ts';
+import { OpenSessionPathPermissionDenied } from './session-paths.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
@@ -451,6 +452,7 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
             continue;
           }
           let timedOut = false;
+          let permissionDenied = false;
           let release: (() => void) | undefined;
           const observation = {
             directory: path,
@@ -625,7 +627,12 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
             }
           } catch (error) {
             timedOut = error === timeout;
-            observation.reason = timedOut ? 'session_timeout' : 'error';
+            permissionDenied = error instanceof OpenSessionPathPermissionDenied;
+            observation.reason = timedOut
+              ? 'session_timeout'
+              : permissionDenied
+                ? 'session_permission_denied'
+                : 'error';
           } finally {
             release?.();
             if (
@@ -639,7 +646,7 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
               const scanned = sweep.deferred.has(path);
               if (!timedOut) {
                 sweep.deferred.delete(path);
-                sweep.completed.add(path);
+                if (!permissionDenied) sweep.completed.add(path);
               }
               if (scanned || sweep.completed.size % 16 === 0) await sweep.checkpoint(path);
             }
