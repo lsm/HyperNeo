@@ -8,17 +8,19 @@ const lookup = `
   const fs = require('node:fs/promises');
   let input = '';
   for await (const chunk of process.stdin.setEncoding('utf8')) input += chunk;
-  const { dirname, normalize } = require('node:path');
   const { directory, paths, checkoutOnly } = JSON.parse(input);
   const root = await fs.realpath(directory);
-  const identity = checkoutOnly && process.platform === 'darwin' && await fs.lstat(root, { bigint: true });
+  const identity = checkoutOnly && process.platform !== 'win32' && await fs.stat(root, { bigint: true });
   async function sessionPath(path) {
-    if (!identity || normalize(path) !== path || path.endsWith('/')) return fs.realpath(path);
-    for (let current = path; ; current = dirname(current)) {
-      const entry = await fs.lstat(current, { bigint: true });
-      if (entry.isSymbolicLink()) return fs.realpath(path);
+    if (!identity) return fs.realpath(path);
+    let entry = await fs.stat(path, { bigint: true });
+    if (!entry.isDirectory()) return fs.realpath(path);
+    for (let current = path; ; ) {
       if (entry.dev === identity.dev && entry.ino === identity.ino) return root;
-      if (current === dirname(current)) return path;
+      current += '/..';
+      const parent = await fs.stat(current, { bigint: true });
+      if (parent.dev === entry.dev && parent.ino === entry.ino) return path;
+      entry = parent;
     }
   }
   const resolved = [root];

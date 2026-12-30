@@ -7,11 +7,12 @@ bash .claude/skills/verify/proof-run.sh "$EVIDENCE" \
   .claude/skills/verify/desktop-worktree-ownership.ts --stalled-session
 ```
 
-The fixture blocks one open session lookup on a pipe during a sweep of two
-archived Codex checkouts. Require a successful health RPC during the lookup,
+The fixture blocks realpath on the same open session symlink throughout a
+sweep of two archived Codex checkouts. A separate pipe stall affects only
+the first checkout root. Require a successful health RPC during the lookup,
 one timeout in the kept report, one sibling removed and no remaining child
-or pipe reader. An open session pointing through a symlink must still prevent
-removal. A symlink loop must keep the checkout and report `ELOOP`.
+or pipe reader. Retargeting the same symlink into a checkout subdirectory must
+still prevent removal. A symlink loop must keep the checkout and report `ELOOP`.
 Once the fixture clears that reference, the next sweep must remove
 the remaining checkout. Require exit code zero.
 

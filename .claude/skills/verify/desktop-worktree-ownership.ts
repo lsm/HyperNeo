@@ -517,12 +517,15 @@ archiveProof: try {
       blockCheckout = false;
       const alias = stalled;
       rmSync(alias);
-      symlinkSync(kept[0], alias);
+      const nested = join(kept[0], 'nested');
+      mkdirSync(nested);
+      symlinkSync(nested, alias);
       const peer = join(scope, 'local_peer.json');
       writeFileSync(peer, JSON.stringify({ sessionId: 'local_peer', cwd: alias }));
       const referenced = await runtime.execute({}, caller);
       assert.deepEqual(referenced.kept[WORKTREE_REFERENCED], kept, JSON.stringify(referenced));
       rmSync(alias);
+      await fs.rmdir(nested);
       symlinkSync(alias, alias);
       const loop = await runtime.execute({}, caller);
       assert.deepEqual(Object.entries(loop.kept).find(([key]) => key.includes('ELOOP'))?.[1], kept, JSON.stringify(loop));
