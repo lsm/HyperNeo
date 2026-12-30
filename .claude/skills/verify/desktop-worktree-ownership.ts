@@ -415,12 +415,13 @@ archiveProof: try {
     }
     const original = fs.realpath;
     const lookup = spyOn(fs, 'realpath').mockImplementation(async (path, options) => {
-      if (path === stalled && !existsSync(entered)) {
+      if (path === stalled) {
         writeFileSync(entered, String(process.pid));
         await fs.readFile(fifo);
       }
       return original(path, options);
     });
+    let blockCheckout = true;
     let holdExit = false;
     let starts = 0;
     let signals = 0;
@@ -434,8 +435,8 @@ archiveProof: try {
           io.realpath = async (path) => {
             if (process.platform === 'darwin' && path === ${JSON.stringify(unrelated)})
               throw new Error('Opened an unrelated directory');
-            if (path === ${JSON.stringify(stalled)} && !require('node:fs').existsSync(${JSON.stringify(entered)})) {
-              await io.writeFile(${JSON.stringify(entered)}, String(process.pid), { flag: 'wx' });
+            if (path === ${JSON.stringify(stalled)} || path === ${JSON.stringify(directories[0])} && ${blockCheckout}) {
+              await io.writeFile(${JSON.stringify(entered)}, String(process.pid));
               await io.readFile(${JSON.stringify(fifo)});
             }
             return resolvePath(path);
@@ -489,7 +490,7 @@ archiveProof: try {
       assert.throws(() => openSync(fifo, constants.O_WRONLY | constants.O_NONBLOCK), { code: 'ENXIO' });
       assert.equal(result.removed.length, 1);
       const kept = directories.filter((path) => existsSync(path));
-      assert.equal(kept.length, 1);
+      assert.deepEqual(kept, [directories[0]]);
       assert.deepEqual(Object.entries(result.kept).find(([key]) => /timed out/i.test(key))?.[1], kept);
       rmSync(entered);
       holdExit = true;
@@ -513,7 +514,9 @@ archiveProof: try {
         holdExit = false;
         if (!overdue) await release?.();
       }
-      const alias = join(run, 'alias');
+      blockCheckout = false;
+      const alias = stalled;
+      rmSync(alias);
       symlinkSync(kept[0], alias);
       const peer = join(scope, 'local_peer.json');
       writeFileSync(peer, JSON.stringify({ sessionId: 'local_peer', cwd: alias }));
