@@ -710,7 +710,8 @@ type DesktopCheckout = {
 export type WorktreeProtection = (
   directory: string,
   project?: string,
-  recheckKept?: boolean
+  recheckKept?: boolean,
+  relocated?: string
 ) => Promise<string | DesktopCheckout | undefined>;
 type ExclusiveWorkspace = { folder: string; identity: string };
 type CleanupOptions = {
@@ -902,8 +903,8 @@ async function readExclusiveCleanup(
   if (await workerWorktreeHasSubmodules(canonical))
     return { reason: kept(directory, WORKTREE_SUBMODULES) };
   const head = (await git.raw(['rev-parse', 'HEAD'])).trim();
-  const readSafeStatus = async () => {
-    const status = await linkedCleanupStatus(canonical);
+  const readSafeStatus = async (checkout = canonical, reader = git) => {
+    const status = await linkedCleanupStatus(checkout);
     const trackedPaths: string[] = [];
     const remaining = status.split('\0').filter((entry) => {
       if (!desktop || !claim.recoverTracked || !recoverableTrackedEntry(entry)) return true;
@@ -913,12 +914,13 @@ async function readExclusiveCleanup(
     if (
       (confirmRetainedArchive && remaining.some((entry) => entry.startsWith('?? '))) ||
       (await readGeneratedPaths(
-        git,
-        canonical,
+        reader,
+        checkout,
         remaining.join('\0'),
         true,
         desktop ? claim.job : undefined,
-        desktop && claim.recoverTracked
+        desktop && claim.recoverTracked,
+        canonical
       )) === null
     )
       return undefined;
@@ -1005,7 +1007,7 @@ async function readExclusiveCleanup(
         const relocate = recoverEdits && safe.status !== '';
         const recoveryRoot = join(getDataDir(), 'work', 'recovery');
         const remove = async (...flags: string[]): Promise<Cleanup> => {
-          const recoveryDirectory = safe.trackedPaths.length
+          const recovery = safe.trackedPaths.length
             ? await preserveTrackedWorktree(
                 {
                   raw: (args) =>
@@ -1033,15 +1035,50 @@ async function readExclusiveCleanup(
           )
             throw new Error('The worktree changed during its last removal checks.');
           if (relocate) {
-            if (recoveryDirectory) {
+            if (recovery) {
               await repoGit.raw(['update-ref', `refs/hyperneo/recovery/${head}`, head]);
             }
             const retained = await relocateRecoveredWorktree(
               repoGit,
               canonical,
-              recoveryDirectory ?? recoveryRoot
+              recovery?.directory ?? recoveryRoot
             );
-            if (!recoveryDirectory) {
+            if (recovery) {
+              const moved = join(retained, 'worktree');
+              const reader = cleanupGit(
+                moved,
+                {},
+                AbortSignal.timeout(REMOTE_VERIFICATION_TIMEOUT_MS)
+              );
+              try {
+                if (
+                  !(await skippedDirectories(canonical)).length &&
+                  (await directoryIdentity(moved)) === identity
+                ) {
+                  for (const oid of history) {
+                    if (oid !== head)
+                      await repoGit.raw(['update-ref', `refs/hyperneo/recovery/${oid}`, oid]);
+                  }
+                  if (
+                    (await directoryIdentity(moved)) === identity &&
+                    !(await folderInUse(moved, true)) &&
+                    !(await folderInUse(own, true)) &&
+                    (!confirmRetainedArchive || (await confirmRetainedArchive())) &&
+                    typeof (await protection(directory, project, true, moved)) !== 'string' &&
+                    (await historyUnchanged(reader)) &&
+                    (await hasOnlyWorktreeFiles(moved, true)) &&
+                    (await readSafeStatus(moved, reader))?.status === safe.status &&
+                    (await recovery.matchesCheckout(reader, moved)) &&
+                    (await directoryIdentity(moved)) === identity
+                  ) {
+                    await discardRelocatedWorktree(repoGit, retained);
+                    return { directory, removed: true, recoveryDirectory: recovery.directory };
+                  }
+                }
+              } catch (error) {
+                log.warn('Kept isolated worker worktree', error);
+              }
+            } else {
               const checkout = join(retained, 'worktree');
               const movedGit = cleanupGit(checkout);
               try {
@@ -1071,7 +1108,7 @@ async function readExclusiveCleanup(
               }
             }
             log.info('Relocated worker worktree for recovery', { directory: canonical, retained });
-            return { directory, removed: true, recoveryDirectory: recoveryDirectory ?? retained };
+            return { directory, removed: true, recoveryDirectory: recovery?.directory ?? retained };
           }
           await repoGit.raw(['worktree', 'remove', ...flags, '--', canonical]);
           log.info('Removed worker worktree', {

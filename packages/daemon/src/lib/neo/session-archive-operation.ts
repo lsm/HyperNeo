@@ -260,13 +260,19 @@ async function archiveSession(
     const result = await route.local(
       ref,
       admit,
-      async (directory, project, recheckKept) => {
+      async (directory, project, recheckKept, relocated) => {
         const saved = recovery && (await realpath(recovery.checkout).catch(() => null));
         const recoverTracked = !!saved && saved === (await realpath(directory).catch(() => null));
         return (
           (await protect(directory, project, recheckKept || recoverTracked)) ??
           (checkout
-            ? ((await checkOpenWorktreeSessions(directory, ref, await deps.freshAdapters())) ?? {
+            ? ((await checkOpenWorktreeSessions(
+                relocated ?? directory,
+                ref,
+                await deps.freshAdapters(),
+                undefined,
+                relocated ? directory : undefined
+              )) ?? {
                 checkout,
                 recoverTracked,
                 job,

@@ -1,17 +1,6 @@
 import { createHash } from 'node:crypto';
 import { constants, createReadStream, createWriteStream, type Stats } from 'node:fs';
-import {
-  lstat,
-  mkdir,
-  mkdtemp,
-  open,
-  readFile,
-  realpath,
-  rename,
-  rm,
-  rmdir,
-  unlink,
-} from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, open, realpath, rename, rm, rmdir } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -135,36 +124,131 @@ type SavedWorktreeFile =
   | { path: string; file: null; mode: null }
   | ({ path: string; file: string; mode: number } & Awaited<ReturnType<typeof fingerprint>>);
 
+type RecoverySnapshot = {
+  base: string;
+  checkout: string;
+  index: { file: string } & Awaited<ReturnType<typeof fingerprint>>;
+  files: SavedWorktreeFile[];
+};
+
+type WorktreeRecovery = {
+  directory: string;
+  matchesCheckout(git: GitReader, checkout: string): Promise<boolean>;
+};
+
+const captureIndex = (git: GitReader, base: string, paths: readonly string[], file: string) =>
+  git.raw([
+    '--literal-pathspecs',
+    'diff',
+    '--binary',
+    '--full-index',
+    '--no-renames',
+    '--no-ext-diff',
+    '--no-textconv',
+    '--no-color',
+    '--src-prefix=a/',
+    '--dst-prefix=b/',
+    `--output=${file}`,
+    '--cached',
+    base,
+    '--',
+    ...paths,
+  ]);
+
+async function matchesSnapshot(
+  git: GitReader,
+  source: string,
+  { base, index, files }: RecoverySnapshot,
+  root: string
+) {
+  if ((await git.raw(['rev-parse', 'HEAD'])).trim() !== base) return false;
+  const scratch = await mkdtemp(join(root, 'verify-'));
+  const recheck = join(scratch, 'recheck.patch');
+  let staged: Awaited<ReturnType<typeof fingerprint>>;
+  try {
+    await captureIndex(
+      git,
+      base,
+      files.map(({ path }) => path),
+      recheck
+    );
+    staged = await fingerprint(createReadStream(recheck));
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+  if (staged.sha256 !== index.sha256 || staged.bytes !== index.bytes) return false;
+  for (const saved of files) {
+    const original = join(source, saved.path);
+    const current = await regularFile(original);
+    if (saved.mode === null) {
+      if (current) return false;
+    } else {
+      if (!current || (current.mode & 0o777) !== saved.mode || current.size !== saved.bytes)
+        return false;
+      if ((await readWorktreeFile(original, current, fingerprint)).sha256 !== saved.sha256)
+        return false;
+    }
+  }
+  return true;
+}
+
+async function matchesSavedFiles(
+  directory: string,
+  { index, files }: RecoverySnapshot,
+  contents: string,
+  identity: string
+) {
+  const receiptPath = join(directory, 'receipt.json');
+  const receipt = await regularFile(receiptPath);
+  if (!receipt || receipt.size !== Buffer.byteLength(contents)) return false;
+  if ((await readWorktreeFile(receiptPath, receipt, fingerprint)).sha256 !== identity) return false;
+  for (const entry of [index, ...files]) {
+    if (entry.file === null) continue;
+    const file = join(directory, entry.file);
+    const stat = await regularFile(file);
+    if (
+      !stat ||
+      stat.size !== entry.bytes ||
+      (await readWorktreeFile(file, stat, fingerprint)).sha256 !== entry.sha256
+    )
+      return false;
+  }
+  return true;
+}
+
+type RecoveryReceipt = { directory: string; contents: string; identity: string };
+
+const verifyRecoveryCheckout = (superpipe({})('verify-worktree-recovery') as PipelineAPI)
+  .input(['git', 'checkout', 'snapshot', 'root', 'receipt'])
+  .pipe(matchesSnapshot, ['git', 'checkout', 'snapshot', 'root'], 'matches')
+  .pipe(
+    (matches: boolean, snapshot: RecoverySnapshot, receipt: RecoveryReceipt | null) =>
+      matches &&
+      (!receipt ||
+        matchesSavedFiles(receipt.directory, snapshot, receipt.contents, receipt.identity)),
+    ['matches', 'snapshot', 'receipt'],
+    'verified'
+  )
+  .endAsync('verified') as (
+  git: GitReader,
+  checkout: string,
+  snapshot: RecoverySnapshot,
+  root: string,
+  receipt: RecoveryReceipt | null
+) => Promise<boolean>;
+
 async function saveRecovery(
   git: GitReader,
   checkout: string,
   base: string,
   paths: readonly string[],
   { source, root }: Awaited<ReturnType<typeof prepareRecovery>>
-): Promise<string> {
+): Promise<WorktreeRecovery> {
   const directory = await mkdtemp(join(root, 'worktree-'));
-  const captureIndex = (file: string) =>
-    git.raw([
-      '--literal-pathspecs',
-      'diff',
-      '--binary',
-      '--full-index',
-      '--no-renames',
-      '--no-ext-diff',
-      '--no-textconv',
-      '--no-color',
-      '--src-prefix=a/',
-      '--dst-prefix=b/',
-      `--output=${file}`,
-      '--cached',
-      base,
-      '--',
-      ...paths,
-    ]);
 
   try {
     const indexPath = join(directory, 'staged.patch');
-    await captureIndex(indexPath);
+    await captureIndex(git, base, paths, indexPath);
     const index = { file: 'staged.patch', ...(await fingerprint(createReadStream(indexPath))) };
     await syncFile(indexPath);
     const files: SavedWorktreeFile[] = [];
@@ -189,27 +273,11 @@ async function saveRecovery(
       await syncFile(backup);
     }
 
-    const recheck = join(directory, 'recheck.patch');
-    await captureIndex(recheck);
-    if ((await fingerprint(createReadStream(recheck))).sha256 !== index.sha256)
-      throw new Error('The index changed during recovery.');
-    await unlink(recheck);
-    for (const saved of files) {
-      const original = join(source, saved.path);
-      const current = await regularFile(original);
-      if (
-        saved.mode === null
-          ? current !== null
-          : !current ||
-            (current.mode & 0o777) !== saved.mode ||
-            (await readWorktreeFile(original, current, fingerprint)).sha256 !== saved.sha256
-      )
-        throw new Error('The worktree changed during recovery.');
-    }
-    if ((await git.raw(['rev-parse', 'HEAD'])).trim() !== base)
-      throw new Error('The checkout commit changed during recovery.');
+    const snapshot: RecoverySnapshot = { base, checkout, index, files };
+    if (!(await verifyRecoveryCheckout(git, source, snapshot, root, null)))
+      throw new Error('The worktree changed during recovery.');
 
-    const contents = JSON.stringify({ base, checkout, index, files });
+    const contents = JSON.stringify(snapshot);
     const identity = createHash('sha256').update(contents).digest('hex');
     const published = join(root, `worktree-${identity}`);
     const pendingReceipt = join(directory, 'receipt.tmp');
@@ -228,22 +296,7 @@ async function saveRecovery(
     } catch (error) {
       if (!['EEXIST', 'ENOTEMPTY'].includes((error as NodeJS.ErrnoException).code ?? ''))
         throw error;
-      const matches = async () => {
-        if ((await readFile(join(published, 'receipt.json'), 'utf8')) !== contents) return false;
-        for (const entry of [index, ...files]) {
-          if (entry.file === null) continue;
-          const file = join(published, entry.file);
-          const stat = await regularFile(file);
-          if (
-            !stat ||
-            stat.size !== entry.bytes ||
-            (await readWorktreeFile(file, stat, fingerprint)).sha256 !== entry.sha256
-          )
-            return false;
-        }
-        return true;
-      };
-      if (await matches().catch(() => false)) {
+      if (await matchesSavedFiles(published, snapshot, contents, identity).catch(() => false)) {
         await rm(directory, { recursive: true, force: true });
         saved = published;
       }
@@ -258,7 +311,15 @@ async function saveRecovery(
         }
       }
     }
-    return saved;
+    return {
+      directory: saved,
+      matchesCheckout: (movedGit, movedCheckout) =>
+        verifyRecoveryCheckout(movedGit, movedCheckout, snapshot, root, {
+          directory: saved,
+          contents,
+          identity,
+        }),
+    };
   } catch (error) {
     await rm(directory, { recursive: true, force: true });
     throw error;
@@ -275,7 +336,7 @@ export const preserveTrackedWorktree = (superpipe({})('worker-worktree-recovery'
   base: string,
   paths: readonly string[],
   recoveryRoot: string
-) => Promise<string>;
+) => Promise<WorktreeRecovery>;
 
 async function moveRecovery(
   git: GitReader,

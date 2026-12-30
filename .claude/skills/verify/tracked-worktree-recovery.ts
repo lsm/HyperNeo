@@ -35,6 +35,86 @@ const git = (cwd: string, ...args: string[]) =>
     },
   });
 
+async function verifyCompaction() {
+  const folder = join(run, 'compaction');
+  const source = join(folder, 'source');
+  const workers = join(folder, 'workers');
+  const origin = join(folder, 'origin.git');
+  const compact = join(workers, 'tracked');
+  await mkdir(source, { recursive: true });
+  await mkdir(workers);
+  git(folder, 'init', '--quiet', '--bare', origin);
+  git(source, 'init', '--quiet');
+  await writeFile(join(source, 'notes.txt'), 'base\n');
+  git(source, 'add', '--', 'notes.txt');
+  git(source, 'commit', '--quiet', '-m', 'Tracked recovery fixture');
+  const releaseBase = git(source, 'rev-parse', 'HEAD').trim();
+  git(source, 'remote', 'add', 'origin', origin);
+  git(source, 'push', '--quiet', 'origin', 'HEAD:refs/heads/verify');
+  git(source, 'worktree', 'add', '--quiet', '--detach', compact, releaseBase);
+  await writeFile(join(compact, 'notes.txt'), 'compact staged\n');
+  git(compact, 'add', 'notes.txt');
+  await writeFile(join(compact, 'notes.txt'), 'compact working\n');
+  await chmod(join(compact, 'notes.txt'), 0o755);
+  const compacted = await cleanupOwnedWorktree(compact, [workers], {
+    protection: async () => ({ checkout: compact, recoverTracked: true }),
+  });
+  assert(compacted?.removed && compacted.recoveryDirectory, JSON.stringify(compacted));
+  await assert.rejects(lstat(compact), { code: 'ENOENT' });
+  const recoveryEntries = await readdir(compacted.recoveryDirectory);
+  assert(!recoveryEntries.some((entry) => entry.startsWith('checkout-')), 'The archived checkout still occupies its relocated directory.');
+  const compactRestore = join(folder, 'restored');
+  git(source, 'worktree', 'add', '--quiet', '--detach', compactRestore, releaseBase);
+  git(compactRestore, 'apply', '--index', join(compacted.recoveryDirectory, 'staged.patch'));
+  assert.equal(git(compactRestore, 'show', ':notes.txt'), 'compact staged\n');
+  const restoredFile = join(compactRestore, 'notes.txt');
+  await copyFile(join(compacted.recoveryDirectory, 'working-0'), restoredFile);
+  const snapshot = JSON.parse(await readFile(join(compacted.recoveryDirectory, 'receipt.json'), 'utf8'));
+  await chmod(restoredFile, snapshot.files[0].mode);
+  assert.equal(await readFile(restoredFile, 'utf8'), 'compact working\n');
+  assert.equal((await lstat(restoredFile)).mode & 0o777, 0o755);
+  const shared = join(workers, 'claimed-after-move');
+  git(source, 'worktree', 'add', '--quiet', '--detach', shared, releaseBase);
+  await writeFile(join(shared, 'notes.txt'), 'claimed worktree\n');
+  let relocationVetoes = 0;
+  const kept = await cleanupOwnedWorktree(shared, [workers], {
+    protection: async (_directory, _project, _recheck, moved) => {
+      if (!moved) return { checkout: shared, recoverTracked: true };
+      relocationVetoes++;
+      return 'Another work session owns the relocated checkout.';
+    },
+  });
+  assert(kept?.removed && kept.recoveryDirectory, JSON.stringify(kept));
+  assert.equal(relocationVetoes, 1);
+  const relocated = (await readdir(kept.recoveryDirectory)).find((entry) => entry.startsWith('checkout-'));
+  assert(relocated);
+  assert.equal(await readFile(join(kept.recoveryDirectory, relocated, 'worktree', 'notes.txt'), 'utf8'),
+    'claimed worktree\n');
+  const raced = join(workers, 'edited-after-protection');
+  git(source, 'worktree', 'add', '--quiet', '--detach', raced, releaseBase);
+  await writeFile(join(raced, 'notes.txt'), 'snapshot version\n');
+  const changed = await cleanupOwnedWorktree(raced, [workers], {
+    protection: async (_directory, _project, _recheck, moved) => {
+      if (moved) await writeFile(join(moved, 'notes.txt'), 'version written during final protection check\n');
+      return { checkout: raced, recoverTracked: true };
+    },
+  });
+  assert(changed?.removed && changed.recoveryDirectory, JSON.stringify(changed));
+  const changedContainer = (await readdir(changed.recoveryDirectory)).find((entry) => entry.startsWith('checkout-'));
+  assert(changedContainer, 'Removal discarded an edit made during the final protection check.');
+  assert.equal(
+    await readFile(join(changed.recoveryDirectory, changedContainer, 'worktree', 'notes.txt'), 'utf8'),
+    'version written during final protection check\n'
+  );
+  console.log('PASS: reclaimed one relocated checkout, restored its edits, and kept late ownership and file changes.');
+}
+
+const previousRecoveryData = process.env.HYPERNEO_DATA_DIR!;
+process.env.HYPERNEO_DATA_DIR = join(run, 'compaction-data');
+await verifyCompaction().finally(() => {
+  process.env.HYPERNEO_DATA_DIR = previousRecoveryData;
+});
+
 await mkdir(source);
 git(source, 'init', '-q');
 await writeFile(join(source, 'data.bin'), Buffer.from([0, 255, 42]));
@@ -56,8 +136,8 @@ assert.deepEqual(status.split('\0').filter(Boolean).filter(recoverableTrackedEnt
 for (const entry of ['AA conflict', ' D .claude/settings.local.json', ' M .env', '?? draft'])
   assert(!recoverableTrackedEntry(entry));
 const reader = { raw: async (args: string[]) => git(source, ...args) };
-const saved = await preserveTrackedWorktree(reader, source, base, paths, recovery);
-assert.equal(await preserveTrackedWorktree(reader, source, base, paths, recovery), saved);
+const saved = (await preserveTrackedWorktree(reader, source, base, paths, recovery)).directory;
+assert.equal((await preserveTrackedWorktree(reader, source, base, paths, recovery)).directory, saved);
 const receipt = JSON.parse(await readFile(join(saved, 'receipt.json'), 'utf8')) as {
   base: string;
   index: { file: string };
