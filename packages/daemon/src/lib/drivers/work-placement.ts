@@ -711,7 +711,7 @@ export type WorktreeProtection = (
   directory: string,
   project?: string,
   recheckKept?: boolean,
-  relocated?: string
+  relocation?: { original: string; destination: string }
 ) => Promise<string | DesktopCheckout | undefined>;
 type ExclusiveWorkspace = { folder: string; identity: string };
 type CleanupOptions = {
@@ -1045,6 +1045,7 @@ async function readExclusiveCleanup(
             );
             if (recovery) {
               const moved = join(retained, 'worktree');
+              const relocation = { original: canonical, destination: moved };
               const reader = cleanupGit(
                 moved,
                 {},
@@ -1062,14 +1063,14 @@ async function readExclusiveCleanup(
                   if (
                     (await directoryIdentity(moved)) === identity &&
                     (!confirmRetainedArchive || (await confirmRetainedArchive())) &&
-                    typeof (await protection(directory, project, true, moved)) !== 'string' &&
+                    typeof (await protection(directory, project, true, relocation)) !== 'string' &&
                     !(await folderInUse(moved, true)) &&
                     !(await folderInUse(own, true)) &&
                     (await historyUnchanged(reader)) &&
                     (await hasOnlyWorktreeFiles(moved, true)) &&
                     (await readSafeStatus(moved, reader))?.status === safe.status &&
                     (!confirmRetainedArchive || (await confirmRetainedArchive())) &&
-                    typeof (await protection(directory, project, true, moved)) !== 'string' &&
+                    typeof (await protection(directory, project, true, relocation)) !== 'string' &&
                     (await recovery.matchesCheckout(reader, moved)) &&
                     (await directoryIdentity(moved)) === identity
                   ) {

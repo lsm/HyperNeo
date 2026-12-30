@@ -1049,7 +1049,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
         undefined,
         await freshAdapters(),
         workspace,
-        originalRoot,
+        originalRoot ? [originalRoot] : undefined,
         owners
       )
     )

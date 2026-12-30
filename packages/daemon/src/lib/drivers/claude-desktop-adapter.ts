@@ -2371,15 +2371,15 @@ async function archiveClaudeSession(
   const cwd = record.cwd;
   const shared =
     cwd && basename(dirname(cwd)) === 'worktrees' && basename(dirname(dirname(cwd))) === '.claude';
-  const recheck: WorktreeProtection = async (directory, project, _recheckKept, relocated) => {
+  const recheck: WorktreeProtection = async (directory, project, _recheckKept, relocation) => {
     if (
       shared &&
       (!project ||
-        (relocated ? directory : await realpath(directory)) !==
+        (relocation?.original ?? (await realpath(directory))) !==
           join(await realpath(project), '.claude', 'worktrees', basename(directory)))
     )
       return 'The checkout belongs to a different project; kept.';
-    const claim = await protection?.(directory, project, true, relocated);
+    const claim = await protection?.(directory, project, true, relocation);
     if (!claim || typeof claim === 'string') return claim;
     const current = (await readClaudeDesktopRecords(deps.sessionsDir, new Map(), true)).filter(
       (row) => row.sessionId === ref.id

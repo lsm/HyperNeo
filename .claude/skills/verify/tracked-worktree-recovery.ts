@@ -95,7 +95,7 @@ async function verifyCompaction() {
   await writeFile(join(raced, 'notes.txt'), 'snapshot version\n');
   const changed = await cleanupOwnedWorktree(raced, [workers], {
     protection: async (_directory, _project, _recheck, moved) => {
-      if (moved) await writeFile(join(moved, 'notes.txt'), 'version written during final protection check\n');
+      if (moved) await writeFile(join(moved.destination, 'notes.txt'), 'version written during final protection check\n');
       return { checkout: raced, recoverTracked: true };
     },
   });
@@ -121,7 +121,7 @@ async function verifyCompaction() {
              process.stdout.write('ready');
              process.stdin.resume();
              process.stdin.on('end', () => require('node:fs').closeSync(fd));`,
-            join(moved, 'notes.txt'),
+            join(moved.destination, 'notes.txt'),
           ], { stdin: 'pipe', stdout: 'pipe', stderr: 'inherit' });
           const stream = holder.stdout;
           assert(stream instanceof ReadableStream);
