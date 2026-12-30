@@ -6,6 +6,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { NeoService } from '../../../packages/daemon/src/lib/neo/service.ts';
 import { requestWorkCleanupSweep } from '../../../packages/daemon/src/lib/work-cleanup/disk-guard.ts';
 
 const run = process.argv.at(-1)!;
@@ -15,6 +16,7 @@ assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 const queue = 'work.cleanup.sweep';
 const interrupt = process.argv.at(-2) === 'interrupt';
 if (!interrupt) execFileSync(process.execPath, [import.meta.path, 'interrupt', run], { stdio: 'inherit' });
+const backgroundSweep = spyOn(NeoService.prototype, 'sweepPacks').mockResolvedValue(undefined);
 const app = await createDaemonApp({ config: { ...getConfig({ host: '127.0.0.1', port: 0,
   dbPath: join(run, 'data/daemon.db'), workspaceRoot: join(run, 'home') }), disableGoalProcessing: true }, verbose: false });
 try {
@@ -98,4 +100,5 @@ try {
   }
 } finally {
   await app.cleanup();
+  backgroundSweep.mockRestore();
 }
