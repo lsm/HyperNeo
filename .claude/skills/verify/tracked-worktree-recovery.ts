@@ -146,6 +146,49 @@ async function verifyCompaction() {
     await holder?.exited;
   }
   console.log('PASS: the relocated checkout was kept when a process opened it during final protection.');
+  if (process.platform === 'darwin') {
+    const referencedLate = join(workers, 'referenced-during-open-file-scan');
+    const addedReference = join(folder, 'reference-added');
+    const lsof = execFileSync('which', ['lsof'], { encoding: 'utf8' }).trim();
+    const shim = join(folder, 'open-file-scan');
+    await mkdir(shim);
+    await writeFile(join(shim, 'lsof'), [
+      '#!/bin/sh',
+      'case "${3-}" in',
+      '  */recovery/worktree-*/checkout-*/worktree) : > "$VERIFY_LATE_REFERENCE" ;;',
+      'esac',
+      'exec "$VERIFY_REAL_LSOF" "$@"',
+    ].join('\n') + '\n', { mode: 0o700 });
+    git(source, 'worktree', 'add', '--quiet', '--detach', referencedLate, releaseBase);
+    await writeFile(join(referencedLate, 'notes.txt'), 'retained work\n');
+    const previousPath = process.env.PATH;
+    process.env.PATH = `${shim}:${previousPath}`;
+    process.env.VERIFY_LATE_REFERENCE = addedReference;
+    process.env.VERIFY_REAL_LSOF = lsof;
+    try {
+      const result = await cleanupOwnedWorktree(referencedLate, [workers], {
+        protection: async (_directory, _project, _recheck, moved) => {
+          if (moved && (await lstat(addedReference).catch(() => null)))
+            return 'A session now references the relocated checkout.';
+          return { checkout: referencedLate, recoverTracked: true };
+        },
+      });
+      assert((await lstat(addedReference)).isFile(), 'The moved checkout was not scanned.');
+      assert(result?.removed && result.recoveryDirectory, JSON.stringify(result));
+      const container = (await readdir(result.recoveryDirectory))
+        .find((entry) => entry.startsWith('checkout-'));
+      assert(container, 'A late session reference did not protect the relocated checkout.');
+      assert.equal(
+        await readFile(join(result.recoveryDirectory, container, 'worktree', 'notes.txt'), 'utf8'),
+        'retained work\n'
+      );
+    } finally {
+      process.env.PATH = previousPath;
+      delete process.env.VERIFY_LATE_REFERENCE;
+      delete process.env.VERIFY_REAL_LSOF;
+    }
+    console.log('PASS: a session reference created during the open-file scan kept the relocated checkout.');
+  }
   console.log('PASS: reclaimed one relocated checkout, restored its edits, and kept late ownership and file changes.');
 }
 
