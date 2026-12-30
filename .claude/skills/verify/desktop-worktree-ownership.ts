@@ -890,14 +890,14 @@ archiveProof: try {
   writeFileSync(gitWrapper, [
     '#!/bin/sh',
     'if [ "$1 $2 $3" = "worktree move --" ] && [ "$4" = "$VERIFY_REFUSE_REMOVAL" ]; then',
-    '  echo "synthetic worktree remove refusal" >&2; exit 74',
+    '  echo "synthetic worktree move refusal" >&2; exit 74',
     'fi',
     'exec "$VERIFY_REAL_GIT" "$@"',
   ].join('\n'), { mode: 0o755 });
   try {
     const refused = await runtime.execute({}, caller);
     sweepEvidence.retainedRemovalRefused = refused;
-    assert(JSON.stringify(refused).includes('synthetic worktree remove refusal'), JSON.stringify(refused));
+    assert(JSON.stringify(refused).includes('synthetic worktree move refusal'), JSON.stringify(refused));
     assert(worktreeEntry(recovered).includes(lock));
   } finally {
     rmSync(gitWrapper);
