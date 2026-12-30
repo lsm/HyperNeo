@@ -28,12 +28,12 @@ const WHOLE_WINDOW_MS: u64 = 3_000;
 const PAYMENT_CHANGED: &str = "payment_changed";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Key {
+pub(super) enum Key {
     Return,
     Space,
 }
 
-fn activation_key(tool: &str, args: &Value) -> Option<Key> {
+pub(super) fn activation_key(tool: &str, args: &Value) -> Option<Key> {
     let key = args["key"].as_str().filter(|_| tool == "press_key")?;
     match key.to_ascii_lowercase().replace([' ', '-', '_'], "").as_str() {
         "return" | "enter" | "kpenter" | "numpadenter" => Some(Key::Return),

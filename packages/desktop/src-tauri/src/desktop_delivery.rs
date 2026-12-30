@@ -154,11 +154,10 @@ pub(super) async fn in_front(args: &Value, deadline: tokio::time::Instant) -> bo
 
 /// Whether the key chooses from an open menu.
 pub(super) fn drives_menu(args: &Value) -> bool {
-    args["key"].as_str().is_some_and(|key| {
-        ["up", "down", "return", "enter", "space"]
-            .iter()
-            .any(|name| key.eq_ignore_ascii_case(name))
-    })
+    super::action_guard::activation_key("press_key", args).is_some()
+        || args["key"].as_str().is_some_and(|key| {
+            key.eq_ignore_ascii_case("up") || key.eq_ignore_ascii_case("down")
+        })
 }
 
 pub(super) async fn may_raise(bundle: &str, tool: &str, args: &Value, deadline: tokio::time::Instant) -> bool {
