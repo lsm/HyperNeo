@@ -1,3 +1,4 @@
+import * as fs from 'node:fs/promises';
 import { workerWorkEnvironment, workerWorkLocations } from '../../../packages/daemon/src/lib/work-locations.ts';
 import { prepareWorkerOutputs } from '../../../packages/daemon/src/lib/work-cleanup/output-ownership.ts';
 import { releaseWorkerOutputs } from '../../../packages/daemon/src/lib/work-cleanup/outputs.ts';
@@ -387,6 +388,81 @@ archiveProof: try {
     },
     neoPacks: () => [{ finishedWorktreeOwners: async () => finished }],
   } as unknown as FamilyOperationContext);
+  if (process.argv.includes('--stalled-session')) {
+    const { spyOn } = await import('bun:test');
+    const { constants } = await import('node:fs');
+    const fifo = join(run, 'lookup');
+    const entered = join(run, 'entered');
+    execFileSync('mkfifo', [fifo]);
+    writeFileSync(join(scope, 'local_peer.json'), JSON.stringify({ sessionId: 'local_peer', cwd: unrelated }));
+    const directories = [];
+    for (const id of ['first', 'second']) {
+      const checkout = join(codexWorktrees, id, 'repo');
+      directories.push(checkout);
+      git(source, 'worktree', 'add', '--quiet', '--detach', checkout, 'HEAD');
+      git(source, 'worktree', 'lock', '--reason', 'HyperNeo retained this worktree during Codex archive', checkout);
+      codexDb.prepare("INSERT INTO threads VALUES (?, '', '', '', ?, 'vscode', 1, ?, ?)")
+        .run(id, checkout, Date.now(), codexRollout);
+      const ref = { adapter: codex.id, id };
+      finished.push(ref);
+      await app.db.gateway.call(workStartedSessionWrites, 'recordStarted', ref, checkout, {
+        startedBy: 'proof', machine, folder: source, checkout, harness: codex.id,
+      });
+      await app.db.gateway.call(workStartedSessionWrites, 'recordArchived', ref, 'fixture');
+    }
+    const original = fs.realpath;
+    const lookup = spyOn(fs, 'realpath').mockImplementation(async (path, options) => {
+      if (path === unrelated && !existsSync(entered)) {
+        writeFileSync(entered, String(process.pid));
+        await fs.readFile(fifo);
+      }
+      return original(path, options);
+    });
+    const spawn = Bun.spawn.bind(Bun);
+    const worker = spyOn(Bun, 'spawn').mockImplementation((args, options) => {
+      if (Array.isArray(args) && args[0] === process.execPath && args[1] === '-e') {
+        const inject = `
+          const io = require('node:fs/promises');
+          const resolvePath = io.realpath;
+          io.realpath = async (path) => {
+            if (path === ${JSON.stringify(unrelated)} && !require('node:fs').existsSync(${JSON.stringify(entered)})) {
+              await io.writeFile(${JSON.stringify(entered)}, String(process.pid), { flag: 'wx' });
+              await io.readFile(${JSON.stringify(fifo)});
+            }
+            return resolvePath(path);
+          };
+        `;
+        return spawn([args[0], args[1], inject + args[2], ...args.slice(3)], options);
+      }
+      return spawn(args, options);
+    });
+    let expired = false;
+    const guard = setTimeout(() => {
+      expired = true;
+      closeSync(openSync(fifo, constants.O_RDWR | constants.O_NONBLOCK));
+    }, 8_000);
+    try {
+      const result = await runtime.execute({}, caller);
+      console.log(JSON.stringify({ expired, entered: existsSync(entered), result }));
+      assert(!expired, 'Sweep stalled while resolving an open session path');
+      const pid = Number(readFileSync(entered, 'utf8'));
+      assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+      assert.throws(() => openSync(fifo, constants.O_WRONLY | constants.O_NONBLOCK), { code: 'ENXIO' });
+      assert.equal(result.removed.length, 1);
+      const kept = directories.filter((path) => existsSync(path));
+      assert.equal(kept.length, 1);
+      assert.deepEqual(Object.entries(result.kept).find(([key]) => /timed out/i.test(key))?.[1], kept);
+      const retry = await runtime.execute({}, caller);
+      assert.equal(retry.removed.length, 1);
+      assert(!existsSync(kept[0]));
+      console.log('PASS: 1 stalled checkout kept, 1 sibling removed, 1 retry removed, 0 readers left.');
+    } finally {
+      clearTimeout(guard);
+      worker.mockRestore();
+      lookup.mockRestore();
+    }
+    break archiveProof;
+  }
   const pins = () => git(source, 'for-each-ref', '--format=%(objectname)', 'refs/hyperneo/kept/').toString().trim().split('\n').filter(Boolean).sort();
   const historyMarkers = () => app.db.getDatabase().prepare("SELECT key FROM work_cleanup_gone WHERE key GLOB 'history:*'").all();
   for (const adapter of adapters()) {
