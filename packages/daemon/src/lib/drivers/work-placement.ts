@@ -947,6 +947,14 @@ async function readExclusiveCleanup(
     [...commits].some((commit) => !history.has(commit));
   const sameBranch = (current: typeof branch) =>
     !!current && current.tip === branch?.tip && !hasNewHistory(current.commits);
+  const historyUnchanged = async () => {
+    const current = await readHistory();
+    return (
+      !!current &&
+      !hasNewHistory(current) &&
+      (!branch || sameBranch(await readWorkerBranchHistory(git, common, branchRef, canonical)))
+    );
+  };
 
   const published =
     !!confirmRetainedArchive ||
@@ -985,19 +993,13 @@ async function readExclusiveCleanup(
         if (typeof protectedReason === 'string') return kept(directory, protectedReason);
         if (!(await hasOnlyFiles()) || (await git.raw(['rev-parse', 'HEAD'])).trim() !== head)
           return kept(directory, WORKTREE_UNSAVED[0]);
-        const currentHistory = await readHistory();
-        if (
-          !currentHistory ||
-          hasNewHistory(currentHistory) ||
-          (branch && !sameBranch(await readWorkerBranchHistory(git, common, branchRef, canonical)))
-        )
-          return kept(directory, WORKTREE_UNSAVED[1]);
+        const safe = await readSafeStatus();
+        if (!safe) return kept(directory, WORKTREE_UNSAVED[0]);
+        if (!(await historyUnchanged())) return kept(directory, WORKTREE_UNSAVED[1]);
         if (confirmRetainedArchive && !(await confirmRetainedArchive()))
           return kept(directory, WORKTREE_REFERENCED);
         if (!(await matchesIdentity())) return kept(directory, WORKTREE_EXCLUSIVITY_UNPROVEN);
         const repoGit = gitReader(common, { timeoutMs: null });
-        const safe = await readSafeStatus();
-        if (!safe) return kept(directory, WORKTREE_UNSAVED[0]);
         const remove = async (...flags: string[]): Promise<Cleanup> => {
           const recoveryDirectory = safe.trackedPaths.length
             ? await preserveTrackedWorktree(
@@ -1011,11 +1013,14 @@ async function readExclusiveCleanup(
           if (
             (recoveryDirectory || safe.trackedSettings) &&
             ((await readSafeStatus())?.status !== safe.status ||
+              (await git.raw(['rev-parse', 'HEAD'])).trim() !== head ||
+              !(await historyUnchanged()) ||
               !(await matchesIdentity()) ||
               (await inUse()) ||
+              (confirmRetainedArchive && !(await confirmRetainedArchive())) ||
               typeof (await protection(directory, project, !!confirmRetainedArchive)) === 'string')
           )
-            throw new Error('The worktree changed after recovery. The recovery receipt was kept.');
+            throw new Error('The worktree changed during its last removal checks.');
           await repoGit.raw(['worktree', 'remove', ...flags, '--', canonical]);
           log.info('Removed worker worktree', {
             directory: canonical,

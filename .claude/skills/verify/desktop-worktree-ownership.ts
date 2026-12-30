@@ -721,10 +721,10 @@ try {
   });
   const refused = await recoveryArchive.execute({ ref: recoveryRef }, caller) as Result<WorkArchived>;
   assert(!refused.ok && /file left/.test(refused.detail ?? ''), JSON.stringify(refused));
-  const released = await recoveryArchive.execute({ ref: recoveryRef }, releaseCaller) as Result<WorkArchived>;
-  assert(released.ok, JSON.stringify(released));
-  const outcome = WorkArchivedSchema.parse(released.value).worktree;
-  assert(outcome?.removed && outcome.recoveryDirectory, JSON.stringify(released));
+  const recoveredArchive = await recoveryArchive.execute({ ref: recoveryRef }, releaseCaller) as Result<WorkArchived>;
+  assert(recoveredArchive.ok, JSON.stringify(recoveredArchive));
+  const outcome = WorkArchivedSchema.parse(recoveredArchive.value).worktree;
+  assert(outcome?.removed && outcome.recoveryDirectory, JSON.stringify(recoveredArchive));
   assert(!existsSync(recoveryCheckout));
   const scratch = join(run, 'recovery-readback');
   git(source, 'worktree', 'add', '--quiet', '--detach', scratch, 'HEAD');
