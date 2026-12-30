@@ -127,7 +127,8 @@ export async function readGeneratedPaths(
   status: string,
   exclusive = false,
   job?: string,
-  recoverTracked = false
+  recoverTracked = false,
+  workerDirectory = directory
 ) {
   const generatedStatus = recoverTracked
     ? status
@@ -160,7 +161,7 @@ export async function readGeneratedPaths(
     if (exclusive) {
       if ((await lstat(absolute)).size > 2 * 1024 * 1024) return null;
       const bytes = await readFile(absolute);
-      const env = workerWorkEnvironment(directory, job);
+      const env = workerWorkEnvironment(workerDirectory, job);
       const generated =
         path === CLAUDE_SETTINGS
           ? [

@@ -209,3 +209,59 @@ assert.deepEqual(await cleanupOwnedWorktree(worker, [workers], preserve), {
   removed: true,
 });
 console.log('PASS: production cleanup kept an untracked deliverable and custom settings, then relocated a worktree. The snapshot and edits made after capture were both recoverable.');
+
+const generatedOnly = join(workers, 'generated-only');
+git(source, 'worktree', 'add', '--quiet', '--detach', generatedOnly, releaseBase);
+await writeFile(
+  join(generatedOnly, '.claude', 'settings.local.json'),
+  JSON.stringify({ env: workerWorkEnvironment(generatedOnly) })
+);
+const generatedResult = await cleanupOwnedWorktree(generatedOnly, [workers], {
+  protection: async () => ({ checkout: generatedOnly, recoverTracked: true }),
+});
+assert.deepEqual(generatedResult, { directory: generatedOnly, removed: true });
+await assert.rejects(lstat(generatedOnly), { code: 'ENOENT' });
+assert.deepEqual(await readdir(recoveryRoot), savedRelease);
+console.log('PASS: reclaimed a generated-only checkout without keeping a recovery copy.');
+
+const ignoredSettings = join(workers, 'ignored-settings');
+git(source, 'worktree', 'add', '--quiet', '--detach', ignoredSettings, base);
+const ignore = join(source, '.git', 'info', 'exclude');
+await writeFile(ignore, (await readFile(ignore, 'utf8')) + '\n/.claude/settings.local.json\n');
+await mkdir(join(ignoredSettings, '.claude'));
+await writeFile(
+  join(ignoredSettings, '.claude', 'settings.local.json'),
+  JSON.stringify({ env: workerWorkEnvironment(ignoredSettings) })
+);
+assert.match(git(ignoredSettings, 'status', '--porcelain', '--ignored'), /^!! \.claude\//m);
+assert.deepEqual(
+  await cleanupOwnedWorktree(ignoredSettings, [workers], {
+    protection: async () => ({ checkout: ignoredSettings, recoverTracked: true }),
+  }),
+  { directory: ignoredSettings, removed: true }
+);
+await assert.rejects(lstat(ignoredSettings), { code: 'ENOENT' });
+assert.deepEqual(await readdir(recoveryRoot), savedRelease);
+console.log('PASS: removed ignored generated settings without retaining the checkout.');
+
+const generatedLate = join(workers, 'generated-late');
+git(source, 'worktree', 'add', '--quiet', '--detach', generatedLate, releaseBase);
+await writeFile(
+  join(generatedLate, '.claude', 'settings.local.json'),
+  JSON.stringify({ env: workerWorkEnvironment(generatedLate) })
+);
+const custom = '{"permissions":{"allow":["custom"]}}\n';
+await writeFile(join(shim, 'git'), [
+  '#!/bin/sh',
+  'if [ "$1 $2 $3" = "worktree move --" ]; then',
+  `  printf '%s\\n' '${custom.trimEnd()}' > "$4/.claude/settings.local.json"`,
+  'fi',
+  `exec "${realGit}" "$@"`,
+].join('\n') + '\n', { mode: 0o700 });
+process.env.PATH = `${shim}:${originalPath}`;
+const late = await cleanupOwnedWorktree(generatedLate, [workers], {
+  protection: async () => ({ checkout: generatedLate, recoverTracked: true }),
+}).finally(() => { process.env.PATH = originalPath; });
+assert(late?.removed && late.recoveryDirectory, JSON.stringify(late));
+assert.equal(await readFile(join(late.recoveryDirectory, 'worktree', '.claude', 'settings.local.json'), 'utf8'), custom);
+console.log('PASS: kept a custom settings edit made during the move, even with identical Git status.');

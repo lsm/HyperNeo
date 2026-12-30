@@ -921,9 +921,9 @@ async function readExclusiveCleanup(
       return undefined;
     return { status, trackedPaths };
   };
-  const readHistory = () =>
+  const readHistory = (reader = git) =>
     readExpandedWorktreeHistory(
-      git,
+      reader,
       own,
       head,
       true,
@@ -945,8 +945,8 @@ async function readExclusiveCleanup(
     [...commits].some((commit) => !history.has(commit));
   const sameBranch = (current: typeof branch) =>
     !!current && current.tip === branch?.tip && !hasNewHistory(current.commits);
-  const historyUnchanged = async () => {
-    const current = await readHistory();
+  const historyUnchanged = async (reader = git) => {
+    const current = await readHistory(reader);
     return (
       !!current &&
       !hasNewHistory(current) &&
@@ -1000,6 +1000,7 @@ async function readExclusiveCleanup(
         const repoGit = gitReader(common, { timeoutMs: null });
         const recoverEdits = desktop && claim.recoverTracked;
         const relocate = recoverEdits && safe.status !== '';
+        const recoveryRoot = join(getDataDir(), 'work', 'recovery');
         const remove = async (...flags: string[]): Promise<Cleanup> => {
           const recoveryDirectory = safe.trackedPaths.length
             ? await preserveTrackedWorktree(
@@ -1014,7 +1015,7 @@ async function readExclusiveCleanup(
                 canonical,
                 head,
                 safe.trackedPaths,
-                join(getDataDir(), 'work', 'recovery')
+                recoveryRoot
               )
             : undefined;
           if (
@@ -1035,8 +1036,41 @@ async function readExclusiveCleanup(
             const retained = await relocateRecoveredWorktree(
               repoGit,
               canonical,
-              recoveryDirectory ?? join(getDataDir(), 'work', 'recovery')
+              recoveryDirectory ?? recoveryRoot
             );
+            if (!recoveryDirectory) {
+              const checkout = join(retained, 'worktree');
+              const movedGit = cleanupGit(checkout);
+              // Recheck the isolated checkout before discarding generated-only leftovers.
+              try {
+                if (
+                  (await directoryIdentity(checkout)) === identity &&
+                  !(await folderInUse(checkout, true)) &&
+                  !(await folderInUse(own, true)) &&
+                  (await movedGit.raw(['rev-parse', 'HEAD'])).trim() === head &&
+                  (await historyUnchanged(movedGit)) &&
+                  (await hasOnlyWorktreeFiles(checkout, true)) &&
+                  (await readGeneratedPaths(
+                    movedGit,
+                    checkout,
+                    await linkedCleanupStatus(checkout),
+                    true,
+                    desktop ? claim.job : undefined,
+                    true,
+                    canonical
+                  )) !== null
+                ) {
+                  await repoGit.raw(['worktree', 'remove', '--force', '--', checkout]);
+                  await rmdir(retained).catch((error) =>
+                    log.warn('Kept empty recovery container', error)
+                  );
+                  log.info('Removed generated-only worker worktree', { directory: canonical });
+                  return { directory, removed: true };
+                }
+              } catch (error) {
+                log.warn('Kept isolated worker worktree', error);
+              }
+            }
             log.info('Relocated worker worktree for recovery', { directory: canonical, retained });
             return { directory, removed: true, recoveryDirectory: recoveryDirectory ?? retained };
           }
