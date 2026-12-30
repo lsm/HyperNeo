@@ -14,3 +14,14 @@ The next sweep must collect all three deferred outputs and keep four proof files
 
 In `events.json`, check the claim, basename and elapsed time on entry and exit
 for inventory, candidate scans, open files, session discovery and checkpoint writes.
+
+For ordering between checkout cleanup and the bulk output scan, run:
+
+```sh
+bash .claude/skills/verify/proof-run.sh "$EVIDENCE" \
+  .claude/skills/verify/worktree-before-output-scan.ts
+```
+
+The normal sweep removes and checkpoints one archived checkout before it
+checks an unrelated output whose session lookup times out. It keeps the
+unchecked output and both evidence files, and removes the eligible sibling.
