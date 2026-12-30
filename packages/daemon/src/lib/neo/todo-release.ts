@@ -144,7 +144,7 @@ export function planPendingNotice(
   pending: { code: string; since: number; at: number },
   told: { notified: boolean; leftoversTold: boolean }
 ): 'leftovers' | 'delay' | 'starter' | null {
-  if (pending.code === WORKER_FOLDER_DIRTY) return told.leftoversTold ? null : 'leftovers';
+  if (pending.code === WORKER_FOLDER_DIRTY && !told.leftoversTold) return 'leftovers';
   if (pending.code === STARTER_NOT_RUNNING) return told.notified ? null : 'starter';
   return !told.notified && pending.at - pending.since >= PENDING_NOTICE_MS ? 'delay' : null;
 }
@@ -157,7 +157,11 @@ const pendingNoticeText = (
   notice === 'starter'
     ? `cannot be archived: no Claude Desktop starter is running${daemon ? ` on ${daemon}` : ''}. The daemon retries every 10 minutes and archives every waiting Desktop worker by itself once a starter runs; if it stays stopped, the human must send the HyperNeo starter in Claude Desktop one word`
     : notice === 'delay'
-      ? `has been pending release for 24 hours: ${outcome.pending}`
+      ? `has been pending release for 24 hours: ${outcome.pending}${
+          outcome.code === WORKER_FOLDER_DIRTY
+            ? '. Decide who can finish delivery or preserve the remaining files and archive the worker'
+            : ''
+        }`
       : `cannot be archived yet (${outcome.pending}). ${
           outcome.archivedInApp
             ? 'Its session is already archived in its own app, so nobody was asked to clean the folder: decide with the human whether to save or delete the files'
@@ -602,16 +606,21 @@ export async function releaseNeoTodoWorkers(
             if (notice !== 'starter' || !starterTold.has(host))
               await wake(row, pendingNoticeText(notice, outcome, row.ref.daemon));
             if (notice === 'starter') starterTold.add(host);
-            notified.add(worker);
             if (notice === 'leftovers') {
               if (!outcome.archivedInApp)
                 await askWorker?.(row, cleanFolderRequest(pending.reason));
               leftoversTold.add(worker);
+            } else {
+              notified.add(worker);
             }
             await sessions.write(
               'recordReleasePending',
               row.todoId,
-              { ...pending, notified: true, leftoversTold: leftoversTold.has(worker) },
+              {
+                ...pending,
+                notified: notified.has(worker),
+                leftoversTold: leftoversTold.has(worker),
+              },
               row.releaseScope
             );
           } catch (error) {

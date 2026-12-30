@@ -1500,7 +1500,7 @@ describe('neo todo runner refresh asks a worker to clean the folder it left dirt
   });
   const DAY = 24 * 60 * 60 * 1000;
 
-  test('tells the worker and Neo once, then archives when the folder is clean', async () => {
+  test('asks the worker once, escalates stale leftovers once, and archives after cleanup', async () => {
     const h = setup();
     const now = Date.now();
     const clock = spyOn(Date, 'now').mockReturnValue(now);
@@ -1523,10 +1523,15 @@ describe('neo todo runner refresh asks a worker to clean the folder it left dirt
       await h.refresh();
       expect(h.archived).toHaveLength(3);
       expect(h.sent).toHaveLength(1);
-      expect(h.notices).toHaveLength(1);
+      expect(h.notices).toHaveLength(2);
+      expect(h.notices[1]).toContain('pending release for 24 hours');
+      expect(h.notices[1]).toContain('preserve the remaining files');
       expect(h.released()).toEqual([]);
-      h.setArchive(() => ({ ok: true, value: { archived: true } }));
       clock.mockReturnValue(now + 3 * DAY);
+      await h.refresh();
+      expect(h.notices).toHaveLength(2);
+      h.setArchive(() => ({ ok: true, value: { archived: true } }));
+      clock.mockReturnValue(now + 4 * DAY);
       await h.refresh();
       expect(h.released()).toEqual([{ todo_id: todo.id }]);
     } finally {

@@ -293,9 +293,7 @@ async function verifyTrackedRecovery() {
   todos.addTodo(recoverId, 'tracked-recovery-matter', {
     title: 'Tracked closeout', doneWhen: 'The work is delivered', instruction: 'Close out', named: null,
   }, releaseSince);
-  bindings.create(recoverId, {
-    verb: 'start', adapter: codex.id, place: { folder: source, name: 'Proof repo', machine },
-  });
+  bindings.create(recoverId, { verb: 'send', ref: recoveryRef });
   bindings.bind(recoverId, recoveryRef, releaseSince);
   todos.updateTodo(todos.getTodo(recoverId)!, { state: 'removed' }, releaseSince);
   const later = 'tracked-closeout-follow-up';
@@ -311,7 +309,7 @@ async function verifyTrackedRecovery() {
   ]);
   const sweep = createWorkCleanupRuntime({
     deps: { db: app.db, config, jobProcessor: { register: () => {} }, sessionManager: { getOperationRegistry: () => registry } },
-    neoPacks: () => [],
+    neoPacks: () => [{ finishedWorktreeOwners: async () => [recoveryRef] }],
   } as unknown as FamilyOperationContext);
   const swept = await sweep.execute({}, caller);
   assert.deepEqual(swept.kept['worker_folder_dirty: 1 file left: .gitignore'], [recoveryCheckout], JSON.stringify(swept));
