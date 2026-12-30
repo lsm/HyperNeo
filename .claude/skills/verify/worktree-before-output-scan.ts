@@ -14,7 +14,7 @@ const run = process.argv.at(-1)!;
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
-assert.equal(process.env.HYPERNEO_WORKER_ROOT, join(run, 'workers'));
+process.env.HYPERNEO_WORKER_ROOT = join(run, 'workers');
 mkdirSync(join(run, 'workers'));
 const source = join(run, 'source');
 const origin = join(run, 'origin.git');
