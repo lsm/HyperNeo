@@ -3813,6 +3813,43 @@ if CommandLine.arguments.count == 2 {
         self.assertNotIn('hint', json.dumps(missing))
         print('raise=exact sibling=unverified unavailable=explicit')
 
+    def test_a_key_brings_its_window_forward_only_while_away(self):
+        pid = finder()
+        window = owned_window(pid)
+        target = {'pid': pid, 'window_id': window}
+        self.call('fixture-admit', tool='press_key', arguments=target)
+        host = {'window_id': window, 'pid': pid, 'layer': 0, 'z_index': 9, 'is_on_screen': True, 'title': 'Log in',
+                'bounds': {'x': 100, 'y': 50, 'width': 800, 'height': 600}}
+        menu = dict(host, window_id=window + 1, z_index=10, title='',
+                    bounds={'x': 300, 'y': 400, 'width': 103, 'height': 38})
+        listing = self.work / 'windows.json'
+        seen = 0
+
+        def press(key, **arguments):
+            nonlocal seen
+            reply = self.dispatch('press_key', {**target, 'key': key, **arguments},
+                                  workDir=str(self.work))['result']
+            home = next(self.work.glob('d-*'))
+            calls = [line.split(' ', 2)[1] for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                     if line.startswith(('call bring_to_front ', 'call press_key '))]
+            calls, seen = calls[seen:], len(calls)
+            return calls, reply
+
+        listing.write_text(json.dumps([host, menu]))
+        calls, reply = press('Down', fixture_away=True)
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        self.assertEqual(calls, ['bring_to_front', 'press_key'], reply)
+        for key in ('Down', 'Return'):
+            calls, reply = press(key)
+            self.assertEqual((calls, reply['reason'], reply['dispatched']),
+                             ([], 'menu_key_requires_front', False), reply)
+            self.assertIn('the key would close the menu', reply['content'][0]['text'])
+        for key in ('a', 'Escape'):
+            self.assertEqual(press(key)[0], ['press_key'])
+        listing.write_text(json.dumps([host, dict(menu, is_on_screen=False)]))
+        self.assertEqual(press('Return')[0], ['press_key'])
+        print('away=raised_then_pressed menu_and_person=refused no_menu_and_person=background')
+
     def test_a_hidden_window_comes_forward_before_a_read_only_while_away(self):
         pid = finder()
         window = owned_window(pid)
