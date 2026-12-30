@@ -1,4 +1,3 @@
-import { cleanupSignal } from './deadline.ts';
 import { homedir } from 'node:os';
 import { findCodexStatePath } from '../../storage/codex-desktop-read.ts';
 import { bunCacheDirectory, cargoBuildDirectory, outputOwner } from '../work-locations.ts';
@@ -351,7 +350,7 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
       observe?: ObserveOutput,
       sweep?: OutputSweep
     ) => {
-      const signal = sweep?.signal ?? cleanupSignal();
+      const signal = sweep?.signal;
       const context = outputObservation.getStore();
       observe ??= context?.db.gateway === db.gateway ? context.observe : undefined;
       const occupied = sessionChecks.get(db.gateway);
