@@ -5,6 +5,7 @@ import { request, Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { OPERATION_NAMES } from '@hyperneo/shared/types/operation-names';
+import { getDataDir } from '../../../../src/lib/data-dir';
 import { readClaudeDesktopRecords } from '../../../../src/lib/drivers/claude-desktop-adapter';
 import { parseMailboxEntry } from '../../../../src/lib/mailbox/entry';
 import { createSendMessageOperation } from '../../../../src/lib/messaging/message-send';
@@ -68,6 +69,7 @@ describe('the session door', () => {
   });
 
   test('build reports exactly six public fields over the real socket', async () => {
+    mkdirSync(getDataDir(), { recursive: true });
     const reply = await post(door.path, { sender: 'worker-1', name: 'system.build', input: {} });
     expect(structuredClone(reply)).toMatchObject({
       status: 200,
