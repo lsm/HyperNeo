@@ -34,6 +34,27 @@ describe('releaseWorkCleanup', () => {
     expect(recorded).toEqual([]);
   });
 
+  test('a recovered checkout surfaces its receipt and saves it in the release record', async () => {
+    const directory = join(root, 'removed');
+    const recoveryDirectory = join(root, 'recovery');
+    const value = {
+      ok: true,
+      value: { archived: true, worktree: { directory, removed: true, recoveryDirectory } },
+    };
+    const recorded: unknown[] = [];
+    const result = await releaseWorkCleanup(
+      directory,
+      ['todo'],
+      async () => true,
+      async () => ({ kind: 'completed', value }),
+      async (id, receipt) => {
+        recorded.push({ id, receipt });
+      }
+    );
+    expect(result).toEqual({ recoveryDirectory });
+    expect(recorded).toEqual([{ id: 'todo', receipt: value }]);
+  });
+
   test('a lost fence never archives the worker', async () => {
     let archives = 0;
     expect(
@@ -66,7 +87,7 @@ describe('releaseWorkCleanup', () => {
       }
     );
     expect(result).toEqual({ keep: 'worker_folder_dirty: 1 file left: draft.txt' });
-    expect(result !== true && worktreeKeptUnsaved(result.keep)).toBe(true);
+    expect(result !== true && 'keep' in result && worktreeKeptUnsaved(result.keep)).toBe(true);
     expect(recorded).toEqual([]);
   });
 });

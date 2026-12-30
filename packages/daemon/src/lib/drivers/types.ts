@@ -449,7 +449,12 @@ export type WorkRenamed = { renamed: true; title: string };
 export const WorkArchivedSchema = z.object({
   archived: z.boolean(),
   worktree: z
-    .object({ directory: z.string().min(1), removed: z.boolean(), reason: z.string().optional() })
+    .object({
+      directory: z.string().min(1),
+      removed: z.boolean(),
+      reason: z.string().optional(),
+      recoveryDirectory: z.string().min(1).optional(),
+    })
     .optional(),
 });
 export type WorkArchived = z.infer<typeof WorkArchivedSchema>;

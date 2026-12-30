@@ -11,7 +11,7 @@ export async function releaseWorkCleanup(
   fence: () => Promise<boolean | 'not_started_by_us'>,
   archive: () => Promise<OperationOutcome>,
   record: (todoId: string, receipt: unknown) => Promise<unknown>
-): Promise<true | { keep: string }> {
+): Promise<true | { keep: string } | { recoveryDirectory: string }> {
   const fenced = await fence();
   if (fenced === 'not_started_by_us') return { keep: fenced };
   if (!fenced) return { keep: 'release_fence' };
@@ -25,5 +25,6 @@ export async function releaseWorkCleanup(
   }
   if (existsSync(folder)) return { keep: parsed.data.value.worktree?.reason ?? 'archive_kept' };
   for (const todoId of todoIds) await record(todoId, result.value);
-  return true;
+  const recoveryDirectory = parsed.data.value.worktree?.recoveryDirectory;
+  return recoveryDirectory ? { recoveryDirectory } : true;
 }

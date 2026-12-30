@@ -59790,6 +59790,10 @@
                       "reason": {
                         "type": "string"
                       },
+                      "recoveryDirectory": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
                       "removed": {
                         "type": "boolean"
                       }
@@ -85192,6 +85196,9 @@
                     },
                     "reason": {
                       "type": "string"
+                    },
+                    "recoveryDirectory": {
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -87510,6 +87517,10 @@
                                 "type": "string"
                               },
                               "reason": {
+                                "type": "string"
+                              },
+                              "recoveryDirectory": {
+                                "minLength": 1,
                                 "type": "string"
                               },
                               "removed": {

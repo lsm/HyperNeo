@@ -4,7 +4,7 @@ import { planWorkRelease, type WorkFolderFacts } from './plan.ts';
 import type { OutputObservation } from './outputs.ts';
 
 type Digest = {
-  removed: { directory: string; reason: string }[];
+  removed: { directory: string; reason: string; recoveryDirectory?: string }[];
   kept: Record<string, string[]>;
   outputs?: Record<string, Omit<OutputObservation, 'reason'>[]>;
 };
@@ -14,7 +14,7 @@ export type WorkCleanupDependencies = {
   checkpoint?(folder: string): Promise<void>;
   list(): Promise<string[]>;
   read(folder: string): Promise<WorkFolderFacts>;
-  release(folder: string): Promise<true | { keep: string }>;
+  release(folder: string): Promise<true | { keep: string } | { recoveryDirectory: string }>;
   tell(digest: Digest): Promise<void>;
 };
 
@@ -65,10 +65,12 @@ export const sweepWorkCleanup = (superpipe({})('work.cleanup.sweep.folders') as 
           const released =
             'remove' in fresh ? await deps.release(folder).catch(() => ({ keep: 'error' })) : fresh;
           deps.signal?.throwIfAborted();
-          const outcome = released === true ? fresh : released;
+          const recovery =
+            released !== true && 'recoveryDirectory' in released ? released : undefined;
+          const outcome = released === true || recovery ? fresh : released;
           if ('remove' in outcome)
-            digest.removed.push({ directory: folder, reason: outcome.remove });
-          else (digest.kept[outcome.keep] ??= []).push(folder);
+            digest.removed.push({ directory: folder, reason: outcome.remove, ...recovery });
+          else if ('keep' in outcome) (digest.kept[outcome.keep] ??= []).push(folder);
           await deps.checkpoint?.(folder);
         }
       }

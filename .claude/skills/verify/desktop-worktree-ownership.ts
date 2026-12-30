@@ -3,7 +3,7 @@ import { prepareWorkerOutputs } from '../../../packages/daemon/src/lib/work-clea
 import { releaseWorkerOutputs } from '../../../packages/daemon/src/lib/work-cleanup/outputs.ts';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
@@ -29,12 +29,14 @@ import type { FamilyOperationContext } from '../../../packages/daemon/src/lib/rp
 import { createWorkCleanupRuntime } from '../../../packages/daemon/src/lib/work-cleanup/runtime.ts';
 import { spawnProcess } from '../../../packages/daemon/src/lib/runtime-spawn/index.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
-import { workStartedSessionWrites } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
+import { workStartedSessionReads, workStartedSessionWrites } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
 
 const run = resolve(process.argv.at(-1)!);
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
+const trackedRecoveryOnly = process.argv.includes('--tracked-recovery');
+if (trackedRecoveryOnly) process.env.HYPERNEO_TEST_OWN_PROCESSES = '1';
 const source = join(run, 'source');
 const origin = join(run, 'origin.git');
 const legacyPlace = join(source, 'subfolder');
@@ -239,10 +241,67 @@ const evidence: Array<{
   wrongProject: unknown;
   exists: boolean;
 }> = [];
-try {
+async function verifyTrackedRecovery() {
+  const caller = { source: 'rpc', principal: 'local' } as const;
+  const releaseSince = Date.now() - 1_000;
+  const releaseCaller = { source: 'internal', principal: NEO_TODO_RELEASE_PRINCIPAL, releaseSince } as const;
+  const adapters = () => [codex, claude];
+  const recoverId = 'tracked-recovery';
+  const recoveryCheckout = join(run, 'codex-worktrees', recoverId);
+  const recoveryRollout = join(run, `${recoverId}.jsonl`);
+  git(source, 'worktree', 'add', '--quiet', '--detach', recoveryCheckout, 'HEAD');
+  writeFileSync(join(recoveryCheckout, '.gitignore'), 'staged\n');
+  git(recoveryCheckout, 'add', '.gitignore');
+  writeFileSync(join(recoveryCheckout, '.gitignore'), 'working\n');
+  writeFileSync(recoveryRollout, JSON.stringify({
+    type: 'session_meta', timestamp: new Date(releaseSince - 1).toISOString(),
+  }) + '\n');
+  codexDb.prepare("INSERT INTO threads VALUES (?, '', '', '', ?, 'vscode', 0, ?, ?)")
+    .run(recoverId, recoveryCheckout, Date.now(), recoveryRollout);
+  archiveFolders.set(recoverId, recoveryCheckout);
+  const recoveryRef = { adapter: codex.id, id: recoverId };
+  await app.db.gateway.call(workStartedSessionWrites, 'recordStarted', recoveryRef, recoveryCheckout, {
+    startedBy: 'proof', machine, folder: source, checkout: recoveryCheckout, harness: codex.id,
+  });
+  const recoveryArchive = createNeoSessionArchiveOperation({
+    adapters,
+    remote: { list: () => [], invoke: async () => ({}) },
+    daemonName: 'proof',
+    db: app.db,
+    freshAdapters: async () => adapters(),
+    workerCheckout: (ref) => app.db.gateway.call(workStartedSessionReads, 'workerCheckout', ref),
+  });
+  const refused = await recoveryArchive.execute({ ref: recoveryRef }, caller) as Result<WorkArchived>;
+  assert(!refused.ok && /file left/.test(refused.detail ?? ''), JSON.stringify(refused));
+  git(source, 'worktree', 'lock', '--reason', 'HyperNeo retained this worktree during Codex archive', '--', recoveryCheckout);
+  codexDb.prepare('UPDATE threads SET archived = 1 WHERE id = ?').run(recoverId);
+  const recoveredArchive = await recoveryArchive.execute({ ref: recoveryRef }, releaseCaller) as Result<WorkArchived>;
+  assert(recoveredArchive.ok, JSON.stringify(recoveredArchive));
+  const outcome = WorkArchivedSchema.parse(recoveredArchive.value).worktree;
+  assert(outcome?.removed && outcome.recoveryDirectory, JSON.stringify(recoveredArchive));
+  assert(!existsSync(recoveryCheckout));
+  const base = git(source, 'rev-parse', 'HEAD').toString().trim();
+  assert.equal(git(source, 'rev-parse', `refs/hyperneo/recovery/${base}`).toString().trim(), base);
+  const scratch = join(run, 'recovery-readback');
+  git(source, 'worktree', 'add', '--quiet', '--detach', scratch, 'HEAD');
+  git(scratch, 'apply', '--index', join(outcome.recoveryDirectory, 'staged.patch'));
+  assert.equal(git(scratch, 'show', ':.gitignore').toString(), 'staged\n');
+  assert.equal(readFileSync(join(outcome.recoveryDirectory, 'working-0'), 'utf8'), 'working\n');
+  const retained = readdirSync(outcome.recoveryDirectory).find((name) => name.startsWith('checkout-'));
+  assert(retained);
+  assert.equal(readFileSync(join(outcome.recoveryDirectory, retained, 'worktree', '.gitignore'), 'utf8'), 'working\n');
+  sweepEvidence.trackedRecovery = { removed: true, stageRestored: true, workingBytesVerified: true };
+  console.log('PASS: internal release relocated 1 tracked-edit worktree and restored the staged and working states.');
+}
+
+archiveProof: try {
   await app.spaceRuntimeService.ready();
   await app.jobProcessor.stop();
   configureLogger({ level: LogLevel.INFO, filter: ['hyperneo:daemon:work-placement'], excludeFilter: [] });
+  if (trackedRecoveryOnly) {
+    await verifyTrackedRecovery();
+    break archiveProof;
+  }
   codexDb.prepare("INSERT INTO threads VALUES ('busy', 'Open', '', '', ?, 'vscode', 0, 1, ?)").run(source, codexRollout);
   codexDb.exec('BEGIN EXCLUSIVE');
   const began = performance.now();
@@ -696,6 +755,7 @@ try {
   console.log(
     'PASS: logged 2 released Desktop worktrees, kept 3 Codex worktrees, and checked 6 archive failures and 3 Git metadata cases.'
   );
+  await verifyTrackedRecovery();
 } finally {
   mkdirSync(join(run, 'evidence'), { recursive: true });
   writeFileSync(

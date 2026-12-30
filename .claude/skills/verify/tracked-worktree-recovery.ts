@@ -1,0 +1,267 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import {
+  chmod,
+  copyFile,
+  lstat,
+  mkdir,
+  readFile,
+  readdir,
+  symlink,
+  unlink,
+  writeFile,
+} from 'node:fs/promises';
+import { join } from 'node:path';
+import { workerWorkEnvironment } from '../../../packages/daemon/src/lib/work-locations.ts';
+import { readWorkerFolder } from '../../../packages/daemon/src/lib/drivers/worker-folder-status.ts';
+import { cleanupOwnedWorktree, withCodexArchiveWorktree } from '../../../packages/daemon/src/lib/drivers/work-placement.ts';
+import { preserveTrackedWorktree, recoverableTrackedEntry } from '../../../packages/daemon/src/lib/drivers/worktree-recovery.ts';
+
+const run = process.argv.at(-1)!;
+assert.equal(process.env.NODE_ENV, 'test');
+const source = join(run, 'source');
+const restore = join(run, 'restore');
+const recovery = join(run, 'recovery');
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      GIT_AUTHOR_NAME: 'Recovery Fixture',
+      GIT_AUTHOR_EMAIL: 'recovery@example.invalid',
+      GIT_COMMITTER_NAME: 'Recovery Fixture',
+      GIT_COMMITTER_EMAIL: 'recovery@example.invalid',
+    },
+  });
+
+await mkdir(source);
+git(source, 'init', '-q');
+await writeFile(join(source, 'data.bin'), Buffer.from([0, 255, 42]));
+await writeFile(join(source, 'removed.txt'), 'present\n');
+await writeFile(join(source, 'notes.txt'), 'base\n');
+git(source, 'add', '-A');
+git(source, 'commit', '-qm', 'Fixture');
+const base = git(source, 'rev-parse', 'HEAD').trim();
+await writeFile(join(source, 'notes.txt'), 'staged\n');
+git(source, 'add', 'notes.txt');
+await writeFile(join(source, 'notes.txt'), 'working\r\n');
+await writeFile(join(source, 'data.bin'), Buffer.from([0, 254, 255, 0, 42]));
+await unlink(join(source, 'removed.txt'));
+const paths = ['notes.txt', 'data.bin', 'removed.txt'];
+const status = git(source, 'status', '--porcelain=v1', '-z');
+assert.deepEqual(status.split('\0').filter(Boolean).filter(recoverableTrackedEntry), [
+  ' M data.bin', 'MM notes.txt', ' D removed.txt',
+]);
+for (const entry of ['AA conflict', ' D .claude/settings.local.json', ' M .env', '?? draft'])
+  assert(!recoverableTrackedEntry(entry));
+const reader = { raw: async (args: string[]) => git(source, ...args) };
+const saved = await preserveTrackedWorktree(reader, source, base, paths, recovery);
+assert.equal(await preserveTrackedWorktree(reader, source, base, paths, recovery), saved);
+const receipt = JSON.parse(await readFile(join(saved, 'receipt.json'), 'utf8')) as {
+  base: string;
+  index: { file: string };
+  files: { path: string; file: string | null; mode: number | null }[];
+};
+assert.equal(receipt.base, base);
+assert.equal(receipt.files.length, 3);
+assert.equal(git(source, 'status', '--porcelain=v1', '-z'), status);
+assert.equal((await lstat(saved)).mode & 0o077, 0);
+
+git(source, 'worktree', 'add', '--quiet', '--detach', restore, receipt.base);
+git(restore, 'apply', '--index', join(saved, receipt.index.file));
+for (const row of receipt.files) {
+  if (row.file === null) {
+    await unlink(join(restore, row.path));
+  } else {
+    await copyFile(join(saved, row.file), join(restore, row.path));
+    await chmod(join(restore, row.path), row.mode!);
+  }
+}
+assert.equal(git(restore, 'show', ':notes.txt'), 'staged\n');
+assert.equal(await readFile(join(restore, 'notes.txt'), 'utf8'), 'working\r\n');
+assert.deepEqual(await readFile(join(restore, 'data.bin')), Buffer.from([0, 254, 255, 0, 42]));
+assert.equal(git(restore, 'status', '--porcelain=v1', '-z'), status);
+
+let diffs = 0;
+const racing = {
+  raw: async (args: string[]) => {
+    if (args.includes('diff') && ++diffs === 2)
+      await writeFile(join(source, 'notes.txt'), 'newer edit\n');
+    return git(source, ...args);
+  },
+};
+await assert.rejects(
+  preserveTrackedWorktree(racing, source, base, paths, recovery),
+  /worktree changed during recovery/
+);
+assert.deepEqual(await readdir(recovery), [saved.split('/').at(-1)]);
+assert.equal(await readFile(join(source, 'notes.txt'), 'utf8'), 'newer edit\n');
+if (process.platform !== 'win32') {
+  await symlink(join(source, 'notes.txt'), join(source, 'linked.txt'));
+  await assert.rejects(
+    preserveTrackedWorktree(reader, source, base, ['linked.txt'], recovery),
+    /ordinary worktree files/
+  );
+}
+await assert.rejects(
+  preserveTrackedWorktree(reader, source, base, paths, join(source, 'recovery')),
+  /outside the worker checkout/
+);
+await assert.rejects(lstat(join(source, 'recovery')), { code: 'ENOENT' });
+assert.deepEqual(await readdir(recovery), [saved.split('/').at(-1)]);
+console.log('PASS: restored index and three worktree paths; rejected races and unsafe paths.');
+
+const origin = join(run, 'origin.git');
+const workers = join(run, 'workers');
+const worker = join(workers, 'finished');
+await mkdir(workers);
+git(run, 'init', '--quiet', '--bare', origin);
+git(source, 'remote', 'add', 'origin', origin);
+await mkdir(join(source, '.claude'));
+await writeFile(join(source, '.claude', 'settings.local.json'), '{}\n');
+git(source, 'add', '.claude/settings.local.json');
+git(source, 'commit', '--only', '-qm', 'Track legacy settings', '--', '.claude/settings.local.json');
+const releaseBase = git(source, 'rev-parse', 'HEAD').trim();
+git(source, 'push', '--quiet', 'origin', 'HEAD:refs/heads/verify');
+git(source, 'worktree', 'add', '--quiet', '--detach', worker, releaseBase);
+await writeFile(join(worker, 'notes.txt'), 'staged release\n');
+git(worker, 'add', 'notes.txt');
+await writeFile(join(worker, 'notes.txt'), 'working release\n');
+const preserve = { protection: async () => ({ checkout: worker, recoverTracked: true }) };
+const untracked = join(worker, 'untracked-deliverable.txt');
+await writeFile(untracked, 'human deliverable\n');
+const kept = await cleanupOwnedWorktree(worker, [workers], preserve);
+assert.equal(kept?.removed, false, JSON.stringify(kept));
+assert.equal(await readFile(untracked, 'utf8'), 'human deliverable\n');
+await unlink(untracked);
+const settings = join(worker, '.claude', 'settings.local.json');
+await writeFile(settings, '{"permissions":{"allow":["custom"]}}');
+assert.equal((await readWorkerFolder(worker, true)).state, 'leftovers');
+const keptSettings = await cleanupOwnedWorktree(worker, [workers], preserve);
+assert.equal(keptSettings?.removed, false, JSON.stringify(keptSettings));
+assert.equal(await readFile(settings, 'utf8'), '{"permissions":{"allow":["custom"]}}');
+await writeFile(settings, JSON.stringify({ env: workerWorkEnvironment(worker) }));
+assert.equal((await readWorkerFolder(worker, true)).state, 'clean');
+const readLock = () =>
+  withCodexArchiveWorktree(worker, workers, async (lock, retain) => {
+    retain();
+    return lock;
+  });
+await readLock();
+const archiveLock = await readLock();
+assert(archiveLock?.existing);
+const retained = { ...preserve, archiveLock, confirmRetainedArchive: async () => true };
+const recoveryRoot = join(process.env.HYPERNEO_DATA_DIR!, 'work', 'recovery');
+const shim = join(run, 'remove-refusal');
+await mkdir(shim);
+const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+await writeFile(join(shim, 'git'), [
+  '#!/bin/sh',
+  'if [ "$1 $2 $3" = "worktree move --" ]; then',
+  `  if [ ! -f "${join(run, 'allow-relocation')}" ]; then`,
+  '    echo "synthetic move refusal" >&2; exit 74',
+  '  fi',
+  '  printf "later staged edit\\n" > "$4/notes.txt"',
+  `  "${realGit}" -C "$4" add notes.txt`,
+  '  printf "later working edit\\n" > "$4/notes.txt"',
+  'fi',
+  `exec "${realGit}" "$@"`,
+].join('\n') + '\n', { mode: 0o700 });
+const originalPath = process.env.PATH;
+process.env.PATH = `${shim}:${originalPath}`;
+let savedRelease: string[];
+try {
+  const refused = await cleanupOwnedWorktree(worker, [workers], retained);
+  assert(refused && !refused.removed && /synthetic move refusal/.test(refused.reason ?? ''), JSON.stringify(refused));
+  savedRelease = await readdir(recoveryRoot);
+  assert.equal(savedRelease.length, 1);
+  const retryLock = await readLock();
+  assert(retryLock?.existing);
+  const repeated = await cleanupOwnedWorktree(worker, [workers], { ...retained, archiveLock: retryLock });
+  assert.equal(repeated?.removed, false, JSON.stringify(repeated));
+  assert.deepEqual(await readdir(recoveryRoot), savedRelease);
+} finally {
+  process.env.PATH = originalPath;
+}
+const finalLock = await readLock();
+assert(finalLock?.existing);
+await writeFile(join(run, 'allow-relocation'), '');
+process.env.PATH = `${shim}:${originalPath}`;
+const result = await cleanupOwnedWorktree(worker, [workers], { ...retained, archiveLock: finalLock })
+  .finally(() => { process.env.PATH = originalPath; });
+assert(result?.removed && result.recoveryDirectory, JSON.stringify(result));
+assert.equal(result.recoveryDirectory, join(recoveryRoot, savedRelease[0]));
+assert.equal(git(source, 'rev-parse', `refs/hyperneo/recovery/${releaseBase}`).trim(), releaseBase);
+await assert.rejects(lstat(worker), { code: 'ENOENT' });
+const inspection = join(run, 'inspect-release');
+git(source, 'worktree', 'add', '--quiet', '--detach', inspection, releaseBase);
+git(inspection, 'apply', '--index', join(result.recoveryDirectory, 'staged.patch'));
+assert.equal(git(inspection, 'show', ':notes.txt'), 'staged release\n');
+assert.equal(await readFile(join(result.recoveryDirectory, 'working-0'), 'utf8'), 'working release\n');
+const retainedContainer = (await readdir(result.recoveryDirectory)).find((name) => name.startsWith('checkout-'));
+assert(retainedContainer);
+const relocated = join(result.recoveryDirectory, retainedContainer, 'worktree');
+assert.equal(git(relocated, 'show', ':notes.txt'), 'later staged edit\n');
+assert.equal(await readFile(join(relocated, 'notes.txt'), 'utf8'), 'later working edit\n');
+assert.deepEqual(await cleanupOwnedWorktree(worker, [workers], preserve), {
+  directory: worker,
+  removed: true,
+});
+console.log('PASS: production cleanup kept an untracked deliverable and custom settings, then relocated a worktree. The snapshot and edits made after capture were both recoverable.');
+
+const generatedOnly = join(workers, 'generated-only');
+git(source, 'worktree', 'add', '--quiet', '--detach', generatedOnly, releaseBase);
+await writeFile(
+  join(generatedOnly, '.claude', 'settings.local.json'),
+  JSON.stringify({ env: workerWorkEnvironment(generatedOnly) })
+);
+const generatedResult = await cleanupOwnedWorktree(generatedOnly, [workers], {
+  protection: async () => ({ checkout: generatedOnly, recoverTracked: true }),
+});
+assert.deepEqual(generatedResult, { directory: generatedOnly, removed: true });
+await assert.rejects(lstat(generatedOnly), { code: 'ENOENT' });
+assert.deepEqual(await readdir(recoveryRoot), savedRelease);
+console.log('PASS: reclaimed a generated-only checkout without keeping a recovery copy.');
+
+const ignoredSettings = join(workers, 'ignored-settings');
+git(source, 'worktree', 'add', '--quiet', '--detach', ignoredSettings, base);
+const ignore = join(source, '.git', 'info', 'exclude');
+await writeFile(ignore, (await readFile(ignore, 'utf8')) + '\n/.claude/settings.local.json\n');
+await mkdir(join(ignoredSettings, '.claude'));
+await writeFile(
+  join(ignoredSettings, '.claude', 'settings.local.json'),
+  JSON.stringify({ env: workerWorkEnvironment(ignoredSettings) })
+);
+assert.match(git(ignoredSettings, 'status', '--porcelain', '--ignored'), /^!! \.claude\//m);
+assert.deepEqual(
+  await cleanupOwnedWorktree(ignoredSettings, [workers], {
+    protection: async () => ({ checkout: ignoredSettings, recoverTracked: true }),
+  }),
+  { directory: ignoredSettings, removed: true }
+);
+await assert.rejects(lstat(ignoredSettings), { code: 'ENOENT' });
+assert.deepEqual(await readdir(recoveryRoot), savedRelease);
+console.log('PASS: removed ignored generated settings without retaining the checkout.');
+
+const generatedLate = join(workers, 'generated-late');
+git(source, 'worktree', 'add', '--quiet', '--detach', generatedLate, releaseBase);
+await writeFile(
+  join(generatedLate, '.claude', 'settings.local.json'),
+  JSON.stringify({ env: workerWorkEnvironment(generatedLate) })
+);
+const custom = '{"permissions":{"allow":["custom"]}}\n';
+await writeFile(join(shim, 'git'), [
+  '#!/bin/sh',
+  'if [ "$1 $2 $3" = "worktree move --" ]; then',
+  `  printf '%s\\n' '${custom.trimEnd()}' > "$4/.claude/settings.local.json"`,
+  'fi',
+  `exec "${realGit}" "$@"`,
+].join('\n') + '\n', { mode: 0o700 });
+process.env.PATH = `${shim}:${originalPath}`;
+const late = await cleanupOwnedWorktree(generatedLate, [workers], {
+  protection: async () => ({ checkout: generatedLate, recoverTracked: true }),
+}).finally(() => { process.env.PATH = originalPath; });
+assert(late?.removed && late.recoveryDirectory, JSON.stringify(late));
+assert.equal(await readFile(join(late.recoveryDirectory, 'worktree', '.claude', 'settings.local.json'), 'utf8'), custom);
+console.log('PASS: kept a custom settings edit made during the move, even with identical Git status.');

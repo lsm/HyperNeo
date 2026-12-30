@@ -44,6 +44,7 @@ export async function fetchVerificationTips(git: GitReader, remote: string, tips
 }
 
 const CLAUDE_SETTINGS = '.claude/settings.local.json';
+export const legacyTrackedClaudeSettings = (entry: string) => entry === ` M ${CLAUDE_SETTINGS}`;
 
 export const statusWithoutClaudeSettings = (status: string): string =>
   status
@@ -125,9 +126,17 @@ export async function readGeneratedPaths(
   directory: string,
   status: string,
   exclusive = false,
-  job?: string
+  job?: string,
+  recoverTracked = false,
+  workerDirectory = directory
 ) {
-  const paths = generatedWorktreePaths(status, !exclusive, exclusive);
+  const generatedStatus = recoverTracked
+    ? status
+        .split('\0')
+        .map((entry) => (legacyTrackedClaudeSettings(entry) ? `!! ${CLAUDE_SETTINGS}` : entry))
+        .join('\0')
+    : status;
+  const paths = generatedWorktreePaths(generatedStatus, !exclusive, exclusive);
   if (!paths?.length) return paths;
   if (paths.includes(TS_BUILD_INFO)) {
     const files = await git.raw(['ls-tree', 'HEAD', '--', TS_CONFIG, TS_PACKAGE]);
@@ -152,7 +161,7 @@ export async function readGeneratedPaths(
     if (exclusive) {
       if ((await lstat(absolute)).size > 2 * 1024 * 1024) return null;
       const bytes = await readFile(absolute);
-      const env = workerWorkEnvironment(directory, job);
+      const env = workerWorkEnvironment(workerDirectory, job);
       const generated =
         path === CLAUDE_SETTINGS
           ? [
@@ -169,9 +178,13 @@ export async function readGeneratedPaths(
                 HYPERNEO_BUILDS: env.HYPERNEO_BUILDS,
               },
               { HYPERNEO_WORKTREES: env.HYPERNEO_WORKTREES, HYPERNEO_BUILDS: env.HYPERNEO_BUILDS },
-            ].some((candidate) =>
-              isDeepStrictEqual(JSON.parse(bytes.toString('utf8')), { env: candidate })
-            )
+            ].some((candidate) => {
+              try {
+                return isDeepStrictEqual(JSON.parse(bytes.toString('utf8')), { env: candidate });
+              } catch {
+                return false;
+              }
+            })
           : isFinderMetadata(bytes);
       if (!generated) return null;
     }
