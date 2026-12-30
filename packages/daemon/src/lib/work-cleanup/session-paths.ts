@@ -1,4 +1,5 @@
 import { isAbsolute, parse, sep } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import { spawnProcess } from '../runtime-spawn/index.ts';
 
@@ -36,11 +37,14 @@ const lookup = `
 });
 `;
 
+const pendingExits = new Set<Promise<number>>();
+
 export async function resolveSessionPaths(
   directory: string,
   paths: Set<string>,
   checkoutOnly: boolean
 ) {
+  if (pendingExits.size) throw new Error('Previous open session path lookup has not exited');
   const cwd = process.cwd();
   const absolute = (path: string) => (isAbsolute(path) ? path : cwd + sep + path);
   const input = {
@@ -55,16 +59,18 @@ export async function resolveSessionPaths(
     stdout: 'pipe',
     stderr: 'ignore',
   });
-  let expired = false;
-  const timer = setTimeout(() => {
-    expired = true;
-    child.kill('SIGKILL');
-  }, 5_000);
-  try {
+  const exited = child.exited;
+  const exchange = async () => {
     await child.stdin!.write(JSON.stringify(input));
     await child.stdin!.end();
-    const [code, output] = await Promise.all([child.exited, new Response(child.stdout).text()]);
-    if (expired) throw new Error('Open session path lookup timed out');
+    return Promise.all([exited, new Response(child.stdout).text()]);
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('Open session path lookup timed out')), 5_000);
+  });
+  try {
+    const [code, output] = await Promise.race([exchange(), deadline]);
     if (code !== 0) {
       const detail = /^E[A-Z0-9_]{1,31}$/.test(output) ? `: ${output}` : '';
       throw new Error(`Could not resolve open session paths${detail}`);
@@ -77,7 +83,11 @@ export async function resolveSessionPaths(
     return { root, sessions };
   } finally {
     clearTimeout(timer);
-    if (child.exitCode === null) child.kill('SIGKILL');
-    await child.exited;
+    if (child.exitCode === null) {
+      pendingExits.add(exited);
+      const confirmed = exited.then(() => pendingExits.delete(exited));
+      child.kill('SIGKILL');
+      await Promise.race([confirmed, delay(500, false, { ref: false })]);
+    }
   }
 }

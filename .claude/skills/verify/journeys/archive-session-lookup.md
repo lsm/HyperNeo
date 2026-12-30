@@ -18,3 +18,7 @@ the remaining checkout. Require exit code zero.
 On macOS the fixture also rejects opening an unrelated ordinary directory
 through realpath. Metadata checks may still inspect its ancestors for aliases.
 The longest event loop gap must stay under one second.
+
+The fixture also delays termination after the kill request. Require two sweeps
+to finish with the checkout retained and exactly one lookup child started.
+After the fixture confirms exit, subsequent sweeps must run their checks again.
