@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { spyOn } from 'bun:test';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { NeoService } from '../../../packages/daemon/src/lib/neo/service.ts';
 
 const run = process.argv.at(-1)!;
 assert.equal(process.env.NODE_ENV, 'test');
@@ -30,6 +31,8 @@ if (!interrupt) {
   mkdirSync(sibling);
 }
 
+// Keep host disk-pressure jobs from consuming the interrupted fixture before the manual sweep.
+const backgroundSweep = spyOn(NeoService.prototype, 'sweepPacks').mockResolvedValue(undefined);
 const app = await createDaemonApp({
   config: getConfig({ host: '127.0.0.1', port: 0, dbPath: join(run, 'data/daemon.db') }),
   verbose: false,
@@ -80,4 +83,5 @@ try {
   console.log(JSON.stringify({ siblingRemoved: 1, interruptedRetried: 1, keptOnFullDisk: 1 }));
 } finally {
   await app.cleanup();
+  backgroundSweep.mockRestore();
 }
