@@ -9,7 +9,6 @@ export const COMPILED_WORKER_ENTRYPOINTS = [
   'packages/daemon/src/lib/voice/stream-relay-worker.ts',
   'packages/daemon/src/lib/voice/opus-input-worker.ts',
   'packages/daemon/src/storage/db-gateway/db-gateway-worker.ts',
-  'packages/daemon/src/storage/repositories/agent-memory-embed-worker.ts',
   'packages/daemon/src/storage/sdk-message-body-admission-worker.ts',
   'packages/daemon/src/storage/sdk-message-body-backup-worker.ts',
   'packages/daemon/src/storage/sdk-status-worker.ts',

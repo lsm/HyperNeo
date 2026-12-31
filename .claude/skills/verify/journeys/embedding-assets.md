@@ -29,3 +29,12 @@ Recovery uses published ONNX Runtime 1.22.0 CPU bindings for Intel macOS, where
 upstream stopped publishing native builds in the 1.23 series. Other supported
 platforms use the pinned 1.31.1 package. Both packages and the fixed model
 assets are verified before use; no installed package is patched by production.
+
+
+On Apple silicon, run `lifecycle` to measure the process boundary on the real
+semantic search path. You can seed the isolated data directory with a copy of
+the public model asset cache. This mode requires no embedding child at startup,
+one child and a semantic-only match on first use, child exit after the idle
+timeout, a daemon footprint near the cold baseline, and a semantic-only match
+from a fresh child after idle. The evidence records both child PIDs and the
+daemon and child footprints.

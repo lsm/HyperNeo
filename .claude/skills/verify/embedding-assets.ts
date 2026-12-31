@@ -14,7 +14,7 @@ assert(run.startsWith('/private/tmp/'));
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
-assert(!existsSync(join(run, 'data')));
+assert(!existsSync(join(run, 'data', 'daemon.db')));
 for (const key of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'OPENAI_API_KEY'])
   assert(!process.env[key]);
 for (const name of ['bin', 'home', 'evidence']) mkdirSync(join(run, name), { recursive: true });
@@ -32,24 +32,21 @@ let app: Awaited<ReturnType<typeof createDaemonApp>> | undefined;
 let socket: WebSocket | undefined;
 let heldBinding: string | undefined;
 const originalNow = Date.now;
+const originalCwd = process.cwd();
 const require = createRequire(new URL('../../../packages/daemon/package.json', import.meta.url));
 const transformersRequire = createRequire(require.resolve('@huggingface/transformers'));
 const binding = resolve(dirname(transformersRequire.resolve('onnxruntime-node')), '../bin/napi-v6', process.platform, process.arch, 'onnxruntime_binding.node');
-const NativeWorker = globalThis.Worker;
 try {
-  if (mode !== 'installed' && existsSync(binding)) {
+  if (['recover', 'fault'].includes(mode) && existsSync(binding)) {
     assert(realpathSync(binding).startsWith(resolve('node_modules') + '/'));
     heldBinding = binding + '.verify-' + crypto.randomUUID();
     renameSync(binding, heldBinding);
     evidence.maskedInstalledBinding = true;
   }
   if (mode === 'fault') {
-    const fixture = join(run, 'embed-worker.ts');
-    const entry = pathToFileURL(resolve('packages/daemon/src/storage/repositories/agent-memory-embed-worker.ts')).href;
-    writeFileSync(fixture, 'import { appendFileSync } from "node:fs"; const original=fetch; globalThis.fetch=async(url,opts)=>{ if(String(url).startsWith("https://registry.npmjs.org/")){appendFileSync(' + JSON.stringify(join(run, 'evidence/fetches.jsonl')) + ',JSON.stringify({url:String(url)})+String.fromCharCode(10));return new Response("corrupt-runtime");}return original(url,opts);};await import(' + JSON.stringify(entry) + ');');
-    globalThis.Worker = function(url: string | URL, options?: WorkerOptions) {
-      return new NativeWorker(String(url).endsWith('/agent-memory-embed-worker.ts') ? pathToFileURL(fixture).href : url, options);
-    } as unknown as typeof Worker;
+    writeFileSync(join(run, 'bunfig.toml'), 'preload = ["./fetch-fault.ts"]\n');
+    writeFileSync(join(run, 'fetch-fault.ts'), 'import { appendFileSync } from "node:fs"; const original=fetch; globalThis.fetch=async(url,opts)=>{ if(String(url).startsWith("https://registry.npmjs.org/")){appendFileSync(' + JSON.stringify(join(run, 'evidence/fetches.jsonl')) + ',JSON.stringify({url:String(url)})+String.fromCharCode(10));return new Response("corrupt-runtime");}return original(url,opts);};');
+    process.chdir(run);
   }
   app = await createDaemonApp({
     config: getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db'), workspaceRoot: run }),
@@ -75,6 +72,20 @@ try {
     socket!.send(JSON.stringify({ id, type: 'REQ', sessionId: 'global', method, data, timestamp: new Date().toISOString(), version: '1.0.0' }));
   });
   evidence.health = await call('system.health', {});
+  const modelChildren = () =>
+    execFileSync('ps', ['-axo', 'pid=,ppid=,command='], { encoding: 'utf8' })
+      .split('\n')
+      .map((line) => line.trim().match(/^(\d+)\s+(\d+)\s+.*agent-memory-embed-worker\.ts$/))
+      .filter((row) => row?.[2] === String(process.pid))
+      .map((row) => Number(row?.[1]));
+  const footprint = (pid: number) => {
+    const report = execFileSync('/usr/bin/footprint', ['-p', String(pid)], { encoding: 'utf8' });
+    return Number(report.match(/Footprint: (\d+) MB/)?.[1]);
+  };
+  if (mode === 'lifecycle') {
+    assert.deepEqual(modelChildren(), []);
+    evidence.coldDaemonMiB = footprint(process.pid);
+  }
   if (mode === 'fault') {
     const errors: string[] = [];
     for (let index = 0; index < 10; index++) {
@@ -112,6 +123,25 @@ try {
   evidence.search = await call('operation.invoke', { name: 'work.find', input: { text: 'lunar geology', adapters: ['hyperneo'], localOnly: true } });
   assert(JSON.stringify(evidence.search).includes('embedding-proof'));
   assert(JSON.stringify(evidence.search).includes('semantic'));
+  if (mode === 'lifecycle') {
+    const [first, ...others] = modelChildren();
+    assert(first && others.length === 0);
+    const childMiB = footprint(first);
+    evidence.warm = { pid: first, childMiB, daemonMiB: footprint(process.pid) };
+    assert(childMiB > 256);
+    const deadline = Date.now() + 70000;
+    while (modelChildren().length > 0 && Date.now() < deadline)
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    assert.deepEqual(modelChildren(), []);
+    evidence.afterIdleDaemonMiB = footprint(process.pid);
+    assert(Number(evidence.afterIdleDaemonMiB) < Number(evidence.coldDaemonMiB) + 128);
+    const again = await call('operation.invoke', { name: 'work.find', input: { text: 'lunar geology', adapters: ['hyperneo'], localOnly: true } });
+    assert(JSON.stringify(again).includes('embedding-proof'));
+    assert(JSON.stringify(again).includes('semantic'));
+    const [second, ...remaining] = modelChildren();
+    assert(second && second !== first && remaining.length === 0);
+    evidence.reloadedPid = second;
+  }
   evidence.passed = true;
   }
 } catch (error) {
@@ -122,7 +152,7 @@ try {
   try { await app?.cleanup(); }
   finally {
     Date.now = originalNow;
-    globalThis.Worker = NativeWorker;
+    process.chdir(originalCwd);
     if (heldBinding) renameSync(heldBinding, binding);
     writeFileSync(join(run, 'evidence/embedding-assets.json'), JSON.stringify(evidence, null, 2));
   }

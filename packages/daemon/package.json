@@ -21,6 +21,7 @@
     "./lib/runtime-server": "./src/lib/runtime-server/index.ts",
     "./lib/internal-event-bus": "./src/lib/internal-event-bus.ts",
     "./lib/drivers/copilot-worker": "./src/lib/drivers/copilot-worker.ts",
+    "./embedding-process": "./src/storage/repositories/agent-memory-embed-worker.ts",
     "./lib/agent/sdk-runtime-check": "./src/lib/agent/sdk-runtime-check.ts"
   },
   "scripts": {

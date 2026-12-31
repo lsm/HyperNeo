@@ -544,7 +544,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     startupTimer.start('database + auth initialize');
     await db.initialize(reactiveDb);
     setProviderRepository(db.providers);
-    if (process.env['NODE_ENV'] !== 'test') db.warmEmbedder();
     const cutOffSessionIds = db.listProcessingSessionIds();
     const interruptedTurns = await db.markRestartInterruptedTurns();
     const liveQueries = new LiveQueryEngine(db.getDatabase(), reactiveDb);

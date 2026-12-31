@@ -9,35 +9,32 @@ type EmbedResponse =
   | { loadError: string; retryable?: boolean }
   | { vector: ArrayBuffer }
   | { error: string };
-type WorkerGlobal = {
-  onmessage: ((event: { data: EmbedRequest }) => void | Promise<void>) | null;
-  postMessage(message: EmbedResponse, transfer?: ArrayBuffer[]): void;
-};
-
-const worker = globalThis as unknown as WorkerGlobal;
 const embedder = new TransformersAgentMemoryEmbedder();
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
+const send = (response: EmbedResponse) => process.send?.(response);
+if (!process.send) throw new Error('The embedding process requires an IPC channel');
+process.once('disconnect', () => process.exit(0));
 
 prefetchAgentMemoryEmbeddingModel()
   .then(() => embedder.load())
   .then(
-    () => worker.postMessage({ ready: true }),
+    () => send({ ready: true }),
     (err) =>
-      worker.postMessage({
+      send({
         loadError: message(err),
         retryable: !(err instanceof Error && 'retryable' in err && err.retryable === false),
       })
   );
 
-worker.onmessage = async ({ data }) => {
+process.on('message', async (data: EmbedRequest) => {
   try {
     const vector = Float32Array.from(
       await (data.kind === 'query'
         ? embedder.embedQuery(data.text)
         : embedder.embedPassage(data.text))
     );
-    worker.postMessage({ vector: vector.buffer }, [vector.buffer]);
+    send({ vector: vector.buffer });
   } catch (err) {
-    worker.postMessage({ error: message(err) });
+    send({ error: message(err) });
   }
-};
+});

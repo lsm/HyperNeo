@@ -1,4 +1,5 @@
-import { runtimeWorkerUrl } from '../../lib/runtime-worker-url.ts';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import type { AgentMemoryEmbedder } from './agent-memory-transformers.ts';
 import { DIMENSIONS, MODEL_ID } from './agent-memory-transformers.ts';
 import { Logger } from '../../lib/logger.ts';
@@ -6,6 +7,7 @@ import { Logger } from '../../lib/logger.ts';
 const log = new Logger('EmbeddingWorker');
 
 const EMBED_TIMEOUT_MS = 120_000;
+const EMBED_IDLE_MS = 60_000;
 
 type EmbedResponse =
   | { ready: true }
@@ -13,23 +15,21 @@ type EmbedResponse =
   | { vector: ArrayBuffer }
   | { error: string };
 type Running = {
-  worker: Worker;
+  child: ChildProcess;
+  exited: Promise<void>;
   ready: Promise<void>;
   answer: ((response: EmbedResponse) => void) | null;
   crash: ((error: Error) => void) | null;
 };
 
-function createEmbedWorker(): Worker {
-  return new Worker(
-    runtimeWorkerUrl(
-      './agent-memory-embed-worker.ts',
-      './daemon/src/storage/repositories/agent-memory-embed-worker.ts',
-      import.meta.url
-    ).toString(),
-    {
-      type: 'module',
-    }
-  );
+function createEmbedProcess(): ChildProcess {
+  const entry = /(?:\$bunfs|~BUN)\/root\//.test(import.meta.url)
+    ? '--hyperneo-embedding-process'
+    : fileURLToPath(new URL('./agent-memory-embed-worker.ts', import.meta.url));
+  return spawn(process.execPath, [entry], {
+    serialization: 'advanced',
+    stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+  });
 }
 
 export class WorkerAgentMemoryEmbedder implements AgentMemoryEmbedder {
@@ -37,14 +37,17 @@ export class WorkerAgentMemoryEmbedder implements AgentMemoryEmbedder {
   dimensions = DIMENSIONS;
   private running: Running | null = null;
   private queue: Promise<unknown> = Promise.resolve();
+  private closing: Promise<void> | undefined;
+  private idle: ReturnType<typeof setTimeout> | undefined;
   private retryAt = 0;
   private failures = 0;
   private unavailable: Error | null = null;
   private loggedFailure: string | null = null;
 
   constructor(
-    private readonly createWorker: () => Worker = createEmbedWorker,
-    private readonly timeoutMs = EMBED_TIMEOUT_MS
+    private readonly createProcess: () => ChildProcess = createEmbedProcess,
+    private readonly timeoutMs = EMBED_TIMEOUT_MS,
+    private readonly idleMs = EMBED_IDLE_MS
   ) {}
 
   embedQuery(text: string): Promise<Float32Array> {
@@ -55,23 +58,34 @@ export class WorkerAgentMemoryEmbedder implements AgentMemoryEmbedder {
     return this.enqueue('passage', text);
   }
 
-  warm(): void {
-    if (Date.now() < this.retryAt) return;
-    this.running ??= this.spawn();
-  }
-
-  stop(): void {
-    this.running?.worker.terminate();
+  stop(): Promise<void> | undefined {
+    clearTimeout(this.idle);
+    const running = this.running;
+    if (!running) return this.closing;
     this.running = null;
+    const closing = running.exited.then(() => {
+      if (this.closing === closing) this.closing = undefined;
+    });
+    this.closing = closing;
+    running.child.kill();
+    return closing;
   }
 
   private enqueue(kind: 'query' | 'passage', text: string): Promise<Float32Array> {
+    clearTimeout(this.idle);
     const next = this.queue.then(() => this.request(kind, text));
-    this.queue = next.catch(() => {});
+    const tail = next.catch(() => {});
+    this.queue = tail;
+    void tail.then(() => {
+      if (this.queue !== tail || !this.running) return;
+      this.idle = setTimeout(() => this.stop(), this.idleMs);
+      this.idle.unref();
+    });
     return next;
   }
 
   private async request(kind: 'query' | 'passage', text: string): Promise<Float32Array> {
+    if (this.closing) await this.closing;
     if (this.unavailable && Date.now() < this.retryAt) throw this.unavailable;
     const running = (this.running ??= this.spawn());
     await running.ready;
@@ -96,17 +110,19 @@ export class WorkerAgentMemoryEmbedder implements AgentMemoryEmbedder {
         if ('vector' in response) resolve(new Float32Array(response.vector));
         else reject(new Error('error' in response ? response.error : 'unexpected worker answer'));
       };
-      running.worker.postMessage({ kind, text });
+      running.child.send({ kind, text }, (error) => {
+        if (error) fail(error);
+      });
     });
   }
 
   private spawn(): Running {
-    const worker = this.createWorker();
-    (worker as Worker & { unref?: () => void }).unref?.();
+    const child = this.createProcess();
     let loaded: (() => void) | null = null;
     let failed: ((error: Error) => void) | null = null;
     const running: Running = {
-      worker,
+      child,
+      exited: new Promise<void>((resolve) => child.once('close', () => resolve())),
       ready: new Promise<void>((resolve, reject) => {
         loaded = resolve;
         failed = reject;
@@ -117,7 +133,7 @@ export class WorkerAgentMemoryEmbedder implements AgentMemoryEmbedder {
     running.ready.catch(() => {});
     let ready = false;
     const lose = (error: Error, retryable = true) => {
-      if (!ready) {
+      if (!ready && this.running === running) {
         this.unavailable = error;
         this.retryAt = retryable
           ? Date.now() + Math.min(300_000, 30_000 * 2 ** this.failures++)
@@ -131,7 +147,7 @@ export class WorkerAgentMemoryEmbedder implements AgentMemoryEmbedder {
       failed?.(error);
       running.crash?.(error);
     };
-    worker.onmessage = ({ data }: MessageEvent<EmbedResponse>) => {
+    child.on('message', (data: EmbedResponse) => {
       if ('ready' in data) {
         ready = true;
         this.unavailable = null;
@@ -143,11 +159,11 @@ export class WorkerAgentMemoryEmbedder implements AgentMemoryEmbedder {
       } else if ('loadError' in data)
         lose(new Error(`embedding model failed to load: ${data.loadError}`), data.retryable);
       else running.answer?.(data);
-    };
-    worker.onerror = (event) => {
-      event.preventDefault?.();
-      lose(new Error(`embedding worker crashed: ${event.message}`));
-    };
+    });
+    child.on('error', (error) => lose(new Error(`embedding worker crashed: ${error.message}`)));
+    child.once('exit', (code, signal) => {
+      lose(new Error(`embedding worker crashed: process exited (${signal ?? code})`));
+    });
     return running;
   }
 }

@@ -753,10 +753,6 @@ export class Database {
     return this.jobQueueRepo;
   }
 
-  warmEmbedder(): void {
-    this.embedder.warm();
-  }
-
   getEmbedder(): AgentMemoryEmbedder {
     return this.embedder;
   }
@@ -782,18 +778,19 @@ export class Database {
   }
 
   close(): void | Promise<void> {
-    this.embedder.stop();
+    const embedding = this.embedder.stop();
     if (this.messageSearchIndexTimer) {
       clearInterval(this.messageSearchIndexTimer);
       this.messageSearchIndexTimer = null;
     }
     const gateway = this.dbGateway?.close();
-    if (this.sdkStatusReader || this.searchReaders.size || this.appReader || gateway)
+    if (this.sdkStatusReader || this.searchReaders.size || this.appReader || gateway || embedding)
       return Promise.all([
         this.sdkStatusReader?.close(),
         ...Array.from(this.searchReaders.values(), (reader) => reader.close()),
         this.appReader?.close(),
         gateway,
+        embedding,
       ])
         .then(() => {})
         .finally(() => this.core.close());
