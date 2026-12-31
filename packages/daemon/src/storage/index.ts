@@ -128,7 +128,8 @@ export class Database {
   private readonly messageSearchIndexFlushIntervalMs: number;
 
   private static readonly MESSAGE_SEARCH_INDEX_FLUSH_INTERVAL_MS = 2_000;
-  private static readonly SEARCH_READER_IDLE_MS = 60_000;
+  private static readonly READER_IDLE_MS = 60_000;
+  private static readonly DESKTOP_READER_IDLE_MS = 15_000;
 
   constructor(
     dbPath: string,
@@ -563,7 +564,7 @@ export class Database {
   }
 
   private getSDKReader() {
-    return (this.sdkStatusReader ??= this.openReader());
+    return (this.sdkStatusReader ??= this.openReader(undefined, Database.READER_IDLE_MS));
   }
 
   private getSearchReader(kinds?: readonly WorkChatKind[]) {
@@ -571,14 +572,14 @@ export class Database {
     const family = kind === 'codex' || kind === 'claude' ? kind : 'shared';
     let reader = this.searchReaders.get(family);
     if (!reader) {
-      reader = this.openReader(this.searchAdmission, Database.SEARCH_READER_IDLE_MS);
+      reader = this.openReader(this.searchAdmission, Database.READER_IDLE_MS);
       this.searchReaders.set(family, reader);
     }
     return reader;
   }
 
   private getAppReader() {
-    return (this.appReader ??= this.openReader());
+    return (this.appReader ??= this.openReader(undefined, Database.DESKTOP_READER_IDLE_MS));
   }
 
   private openReader(searchAdmission?: { active: number }, idleMs?: number) {
