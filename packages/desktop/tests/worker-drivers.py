@@ -3498,7 +3498,12 @@ if CommandLine.arguments.count == 2 {
         send('click', element_token='s00000001:827')
         deep, before = self.window_reads() - before, self.window_reads()
         send('click', element_token='s00000001:1')
-        print(f'deep=sent pay=card secure=refused reads_deep={deep} reads_near={self.window_reads() - before}')
+        near = self.window_reads() - before
+        (self.work / 'form.json.cut').touch()
+        for row, reason in ((827, 'target_read_incomplete'), (1, None)):
+            reply = send('click', element_token=f's00000001:{row}')
+            self.assertEqual((reply['reason'], reply['dispatched']), (reason, reason is None), reply)
+        print(f'deep=sent pay=card secure=refused cut=refused reads_deep={deep} reads_near={near}')
 
     def test_a_click_whose_target_is_missing_from_a_truncated_read_explains_the_refusal(self):
         send = self.form_window([{'role': 'AXButton', 'label': 'Continue'}])

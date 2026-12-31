@@ -26,6 +26,7 @@ pub(super) const TARGET_READ_INCOMPLETE: &str = "target_read_incomplete";
 /// fields, and the driver cuts a read after one second unless told.
 const WHOLE_WINDOW: u64 = 10_000;
 const WHOLE_WINDOW_MS: u64 = 3_000;
+const WHOLE_WINDOW_DEPTH: u64 = 60;
 const PAYMENT_CHANGED: &str = "payment_changed";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -544,6 +545,10 @@ pub(super) async fn commitment(
             widen(&mut lookup);
         }
     }
+    // What makes a deep button a payment may lie past even the widened read.
+    if held && !whole && lookup["max_elements"] == WHOLE_WINDOW {
+        return Err(TARGET_READ_INCOMPLETE);
+    }
     let tree = tree.ok_or("target_unverified")?;
     let rows = tree["elements"].as_array().map(Vec::as_slice).unwrap_or_default();
     let pointed = !token && key.is_none() && args["x"].is_number() && args["y"].is_number();
@@ -661,6 +666,7 @@ fn lookup(args: &Value, token: &Value) -> Value {
 fn widen(lookup: &mut Value) {
     lookup["max_elements"] = json!(WHOLE_WINDOW);
     lookup["timeout_ms"] = json!(WHOLE_WINDOW_MS);
+    lookup["max_depth"] = json!(WHOLE_WINDOW_DEPTH);
 }
 
 /// A read that asks for an element, repeated over the whole window when the first stops before it.

@@ -18,7 +18,9 @@ control still returns `target_unverified`.
 
 Then run `WorkerDrivers.test_a_control_deep_in_a_long_page_is_found_and_checked`.
 Its controls sit past the usual 600-element read, so the host reads up to
-10,000 elements to find them. Expect `deep=sent pay=card secure=refused`.
+10,000 elements to find them. Expect `deep=sent pay=card secure=refused cut=refused`.
+When even that read is cut, payment details may lie past it, so a deep click is
+refused as `target_read_incomplete`.
 
 For a live check, use a signed Desktop build and a disposable browser window.
 Create a local page with thousands of accessible buttons followed in DOM
