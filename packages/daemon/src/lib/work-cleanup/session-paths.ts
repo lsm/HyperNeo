@@ -11,7 +11,6 @@ const lookup = `
   for await (const chunk of process.stdin.setEncoding('utf8')) input += chunk;
   const { dirname, join, resolve, sep } = require('node:path');
   const { directory, paths, workspace, originalRoots, privateRoots } = JSON.parse(input);
-  // Check each symlink destination before asking the filesystem about it.
   const examined = new Map();
   async function scopedPath(path) {
     if (process.platform !== 'darwin') return fs.realpath(path);
@@ -166,7 +165,6 @@ export async function hasSessionReference(
   if (macScope) {
     if ([input.directory, ...input.paths, ...input.originalRoots].some(macScope.restricted))
       throw new OpenSessionPathPermissionDenied();
-    // The kernel restriction also covers a path changed during a lookup.
     command.unshift('/usr/bin/sandbox-exec', '-p', macScope.profile);
   }
   const child = spawnProcess(command, {
