@@ -14,7 +14,8 @@ export const COMPILED_WORKER_ENTRYPOINTS = [
   'packages/daemon/src/storage/sdk-status-worker.ts',
 ];
 
-const splittingArgs = (target?: string) => (target === 'bun-darwin-arm64' ? ['--splitting'] : []);
+const splittingArgs = (target?: string) =>
+  target === 'bun-darwin-arm64' ? ['--splitting', '--format=esm', '--bytecode'] : [];
 
 export const compileArgs = (target: string) => [
   'build',
