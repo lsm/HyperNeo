@@ -12,13 +12,18 @@ export const outputs = (folder: string, job?: string) => {
   return [builds, scratch];
 };
 
-export async function identity(folder: string, path: string) {
+export async function identity(
+  folder: string,
+  path: string,
+  resolvePath: (path: string) => Promise<string> = realpath
+) {
+  const canonical = await resolvePath(path);
   const entry = await lstat(path, { bigint: true });
   if (!entry.isDirectory() || Number(entry.uid) !== process.getuid?.())
     throw new Error('Worker runtime roots must be owned private directories');
   if (
-    (await realpath(path)) !==
-    join(await realpath(workerRoot()), 'work', basename(dirname(path)), basename(path))
+    canonical !==
+    join(await resolvePath(workerRoot()), 'work', basename(dirname(path)), basename(path))
   )
     return null;
   return [folder, entry.dev, entry.ino, entry.birthtimeNs].join('\n');

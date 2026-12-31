@@ -305,7 +305,9 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       if (
         !previous &&
         !result.files &&
-        !['session_permission_denied', 'session_timeout'].includes(result.reason)
+        !['outside_cleanup_scope', 'session_permission_denied', 'session_timeout'].includes(
+          result.reason
+        )
       )
         return;
       const files = (previous?.files ?? 0) + result.files;
@@ -569,15 +571,16 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
         signal?.throwIfAborted();
         for (const kind of outputsDone ? [] : ['builds', 'scratch']) {
           const root = join(workerRoot(), 'work', kind);
-          const entries = await timed('inventory', root, () =>
-            readdir(root, { withFileTypes: true })
-          ).catch((error: NodeJS.ErrnoException) => {
+          const entries = await timed('inventory', root, async () => {
+            const directory = process.platform === 'darwin' ? await scopedCleanupPath(root) : root;
+            return readdir(directory, { withFileTypes: true });
+          }).catch((error: NodeJS.ErrnoException) => {
             if (error.code !== 'ENOENT')
               outputResults.set(root, {
                 directory: root,
                 files: 0,
                 bytes: 0,
-                reason: 'scan_error',
+                reason: outsideCleanupScope(error) ? 'outside_cleanup_scope' : 'scan_error',
               });
             return [];
           });

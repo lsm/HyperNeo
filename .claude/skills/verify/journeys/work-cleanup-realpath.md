@@ -24,3 +24,6 @@ reference reason, and the separate session rooted in a personal directory stays 
 Run `scoped-cleanup-inventory.ts` on macOS. Check that the sweep reports the
 private project and its alias outside cleanup scope, does not list either
 shared worktree directory, and continues to reclaim the verified output.
+Check that moving the managed build directory under a personal folder and
+linking to it also excludes both the build inventory and its finished output.
+An unrelated scratch output is reclaimed and the evidence file remains.

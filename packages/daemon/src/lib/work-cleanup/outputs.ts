@@ -5,6 +5,7 @@ import { tryOutputRemoval } from './output-lease.ts';
 import { retainedNpmExecSources } from './npm-exec-manifest.ts';
 import { inspectNpmExecOutputs } from './npm-exec-output.ts';
 import { OpenSessionPathLookupTimeout, OpenSessionPathPermissionDenied } from './session-paths.ts';
+import { outsideCleanupScope, scopedCleanupPath } from './path-scope.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
@@ -494,12 +495,14 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
               observation.reason = 'receipt_owner_mismatch';
               continue;
             }
-            const present = await lstat(path, { bigint: true }).catch(
-              (error: NodeJS.ErrnoException) => {
-                if (error.code === 'ENOENT') return null;
-                throw error;
-              }
-            );
+            const readRoot = async () => {
+              if (process.platform === 'darwin') await scopedCleanupPath(path);
+              return lstat(path, { bigint: true });
+            };
+            const present = await readRoot().catch((error: NodeJS.ErrnoException) => {
+              if (error.code === 'ENOENT') return null;
+              throw error;
+            });
             if (!present) {
               observation.reason = 'missing';
               if (cargoOnly) continue;
@@ -512,12 +515,12 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
               sweep.deferred.add(path);
               await sweep.checkpoint(path);
             }
-            const rootIdentity = await identity(key, path);
+            const rootIdentity = await identity(key, path, scopedCleanupPath);
             if (!rootIdentity || (owner !== null && owner !== rootIdentity)) {
               observation.reason = 'identity_mismatch';
               continue;
             }
-            const root = await realpath(path);
+            const root = await scopedCleanupPath(path);
             const stillFinished = async () =>
               (await finished(path, folder)).some(
                 (row) =>
@@ -563,9 +566,9 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
               }
               if (
                 !(await stillFinished()) ||
-                rootIdentity !== (await identity(key, path)) ||
+                rootIdentity !== (await identity(key, path, scopedCleanupPath)) ||
                 !(await claimMatches()) ||
-                (await realpath(canonical)) !== canonical ||
+                (await scopedCleanupPath(canonical)) !== canonical ||
                 !(await outsideCheckout(root, canonical))
               ) {
                 observation.reason = 'changed_or_referenced';
@@ -650,11 +653,13 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
           } catch (error) {
             timedOut = error === timeout || error instanceof OpenSessionPathLookupTimeout;
             permissionDenied = error instanceof OpenSessionPathPermissionDenied;
-            observation.reason = timedOut
-              ? 'session_timeout'
-              : permissionDenied
-                ? 'session_permission_denied'
-                : 'error';
+            observation.reason = outsideCleanupScope(error)
+              ? 'outside_cleanup_scope'
+              : timedOut
+                ? 'session_timeout'
+                : permissionDenied
+                  ? 'session_permission_denied'
+                  : 'error';
           } finally {
             release?.();
             if (
