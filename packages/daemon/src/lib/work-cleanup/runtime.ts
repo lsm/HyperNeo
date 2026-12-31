@@ -291,7 +291,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
     };
     const recordOutput = (result: OutputObservation) => {
       const previous = outputResults.get(result.directory);
-      if (!previous && !result.files) return;
+      if (!previous && !result.files && result.reason !== 'session_permission_denied') return;
       const files = (previous?.files ?? 0) + result.files;
       let reason = result.reason;
       if (
