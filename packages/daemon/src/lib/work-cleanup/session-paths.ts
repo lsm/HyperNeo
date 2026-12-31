@@ -103,8 +103,8 @@ const MAX_PENDING_LOOKUPS = 4;
 export class OpenSessionPathLookupTimeout extends Error {}
 
 export class OpenSessionPathPermissionDenied extends Error {
-  constructor() {
-    super('Permission denied while checking an open session path');
+  constructor(message = 'Permission denied while checking an open session path') {
+    super(message);
   }
 }
 
@@ -114,6 +114,7 @@ function macSessionPathScope() {
     'Desktop',
     'Documents',
     'Downloads',
+    'Movies',
     'Music',
     'Pictures',
     'Library/CloudStorage',
@@ -167,13 +168,21 @@ export async function hasSessionReference(
       throw new OpenSessionPathPermissionDenied();
     command.unshift('/usr/bin/sandbox-exec', '-p', macScope.profile);
   }
-  const child = spawnProcess(command, {
-    cwd: parse(cwd).root,
-    env: { BUN_BE_BUN: '1' },
-    stdin: 'pipe',
-    stdout: 'pipe',
-    stderr: 'ignore',
-  });
+  const protectionUnavailable = () =>
+    new OpenSessionPathPermissionDenied('The macOS session path protection could not start.');
+  let child: ReturnType<typeof spawnProcess>;
+  try {
+    child = spawnProcess(command, {
+      cwd: parse(cwd).root,
+      env: { BUN_BE_BUN: '1' },
+      stdin: 'pipe',
+      stdout: 'pipe',
+      stderr: 'ignore',
+    });
+  } catch (error) {
+    if (macScope) throw protectionUnavailable();
+    throw error;
+  }
   const exited = child.exited;
   const exchange = async () => {
     await child.stdin!.write(JSON.stringify(input));
@@ -188,8 +197,13 @@ export async function hasSessionReference(
     );
   });
   try {
-    const [code, output] = await Promise.race([exchange(), deadline]);
+    const [code, output] = await Promise.race([exchange(), deadline]).catch((error: unknown) => {
+      if (macScope && !(error instanceof OpenSessionPathLookupTimeout))
+        throw protectionUnavailable();
+      throw error;
+    });
     if (code !== 0) {
+      if (macScope && !output) throw protectionUnavailable();
       if (output === 'EACCES' || output === 'EPERM') throw new OpenSessionPathPermissionDenied();
       const detail = /^E[A-Z0-9_]{1,31}$/.test(output) ? `: ${output}` : '';
       throw new Error(`Could not resolve open session paths${detail}`);
