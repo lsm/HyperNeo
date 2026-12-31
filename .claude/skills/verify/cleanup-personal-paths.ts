@@ -17,7 +17,7 @@ process.env.HYPERNEO_WORKER_ROOT = join(run, 'workers');
 
 const safe = join(run, 'ordinary');
 mkdirSync(safe);
-const personal = ['Documents', 'Music', 'Pictures'].map((folder) => join(home, folder, 'fixture'));
+const personal = ['Documents', 'Movies', 'Music', 'Pictures'].map((folder) => join(home, folder, 'fixture'));
 const aliases = personal.map((path, index) => {
   mkdirSync(path, { recursive: true });
   const alias = join(safe, 'personal-' + index);
@@ -30,6 +30,35 @@ mkdirSync(physical);
 symlinkSync(physical, managedAlias);
 for (const path of [...personal, ...aliases])
   await assert.rejects(hasSessionReference(physical, new Set([path]), safe), OpenSessionPathPermissionDenied, 'Lookup escaped the allowlist: ' + (personal.includes(path) ? 'direct' : 'alias'));
+assert(await hasSessionReference(physical, new Set([managedAlias]), safe));
+
+const spawn = Bun.spawn;
+try {
+  Bun.spawn = new Proxy(spawn, {
+    apply(target, receiver, args) {
+      if (Array.isArray(args[0]) && args[0][0] === '/usr/bin/sandbox-exec')
+        throw Object.assign(new Error('fixture sandbox unavailable'), { code: 'ENOENT' });
+      return Reflect.apply(target, receiver, args);
+    },
+  });
+  await assert.rejects(
+    hasSessionReference(physical, new Set([managedAlias]), safe),
+    OpenSessionPathPermissionDenied
+  );
+  Bun.spawn = new Proxy(spawn, {
+    apply(target, receiver, args) {
+      if (Array.isArray(args[0]) && args[0][0] === '/usr/bin/sandbox-exec')
+        args[0] = ['/usr/bin/false'];
+      return Reflect.apply(target, receiver, args);
+    },
+  });
+  await assert.rejects(
+    hasSessionReference(physical, new Set([managedAlias]), safe),
+    OpenSessionPathPermissionDenied
+  );
+} finally {
+  Bun.spawn = spawn;
+}
 assert(await hasSessionReference(physical, new Set([managedAlias]), safe));
 
 const rows = ['protected', 'unrelated'].map((name) => ({ folder: join(run, name), owners: [] }));
@@ -58,7 +87,7 @@ try {
   assert(!existsSync(removable));
   assert(result.outputs.session_permission_denied.some((entry: {directory: string}) => entry.directory === held));
   for (const {folder} of rows) assert(existsSync(join(outputs(folder)[1], 'evidence.txt')));
-  console.log('PASS: protected three personal directories and their symlink aliases, held the uncertain output, reclaimed its sibling, and preserved evidence.');
+  console.log('PASS: protected four personal directories and their symlink aliases, retried unavailable sandbox starts, held the uncertain output, reclaimed its sibling, and preserved evidence.');
 } finally {
   await app.cleanup();
 }
