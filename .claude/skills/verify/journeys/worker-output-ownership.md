@@ -6,6 +6,16 @@ Use the metadata-only setup in SKILL.md with a fresh evidence directory.
 bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/worker-output-ownership.ts
 ```
 
+With npm and Node on PATH, verify that cleanup preserves the source archive of
+a retained offline npm exec installation:
+
+```sh
+bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/npm-exec-source-archives.ts
+```
+
+The sweep keeps the source archive identified by the installation's lockfile,
+removes unrelated npm cache data, and keeps a neighboring evidence file.
+
 Read `worker-output-ownership.json`. Archiving one of two owners keeps both
 roots. Todo release archives the last owner and removes idle scratch. An open object file keeps
 builds. After closing the file, a source backup protects the folder until moved
