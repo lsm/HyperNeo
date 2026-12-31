@@ -2,7 +2,7 @@ use super::{
     aim::{self, Frame},
     channel::Channel,
     host::CardCompare,
-    commitment::{commits, gate, label, payment_facts, Effect, Input, Judged},
+    commitment::{commits, gate, label, page_decides, payment_facts, Effect, Input, Judged},
 };
 #[cfg(target_os = "macos")]
 use core_foundation::{
@@ -24,7 +24,7 @@ pub(super) const TARGET_READ_INCOMPLETE: &str = "target_read_incomplete";
 /// How many nodes, and for how long, a read of the whole window may walk: one that checks several
 /// tokens, or one for an element past the usual limit. A cut read proves nothing about secure
 /// fields, and the driver cuts a read after one second unless told.
-const WHOLE_WINDOW: u64 = 10_000;
+const WHOLE_WINDOW: u64 = 50_000;
 const WHOLE_WINDOW_MS: u64 = 3_000;
 const WHOLE_WINDOW_DEPTH: u64 = 60;
 const PAYMENT_CHANGED: &str = "payment_changed";
@@ -548,10 +548,7 @@ pub(super) async fn commitment(
         }
     }
     let tree = tree.ok_or("target_unverified")?;
-    // What makes a deep button a payment may lie past even the widened read.
-    if held && !whole && lookup["max_elements"] == WHOLE_WINDOW {
-        return Err(TARGET_READ_INCOMPLETE);
-    }
+    let cut = held && !whole && lookup["max_elements"] == WHOLE_WINDOW;
     let rows = tree["elements"].as_array().map(Vec::as_slice).unwrap_or_default();
     let pointed = !token && key.is_none() && args["x"].is_number() && args["y"].is_number();
     let mut pressed = None;
@@ -610,6 +607,9 @@ pub(super) async fn commitment(
             judge(&Input::Press(row)).map(|card| (Some(card), row))
         }))
         .unwrap_or((None, target));
+    if cut && card.is_none() && (found.is_none() || page_decides(&input)) {
+        return Err(TARGET_READ_INCOMPLETE);
+    }
     Ok(Some(Judged { card, label: label(target), read: whole, aim }))
 }
 
