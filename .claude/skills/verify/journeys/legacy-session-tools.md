@@ -5,10 +5,9 @@ Use the shared in-process setup in SKILL.md with
 provider registration or GUI is required. The helper owns two daemon boots,
 WebSockets and a synthetic in-memory MCP server. All data is synthetic.
 
-Run the committed failing reproduction before the fix: tools.save succeeds but
-cold session.get returns the old canonical choice. With the fix:
+Exercise the remaining session.update compatibility path:
 
-- Save instruction/wrapper choices through tools.save, then through session.update
+- Save instruction/wrapper choices through session.update
   together with an ordinary field and an unchanged canonical-selection echo.
   Read canonical choices, legacy disabled IDs, frozen aliases and native Read
   settings back through session.get.
@@ -24,8 +23,7 @@ cold session.get returns the old canonical choice. With the fix:
 - Set and clear the session MCP override through its existing RPC. Clearing
   inherits canonical global defaults, retaining the frozen alias. Inspect the
   matching legacy override absence and both actor configs.
-- Disable then delete synthetic instruction skills. tools.save and session.update
-  must both remove the stale disabled ID and still save valid settings. A removed
+- Disable then delete synthetic instruction skills. session.update must remove the stale disabled ID and still save valid settings. A removed
   MCP server with a surviving wrapper must behave the same way. Missing choices
   stay unbound, frozen aliases survive, and neither cache retains the stale list.
   Record deletedDefinitionSaves=true. New unknown disabled IDs still refuse.
@@ -42,7 +40,7 @@ cold session.get returns the old canonical choice. With the fix:
 
 Pass: evidence/legacy-session-tools.json has pass=true, all save/cache/worker/
 rollback/clear/restart checks true, legacyRpcWired=true, and sdkConsumerWired,
-sdkApplyVerified and queryStarted false. This is RPC compatibility wiring, not
+sdkApplyVerified and queryStarted false. This is Session update compatibility wiring, not
 SDK attachment or a Use here UI proof. All resources close in finally.
 
 Run the session-tool-preference-ownership repository tests too: an ordinary full

@@ -277,7 +277,7 @@ export async function setupRPCHandlers(
     deps.internalEventBus,
     deps.db.providers
   );
-  registerMcpHandlers(deps.messageHub, deps.sessionManager, writeToolPreferences);
+  registerMcpHandlers(deps.messageHub, deps.sessionManager);
   registerSettingsHandlers(
     deps.messageHub,
     deps.settingsManager,

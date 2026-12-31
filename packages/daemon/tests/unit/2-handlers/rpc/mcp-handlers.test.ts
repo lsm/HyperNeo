@@ -1,14 +1,8 @@
 import { describe, expect, it, beforeEach, mock } from 'bun:test';
-import {
-  MessageHub,
-  type ToolsConfig,
-  type GlobalToolsConfig,
-  DEFAULT_GLOBAL_TOOLS_CONFIG,
-} from '@hyperneo/shared';
+import { MessageHub, type GlobalToolsConfig, DEFAULT_GLOBAL_TOOLS_CONFIG } from '@hyperneo/shared';
 import { registerMcpHandlers } from '../../../../src/lib/rpc-handlers/mcp-handlers';
 import type { SessionManager } from '../../../../src/lib/session-manager';
 import type { AgentSession } from '../../../../src/lib/agent/agent-session';
-import type { SessionToolPreferenceWriter } from '../../../../src/lib/tools/write-session-tool-preferences.ts';
 import type { Session } from '@hyperneo/shared';
 
 type RequestHandler = (data: unknown, context: unknown) => Promise<unknown>;
@@ -98,88 +92,13 @@ function createMockSessionManager(): {
 
 describe('MCP/Tools RPC Handlers', () => {
   let messageHubData: ReturnType<typeof createMockMessageHub>;
-  let writer: ReturnType<typeof mock<SessionToolPreferenceWriter>>;
   let sessionManagerData: ReturnType<typeof createMockSessionManager>;
 
   beforeEach(() => {
     messageHubData = createMockMessageHub();
     sessionManagerData = createMockSessionManager();
 
-    writer = mock<SessionToolPreferenceWriter>(async () => ({
-      ok: true,
-      changed: false,
-      selection: { version: 1, choices: {} },
-    }));
-    registerMcpHandlers(messageHubData.hub, sessionManagerData.sessionManager, writer);
-  });
-
-  describe('tools.save', () => {
-    it('saves tools configuration successfully', async () => {
-      const handler = messageHubData.handlers.get('tools.save');
-      expect(handler).toBeDefined();
-
-      const params = {
-        sessionId: 'session-123',
-        tools: {
-          useClaudeCodePreset: false,
-        } as ToolsConfig,
-      };
-
-      const result = await handler!(params, {});
-
-      expect(writer).toHaveBeenCalledWith(
-        params.sessionId,
-        { kind: 'skills', disabledSkills: [] },
-        params.tools
-      );
-      expect(result).toEqual({ success: true });
-    });
-
-    it('throws error when session not found', async () => {
-      const handler = messageHubData.handlers.get('tools.save');
-      expect(handler).toBeDefined();
-
-      sessionManagerData.mocks.getSessionForControl.mockReturnValueOnce(null);
-
-      const params = {
-        sessionId: 'non-existent',
-        tools: {} as ToolsConfig,
-      };
-
-      await expect(handler!(params, {})).rejects.toThrow('Session not found: non-existent');
-    });
-
-    it('handles tools config with useClaudeCodePreset toggle', async () => {
-      const handler = messageHubData.handlers.get('tools.save');
-      expect(handler).toBeDefined();
-
-      const params = {
-        sessionId: 'session-123',
-        tools: {
-          useClaudeCodePreset: true,
-        } as ToolsConfig,
-      };
-
-      const result = await handler!(params, {});
-
-      expect(result).toEqual({ success: true });
-    });
-
-    it('reports a preference refusal', async () => {
-      const handler = messageHubData.handlers.get('tools.save');
-      expect(handler).toBeDefined();
-
-      writer.mockResolvedValueOnce({ ok: false, reason: 'superseded' });
-
-      const params = {
-        sessionId: 'session-123',
-        tools: {} as ToolsConfig,
-      };
-
-      const result = await handler!(params, {});
-
-      expect(result).toEqual({ success: false, error: 'superseded' });
-    });
+    registerMcpHandlers(messageHubData.hub, sessionManagerData.sessionManager);
   });
 
   describe('globalTools.getConfig', () => {
