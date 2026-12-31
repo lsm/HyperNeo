@@ -764,10 +764,18 @@ pub(super) async fn no_secure_field(channel: &mut Channel, tool: &str, args: &Va
         let mut lookup = aim::read(args);
         lookup["session"] = json!("hyperneo-action-guard");
         lookup["include_screenshot"] = json!(false);
-        let body = read(channel, lookup, by).await?;
+        let focus = |body: &Value| {
+            let rows = body["structuredContent"]["elements"].as_array();
+            rows.into_iter().flatten().find(|row| row["focused"] == true).cloned()
+        };
+        let mut body = read(channel, lookup.clone(), by).await?;
+        // On a long page the short read can stop before the focused control.
+        if body["isError"] != true && focus(&body).is_none() && !complete(&body["structuredContent"]) {
+            widen(&mut lookup);
+            body = read(channel, lookup, by).await?;
+        }
         let tree = &body["structuredContent"];
-        let focused = tree["elements"].as_array().into_iter().flatten().find(|row| row["focused"] == true);
-        return match focused {
+        return match &focus(&body) {
             Some(element) if secure(element) => Err("secure_field"),
             None if !complete(tree) => Err("target_unverified"),
             _ => Ok(()),
