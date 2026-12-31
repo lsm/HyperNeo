@@ -49,3 +49,14 @@ bash .claude/skills/verify/proof-run.sh "$EVIDENCE" \
 The daemon kills the expired lookup, keeps its output and reclaims an unrelated
 output before the delayed exit arrives. After the exit arrives, the next sweep
 reclaims the first output. Both evidence files remain.
+
+On macOS or Linux, verify session checks after output relocation:
+
+```sh
+bash .claude/skills/verify/proof-run.sh "$EVIDENCE" \
+  .claude/skills/verify/relocated-output-session-paths.ts
+```
+
+The sweep checks the relocated output without resolving the unrelated session
+path whose resolution stalls. Aliases to the original and relocated directory
+are still recognized, and the evidence file remains.

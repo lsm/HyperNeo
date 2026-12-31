@@ -43,3 +43,8 @@ bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/sweep-
 One sweep starts from truncated JSON and another from a checkpoint with an
 invalid shape. Check that both original files were retained byte for byte and
 that both directories were reclaimed. Require exit code zero.
+
+Run `busy-output-cleanup-retry.ts` on a fresh isolated daemon. Its first sweep
+encounters a busy output removal lease. After restart, require the sweep to
+reclaim the two busy outputs and retain the interrupted sibling until another
+sweep. Verify that all three evidence files remain.

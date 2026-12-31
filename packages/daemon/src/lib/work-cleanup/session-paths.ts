@@ -14,13 +14,18 @@ const lookup = `
   const roots = [root, ...originalRoots.map(path => resolve(path))];
   const inside = path => path === workspace || roots.some(base => path === base || path.startsWith(base + sep));
   if (paths.some(path => inside(resolve(path)))) return true;
-  const identity = !workspace && !originalRoots.length && process.platform !== 'win32' && await fs.stat(root, { bigint: true });
+  const identities = !workspace && process.platform !== 'win32'
+    ? await Promise.all(roots.map(path => fs.stat(path, { bigint: true }).catch(error => {
+      if (!['ENOENT', 'ENOTDIR'].includes(error.code)) throw error;
+      return null;
+    })))
+    : null;
   async function sessionPath(path) {
-    if (!identity) return fs.realpath(path);
+    if (!identities) return fs.realpath(path);
     let entry = await fs.stat(path, { bigint: true });
     if (!entry.isDirectory()) return fs.realpath(path);
     for (let current = path; ; ) {
-      if (entry.dev === identity.dev && entry.ino === identity.ino) return root;
+      if (identities.some(identity => identity && entry.dev === identity.dev && entry.ino === identity.ino)) return root;
       current += '/..';
       const parent = await fs.stat(current, { bigint: true });
       if (parent.dev === entry.dev && parent.ino === entry.ino) return path;
