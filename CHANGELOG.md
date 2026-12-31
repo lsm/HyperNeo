@@ -4,6 +4,24 @@ All notable changes to HyperNeo will be documented in this file.
 
 ## [Unreleased]
 
+## [0.81.1] - 2026-12-30
+
+### Desktop
+- When nobody is using the computer, a key press brings its window forward first, so password menus stay open for the arrow keys and Return (#15210).
+- While someone is using the computer, a key that would close a background menu is refused with the reason (#15210).
+- Bringing a window forward no longer reports a failure when only its own menu covers it (#15210).
+
+### Neo
+- Finish compaction on another configured provider when the current one has used its monthly quota (#15202).
+
+### Workers
+- Reclaim finished workers' folders while keeping their unsaved edits recoverable (#15214, #15226, #15229, #15231).
+- Continue cleanup after a restart, a damaged progress file or a stalled folder (#15198, #15212, #15216, #15219, #15220, #15223).
+- Release older workers still attached to finished todos (#15222).
+
+### Performance
+- Report relay and daemon delays separately when a phone reconnects (#15207).
+
 ## [0.81.0] - 2026-12-29
 
 ### Desktop
