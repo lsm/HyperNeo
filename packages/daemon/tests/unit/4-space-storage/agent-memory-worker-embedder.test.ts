@@ -12,6 +12,25 @@ const fakeWorker =
   };
 
 describe.skipIf(!isBun)('WorkerAgentMemoryEmbedder', () => {
+  test('reuses a warm embedder and releases it after the last request goes idle', async () => {
+    let spawned = 0;
+    const embedder = new WorkerAgentMemoryEmbedder(() => {
+      spawned += 1;
+      return fakeWorker()();
+    }, 200, 40);
+    try {
+      expect(spawned).toBe(0);
+      const vectors = await Promise.all(['one', 'two'].map((text) => embedder.embedQuery(text)));
+      expect(vectors.map((vector) => vector[0])).toEqual([3, 3]);
+      expect(spawned).toBe(1);
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      expect((await embedder.embedQuery('again'))[0]).toBe(5);
+      expect(spawned).toBe(2);
+    } finally {
+      embedder.stop();
+    }
+  });
+
   test('backs off a missing platform binding instead of reloading it for every input', async () => {
     let attempts = 0;
     const embedder = new WorkerAgentMemoryEmbedder(() => {
