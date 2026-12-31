@@ -121,6 +121,34 @@ function isFinderMetadata(bytes: Buffer): boolean {
   return false;
 }
 
+async function matchesTrackedClaudeOverlay(
+  git: GitReader,
+  bytes: Buffer,
+  candidates: readonly Record<string, string | undefined>[]
+) {
+  const fromHead = 'HEAD:' + CLAUDE_SETTINGS;
+  const schema = z.object({ env: z.record(z.string(), z.unknown()).optional() }).loose();
+  const working = bytes.toString('utf8');
+  try {
+    const size = Number((await git.raw(['cat-file', '-s', fromHead])).trim());
+    if (!Number.isInteger(size) || size <= 0 || size > 2 * 1024 * 1024) return false;
+    const original: unknown = JSON.parse(await git.raw(['show', fromHead]));
+    const baseline = schema.parse(original);
+    const matches = (env: Record<string, unknown>) =>
+      working === JSON.stringify({ ...baseline, env }) ||
+      working === JSON.stringify({ ...(original as typeof baseline), env });
+    return candidates.some((env) => {
+      const patch = { ...baseline.env, ...env };
+      if (matches(patch)) return true;
+      if (!('HYPERNEO_EVIDENCE' in env)) return false;
+      delete patch.HYPERNEO_EVIDENCE;
+      return matches(patch);
+    });
+  } catch {
+    return false;
+  }
+}
+
 export async function readGeneratedPaths(
   git: GitReader,
   directory: string,
@@ -168,7 +196,7 @@ export async function readGeneratedPaths(
       )
         continue;
       const env = workerWorkEnvironment(workerDirectory, job);
-      const generated =
+      const candidates =
         path === CLAUDE_SETTINGS
           ? [
               env,
@@ -184,15 +212,27 @@ export async function readGeneratedPaths(
                 HYPERNEO_BUILDS: env.HYPERNEO_BUILDS,
               },
               { HYPERNEO_WORKTREES: env.HYPERNEO_WORKTREES, HYPERNEO_BUILDS: env.HYPERNEO_BUILDS },
-            ].some((candidate) => {
-              try {
-                return isDeepStrictEqual(JSON.parse(bytes.toString('utf8')), { env: candidate });
-              } catch {
-                return false;
-              }
-            })
-          : isFinderMetadata(bytes);
-      if (!generated) return null;
+            ]
+          : [];
+      const verified = candidates.length
+        ? candidates.some((candidate) => {
+            try {
+              return isDeepStrictEqual(JSON.parse(bytes.toString('utf8')), { env: candidate });
+            } catch {
+              return false;
+            }
+          })
+        : isFinderMetadata(bytes);
+      if (
+        !verified &&
+        !(
+          path === CLAUDE_SETTINGS &&
+          recoverTracked &&
+          status.split('\0').some(legacyTrackedClaudeSettings) &&
+          (await matchesTrackedClaudeOverlay(git, bytes, candidates))
+        )
+      )
+        return null;
     }
   }
   return paths;
