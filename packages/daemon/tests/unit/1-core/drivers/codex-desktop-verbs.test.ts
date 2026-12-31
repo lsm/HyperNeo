@@ -811,9 +811,9 @@ describe('codex-desktop adapter status and send', () => {
     });
     const requests = Array.from({ length: 6 }, () => driver.status!(ref('idle')));
     try {
-      await vi.waitFor(() => expect(started).toBeGreaterThanOrEqual(4));
+      await vi.waitFor(() => expect(started).toBeGreaterThanOrEqual(2));
       await setImmediate();
-      expect(started).toBe(4);
+      expect(started).toBe(2);
     } finally {
       finish.resolve();
       await Promise.allSettled(requests);
@@ -821,7 +821,9 @@ describe('codex-desktop adapter status and send', () => {
     }
     expect(started).toBe(6);
     const results = await Promise.all(requests);
-    expect(results.filter((result) => result.ok && result.value.lastReply === 'Done.')).toHaveLength(5);
+    expect(
+      results.filter((result) => result.ok && result.value.lastReply === 'Done.')
+    ).toHaveLength(5);
   });
 
   test('sessions and find report reconciliation and settled waits with a newer activity time', async () => {

@@ -812,10 +812,16 @@ async function readRolloutTurn(
   return turnId ? { state: 'open', turnId } : { state: 'closed' };
 }
 
+const MAX_CODEX_TURN_READS = 2;
+let activeCodexTurnReads = 0;
+const waitingCodexTurnReads: (() => void)[] = [];
+
 export async function readCodexTurn(
   detail: CodexThreadDetail,
   since?: number
 ): Promise<CodexTurnState & { rollout: CodexRolloutTurn }> {
+  if (activeCodexTurnReads < MAX_CODEX_TURN_READS) activeCodexTurnReads++;
+  else await new Promise<void>((resolve) => waitingCodexTurnReads.push(resolve));
   try {
     const { lines, truncated } = await readTailLines(detail.thread.rolloutPath, ROLLOUT_TAIL_BYTES);
     let startedAt: number | undefined;
@@ -874,6 +880,10 @@ export async function readCodexTurn(
     };
   } catch {
     return { marker: null, reply: null, rollout: { state: 'unknown' } };
+  } finally {
+    const next = waitingCodexTurnReads.shift();
+    if (next) next();
+    else activeCodexTurnReads--;
   }
 }
 
