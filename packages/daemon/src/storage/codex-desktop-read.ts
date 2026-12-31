@@ -128,7 +128,8 @@ export function readCodexSnapshot(
               .prepare(
                 `SELECT cwd AS folder, SUM(COALESCE(archived, 0) = 0) AS openCount,
              SUM(COALESCE(archived, 0) != 0) AS archivedCount,
-             COALESCE(MAX(updated_at_ms), 0) AS lastActiveAt FROM threads WHERE ${OWN_THREADS} GROUP BY cwd`
+             COALESCE(MAX(updated_at_ms), 0) AS lastActiveAt FROM threads WHERE ${OWN_THREADS} GROUP BY cwd
+             ${strict && !includeClosed ? 'HAVING SUM(COALESCE(archived, 0) = 0) > 0' : ''}`
               )
               .all() as CodexFolderRow[]
         ),

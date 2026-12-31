@@ -22,3 +22,9 @@ work.find answers from the session index, and holds its error reply while status
 search RPCs run. Reads of other apps' databases have their own reader, so all three
 must finish while the reply is held, with full SDK text retained. Matching known external errors stay local; crashes/timeouts
 still fail the generation. The fixture delays the reply, never fabricates it.
+
+For the cleanup check, run the open-session reference lookup on the same
+isolated daemon with open and archived-only Codex folders. The strict reader
+returns only folders with open sessions. Open roots and owners still protect
+outputs. Run ordinary discovery separately and confirm it still reports the
+archive counts.
