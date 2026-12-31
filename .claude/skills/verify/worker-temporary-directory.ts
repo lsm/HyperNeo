@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join, sep } from 'node:path';
+import { resumeIdleClaudeSession } from '../../../packages/daemon/src/lib/drivers/claude-desktop-adapter.ts';
 import { createCodexDesktopAdapter } from '../../../packages/daemon/src/lib/drivers/codex-desktop-adapter.ts';
 import { workerWorkEnvironment, workerWorkLocations } from '../../../packages/daemon/src/lib/work-locations.ts';
 
@@ -76,3 +77,50 @@ symlinkSync(outside, workerWorkLocations(project, blockedJob).scratch);
 const blocked = await adapter.start!({ ...request, todoId: blockedJob }, context);
 assert(!blocked.ok && /worker runtime roots|job scratch/i.test(blocked.detail ?? ''), JSON.stringify(blocked));
 console.log('PASS: the unsandboxed worker inherited its job scratch for temporary files and a child process created a temporary directory there.');
+
+const resumeJob = 'resumed-fixture-job';
+const resumeScratch = workerWorkLocations(project, resumeJob).scratch;
+const sessionsDir = join(run, 'sessions');
+mkdirSync(sessionsDir);
+let resumedWithScratch = false;
+let launches = 0;
+const workerRecord = {
+  sessionId: 'local_fixture-worker',
+  cliSessionId: 'fixture-worker',
+  title: 'Idle fixture worker',
+  cwd: project,
+  desktopRegistered: true,
+  lastActivityAt: Date.now(),
+  isArchived: false,
+};
+const resumeDeps: Parameters<typeof resumeIdleClaudeSession>[3] = {
+  homeDir: home,
+  helperDir: sessionsDir,
+  sessionsDir,
+  projectsDir: join(run, 'projects'),
+  machine: hostname(),
+  now: Date.now,
+  newId: () => 'synthetic-claude',
+  liveSessions: async () => [],
+  trustedWorker: async () => true,
+  outputJob: async () => resumeJob,
+  folderExists: existsSync,
+  makeFolder: (path) => { mkdirSync(path, { recursive: true }); },
+  sleep: async () => {},
+  gitCheckout: async () => null,
+  spawn: (args) => {
+    launches++;
+    const settings = JSON.parse(args[args.indexOf('--settings') + 1]);
+    resumedWithScratch = settings.env.TMPDIR === resumeScratch && existsSync(resumeScratch);
+    throw new Error('Fixture captured the launch without starting a provider');
+  },
+};
+await resumeIdleClaudeSession(workerRecord, [], 'Synthetic continuation', resumeDeps);
+assert(resumedWithScratch, 'The resumed worker was launched before its scratch existed.');
+symlinkSync(outside, workerWorkLocations(project, 'resumed-alias-job').scratch);
+const refused = await resumeIdleClaudeSession(workerRecord, [], 'Synthetic continuation', {
+  ...resumeDeps, outputJob: async () => 'resumed-alias-job',
+});
+assert.equal(launches, 1, 'The resumed worker was launched with a symlinked scratch directory.');
+assert('reason' in refused && !refused.reason.ok && refused.reason.reason === 'preparation_failed');
+console.log('PASS: resumed workers recreate missing scratch and refuse an alias before launching.');
