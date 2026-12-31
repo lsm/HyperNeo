@@ -1,8 +1,8 @@
-import { homedir } from 'node:os';
-import { isAbsolute, join, parse, resolve, sep } from 'node:path';
+import { isAbsolute, parse, resolve, sep } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import { spawnProcess } from '../runtime-spawn/index.ts';
+import { macCleanupPrivateRoots, resolveMacCleanupPath } from './path-scope.ts';
 
 const lookup = `
 (async () => {
@@ -12,42 +12,20 @@ const lookup = `
   const { dirname, join, resolve, sep } = require('node:path');
   const { directory, paths, workspace, originalRoots, privateRoots } = JSON.parse(input);
   const examined = new Map();
-  async function scopedPath(path) {
+  const resolveScopedPath = ${resolveMacCleanupPath.toString()};
+  function scopedPath(path) {
     if (process.platform !== 'darwin') return fs.realpath(path);
-    let current = '/';
-    let pending = path.split('/');
-    let symlinks = 0;
-    while (pending.length) {
-      const part = pending.shift();
-      if (!part || part === '.') continue;
-      if (part === '..') {
-        current = dirname(current);
-        continue;
-      }
-      const next = join(current, part);
-      const folded = next.normalize('NFC').toLowerCase();
-      if (privateRoots.some((root) => folded === root || folded.startsWith(root + '/')))
-        throw Object.assign(new Error('Out-of-scope session path'), { code: 'EACCES' });
-      let observation = examined.get(next);
-      if (!observation) {
-        const entry = await fs.lstat(next);
-        observation = {
-          directory: entry.isDirectory(),
-          target: entry.isSymbolicLink() ? await fs.readlink(next) : null,
-        };
-        examined.set(next, observation);
-      }
-      if (observation.target !== null) {
-        if (++symlinks > 40) throw Object.assign(new Error('Too many links'), { code: 'ELOOP' });
-        if (observation.target.startsWith('/')) current = '/';
-        pending = observation.target.split('/').concat(pending);
-      } else {
-        if (!observation.directory && pending.length)
-          throw Object.assign(new Error('Not a directory'), { code: 'ENOTDIR' });
-        current = next;
-      }
-    }
-    return current;
+    return resolveScopedPath(path, privateRoots, async (next) => {
+      const cached = examined.get(next);
+      if (cached) return cached;
+      const entry = await fs.lstat(next);
+      const value = {
+        directory: entry.isDirectory(),
+        target: entry.isSymbolicLink() ? await fs.readlink(next) : null,
+      };
+      examined.set(next, value);
+      return value;
+    }, dirname, join);
   }
   const root = await scopedPath(directory);
   function pathKey(path) {
@@ -110,20 +88,7 @@ export class OpenSessionPathPermissionDenied extends Error {
 
 function macSessionPathScope() {
   if (process.platform !== 'darwin') return null;
-  const personal = [
-    'Desktop',
-    'Documents',
-    'Downloads',
-    'Movies',
-    'Music',
-    'Pictures',
-    'Library/CloudStorage',
-    'Library/Mobile Documents',
-  ].map((path) => join(homedir(), path));
-  const roots = [...personal, '/Volumes', '/Network'].flatMap((path) => [
-    path,
-    '/System/Volumes/Data' + path,
-  ]);
+  const roots = macCleanupPrivateRoots();
   const profileRules = roots.map((root) => {
     const escaped = root.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     return '(regex #' + JSON.stringify('^' + escaped + '(/|$)') + ')';

@@ -7,7 +7,11 @@ export type WorkOwner =
   | { kind: 'worktree'; present: boolean };
 
 type LiveVeto =
-  'archive_changed' | `unresolved_start:${string}` | `unreadable_${string}` | `live_${string}`;
+  | 'archive_changed'
+  | 'outside_cleanup_scope'
+  | `unresolved_start:${string}`
+  | `unreadable_${string}`
+  | `live_${string}`;
 
 export type WorkFolderFacts = {
   veto?: LiveVeto;
