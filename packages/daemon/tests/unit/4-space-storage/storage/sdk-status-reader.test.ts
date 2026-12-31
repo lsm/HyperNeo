@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { createTestDb, createTestSession } from '../../../helpers/database';
 import type { SDKMessage } from '@hyperneo/shared/sdk';
 import { configureLogger, LogLevel, subscribeToStructuredLogs } from '../../../../src/lib/logger';
@@ -56,7 +57,7 @@ const page = {
   total: 31,
 };
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
-function fixture(timeoutMs = 1000, admission?: { active: number }) {
+function fixture(timeoutMs = 1000, admission?: { active: number }, idleMs?: number) {
   const workers: TestWorker[] = [];
   const reader = new SDKStatusReader(
     '/synthetic.db',
@@ -71,10 +72,38 @@ function fixture(timeoutMs = 1000, admission?: { active: number }) {
     timeoutMs,
     undefined,
     undefined,
-    admission
+    admission,
+    idleMs
   );
   return { reader, workers };
 }
+
+test('idle search reader retires after draining and serves the next search', async () => {
+  const idleMs = 25;
+  const { reader, workers } = fixture(1000, undefined, idleMs);
+  const query = { query: 'synthetic search', limit: 10 };
+  const first = reader.readWorkChats(query);
+  const queued = reader.readWorkChats(query);
+  await tick();
+  const worker = workers[0];
+  await sleep(idleMs * 2);
+  expect(worker.stopped).toBe(false);
+  worker.reply(worker.requests[0], []);
+  expect(await first).toEqual([]);
+  await tick();
+  expect(worker.requests).toHaveLength(2);
+  worker.reply(worker.requests[1], []);
+  expect(await queued).toEqual([]);
+  await sleep(idleMs * 2);
+  expect(worker.stopped).toBe(true);
+
+  const reopened = reader.readWorkChats(query);
+  await tick();
+  expect(workers).toHaveLength(2);
+  workers[1].reply(workers[1].requests[0], []);
+  expect(await reopened).toEqual([]);
+  await reader.close();
+});
 
 test('concurrent Codex thread reads share worker requests instead of filling the queue', async () => {
   const { reader, workers } = fixture();
