@@ -528,7 +528,8 @@ pub(super) async fn commitment(
         lookup["locate"] = json!({"element_token": args["element_token"], "session": args["session"]});
     }
     let (mut tree, mut whole) = (None, false);
-    for _ in 0..2 {
+    // Two reads, plus one of the whole window when the second is the first to miss the element.
+    for again in [true, false, false] {
         match read(channel, lookup.clone(), by).await {
             Err("desktop_timeout") => return Err("desktop_timeout"),
             Ok(mut body) if body["isError"] != true => {
@@ -541,15 +542,18 @@ pub(super) async fn commitment(
         if whole {
             break;
         }
-        if token && tree.as_ref().is_none_or(|tree| tree["located"].is_null()) {
+        let missed = token && tree.as_ref().is_none_or(|tree| tree["located"].is_null());
+        if missed && lookup["max_elements"] != WHOLE_WINDOW {
             widen(&mut lookup);
+        } else if !again {
+            break;
         }
     }
+    let tree = tree.ok_or("target_unverified")?;
     // What makes a deep button a payment may lie past even the widened read.
     if held && !whole && lookup["max_elements"] == WHOLE_WINDOW {
         return Err(TARGET_READ_INCOMPLETE);
     }
-    let tree = tree.ok_or("target_unverified")?;
     let rows = tree["elements"].as_array().map(Vec::as_slice).unwrap_or_default();
     let pointed = !token && key.is_none() && args["x"].is_number() && args["y"].is_number();
     let mut pressed = None;
