@@ -178,13 +178,14 @@ at the unchanged deadline. The fixture prints
 `guardian release check PASS (9 cases)`. Check the visible handoff in the
 attended run.
 The Desktop tests cover refusal while a guardian is active or releasing,
-suppression on a locked launch and after owner input or a crash, and admitting
+suppression on a locked launch with recent input and after owner input or a crash, and admitting
 workers again after an unlock. With an injected idle clock and paused time, they
-also check that owner-input suppression refuses before 600 seconds even when the
+also check that owner-input suppression refuses before 60 seconds even when the
 input clock was already idle (an event tap disabled without input), refuses after
-later input until a full 600 idle seconds pass, and then admits a worker without
-a manual unlock. An ordinary locked launch requires both 600 seconds since
-launch and 600 seconds of input idle time. After a guardian crash or a restart
+later input until a full 60 idle seconds pass, and then admits a worker without
+a manual unlock. A clean locked launch is ready at once when the
+Mac was idle for 60 seconds, and otherwise waits for both 60 seconds since
+launch and 60 seconds of input idle time. After a guardian crash or a restart
 following an unclean Desktop exit, workers remain refused until manual unlock.
 
 ## Attended signed Desktop checks
@@ -224,8 +225,8 @@ they never reach the guardian. The diagnostics contain no UI values or input.
    relock while the guardian is still exiting. Use the mouse and one or two
    password characters, first without Return and then with Return. Confirm that
    the guardian disarms and the log records zero further HyperNeo Allow replies
-   until both 10 minutes have passed since suppression began and 10 continuous
-   minutes have passed without input. Touch the mouse shortly before the
+   until both 1 minute has passed since suppression began and 1 continuous
+   minute has passed without input. Touch the mouse shortly before the
    deadline and confirm the wait restarts. After both intervals, a new worker
    unlocks automatically without a manual password unlock and the log records
    `Locked Use suppression cleared after idle`. With an external display attached, watch both
@@ -242,10 +243,11 @@ they never reach the guardian. The diagnostics contain no UI values or input.
    HyperNeo session, during HyperNeo suppression and after a HyperNeo session.
    During suppression, confirm there are no HyperNeo Allow replies and that
    OpenAI relocks normally. Compare the saved rule with the active rule.
-5. Quit Desktop normally. With the Mac locked, launch the signed test build
-   without local keyboard or pointer input. Request Calculator through a worker
-   immediately and check for `screen_locked`. Wait for 10 minutes after launch
-   and 10 continuous minutes of physical input idle time. Repeat the Calculator
+5. Quit Desktop normally. With the Mac locked and idle for over a minute,
+   launch the signed test build remotely. A Calculator request must work at
+   once. Relaunch right after touching the mouse and check that the request
+   returns `locked_use_paused`. Wait for 1 minute after launch and 1 continuous
+   minute of physical input idle time. Repeat the Calculator
    action and read its result through Desktop. Check that the cover appeared,
    the Mac relocked, and the log records `Locked Use suppression cleared after idle`.
    On the test instance, repeat after terminating Desktop without shutdown.

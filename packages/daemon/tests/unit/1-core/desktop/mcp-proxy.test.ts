@@ -39,10 +39,10 @@ test('tool list under the token budget', async () => {
   const tools = await fixture().proxy.list();
   const serialized = JSON.stringify(tools);
   expect(tools).toHaveLength(17);
-  expect(Buffer.byteLength(serialized)).toBe(7960);
+  expect(Buffer.byteLength(serialized)).toBe(7999);
   expect(Buffer.byteLength(serialized)).toBeLessThan(8000);
   expect(createHash('sha256').update(serialized).digest('hex')).toBe(
-    'dce2a8da46d29e0a3066c84ac9aa2c60be881d7147f59225fa3aa1b488fa1e1a'
+    '046e845a6ace064269f1ebe971a5b590ecf632e3d8c5f8c5e5f282bf3d947497'
   );
 });
 
@@ -117,7 +117,7 @@ test('schemas and session binding refuse before dispatch', async () => {
   expect(dispatch).not.toHaveBeenCalled();
 });
 
-test('the model cannot choose foreground delivery', async () => {
+test('only a click may ask for foreground delivery', async () => {
   const dispatch = vi.fn();
   const proxy = createDesktopProxy({
     binding: async () => binding,
@@ -128,9 +128,10 @@ test('the model cannot choose foreground delivery', async () => {
     }),
   });
   const tools = await proxy.list();
-  expect(JSON.stringify(tools)).not.toContain('delivery_mode');
+  const asks = tools.filter((tool) => JSON.stringify(tool).includes('delivery_mode'));
+  expect(asks.map((tool) => tool.name)).toEqual(['click']);
   expect(
-    await proxy.call('click', { pid: 42, window_id: 7, x: 1, y: 1, delivery_mode: 'foreground' })
+    await proxy.call('click', { pid: 42, window_id: 7, x: 1, y: 1, delivery_mode: 'background' })
   ).toMatchObject({ isError: true, content: [{ type: 'text', text: 'invalid_arguments' }] });
   expect(dispatch).not.toHaveBeenCalled();
 });

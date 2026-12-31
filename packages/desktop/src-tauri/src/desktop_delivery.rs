@@ -192,10 +192,12 @@ fn drives_menu(args: &Value) -> bool {
 }
 
 /// A background key moves focus away again, closing the window's open menu.
+/// An action the worker wants in front always raises the window.
 /// Return whether activation changed the window and requires fresh input checks.
 pub(super) async fn prepare_key(
     channel: &mut super::channel::Channel,
     args: &Value,
+    raise: bool,
     deadline: tokio::time::Instant,
     ready: impl Fn() -> Result<(), &'static str>,
 ) -> Result<bool, &'static str> {
@@ -205,7 +207,7 @@ pub(super) async fn prepare_key(
     }
     let by = deadline.min(Instant::now() + super::RAISE_WAIT);
     ready()?;
-    if !person_away(args) {
+    if !raise && !person_away(args) {
         if !drives_menu(args) {
             return Ok(false);
         }
@@ -221,11 +223,40 @@ pub(super) async fn prepare_key(
         }
     }
     let target = json!({"pid": args["pid"], "window_id": args["window_id"]});
-    timeout_at(by, channel.call("bring_to_front", Some(target)))
+    let raised = timeout_at(by, channel.call("bring_to_front", Some(target)))
         .await
         .map_err(|_| "desktop_timeout")?
         .map_err(|_| "driver_error")?;
-    ready().map(|_| true)
+    ready()?;
+    // A menu over its own window also fails the raise, but then the app did come forward.
+    if raised["isError"] == true
+        && raised["structuredContent"]["process_activated"] != true
+        && drives_menu(args)
+    {
+        let listing = timeout_at(by, channel.call("list_windows", Some(json!({}))))
+            .await
+            .map_err(|_| "desktop_timeout")?
+            .map_err(|_| "driver_error")?;
+        ready()?;
+        if super::aim::menu_open(&listing, args["window_id"].as_u64().unwrap_or_default()) {
+            return Err("window_not_raised");
+        }
+    }
+    Ok(true)
+}
+
+/// Whether another window covers a point the action lands on, by a fresh window listing.
+pub(super) async fn clearance(
+    channel: &mut super::channel::Channel,
+    window: u64,
+    frame: super::aim::Frame,
+    pixels: &[(f64, f64)],
+    by: tokio::time::Instant,
+) -> super::aim::Clearance {
+    match tokio::time::timeout_at(by, channel.call("list_windows", Some(json!({})))).await {
+        Ok(Ok(listing)) => super::aim::clearance(&listing, window, frame, pixels),
+        _ => super::aim::Clearance::Blocked,
+    }
 }
 
 pub(super) async fn input_receipt(

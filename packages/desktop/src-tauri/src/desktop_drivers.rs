@@ -385,7 +385,7 @@ impl Control {
         ));
         #[cfg(test)]
         let probes = std::env::var_os("FIXTURE_LOCKED_LAUNCH").map(|_| {
-            ((|| Some(true)) as fn() -> Option<bool>, (|| 10_000.0) as fn() -> f64)
+            ((|| Some(true)) as fn() -> Option<bool>, (|| std::env::var("FIXTURE_LOCKED_LAUNCH").ok().and_then(|idle| idle.parse().ok()).unwrap_or(0.0)) as fn() -> f64)
         });
         let (locked, gatekeeper) = locked_use::Gatekeeper::new(
             locked_use_guardian(&binary),
@@ -911,7 +911,12 @@ impl Drivers {
         if request.action == "dispatch" && !unscoped_windows {
             let tool = request.tool.as_deref().unwrap_or_default();
             let arguments = request.arguments.clone().unwrap_or(Value::Null);
-            if arguments.get("delivery_mode").is_some() {
+            if arguments.get("delivery_mode").is_some_and(|mode| {
+                mode != "foreground"
+                    || tool != "click"
+                    || !arguments["window_id"].is_u64()
+                    || request.approved_card.is_some()
+            }) {
                 return Ok(finish(
                     bundle,
                     class,
@@ -1068,7 +1073,7 @@ impl Drivers {
                         drivers: self,
                         worker: &worker_id,
                     };
-                    if let Some(wanted) = leases::Target::of(&observed) {
+                    if let Some(wanted) = leases::Target::of(&observed).filter(|_| class != "observe") {
                         let todo = request.todo.as_deref().unwrap_or_default();
                         let todos = request.todos.as_deref().unwrap_or_default();
                         let live =
@@ -1329,7 +1334,8 @@ impl Drivers {
                     if let Some(arguments) = arguments.as_mut().filter(|_| class == "launch") {
                         arguments["bundle_id"] = bundle.clone();
                     }
-                    if let Some(arguments) = arguments.as_mut().filter(|_| delivery::chosen(tool)) {
+                    let front = arguments.as_ref().is_some_and(|args| args["delivery_mode"] == "foreground");
+                    if let Some(arguments) = arguments.as_mut().filter(|_| delivery::chosen(tool) && !front) {
                         arguments["delivery_mode"] = json!("background");
                     }
                     let seen = arguments.as_ref().and_then(|args| args["window_id"].as_u64())
@@ -1343,11 +1349,10 @@ impl Drivers {
                         .and_then(|args| args["window_id"].as_u64())
                         .and_then(|id| active.shown.get(&id).cloned()).unwrap_or_default();
                     let share = !self.listed(tool) || !self.records.join("shared-field-read.off").exists();
-                    let refresh = !self.records.join("revision-refresh.off").exists();
                     let approval = active.approval.take().filter(|_| (tool == "click" || facts.is_some()) && request.approved_card.is_some());
                     let secured = matches!(tool, "set_value" | "type_text" | "press_key") || self.listed(tool);
                     let mut key = request.arguments.as_ref().filter(|args| {
-                        tool == "press_key" && aims && args["window_id"].is_u64()
+                        (tool == "press_key" || front) && aims && args["window_id"].is_u64()
                     });
                     let aim = loop {
                         let mut aim = None;
@@ -1383,9 +1388,13 @@ impl Drivers {
                                 return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
                             }
                         }
+                        // Only an approved input is held to the page its card showed.
+                        if let Some(fields) = arguments.as_mut().filter(|_| aims && facts.is_none()).and_then(Value::as_object_mut) {
+                            fields.remove("ui_tree_revision");
+                        }
                         if let Some(args) = arguments.as_mut().filter(|args| !args["ui_tree_revision"].is_null() || facts.is_some()) {
                             let by = deadline.min(Instant::now() + limit);
-                            if let Err(reason) = action_guard::revision(&mut active.channel, &active.views, &rows, args, approval.as_ref(), request.card_compare, facts, refresh, by).await {
+                            if let Err(reason) = action_guard::revision(&mut active.channel, &active.views, &rows, args, approval.as_ref(), request.card_compare, facts, by).await {
                                 acting.settled = matches!(reason, "stale_revision" | "payment_changed") || self.retire(&worker_id, &mut worker).await.is_ok();
                                 return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
                             }
@@ -1393,7 +1402,7 @@ impl Drivers {
                         if let Some(args) = arguments.as_ref().filter(|_| request.approved_card.is_none()) {
                             let by = deadline.min(Instant::now() + limit);
                             let args = action_guard::sourced(args, &seen);
-                            if let Err(reason) = action_guard::in_view(&mut active.channel, tool, &args, by).await {
+                            if let Err(reason) = action_guard::in_view(&mut active.channel, tool, &args, front, by).await {
                                 acting.settled = !matches!(reason, "desktop_timeout" | "driver_error")
                                     || self.retire(&worker_id, &mut worker).await.is_ok();
                                 return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
@@ -1415,7 +1424,7 @@ impl Drivers {
                                 Ok(())
                             }
                         };
-                        match delivery::prepare_key(&mut active.channel, args, deadline, ready).await {
+                        match delivery::prepare_key(&mut active.channel, args, front, deadline, ready).await {
                             Ok(false) => break aim,
                             Ok(true) => {}
                             Err(reason) => {
@@ -1428,19 +1437,29 @@ impl Drivers {
                             acting.settled = true;
                             return Ok(Some(finish(bundle, class, "refused", json!("target_mismatch"), false)));
                         }
-                        // Activation can restore focus. Check again against the revision the worker saw.
-                        if let Some(input) = arguments.as_mut().filter(|_| !args["ui_tree_revision"].is_null()) {
-                            input["ui_tree_revision"] = args["ui_tree_revision"].clone();
-                        }
                     };
-                    let near = matches!(aim, Some(aim::Aim::CheckOnly(_)));
                     let binding = match aim {
                         Some(aim::Aim::Menu(token)) => Some(("menu_item", token)),
-                        Some(aim::Aim::Direct(token)) => Some(("checked_control", token)),
+                        Some(aim::Aim::Direct(token)) if !front => Some(("checked_control", token)),
                         _ => None,
                     };
                     if let (Some(args), Some((_, token))) = (arguments.as_mut(), &binding) {
                         *args = aim::bound_press(args, token.clone());
+                    }
+                    // The raise may have failed, or a floating window may still cover the point.
+                    if let Some((window, pixels)) = arguments.as_ref().filter(|_| front).and_then(|args| aim::landing(tool, args)) {
+                        let frame = arguments.as_ref().and_then(|args| active.frame(args));
+                        let by = deadline.min(Instant::now() + limit);
+                        let clear = match window.zip(frame) {
+                            Some((window, frame)) => {
+                                delivery::clearance(&mut active.channel, window, frame, &pixels, by).await == aim::Clearance::Clear
+                            }
+                            None => false,
+                        };
+                        if !clear {
+                            acting.settled = true;
+                            return Ok(Some(finish(bundle, class, "refused", json!("target_not_visible"), false)));
+                        }
                     }
                     // A preflight read can end after a stop or shutdown began.
                     if Call::stopped(&call) {
@@ -1458,10 +1477,6 @@ impl Drivers {
                             json!("desktop_shutting_down"),
                             false,
                         )));
-                    }
-                    if near {
-                        acting.settled = true;
-                        return Ok(Some(finish(bundle, class, "refused", json!("target_unverified"), false)));
                     }
                     // An app that stops painting while hidden, such as Firefox, only shows its
                     // current frame in front: raise a hidden window before reading it, while
@@ -1544,22 +1559,17 @@ impl Drivers {
                         (delivery::chosen(tool), &outcome, arguments.as_mut())
                     {
                         if clipboard["changed"] != true
+                            && !front
                             && delivery::wants_foreground(body, tool == "click" && point.is_some())
                             && !self.records.join("foreground-retry.off").exists()
                             && !Call::stopped(&call)
                             && match point {
-                                Some((Some(window), Some(frame), pixels)) => timeout_at(
-                                    deadline.min(Instant::now() + limit),
-                                    active.channel.call("list_windows", Some(json!({}))),
-                                )
-                                .await
-                                .ok()
-                                .and_then(|listing| listing.ok())
-                                .is_some_and(|listing| {
-                                    let clearance = aim::clearance(&listing, window, frame, &pixels);
+                                Some((Some(window), Some(frame), pixels)) => {
+                                    let by = deadline.min(Instant::now() + limit);
+                                    let clearance = delivery::clearance(&mut active.channel, window, frame, &pixels, by).await;
                                     panel = clearance == aim::Clearance::Panel;
                                     clearance == aim::Clearance::Clear
-                                }),
+                                }
                                 Some(_) => false,
                                 None => true,
                             }
@@ -1573,7 +1583,9 @@ impl Drivers {
                             let frame = active.frame(arguments);
                             let by = deadline.min(Instant::now() + limit);
                             let guard = async {
-                                if let Some(judged) = action_guard::commitment(&mut active.channel, tool, &action_guard::sourced(arguments, &seen), effect, frame, false, held, by).await? {
+                                let mut retry = action_guard::sourced(arguments, &seen);
+                                retry["delivery_mode"] = json!("foreground");
+                                if let Some(judged) = action_guard::commitment(&mut active.channel, tool, &retry, effect, frame, false, held, by).await? {
                                     commitment::admit(&judged, request.card_kind)?;
                                 }
                                 if matches!(tool, "type_text" | "press_key") {
@@ -1585,10 +1597,10 @@ impl Drivers {
                                     if let Some(given) = request.arguments.as_ref() {
                                         arguments["ui_tree_revision"] = given["ui_tree_revision"].clone();
                                     }
-                                    action_guard::revision(&mut active.channel, &active.views, &rows, arguments, approval.as_ref(), request.card_compare, facts, refresh, by).await?;
+                                    action_guard::revision(&mut active.channel, &active.views, &rows, arguments, approval.as_ref(), request.card_compare, facts, by).await?;
                                 }
                                 if request.approved_card.is_none() {
-                                    action_guard::in_view(&mut active.channel, tool, &action_guard::sourced(arguments, &seen), by).await?;
+                                    action_guard::in_view(&mut active.channel, tool, &action_guard::sourced(arguments, &seen), true, by).await?;
                                 }
                                 Ok(())
                             }.await;
@@ -1714,7 +1726,7 @@ impl Drivers {
                         if let Some((kind, _)) = binding {
                             body["structuredContent"]["host_click"] = json!(kind);
                         }
-                        if requested {
+                        if requested && !front {
                             body["structuredContent"]["host_foreground_retry"] = json!(true);
                         }
                     }
@@ -2315,7 +2327,7 @@ for index, line in enumerate(sys.stdin):
         let by = Instant::now() + Duration::from_secs(2);
         let views = BTreeMap::new();
         let mut args = json!({"window_id": 1, "ui_tree_revision": 5});
-        assert_eq!(action_guard::revision(&mut worker, &views, &Value::Null, &mut args, None, None, None, true, by).await, Err("stale_revision"));
+        assert_eq!(action_guard::revision(&mut worker, &views, &Value::Null, &mut args, None, None, None, by).await, Err("stale_revision"));
         worker.close().await.unwrap();
         assert!(!worker.running());
     }

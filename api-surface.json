@@ -7835,6 +7835,10 @@
                         ],
                         "type": "string"
                       },
+                      "delivery_mode": {
+                        "const": "foreground",
+                        "type": "string"
+                      },
                       "element_token": {
                         "pattern": "^s[0-9a-f]{8}:[0-9]+$",
                         "type": "string"
@@ -22342,6 +22346,10 @@
                                           "right",
                                           "middle"
                                         ],
+                                        "type": "string"
+                                      },
+                                      "delivery_mode": {
+                                        "const": "foreground",
                                         "type": "string"
                                       },
                                       "element_token": {

@@ -16,8 +16,9 @@ window names while macOS verifies the process and native window ID.
 
 On an isolated signed Mac with two admitted slots, open two disposable
 Chrome windows. Pause the first worker for 35 seconds. From the second,
-list by PID, check clipboard status and type into its own window. Expect
-`window_busy` on the first window and zero input there. Leave an untracked
+list by PID, check clipboard status and type into its own window. A read of the
+first window must succeed. A click there must return `window_busy` with zero
+input. Leave an untracked
 tab in that window. End the first todo and check only its recorded tab
 closes. Report this separately from fixture evidence. Single-slot hosts
 queue the second worker before it can contend for a lease.

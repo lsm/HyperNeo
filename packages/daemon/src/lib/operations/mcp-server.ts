@@ -104,7 +104,7 @@ type WorkerAsk = { kind: string; app: string; call: { tool: string; args: object
 
 function refusedAsk(
   tool: string,
-  { repeatable: _repeat, ...args }: Record<string, unknown>,
+  { repeatable: _repeat, delivery_mode: _mode, ...args }: Record<string, unknown>,
   effect: unknown,
   outcome: unknown
 ): WorkerAsk | undefined {
@@ -232,8 +232,8 @@ export function registerOperationMcpTools(
         inputSchema as unknown as z.core.JSONSchema.JSONSchema
       ) as z.ZodObject;
       const shape = {
-        ...schema.shape,
         ...('window_id' in schema.shape && { delivery_mode: z.never().optional() }),
+        ...schema.shape,
         effect: DesktopEffect.optional(),
       };
       register(name, description, shape, async (input) => {

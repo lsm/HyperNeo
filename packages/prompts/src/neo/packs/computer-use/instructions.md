@@ -94,7 +94,7 @@ shares one covered session across admitted workers, one action at a time.
 The Mac relocks when the last worker leaves, on Stop or on timeout.
 A worker reports screen_locked only when Locked Use is not supported or was
 interrupted; then ask the human to unlock the Mac. locked_use_paused is not a
-blocker: Locked Use waits ten quiet minutes after HyperNeo Desktop restarts or
+blocker: Locked Use waits one quiet minute after HyperNeo Desktop restarts or
 the owner uses the Mac, and the worker calls again once that time passes, so do
 not ask the human to unlock. For locked_use_not_installed,
 locked_use_accessibility_required or locked_use_input_monitoring_required, name

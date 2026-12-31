@@ -284,7 +284,12 @@ describe('desktop worker messages', () => {
     const { sent, tools, outcome } = openWorker();
     const ask = () => tools.get('ask_permission')!({ summary: 'Pay the\ninvoice' });
     expect(await ask()).toMatchObject({ isError: true });
-    await tools.get('click')!({ ...target, repeatable: true, effect: 'payment' });
+    await tools.get('click')!({
+      ...target,
+      delivery_mode: 'foreground',
+      repeatable: true,
+      effect: 'payment',
+    });
     Object.assign(outcome, { ok: true, reason: null, dispatched: true, class: 'observe' });
     await tools.get('get_window_state')!({ pid: 123, window_id: 7 });
     expect(await ask()).not.toHaveProperty('isError');
@@ -398,9 +403,11 @@ test('worker tools require an exact raise target and never strip a requested del
     'desktop'
   );
   const args = { pid: 123, window_id: 7 };
-  expect(schemas.get('click')!.safeParse({ ...args, delivery_mode: 'foreground' }).success).toBe(
-    false
-  );
+  const accepts = (tool: string, delivery_mode: string) =>
+    schemas.get(tool)!.safeParse({ ...args, delivery_mode }).success;
+  expect(accepts('click', 'foreground')).toBe(true);
+  expect(accepts('click', 'background')).toBe(false);
+  expect(accepts('scroll', 'foreground')).toBe(false);
   const raise = schemas.get('bring_to_front')!;
   expect(raise.parse(args)).toEqual(args);
   for (const missing of [{ pid: 123 }, { window_id: 7 }]) {

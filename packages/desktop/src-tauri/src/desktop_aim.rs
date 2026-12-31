@@ -2,7 +2,7 @@ use serde_json::{json, Value};
 
 /// The driver session HyperNeo reads controls in, so the worker's own element tokens stay valid.
 pub(super) const SESSION: &str = "hyperneo-aim";
-/// Include nearby sensitive controls in approval checks without redirecting input.
+/// Include nearby payment controls in approval checks without redirecting input.
 const REACH: f64 = 24.0;
 const CLICKABLE: [&str; 8] = [
     "AXButton",
@@ -278,6 +278,12 @@ pub(super) fn visible(read: &Value, row: &Value) -> bool {
     true
 }
 
+pub(super) fn pressable(row: &Value) -> bool {
+    row["actions"]
+        .as_array()
+        .is_some_and(|actions| actions.iter().any(|action| action == "AXPress"))
+}
+
 fn distance(point: (f64, f64), frame: &Value) -> Option<f64> {
     let (x, y, w, h) = (
         frame["x"].as_f64()?,
@@ -296,8 +302,7 @@ pub(super) enum Aim {
     Menu(String),
     Direct(String),
     Unverified,
-    CheckOnly(String),
-    Ambiguous,
+    CheckOnly(Vec<String>),
     MenuOpen,
 }
 
@@ -362,7 +367,7 @@ pub(super) fn choose(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<Ai
         .iter()
         .any(|element| element["in_web_content"] == true);
     let mut on: Option<(f64, &Value)> = None;
-    let mut rival = false;
+    let mut rivals: Vec<&str> = Vec::new();
     let mut best: Option<(f64, &str)> = None;
     for element in elements {
         let role = element["role"].as_str().unwrap_or_default();
@@ -376,9 +381,11 @@ pub(super) fn choose(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<Ai
                 frame["w"].as_f64().unwrap_or_default() * frame["h"].as_f64().unwrap_or_default();
             if let Some((smallest, held)) = on {
                 if area < smallest {
-                    rival = false;
+                    rivals.clear();
                 } else if area == smallest && held["label"] != element["label"] {
-                    rival = true;
+                    rivals.extend(
+                        [held, element].map(|row| row["element_token"].as_str().unwrap_or_default()),
+                    );
                 }
             }
             if on.is_none_or(|(smallest, _)| area <= smallest) {
@@ -397,21 +404,23 @@ pub(super) fn choose(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<Ai
             best = Some((away, element["element_token"].as_str().unwrap_or_default()));
         }
     }
-    if rival {
-        return Some(Aim::Ambiguous);
+    // A control without a token cannot be checked, so a click it may take is refused.
+    let check_only = |tokens: Vec<&str>| {
+        if tokens.contains(&"") {
+            Aim::Unverified
+        } else {
+            Aim::CheckOnly(tokens.into_iter().map(str::to_owned).collect())
+        }
+    };
+    if !rivals.is_empty() {
+        return Some(check_only(rivals));
     }
     let Some((_, on)) = on else {
-        return best.map(|(_, token)| match token {
-            "" => Aim::Unverified,
-            _ => Aim::CheckOnly(token.to_owned()),
-        });
+        return best.map(|(_, token)| check_only(vec![token]));
     };
     let role = on["role"].as_str().unwrap_or_default();
-    let pressable = on["actions"]
-        .as_array()
-        .is_some_and(|actions| actions.iter().any(|action| action == "AXPress"));
     match on["element_token"].as_str() {
-        _ if CLICKABLE.contains(&role) && web && on["in_web_content"] != true && !pressable => None,
+        _ if CLICKABLE.contains(&role) && web && on["in_web_content"] != true && !pressable(on) => None,
         Some(token) if CLICKABLE.contains(&role) && !token.is_empty() => Some(Aim::Direct(token.to_owned())),
         _ if CLICKABLE.contains(&role) => Some(Aim::Unverified),
         _ => None,
@@ -483,7 +492,7 @@ mod tests {
         json!({"role": role, "element_token": token, "frame": {"x": x, "y": y, "w": w, "h": h}})
     }
 
-    fn pressable(mut element: Value) -> Value {
+    fn with_press(mut element: Value) -> Value {
         element["actions"] = json!(["AXPress"]);
         element
     }
@@ -500,7 +509,7 @@ mod tests {
     }
 
     fn check(token: &str) -> Aim {
-        Aim::CheckOnly(token.to_owned())
+        Aim::CheckOnly(vec![token.to_owned()])
     }
 
     #[test]
@@ -511,9 +520,9 @@ mod tests {
         slider["in_web_content"] = json!(true);
         let read = read_with(json!([
             element("AXTextField", "s1:1", 300.0, 10.0, 400.0, 30.0),
-            pressable(element("AXButton", "s1:2", 720.0, 10.0, 30.0, 30.0)),
+            with_press(element("AXButton", "s1:2", 720.0, 10.0, 30.0, 30.0)),
             link,
-            pressable(element("AXButton", "s1:5", 770.0, 405.0, 20.0, 20.0)),
+            with_press(element("AXButton", "s1:5", 770.0, 405.0, 20.0, 20.0)),
             element("AXSearchField", "s1:4", 600.0, 400.0, 200.0, 30.0),
             slider,
         ]));
@@ -623,7 +632,7 @@ mod tests {
 
     #[test]
     fn a_click_on_a_browser_button_without_a_press_goes_to_the_point() {
-        let back = pressable(element("AXButton", "s1:1", 100.0, 10.0, 30.0, 30.0));
+        let back = with_press(element("AXButton", "s1:1", 100.0, 10.0, 30.0, 30.0));
         let mut extension = element("AXButton", "s1:2", 140.0, 10.0, 30.0, 30.0);
         extension["custom_actions"] = json!([{"name": "Remove from toolbar", "raw": "x"}]);
         let mut link = element("AXLink", "s1:3", 100.0, 300.0, 120.0, 20.0);
@@ -781,17 +790,19 @@ mod tests {
     }
 
     #[test]
-    fn a_click_over_two_different_controls_presses_neither() {
+    fn a_click_over_two_different_controls_checks_both() {
         let row = |token: &str, label: &str| {
-            let mut row = pressable(element("AXButton", token, 100.0, 100.0, 200.0, 30.0));
+            let mut row = with_press(element("AXButton", token, 100.0, 100.0, 200.0, 30.0));
             row["label"] = json!(label);
             row
         };
-        let read = read_with(json!([
+        let mut read = read_with(json!([
             row("s1:1", "Visa 3229"),
             row("s1:2", "Store Card 2770"),
         ]));
-        assert_eq!(choose(&read, SCREEN, (200.0, 115.0)), Some(Aim::Ambiguous));
+        assert_eq!(choose(&read, SCREEN, (200.0, 115.0)), Some(Aim::CheckOnly(vec!["s1:1".into(), "s1:2".into()])));
+        read["structuredContent"]["elements"][0]["element_token"] = Value::Null;
+        assert_eq!(choose(&read, SCREEN, (200.0, 115.0)), Some(Aim::Unverified));
         let same = read_with(json!([row("s1:1", "Visa 3229"), row("s1:2", "Visa 3229"),]));
         assert_eq!(choose(&same, SCREEN, (200.0, 115.0)), Some(direct("s1:2")));
     }

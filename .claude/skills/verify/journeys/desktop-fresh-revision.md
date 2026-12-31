@@ -13,9 +13,10 @@ APPLE_SIGNING_IDENTITY=<sha-1> python3 .claude/skills/verify/desktop-fresh-revis
 ```
 
 Each press changes the page. The window is read after it, and the next press
-carries that read's `ui_tree_revision`. Repeating a press after its page changed
-must return `stale_revision`.
+carries that read's `ui_tree_revision`. A press that carries the revision from
+before its page changed must be sent too: only an approved input is held to the
+page its card showed.
 
-Expect exit zero and `sent on the first try, refused after the page changed` for
-all three buttons. On `dev` from before this change the second button is refused
-with `stale_revision`, although the window was read right before it.
+Expect exit zero and `sent on the first try and after the page changed` for
+all three buttons. Without this change the press after a page change is refused with
+`stale_revision`.

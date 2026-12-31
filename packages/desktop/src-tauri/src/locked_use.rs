@@ -50,7 +50,7 @@ const IDLE_SECONDS: u32 = 120;
 const UNLOCK: Duration = Duration::from_secs(15);
 const RELEASE: Duration = Duration::from_secs(15);
 const LOCK_CHECK: Duration = Duration::from_millis(250);
-const RESUME: Duration = Duration::from_secs(600);
+const RESUME: Duration = Duration::from_secs(60);
 pub(super) const SCREEN_LOCKED: &str = "screen_locked";
 pub(super) const DESKTOP_BUSY: &str = "desktop_busy";
 pub(super) const LOCKED_USE_PAUSED: &str = "locked_use_paused";
@@ -151,7 +151,7 @@ type IdleClock = fn() -> f64;
 
 enum State {
     Idle,
-    /// A timestamp allows suppression to clear after ten quiet minutes.
+    /// A timestamp allows suppression to clear after a quiet minute.
     Suppressed {
         wait_for_lock: bool,
         since: Option<Instant>,
@@ -408,8 +408,13 @@ fn setup_refusal(reasons: &str) -> &'static str {
         .unwrap_or(SCREEN_LOCKED)
 }
 
-fn startup_state(locked: Option<bool>, previous_unclean: bool, now: Instant) -> State {
-    if locked == Some(false) && !previous_unclean {
+fn startup_state(
+    locked: Option<bool>,
+    previous_unclean: bool,
+    quiet: bool,
+    now: Instant,
+) -> State {
+    if !previous_unclean && (locked == Some(false) || (locked == Some(true) && quiet)) {
         return State::Idle;
     }
     let confirmed_locked = locked == Some(true);
@@ -475,7 +480,8 @@ async fn run(
     let lock_state = probes.map(|(lock_state, _)| lock_state);
     let idle = probes.map(|(_, idle)| idle);
     let mut state = lock_state.map_or(State::Idle, |read| {
-        startup_state(read(), unlock_required, Instant::now())
+        let quiet = idle.is_some_and(|read| read() >= RESUME.as_secs_f64());
+        startup_state(read(), unlock_required, quiet, Instant::now())
     });
     if matches!(state, State::Suppressed { .. }) && !unlock_required {
         log::info!(
@@ -955,7 +961,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn owner_input_suppression_resumes_after_ten_quiet_minutes_since_it_began() {
+    async fn owner_input_suppression_resumes_after_a_quiet_minute_since_it_began() {
         static LOCKED: AtomicBool = AtomicBool::new(false);
         static IDLE: AtomicU64 = AtomicU64::new(0);
         let dir = tempfile::tempdir().unwrap();
@@ -993,18 +999,18 @@ mod tests {
         tokio::time::advance(Duration::from_secs(2)).await;
         IDLE.store(5, Ordering::SeqCst);
         assert!(gate.gate("second", true, None).await.is_err());
-        IDLE.store(599, Ordering::SeqCst);
+        IDLE.store(59, Ordering::SeqCst);
         assert!(gate.gate("second", true, None).await.is_err());
 
-        IDLE.store(600, Ordering::SeqCst);
+        IDLE.store(60, Ordering::SeqCst);
         tokio::time::resume();
         assert!(gate.gate("second", true, None).await.is_ok());
         assert!(gate.retired("second").await);
     }
 
     #[tokio::test]
-    async fn a_locked_launch_resumes_after_ten_quiet_minutes_since_launch() {
-        static IDLE: AtomicU64 = AtomicU64::new(10_000);
+    async fn a_locked_launch_pauses_only_while_the_owner_was_just_there() {
+        static IDLE: AtomicU64 = AtomicU64::new(59);
         let dir = tempfile::tempdir().unwrap();
         let guardian = guardian_script(
             dir.path(),
@@ -1018,30 +1024,27 @@ mod tests {
         );
         tokio::time::pause();
         tokio::spawn(task);
-        let paused = |minutes: &str| Refusal {
-            reason: LOCKED_USE_PAUSED,
-            message: Some(format!("Locked Use is paused for {minutes} after HyperNeo Desktop restarted or the owner used the Mac. Call again then; no one needs to unlock the Mac.")),
-        };
         assert_eq!(
             gate.gate("first", true, None).await,
-            Err(paused("10 more minutes"))
+            Err(Refusal {
+                reason: LOCKED_USE_PAUSED,
+                message: Some("Locked Use is paused for 1 more minute after HyperNeo Desktop restarted or the owner used the Mac. Call again then; no one needs to unlock the Mac.".into()),
+            })
         );
-        tokio::time::advance(RESUME - Duration::from_secs(61)).await;
-        assert_eq!(
-            gate.gate("first", true, None).await,
-            Err(paused("2 more minutes"))
-        );
-
-        IDLE.store(599, Ordering::SeqCst);
-        tokio::time::advance(Duration::from_secs(61)).await;
-        assert_eq!(
-            gate.gate("first", true, None).await,
-            Err(paused("1 more minute"))
-        );
-        IDLE.store(600, Ordering::SeqCst);
+        tokio::time::advance(RESUME + Duration::from_secs(1)).await;
+        IDLE.store(60, Ordering::SeqCst);
         tokio::time::resume();
         assert!(gate.gate("first", true, None).await.is_ok());
         assert!(gate.retired("first").await);
+    }
+
+    #[test]
+    fn a_clean_launch_on_a_quiet_locked_mac_starts_ready() {
+        let now = Instant::now();
+        assert!(matches!(startup_state(Some(true), false, true, now), State::Idle));
+        assert!(matches!(startup_state(Some(true), false, false, now), State::Suppressed { .. }));
+        assert!(matches!(startup_state(Some(true), true, true, now), State::Suppressed { .. }));
+        assert!(matches!(startup_state(None, false, true, now), State::Suppressed { .. }));
     }
 
     #[tokio::test]
@@ -1145,7 +1148,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_guardian_crash_stays_suppressed_after_ten_quiet_minutes() {
+    async fn a_guardian_crash_stays_suppressed_after_a_quiet_minute() {
         static LOCKED: AtomicBool = AtomicBool::new(false);
         let dir = tempfile::tempdir().unwrap();
         let guardian = guardian_script(dir.path(), "echo 'covered 1'\nkill -9 $$");
