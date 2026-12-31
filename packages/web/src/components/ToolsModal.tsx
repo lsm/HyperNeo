@@ -31,7 +31,6 @@ const RUNTIME_MCP_LABELS: Record<string, { title: string; description: string }>
 import {
   buildDisabledSkillsList,
   computeObservedRuntimeState,
-  computeSkillGroupState,
   getMcpServerEffectiveEnabled,
   getMcpServerProvenanceBadge,
   type PendingMcpOverride,
@@ -41,73 +40,6 @@ interface ToolsModalProps {
   isOpen: boolean;
   onClose: () => void;
   session: Session | null;
-}
-
-interface GroupHeaderProps {
-  title: string;
-  isOpen: boolean;
-  onToggleOpen: () => void;
-  allEnabled: boolean;
-  someEnabled: boolean;
-  onToggleAll: () => void;
-  itemCount: number;
-  disabled?: boolean;
-  scopeNote?: string;
-}
-
-function GroupHeader({
-  title,
-  isOpen,
-  onToggleOpen,
-  allEnabled,
-  someEnabled,
-  onToggleAll,
-  itemCount,
-  disabled = false,
-  scopeNote,
-}: GroupHeaderProps) {
-  const isIndeterminate = someEnabled && !allEnabled;
-
-  return (
-    <div class="flex items-center justify-between py-2 cursor-pointer select-none group">
-      <button
-        type="button"
-        class="flex items-center gap-2 flex-1 text-left hover:text-fg-soft transition-colors"
-        onClick={onToggleOpen}
-        aria-expanded={isOpen}
-      >
-        <ChevronRightGlyph
-          class={`w-3.5 h-3.5 text-fg-faint transition-transform ${isOpen ? 'rotate-90' : ''}`}
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-        />
-        <span class="text-sm font-medium text-fg-soft">{title}</span>
-        <span class="text-xs text-fg-faint">({itemCount})</span>
-      </button>
-      <div class="flex items-center gap-3">
-        {scopeNote && <span class="text-xs text-sky-500/70 font-medium">{scopeNote}</span>}
-        <label
-          class="flex items-center gap-1.5 cursor-pointer"
-          title={allEnabled ? 'Disable all' : 'Enable all'}
-        >
-          <span class="text-xs text-fg-faint">
-            {allEnabled ? 'All on' : someEnabled ? 'Mixed' : 'All off'}
-          </span>
-          <input
-            type="checkbox"
-            checked={allEnabled}
-            ref={(el) => {
-              if (el) el.indeterminate = isIndeterminate;
-            }}
-            onChange={onToggleAll}
-            disabled={disabled}
-            class="w-4 h-4 rounded border-line-strong text-accent focus:ring-accent focus:ring-offset-dark-900"
-          />
-        </label>
-      </div>
-    </div>
-  );
 }
 
 function SourceBadge({ label, className }: { label: string; className: string }) {
@@ -286,13 +218,6 @@ export function ToolsModal({ isOpen, onClose, session }: ToolsModalProps) {
     );
   });
 
-  const mcpGroupState = useComputed(() => {
-    const items = sessionMcpEntries.value.map((entry) => ({
-      enabled: getMcpServerEffectiveEnabled(entry, pendingMcpOverrides.value.get(entry.server.id)),
-    }));
-    return computeSkillGroupState(items);
-  });
-
   const toggleMcpServer = (entry: SessionMcpServerEntry) => {
     const current = pendingMcpOverrides.value.get(entry.server.id);
     const effective = getMcpServerEffectiveEnabled(entry, current);
@@ -305,18 +230,6 @@ export function ToolsModal({ isOpen, onClose, session }: ToolsModalProps) {
     if (entry.source !== 'session') return;
     const next = new Map(pendingMcpOverrides.value);
     next.set(entry.server.id, { enabled: null });
-    pendingMcpOverrides.value = next;
-  };
-
-  const toggleAllMcpServers = () => {
-    if (sessionMcpEntries.value.length === 0) return;
-    const allOn = sessionMcpEntries.value.every((entry) =>
-      getMcpServerEffectiveEnabled(entry, pendingMcpOverrides.value.get(entry.server.id))
-    );
-    const next = new Map(pendingMcpOverrides.value);
-    for (const entry of sessionMcpEntries.value) {
-      next.set(entry.server.id, { enabled: !allOn });
-    }
     pendingMcpOverrides.value = next;
   };
 
@@ -418,7 +331,6 @@ export function ToolsModal({ isOpen, onClose, session }: ToolsModalProps) {
 
   if (!session) return null;
 
-  const mcpState = mcpGroupState.value;
   const mcpRows = filteredMcpEntries.value;
 
   return (
@@ -510,18 +422,22 @@ export function ToolsModal({ isOpen, onClose, session }: ToolsModalProps) {
         <div hidden={!advancedOpen.value}>
           {sessionMcpEntries.value.length > 0 ? (
             <>
-              <GroupHeader
-                title="MCP Servers"
-                isOpen={mcpServersGroupOpen.value}
-                onToggleOpen={() => {
+              <button
+                type="button"
+                class="flex items-center gap-2 py-2 text-left text-sm font-medium text-fg-soft"
+                onClick={() => {
                   mcpServersGroupOpen.value = !mcpServersGroupOpen.value;
                 }}
-                allEnabled={mcpState.allEnabled}
-                someEnabled={mcpState.someEnabled}
-                onToggleAll={toggleAllMcpServers}
-                itemCount={sessionMcpEntries.value.length}
-                scopeNote="This session"
-              />
+                aria-expanded={mcpServersGroupOpen.value}
+              >
+                <ChevronRightGlyph
+                  class={`w-3.5 h-3.5 text-fg-faint transition-transform ${mcpServersGroupOpen.value ? 'rotate-90' : ''}`}
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                />
+                MCP Servers ({sessionMcpEntries.value.length})
+              </button>
               {mcpServersGroupOpen.value && (
                 <div class="mt-2 ml-5 space-y-2">
                   <div class="text-xs text-fg-faint">
