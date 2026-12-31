@@ -192,8 +192,11 @@ try {
   await door.transport.close();
   await app!.cleanup();
   app = undefined;
-  await stopShared();
   await desktop.close();
+  await bystander!.call('thread/resume', { threadId: id, excludeTurns: true });
+  await start(bystander!, id);
+  await Bun.sleep(1_000);
+  await stopShared();
   hang = false;
   configure(60);
   await startShared();
@@ -202,6 +205,7 @@ try {
     'after a restart the cut-off turn settles',
     await until('a settled status', async () => (await status()).ok, 10_000)
   );
+  check('settling it needed a load', statuses.includes('idle'));
   desktop = await openDesktop();
   check(
     'the app opens it within five seconds of that check',
