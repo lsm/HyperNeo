@@ -1,3 +1,4 @@
+import { hasPendingMessageSearchIndex } from './repositories/idle-work-reads-worker.ts';
 import { sdkYieldDelivery } from './repositories/sdk-yield-delivery-worker.ts';
 import { readSearchRows } from './work-chat-search.ts';
 import { searchNeoCards, type NeoCardSearchPage } from './neo-card-search.ts';
@@ -183,6 +184,10 @@ export class Database {
     if (this.messageSearchIndexFlushing) return;
     this.messageSearchIndexFlushing = true;
     try {
+      const pending = await this.gateway
+        .run(hasPendingMessageSearchIndex, undefined)
+        .catch(() => true);
+      if (!pending) return;
       let skip = 0;
       for (let batch = 0; batch < 5; batch++) {
         const { attempted, failed } = await this.gateway.call(

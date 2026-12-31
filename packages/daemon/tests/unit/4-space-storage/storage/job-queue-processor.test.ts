@@ -15,6 +15,7 @@ const gatewayWith = (
 ) => {
   const inline = new DbGateway(':memory:', db);
   return {
+    run: inline.run.bind(inline),
     call: (op: never, method: string, ...args: unknown[]) =>
       intercept(method, args, () =>
         (inline.call as (...a: unknown[]) => Promise<unknown>)(op, method, ...args)
@@ -57,6 +58,32 @@ describe('JobQueueProcessor', () => {
   afterEach(async () => {
     await processor.stop();
     db.close();
+  });
+
+  it('leaves the writer idle until a queue has a job due', async () => {
+    const claims: string[] = [];
+    processor = new JobQueueProcessor(repo, {
+      db: gatewayWith(db, (method, args, run) => {
+        if (method === 'dequeue') claims.push(String(args[0]));
+        return run();
+      }),
+    });
+    const handled: string[] = [];
+    processor.register('empty', async (job) => {
+      handled.push(job.id);
+    });
+    processor.register('ready', async (job) => {
+      handled.push(job.id);
+    });
+    const future = repo.enqueue({ queue: 'empty', payload: {}, runAt: Date.now() + 60_000 });
+    expect(await processor.tick()).toBe(0);
+    expect(claims).toEqual([]);
+    const due = repo.enqueue({ queue: 'ready', payload: {} });
+    expect(await processor.tick()).toBe(1);
+    await processor.stop();
+    expect(claims).toEqual(['ready']);
+    expect(handled).toEqual([due.id]);
+    expect(repo.getJob(future.id)?.status).toBe('pending');
   });
 
   it('drains a pending startup reclaim before stop resolves without dispatching afterward', async () => {

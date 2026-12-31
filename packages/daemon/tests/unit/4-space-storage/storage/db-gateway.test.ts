@@ -49,12 +49,14 @@ class TestWorker {
   onmessage: ((event: MessageEvent<DbGatewayReply>) => void) | null = null;
   onerror: ((event: ErrorEvent) => void) | null = null;
   requests: DbGatewayRequest[] = [];
+  onRequest?: (request: DbGatewayRequest) => void;
   stopped = false;
   constructor(ready = true) {
     if (ready) queueMicrotask(() => this.emit({ ready: true }));
   }
   postMessage(request: DbGatewayRequest) {
     this.requests.push(request);
+    this.onRequest?.(request);
   }
   terminate() {
     this.stopped = true;
@@ -104,6 +106,50 @@ describe('DbGateway', () => {
     writer.emit({ id: writer.requests[0].id, error: 'database is locked' });
     expect(await read).toBe(3);
     await expect(write).rejects.toThrow('database is locked');
+  });
+
+  test('closes an idle writer before a newly queued write opens its replacement', async () => {
+    const workers: TestWorker[] = [];
+    const closing = Promise.withResolvers<DbGatewayRequest>();
+    const gateway = new DbGateway(
+      '/synthetic.db',
+      null,
+      undefined,
+      () => {
+        const worker = new TestWorker();
+        if (!workers.length) {
+          worker.onRequest = (request) => {
+            if (request.op === null) closing.resolve(request);
+          };
+        }
+        workers.push(worker);
+        return worker as unknown as Worker;
+      },
+      undefined,
+      10
+    );
+    const first = gateway.run(recordWouldRefuse, { seen, now: 5 });
+    await tick();
+    workers[0].emit({ id: workers[0].requests[0].id, result: null });
+    await first;
+    const close = await closing.promise;
+    const second = gateway.run(recordWouldRefuse, { seen, now: 6 });
+    await tick();
+    expect(workers).toHaveLength(1);
+    expect(workers[0].requests).toHaveLength(2);
+    workers[0].emit({ id: close.id, result: null });
+    await tick();
+    expect(workers[0].stopped).toBe(true);
+    expect(workers).toHaveLength(2);
+    expect(workers[1].requests).toEqual([
+      expect.objectContaining({ op: recordWouldRefuse.name, args: { seen, now: 6 } }),
+    ]);
+    workers[1].emit({ id: workers[1].requests[0].id, result: null });
+    await second;
+    const stopped = gateway.close();
+    await tick();
+    workers[1].emit({ id: workers[1].requests.at(-1)!.id, result: null });
+    await stopped;
   });
 
   test('a background read in progress holds up no read someone waits for', async () => {

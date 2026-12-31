@@ -1,3 +1,4 @@
+import { dueJobQueues } from './repositories/idle-work-reads-worker.ts';
 import { runLagPhase } from '../lib/event-loop-activity.ts';
 import {
   emitMessageDeliveryLifecycleEvent,
@@ -312,10 +313,20 @@ export class JobQueueProcessor {
         }
       }
 
+      let due: Set<string> | undefined;
+      try {
+        due = new Set(
+          await this.db.run(dueJobQueues, { queues: [...this.handlers.keys()], now: Date.now() })
+        );
+      } catch (error) {
+        errored = true;
+        this.notePollError('dequeue', undefined, error);
+      }
       let cappedSlots = this.maxConcurrent - this.inFlightCapped;
       if (cappedSlots > 0) {
         for (const [queue, reg] of this.handlers) {
           if (cappedSlots <= 0) break;
+          if (due && !due.has(queue)) continue;
           let jobs: Job[];
           const dequeueMode = reg.dequeueMode;
           try {
@@ -359,7 +370,7 @@ export class JobQueueProcessor {
         const inFlightExemptSessions = this.collectInFlightExemptSessions();
         for (const [queue, reg] of this.handlers) {
           if (exemptSlots <= 0) break;
-          if (!reg.exemptJobs) continue;
+          if (!reg.exemptJobs || (due && !due.has(queue))) continue;
           const admittedSessions = new Set<string>(inFlightExemptSessions);
           while (exemptSlots > 0) {
             let jobs: Job[];

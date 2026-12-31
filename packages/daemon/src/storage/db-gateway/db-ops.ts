@@ -524,6 +524,17 @@ export const DB_OPS: ReadonlyMap<string, () => Promise<DbOp<never, unknown>>> = 
     () => import('../repositories/work-session-repository.ts').then((m) => m.workSessionWrites),
   ],
   [
+    'jobs.dueQueues',
+    () => import('../repositories/idle-work-reads-worker.ts').then((m) => m.dueJobQueues),
+  ],
+  [
+    'search.pendingIndex',
+    () =>
+      import('../repositories/idle-work-reads-worker.ts').then(
+        (m) => m.hasPendingMessageSearchIndex
+      ),
+  ],
+  [
     'search.indexWrites',
     () =>
       import('../repositories/sdk-message-repository.ts').then((m) => m.messageSearchIndexWrites),
