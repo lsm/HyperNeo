@@ -245,6 +245,62 @@ const evidence: Array<{
   wrongProject: unknown;
   exists: boolean;
 }> = [];
+async function verifyTrackedSettingsOverlay() {
+  const adapters = () => [codex, claude];
+  const archive = createNeoSessionArchiveOperation({
+    adapters,
+    remote: { list: () => [], invoke: async () => ({}) },
+    daemonName: 'proof',
+    db: app.db,
+    freshAdapters: async () => adapters(),
+    workerCheckout: (ref) => app.db.gateway.call(workStartedSessionReads, 'workerCheckout', ref),
+  });
+  for (const variant of ['managed-overlay', 'user-edit', 'formatted-edit'] as const) {
+    const checkout = join(source, '.claude', 'worktrees', variant);
+    git(source, 'worktree', 'add', '--quiet', '--detach', checkout, 'HEAD');
+    const setting = '.claude/settings.local.json';
+    const settingFile = join(checkout, setting);
+    mkdirSync(dirname(settingFile), { recursive: true });
+    const baseline = { env: { CUSTOM_CHOICE: 'keep original value' }, permissions: { allow: ['account setting'] } };
+    const committed = JSON.stringify(baseline);
+    writeFileSync(settingFile, committed);
+    git(checkout, 'add', '-f', '--', setting);
+    git(checkout, 'commit', '-qm', 'Publish settings baseline');
+    git(checkout, 'push', '-q', 'origin', 'HEAD:refs/heads/' + variant);
+    const changed = JSON.stringify({
+      ...baseline,
+      env: { ...baseline.env, ...workerWorkEnvironment(checkout) },
+      ...(variant === 'user-edit' && { permissions: { allow: ['new user choice'] } }),
+    }, null, variant === 'formatted-edit' ? 2 : undefined);
+    writeFileSync(settingFile, changed);
+    const id = 'local_settings_fixture_' + variant;
+    const ref = { adapter: claude.id, id };
+    writeFileSync(join(scope, id + '.json'), JSON.stringify({
+      sessionId: id, cliSessionId: 'settings-fixture-' + variant, title: variant,
+      lastActivityAt: Date.now(), cwd: checkout, originCwd: source, isArchived: true,
+    }));
+    await app.db.gateway.call(workStartedSessionWrites, 'recordStarted', ref, checkout, {
+      startedBy: 'proof', machine, folder: source, checkout, harness: claude.id,
+    });
+    const result = await archive.execute({ ref }, {
+      source: 'internal', principal: NEO_TODO_RELEASE_PRINCIPAL,
+      releaseSince: Date.now(), releaseCheckout: checkout,
+    }) as Result<WorkArchived>;
+    if (variant === 'managed-overlay') {
+      assert(result.ok, JSON.stringify(result));
+      const outcome = WorkArchivedSchema.parse(result.value).worktree;
+      assert(outcome?.removed, 'The archived worktree with only a generated settings overlay was kept.');
+      assert(!existsSync(checkout));
+      const ancestor = git(source, 'show', 'refs/remotes/origin/' + variant + ':' + setting).toString();
+      assert.equal(ancestor, committed);
+    } else {
+      assert(!result.ok && result.reason === 'worker_folder_dirty', JSON.stringify(result));
+      assert.equal(readFileSync(settingFile, 'utf8'), changed);
+    }
+  }
+  console.log('PASS: reclaimed the generated settings-only checkout and retained the user edit.');
+}
+
 async function verifyTrackedRecovery(aliased = false) {
   const caller = { source: 'rpc', principal: 'local' } as const;
   const releaseSince = Date.now() - 1_000;
@@ -423,74 +479,18 @@ async function verifyClaudeTrackedRecovery() {
   }
 }
 
-async function verifyTrackedSettingsOverlay() {
-  const adapters = () => [codex, claude];
-  const archive = createNeoSessionArchiveOperation({
-    adapters,
-    remote: { list: () => [], invoke: async () => ({}) },
-    daemonName: 'proof',
-    db: app.db,
-    freshAdapters: async () => adapters(),
-    workerCheckout: (ref) => app.db.gateway.call(workStartedSessionReads, 'workerCheckout', ref),
-  });
-  for (const variant of ['managed-overlay', 'user-edit'] as const) {
-    const checkout = join(source, '.claude', 'worktrees', variant);
-    git(source, 'worktree', 'add', '--quiet', '--detach', checkout, 'HEAD');
-    const setting = '.claude/settings.local.json';
-    const settingFile = join(checkout, setting);
-    mkdirSync(dirname(settingFile), { recursive: true });
-    const baseline = { env: { CUSTOM_CHOICE: 'keep original value' }, permissions: { allow: ['account setting'] } };
-    const committed = JSON.stringify(baseline);
-    writeFileSync(settingFile, committed);
-    git(checkout, 'add', '-f', '--', setting);
-    git(checkout, 'commit', '-qm', 'Publish settings baseline');
-    git(checkout, 'push', '-q', 'origin', 'HEAD:refs/heads/' + variant);
-    const changed = JSON.stringify({
-      ...baseline,
-      env: { ...baseline.env, ...workerWorkEnvironment(checkout) },
-      ...(variant === 'user-edit' && { permissions: { allow: ['new user choice'] } }),
-    });
-    writeFileSync(settingFile, changed);
-    const id = 'local_settings_fixture_' + variant;
-    const ref = { adapter: claude.id, id };
-    writeFileSync(join(scope, id + '.json'), JSON.stringify({
-      sessionId: id, cliSessionId: 'settings-fixture-' + variant, title: variant,
-      lastActivityAt: Date.now(), cwd: checkout, originCwd: source, isArchived: true,
-    }));
-    await app.db.gateway.call(workStartedSessionWrites, 'recordStarted', ref, checkout, {
-      startedBy: 'proof', machine, folder: source, checkout, harness: claude.id,
-    });
-    const result = await archive.execute({ ref }, {
-      source: 'internal', principal: NEO_TODO_RELEASE_PRINCIPAL,
-      releaseSince: Date.now(), releaseCheckout: checkout,
-    }) as Result<WorkArchived>;
-    if (variant === 'managed-overlay') {
-      assert(result.ok, JSON.stringify(result));
-      const outcome = WorkArchivedSchema.parse(result.value).worktree;
-      assert(outcome?.removed, 'The archived worktree with only a generated settings overlay was kept.');
-      assert(!existsSync(checkout));
-      const ancestor = git(source, 'show', 'refs/remotes/origin/' + variant + ':' + setting).toString();
-      assert.equal(ancestor, committed);
-    } else {
-      assert(!result.ok && result.reason === 'worker_folder_dirty', JSON.stringify(result));
-      assert.equal(readFileSync(settingFile, 'utf8'), changed);
-    }
-  }
-  console.log('PASS: reclaimed the generated settings-only checkout and retained the user edit.');
-}
-
 archiveProof: try {
   await app.spaceRuntimeService.ready();
   await app.jobProcessor.stop();
   configureLogger({ level: LogLevel.INFO, filter: ['hyperneo:daemon:work-placement'], excludeFilter: [] });
-  if (process.argv.includes('--settings-overlay')) {
-    await verifyTrackedSettingsOverlay();
-    break archiveProof;
-  }
   if (trackedRecoveryOnly) {
     await verifyTrackedRecovery();
     await verifyClaudeTrackedRecovery();
     await verifyTrackedRecovery(true);
+    break archiveProof;
+  }
+  if (process.argv.includes('--settings-overlay')) {
+    await verifyTrackedSettingsOverlay();
     break archiveProof;
   }
   codexDb.prepare("INSERT INTO threads VALUES ('busy', 'Open', '', '', ?, 'vscode', 0, 1, ?)").run(source, codexRollout);

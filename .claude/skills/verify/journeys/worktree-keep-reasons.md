@@ -14,3 +14,8 @@ one read of historical reasons and zero cleanup calls on the shared reader.
 The second sweep rejects the first historical read. Check `recovery` for two
 attempts and at least two marked folders. The next folder must load the reasons
 again and later folders must share that successful read.
+
+Run `desktop-worktree-ownership.ts --settings-overlay` for legacy tracked Claude
+settings in a released checkout. Require the cleanup to remove the worktree
+whose only change matches the generated environment overlay and preserve the
+committed settings. Check that user-edited and reformatted copies stay intact.
