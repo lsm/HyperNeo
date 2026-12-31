@@ -541,9 +541,10 @@ pub(super) async fn commitment(
             break;
         }
         let missed = token && tree.as_ref().is_none_or(|tree| tree["located"].is_null());
+        let capped = tree.as_ref().is_some_and(|tree| tree["truncation_reason"] == "node_budget");
         if missed && lookup["max_elements"] != WHOLE_WINDOW {
             widen(&mut lookup);
-        } else if !again {
+        } else if !again || capped {
             break;
         }
     }
@@ -610,7 +611,8 @@ pub(super) async fn commitment(
     if cut && card.is_none() && (found.is_none() || page_decides(&input)) {
         return Err(TARGET_READ_INCOMPLETE);
     }
-    Ok(Some(Judged { card, label: label(target), read: whole, aim }))
+    let view = in_view(tool, args, &body, found);
+    Ok(Some(Judged { card, label: label(target), read: whole, aim, view }))
 }
 
 #[cfg(target_os = "macos")]
@@ -638,15 +640,15 @@ fn document(pid: i32, window: u32) -> Option<String> {
 
 /// Refuse a press on a named control that is scrolled out of view, unless the driver presses it by
 /// name: a press by position would land on whatever covers that spot.
-pub(super) async fn in_view(channel: &mut Channel, tool: &str, args: &Value, front: bool, by: Instant) -> Result<(), &'static str> {
+fn in_view(tool: &str, args: &Value, body: &Value, found: Option<&Value>) -> Result<(), &'static str> {
     let presses = matches!(tool, "click" | "double_click" | "right_click") || activation_key(tool, args).is_some();
     if !presses || !args["element_token"].is_string() {
         return Ok(());
     }
-    let (body, element) = located(channel, args, &args["element_token"], by).await?;
+    let element = found.ok_or_else(|| unfound(&body["structuredContent"]))?;
     let named = tool == "press_key"
-        || (tool == "click" && !front && aim::pressable(&element));
-    if named || aim::visible(&body, &element) { Ok(()) } else { Err(HIDDEN) }
+        || (tool == "click" && args["delivery_mode"] != "foreground" && aim::pressable(element));
+    if named || aim::visible(body, element) { Ok(()) } else { Err(HIDDEN) }
 }
 
 /// The arguments a window check reads with. The driver finds a token only in the session that read
@@ -698,18 +700,9 @@ fn located_row(body: &Value) -> Option<&Value> {
         .find(|row| row["walk_order"].as_u64() == Some(order))
 }
 
-/// A fresh read of the window, and the row in it of the element a token names.
-async fn located(channel: &mut Channel, args: &Value, token: &Value, by: Instant) -> Result<(Value, Value), &'static str> {
-    let body = seek(channel, lookup(args, token), by).await?;
-    let element = located_row(&body).cloned().ok_or_else(|| {
-        let tree = &body["structuredContent"];
-        if body["isError"] != true && tree["elements"].is_array() && !complete(tree) {
-            TARGET_READ_INCOMPLETE
-        } else {
-            "target_unverified"
-        }
-    })?;
-    Ok((body, element))
+/// Why a read did not find the element it asked for.
+fn unfound(tree: &Value) -> &'static str {
+    if tree["elements"].is_array() && !complete(tree) { TARGET_READ_INCOMPLETE } else { "target_unverified" }
 }
 
 /// Every element token in the arguments, however deep.
