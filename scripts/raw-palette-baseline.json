@@ -2,7 +2,7 @@
   "allowlist": [],
   "areas": {
     "(root)": 1,
-    "components": 33,
+    "components": 32,
     "components/sdk": 38,
     "components/settings": 1,
     "components/space": 45,
