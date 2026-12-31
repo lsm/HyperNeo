@@ -26,6 +26,7 @@ const npmExecLockfile = z.object({
 const integrity = /^sha512-([A-Za-z0-9+/]{86}==)$/;
 const npmExecKey = /^[a-f0-9]{16}$/;
 const maxManifestBytes = 1024 * 1024;
+const unsupportedManifestMode = 0o7777n & ~0o644n;
 
 async function isOwnedNpmDirectory(path: string, identity: NpmCacheIdentity) {
   const stat = await lstat(path, { bigint: true });
@@ -40,12 +41,7 @@ async function isOwnedNpmDirectory(path: string, identity: NpmCacheIdentity) {
 const npmOutputStamp = (stat: BigIntStats) =>
   [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':');
 
-async function readNpmCacheFile(
-  path: string,
-  identity: NpmCacheIdentity,
-  maxBytes: number,
-  mode?: number
-) {
+async function readNpmCacheFile(path: string, identity: NpmCacheIdentity, maxBytes: number) {
   const entry = await lstat(path, { bigint: true });
   if (
     !entry.isFile() ||
@@ -53,7 +49,7 @@ async function readNpmCacheFile(
     entry.uid !== identity.uid ||
     entry.nlink !== 1n ||
     entry.size > BigInt(maxBytes) ||
-    (mode !== undefined && Number(entry.mode & 0o7777n) !== mode) ||
+    (entry.mode & unsupportedManifestMode) !== 0n ||
     (await realpath(path)) !== path
   )
     throw new Error('Unverified npm cache file');
@@ -82,7 +78,7 @@ async function readNpmCacheFile(
 }
 
 async function readManifest(path: string, identity: NpmCacheIdentity) {
-  const bytes = await readNpmCacheFile(path, identity, maxManifestBytes, 0o644);
+  const bytes = await readNpmCacheFile(path, identity, maxManifestBytes);
   const source = bytes.toString();
   const json: unknown = JSON.parse(source);
   if (source !== JSON.stringify(json, null, 2) + '\n')
