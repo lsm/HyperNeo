@@ -303,6 +303,11 @@ async function verifyTrackedSettingsOverlay() {
 }
 
 async function verifyTrackedRecovery(aliased = false) {
+  const untracked = process.argv.includes('--untracked-recovery');
+  const lateDraft = process.argv.includes('--late-untracked-edit');
+  const draft = 'result-draft.bin';
+  const payload = Buffer.from([0, 17, 255, 42]);
+  const latePayload = Buffer.from([0, 18, 255, 42]);
   const caller = { source: 'rpc', principal: 'local' } as const;
   const releaseSince = Date.now() - 1_000;
   const releaseCaller = { source: 'internal', principal: NEO_TODO_RELEASE_PRINCIPAL, releaseSince } as const;
@@ -320,6 +325,7 @@ async function verifyTrackedRecovery(aliased = false) {
   writeFileSync(join(recoveryCheckout, '.gitignore'), 'staged\n');
   git(recoveryCheckout, 'add', '.gitignore');
   writeFileSync(join(recoveryCheckout, '.gitignore'), 'working\n');
+  if (untracked) writeFileSync(join(recoveryCheckout, draft), payload, { mode: 0o600 });
   writeFileSync(recoveryRollout, JSON.stringify({
     type: 'session_meta', timestamp: new Date(releaseSince - 1).toISOString(),
   }) + '\n');
@@ -340,12 +346,20 @@ async function verifyTrackedRecovery(aliased = false) {
         codexDb.prepare("INSERT OR IGNORE INTO threads VALUES ('late-canonical-owner', '', '', '', ?, 'vscode', 0, ?, ?)")
           .run(original, Date.now(), recoveryRollout);
       }
+      if (lateDraft && !existsSync(original)) {
+        const recoveryRoot = join(run, 'data', 'work', 'recovery');
+        for (const receipt of readdirSync(recoveryRoot)) {
+          const root = join(recoveryRoot, receipt);
+          const moved = readdirSync(root).find((name) => name.startsWith('checkout-'));
+          if (moved) writeFileSync(join(root, moved, 'worktree', draft), latePayload);
+        }
+      }
       return adapters();
     },
     workerCheckout: (ref) => app.db.gateway.call(workStartedSessionReads, 'workerCheckout', ref),
   });
   const refused = await recoveryArchive.execute({ ref: recoveryRef }, caller) as Result<WorkArchived>;
-  assert(!refused.ok && /file left/.test(refused.detail ?? ''), JSON.stringify(refused));
+  assert(!refused.ok && /files? left/.test(refused.detail ?? ''), JSON.stringify(refused));
   const normalRelease = await recoveryArchive.execute(
     { ref: recoveryRef },
     { ...releaseCaller, releaseRequiresCleanFolder: true }
@@ -382,7 +396,9 @@ async function verifyTrackedRecovery(aliased = false) {
     neoPacks: () => [{ finishedWorktreeOwners: async () => [recoveryRef] }],
   } as unknown as FamilyOperationContext);
   const swept = await sweep.execute({}, caller);
-  assert.deepEqual(swept.kept['worker_folder_dirty: 1 file left: .gitignore'], [recoveryCheckout], JSON.stringify(swept));
+  const dirty = untracked ? '2 files left: .gitignore, result-draft.bin' : '1 file left: .gitignore';
+  assert.deepEqual(swept.kept['worker_folder_dirty: ' + dirty], [recoveryCheckout], JSON.stringify(swept));
+  if (untracked) assert.deepEqual(readFileSync(join(recoveryCheckout, draft)), payload);
   assert.equal(swept.removed.length, 0, JSON.stringify(swept));
   assert.equal(codexDb.prepare('SELECT archived FROM threads WHERE id = ?').get(recoverId)?.archived, 0);
   assert.equal(readFileSync(join(recoveryCheckout, '.gitignore'), 'utf8'), 'working\n');
@@ -391,12 +407,37 @@ async function verifyTrackedRecovery(aliased = false) {
 
   git(source, 'worktree', 'lock', '--reason', 'HyperNeo retained this worktree during Codex archive', '--', recoveryCheckout);
   codexDb.prepare('UPDATE threads SET archived = 1 WHERE id = ?').run(recoverId);
+  if (untracked && process.platform !== 'win32') {
+    const external = join(run, 'external-fixture.txt');
+    const link = join(recoveryCheckout, 'external-link.txt');
+    writeFileSync(external, 'external fixture');
+    symlinkSync(external, link);
+    const rejected = await recoveryArchive.execute({ ref: recoveryRef }, releaseCaller) as Result<WorkArchived>;
+    assert(!rejected.ok || rejected.value.worktree?.removed === false, JSON.stringify(rejected));
+    assert(existsSync(link));
+    assert.equal(readFileSync(external, 'utf8'), 'external fixture');
+    await fs.unlink(link);
+  }
   const recoveredArchive = await recoveryArchive.execute({ ref: recoveryRef }, releaseCaller) as Result<WorkArchived>;
   assert(recoveredArchive.ok, JSON.stringify(recoveredArchive));
   const outcome = WorkArchivedSchema.parse(recoveredArchive.value).worktree;
   assert(outcome?.removed && outcome.recoveryDirectory, JSON.stringify(recoveredArchive));
   assert(!existsSync(recoveryCheckout));
   const retained = readdirSync(outcome.recoveryDirectory).filter((name) => name.startsWith('checkout-'));
+  let savedDraft: Buffer | undefined;
+  if (untracked) {
+    const receipt = JSON.parse(readFileSync(join(outcome.recoveryDirectory, 'receipt.json'), 'utf8'));
+    const item = receipt.files.find((entry: { path: string }) => entry.path === draft);
+    assert(item && item.mode === 0o600);
+    savedDraft = readFileSync(join(outcome.recoveryDirectory, item.file));
+    assert.deepEqual(savedDraft, payload);
+    if (lateDraft) {
+      assert.equal(retained.length, 1);
+      assert.deepEqual(readFileSync(join(outcome.recoveryDirectory, retained[0], 'worktree', draft)), latePayload);
+      console.log('PASS: kept the archived draft and its late edit.');
+      return;
+    }
+  }
   if (aliased) {
     assert.equal(codexDb.prepare("SELECT archived FROM threads WHERE id = 'late-canonical-owner'").get()?.archived, 0);
     assert.equal(retained.length, 1, 'The new session references the physical location of the original checkout.');
@@ -418,6 +459,12 @@ async function verifyTrackedRecovery(aliased = false) {
   writeFileSync(join(scratch, '.gitignore'), readFileSync(join(outcome.recoveryDirectory, 'working-0')));
   assert.equal(readFileSync(join(scratch, '.gitignore'), 'utf8'), 'working\n');
   assert.equal(git(scratch, 'show', ':.gitignore').toString(), 'staged\n');
+  if (savedDraft) {
+    writeFileSync(join(scratch, draft), savedDraft, { mode: 0o600 });
+    assert.deepEqual(readFileSync(join(scratch, draft)), payload);
+    assert.equal(git(scratch, 'status', '--porcelain', '--', draft).toString(), '?? result-draft.bin\n');
+    console.log('PASS: restored the archived draft as an untracked file.');
+  }
   sweepEvidence.trackedRecovery = { removed: true, stageRestored: true, workingBytesVerified: true };
   console.log('PASS: the archive reclaimed the checkout and restored staged and working edits.');
 }
@@ -523,6 +570,10 @@ archiveProof: try {
   configureLogger({ level: LogLevel.INFO, filter: ['hyperneo:daemon:work-placement'], excludeFilter: [] });
   if (process.argv.includes('--archive-protected-reference')) {
     await verifyArchiveWithPrivateReference();
+    break archiveProof;
+  }
+  if (process.argv.includes('--untracked-recovery')) {
+    await verifyTrackedRecovery();
     break archiveProof;
   }
   if (trackedRecoveryOnly) {
