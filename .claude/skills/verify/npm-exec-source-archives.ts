@@ -85,7 +85,17 @@ try {
   assert(existsSync(cachedTarball), 'A retained npm installation lost its verification archive.');
   const [installation] = readdirSync(join(cache, '_npx'));
   assert(installation);
-  writeFileSync(join(cache, '_npx', installation, 'package-lock.json'), '{}');
+  const lockfile = join(cache, '_npx', installation, 'package-lock.json');
+  const changed = JSON.parse(readFileSync(lockfile, 'utf8'));
+  changed.packages['node_modules/' + packageName].integrity =
+    'sha512-' + createHash('sha512').update(unrelated).digest('base64');
+  writeFileSync(lockfile, JSON.stringify(changed, null, 2) + '\n');
+  mkdirSync(dirname(otherArchive), { recursive: true });
+  writeFileSync(otherArchive, unrelated);
+  await sweep.execute({}, { source: 'rpc', principal: 'local' });
+  assert(existsSync(cachedTarball), 'A changed visible lock removed the original source archive.');
+  assert(existsSync(otherArchive), 'Disagreeing lockfiles should keep both archives.');
+  writeFileSync(lockfile, '{}');
   mkdirSync(dirname(otherArchive), { recursive: true });
   writeFileSync(otherArchive, unrelated);
   await sweep.execute({}, { source: 'rpc', principal: 'local' });
