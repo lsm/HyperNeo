@@ -24,6 +24,7 @@ import { createWorkVerbOperations } from '../../../packages/daemon/src/lib/drive
 import { configureLogger, getLoggerConfig, LogLevel, subscribeToStructuredLogs } from '../../../packages/daemon/src/lib/logger.ts';
 import { WORKTREE_REFERENCED } from '../../../packages/daemon/src/lib/drivers/work-placement.ts';
 import { checkOpenWorktreeSessions, createNeoSessionArchiveOperation, NEO_TODO_RELEASE_PRINCIPAL } from '../../../packages/daemon/src/lib/neo/session-archive-operation.ts';
+import { readNeoTodoArchive } from '../../../packages/daemon/src/lib/neo/todo-release.ts';
 import { createOperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import type { FamilyOperationContext } from '../../../packages/daemon/src/lib/rpc-handlers/family-operations/context.ts';
@@ -479,10 +480,51 @@ async function verifyClaudeTrackedRecovery() {
   }
 }
 
+async function verifyArchiveWithPrivateReference() {
+  assert.equal(process.platform, 'darwin');
+  const id = 'archive-personal-reference';
+  const checkout = join(codexWorktrees, 'proof-checkouts', id);
+  git(source, 'worktree', 'add', '--quiet', '--detach', checkout, 'HEAD');
+  const personal = join(run, 'home', 'Documents', 'unrelated');
+  mkdirSync(personal, { recursive: true });
+  const insert = codexDb.prepare("INSERT INTO threads VALUES (?, '', '', '', ?, 'vscode', 0, ?, ?)");
+  insert.run(id, checkout, Date.now(), codexRollout);
+  insert.run('unrelated-personal-session', personal, Date.now(), codexRollout);
+  const ref = { adapter: codex.id, id };
+  await app.db.gateway.call(workStartedSessionWrites, 'recordStarted', ref, checkout, {
+    startedBy: 'proof', machine, folder: source, checkout, harness: codex.id,
+  });
+  const adapters = () => [codex, claude];
+  const archive = createNeoSessionArchiveOperation({
+    adapters,
+    remote: { list: () => [], invoke: async () => ({}) },
+    daemonName: 'proof',
+    db: app.db,
+    freshAdapters: async () => adapters(),
+    workerCheckout: (worker) => app.db.gateway.call(workStartedSessionReads, 'workerCheckout', worker),
+  });
+  const result = await archive.execute({ ref }, { source: 'rpc', principal: 'local' }) as Result<WorkArchived>;
+  assert(result.ok, JSON.stringify(result));
+  const outcome = WorkArchivedSchema.parse(result.value).worktree;
+  assert.equal(outcome?.removed, false);
+  assert.equal(outcome?.reason, 'An open session path could not be verified; the worktree was kept.');
+  const release = readNeoTodoArchive({ kind: 'completed', value: result });
+  assert('reason' in release && release.reason.code === 'worktree_in_use', JSON.stringify(release));
+  assert(existsSync(checkout));
+  const archived = (thread: string) => codexDb.prepare('SELECT archived FROM threads WHERE id = ?').get(thread)?.archived;
+  assert.equal(archived(id), 1);
+  assert.equal(archived('unrelated-personal-session'), 0);
+  console.log('PASS: archived the requested session and kept its worktree when a private reference could not be checked.');
+}
+
 archiveProof: try {
   await app.spaceRuntimeService.ready();
   await app.jobProcessor.stop();
   configureLogger({ level: LogLevel.INFO, filter: ['hyperneo:daemon:work-placement'], excludeFilter: [] });
+  if (process.argv.includes('--archive-protected-reference')) {
+    await verifyArchiveWithPrivateReference();
+    break archiveProof;
+  }
   if (trackedRecoveryOnly) {
     await verifyTrackedRecovery();
     await verifyClaudeTrackedRecovery();

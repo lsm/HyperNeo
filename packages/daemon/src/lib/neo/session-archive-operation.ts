@@ -1,4 +1,7 @@
-import { hasSessionReference } from '../work-cleanup/session-paths.ts';
+import {
+  hasSessionReference,
+  OpenSessionPathPermissionDenied,
+} from '../work-cleanup/session-paths.ts';
 import { releaseWorkerOutputs } from '../work-cleanup/outputs.ts';
 import {
   protectWorktree,
@@ -45,7 +48,11 @@ import {
   type WorkVerbDeps,
 } from '../drivers/work-operations.ts';
 import { describeLeftovers, type WorkerFolder } from '../drivers/worker-folder-status.ts';
-import { WORKER_FOLDER_DIRTY, WORKTREE_REFERENCED } from '../drivers/work-placement.ts';
+import {
+  WORKER_FOLDER_DIRTY,
+  WORKTREE_REFERENCED,
+  WORKTREE_SESSION_PATH_UNVERIFIED,
+} from '../drivers/work-placement.ts';
 import { isLocalUser } from '../operations/caller.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 
@@ -272,7 +279,11 @@ async function archiveSession(
                 await deps.freshAdapters(),
                 undefined,
                 relocation ? [directory, relocation.original] : undefined
-              )) ?? {
+              ).catch((error: unknown) => {
+                if (error instanceof OpenSessionPathPermissionDenied)
+                  return WORKTREE_SESSION_PATH_UNVERIFIED;
+                throw error;
+              })) ?? {
                 checkout,
                 recoverTracked,
                 job,

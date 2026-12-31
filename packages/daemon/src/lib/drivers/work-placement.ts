@@ -278,6 +278,8 @@ export const WORKTREE_UNSAVED = [
 ] as const;
 export const WORKTREE_SUBMODULES = 'Submodule worktrees require manual verification; kept.';
 export const WORKTREE_REFERENCED = 'An open session or card references the worktree; kept.';
+export const WORKTREE_SESSION_PATH_UNVERIFIED =
+  'An open session path could not be verified; the worktree was kept.';
 export const WORKTREE_MARKED = 'Previously marked as kept unsaved work; kept.';
 const WORKTREE_OUTSIDE_ROOT = 'The worktree is outside its managed root; kept.';
 const WORKTREE_EXCLUSIVITY_UNPROVEN = 'Exclusive ownership could not be established; kept.';

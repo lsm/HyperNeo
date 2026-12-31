@@ -57,6 +57,7 @@ bash .claude/skills/verify/proof-run.sh "$EVIDENCE" \
   .claude/skills/verify/relocated-output-session-paths.ts
 ```
 
-The sweep checks the relocated output without resolving the unrelated session
-path whose resolution stalls. Aliases to the original and relocated directory
-are still recognized, and the evidence file remains.
+The sweep checks the unrelated path before and after relocation using inode
+metadata on Linux or the scoped metadata lookup on macOS. Neither check uses
+the stalled whole-path resolution. Aliases to both locations are recognized,
+and the evidence file remains.
