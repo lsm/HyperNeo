@@ -2,6 +2,7 @@ import { homedir } from 'node:os';
 import { findCodexStatePath } from '../../storage/codex-desktop-read.ts';
 import { bunCacheDirectory, cargoBuildDirectory, outputOwner } from '../work-locations.ts';
 import { tryOutputRemoval } from './output-lease.ts';
+import { retainedNpmExecSources } from './npm-exec-manifest.ts';
 import { OpenSessionPathLookupTimeout, OpenSessionPathPermissionDenied } from './session-paths.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { createHash } from 'node:crypto';
@@ -55,13 +56,12 @@ const cargoTagSignature = Buffer.from('Signature: 8a477f597d28d172789f06886806bc
 const cargoMetadata = new Set(['.rustc_info.json', '.cargo-build-lock']);
 const goDownloads =
   /^cache\/download\/(?:[\w.!~-]+\/)+@v\/v\d+\.\d+\.\d+[\w.+-]*\.(?:zip|ziphash|mod|info|lock)$/;
+const npmCacheFiles =
+  /^_cacache\/(?:content-v2\/sha512\/[a-f0-9]{2}\/[a-f0-9]{2}\/[a-f0-9]{124}|index-v5\/[a-f0-9]{2}\/[a-f0-9]{2}\/[a-f0-9]{60})$/;
 const cacheFiles = new Map([
   ['go-build', /^([a-f0-9]{2})\/\1[a-f0-9]{62}-[ad]$/],
   ['go-mod', goDownloads],
-  [
-    'npm',
-    /^_cacache\/(?:content-v2\/sha512\/[a-f0-9]{2}\/[a-f0-9]{2}\/[a-f0-9]{124}|index-v5\/[a-f0-9]{2}\/[a-f0-9]{2}\/[a-f0-9]{60})$/,
-  ],
+  ['npm', npmCacheFiles],
   ['pnpm-store', /^v\d+\/files\/[a-f0-9]{2}\/[a-f0-9]{126}(?:-exec)?$/],
 ]);
 const generatedFiles = {
@@ -224,7 +224,8 @@ async function disposable(
   original = path,
   generated?: GeneratedFiles,
   signal?: AbortSignal,
-  cacheRoot = path
+  cacheRoot = path,
+  retainedNpmSources?: Set<string> | null
 ): Promise<boolean> {
   signal?.throwIfAborted();
   const dir = await lstat(path, { bigint: true });
@@ -243,7 +244,13 @@ async function disposable(
   if (tag && !(await taggedCargoCache(tag))) return false;
   let whole = true;
   const start = files.size;
+  if (generated === npmCacheFiles && path === cacheRoot)
+    retainedNpmSources = await retainedNpmExecSources(path, dir, signal);
   for (const entry of await readdir(path, { withFileTypes: true })) {
+    if (generated === npmCacheFiles && path === cacheRoot && entry.name === '_npx') {
+      whole = false;
+      continue;
+    }
     const child = join(path, entry.name);
     if (entry.isDirectory()) {
       if (generated === goDownloads && /@v\d+\./.test(entry.name)) {
@@ -271,11 +278,23 @@ async function disposable(
           join(original, entry.name),
           childKind,
           signal,
-          cacheRoot
+          cacheRoot,
+          retainedNpmSources
         ))
       )
         continue;
     } else if (entry.isFile()) {
+      if (generated === npmCacheFiles) {
+        const candidate = relative(cacheRoot, child).split(sep).join('/');
+        if (
+          retainedNpmSources === null
+            ? candidate.startsWith('_cacache/content-v2/')
+            : retainedNpmSources?.has(candidate)
+        ) {
+          whole = false;
+          continue;
+        }
+      }
       const name = entry.name.replace(/\.swiftsourceinfo$/, '');
       const marker =
         (generated === 'modules' && name === '.timestamp') ||
@@ -646,7 +665,8 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
               const scanned = sweep.deferred.has(path);
               if (!timedOut) {
                 sweep.deferred.delete(path);
-                if (!permissionDenied) sweep.completed.add(path);
+                if (!permissionDenied && !observation.reason.endsWith('removal_busy'))
+                  sweep.completed.add(path);
               }
               if (scanned || sweep.completed.size % 16 === 0) await sweep.checkpoint(path);
             }
