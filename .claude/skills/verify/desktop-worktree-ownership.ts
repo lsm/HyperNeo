@@ -1,5 +1,5 @@
 import * as fs from 'node:fs/promises';
-import { workerWorkEnvironment, workerWorkLocations } from '../../../packages/daemon/src/lib/work-locations.ts';
+import { workerTemporaryEnvironment, workerWorkEnvironment, workerWorkLocations } from '../../../packages/daemon/src/lib/work-locations.ts';
 import { prepareWorkerOutputs } from '../../../packages/daemon/src/lib/work-cleanup/output-ownership.ts';
 import { releaseWorkerOutputs } from '../../../packages/daemon/src/lib/work-cleanup/outputs.ts';
 import assert from 'node:assert/strict';
@@ -256,7 +256,7 @@ async function verifyTrackedSettingsOverlay() {
     freshAdapters: async () => adapters(),
     workerCheckout: (ref) => app.db.gateway.call(workStartedSessionReads, 'workerCheckout', ref),
   });
-  for (const variant of ['managed-overlay', 'user-edit', 'formatted-edit'] as const) {
+  for (const variant of ['managed-overlay', 'legacy-job-overlay', 'user-edit', 'formatted-edit'] as const) {
     const checkout = join(source, '.claude', 'worktrees', variant);
     git(source, 'worktree', 'add', '--quiet', '--detach', checkout, 'HEAD');
     const setting = '.claude/settings.local.json';
@@ -268,9 +268,14 @@ async function verifyTrackedSettingsOverlay() {
     git(checkout, 'add', '-f', '--', setting);
     git(checkout, 'commit', '-qm', 'Publish settings baseline');
     git(checkout, 'push', '-q', 'origin', 'HEAD:refs/heads/' + variant);
+    const job = variant === 'legacy-job-overlay' ? variant : undefined;
+    const current = workerWorkEnvironment(checkout, job);
+    const oldEnv = job ? Object.fromEntries(Object.entries(current).filter(([name]) =>
+      !Object.hasOwn(workerTemporaryEnvironment(''), name)
+    )) : current;
     const changed = JSON.stringify({
       ...baseline,
-      env: { ...baseline.env, ...workerWorkEnvironment(checkout) },
+      env: { ...baseline.env, ...oldEnv },
       ...(variant === 'user-edit' && { permissions: { allow: ['new user choice'] } }),
     }, null, variant === 'formatted-edit' ? 2 : undefined);
     writeFileSync(settingFile, changed);
@@ -281,13 +286,13 @@ async function verifyTrackedSettingsOverlay() {
       lastActivityAt: Date.now(), cwd: checkout, originCwd: source, isArchived: true,
     }));
     await app.db.gateway.call(workStartedSessionWrites, 'recordStarted', ref, checkout, {
-      startedBy: 'proof', machine, folder: source, checkout, harness: claude.id,
+      startedBy: 'proof', machine, folder: source, checkout, harness: claude.id, todoId: job,
     });
     const result = await archive.execute({ ref }, {
       source: 'internal', principal: NEO_TODO_RELEASE_PRINCIPAL,
       releaseSince: Date.now(), releaseCheckout: checkout,
     }) as Result<WorkArchived>;
-    if (variant === 'managed-overlay') {
+    if (variant === 'managed-overlay' || variant === 'legacy-job-overlay') {
       assert(result.ok, JSON.stringify(result));
       const outcome = WorkArchivedSchema.parse(result.value).worktree;
       assert(outcome?.removed, 'The archived worktree with only a generated settings overlay was kept.');

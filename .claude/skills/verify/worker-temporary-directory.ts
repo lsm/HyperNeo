@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join, sep } from 'node:path';
 import { createCodexDesktopAdapter } from '../../../packages/daemon/src/lib/drivers/codex-desktop-adapter.ts';
@@ -43,13 +43,15 @@ const adapter = createCodexDesktopAdapter({
   }),
   startDesktopTurn: async () => 'synthetic-turn',
 });
-const worker = await adapter.start!({
+const request = {
   place: { machine: hostname(), folder: project, name: 'Temp proof' },
   title: 'Temporary workspace',
   message: 'Synthetic task',
   todoId: job,
   inPlace: true,
-}, { from: 'fixture', caller: { source: 'rpc' } });
+};
+const context = { from: 'fixture', caller: { source: 'rpc' } } as const;
+const worker = await adapter.start!(request, context);
 assert(worker.ok, JSON.stringify(worker));
 const config = JSON.parse(readFileSync(captured, 'utf8'));
 const env = config.config.shell_environment_policy.set;
@@ -59,9 +61,18 @@ assert.equal(env.TEMP, loc.scratch);
 assert(existsSync(loc.scratch));
 const jobless = workerWorkEnvironment(project);
 assert.equal(Reflect.get(jobless, 'TMPDIR'), undefined);
-const command = spawnSync('mktemp', ['-d', '-t', 'worker-output-proof'], {
-  env: { ...process.env, ...env }, encoding: 'utf8',
-});
+const command = spawnSync(process.execPath, ['--no-env-file', '-e', `
+  const { mkdtempSync } = require('node:fs');
+  const { tmpdir } = require('node:os');
+  const { join } = require('node:path');
+  console.log(mkdtempSync(join(tmpdir(), 'worker-output-proof-')));
+`], { env: { ...process.env, ...env }, encoding: 'utf8' });
 assert.equal(command.status, 0, command.stderr);
 assert(command.stdout.trim().startsWith(loc.scratch + sep), command.stdout);
-console.log('PASS: the unsandboxed worker inherited its job scratch for temporary files and a real mktemp used it.');
+const blockedJob = 'alias-fixture-job';
+const outside = join(run, 'outside-temp');
+mkdirSync(outside);
+symlinkSync(outside, workerWorkLocations(project, blockedJob).scratch);
+const blocked = await adapter.start!({ ...request, todoId: blockedJob }, context);
+assert(!blocked.ok && /worker runtime roots|job scratch/i.test(blocked.detail ?? ''), JSON.stringify(blocked));
+console.log('PASS: the unsandboxed worker inherited its job scratch for temporary files and a child process created a temporary directory there.');

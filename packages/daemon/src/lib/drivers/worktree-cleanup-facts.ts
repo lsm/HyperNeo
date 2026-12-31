@@ -5,7 +5,11 @@ import { join } from 'node:path';
 import { isDeepStrictEqual, promisify } from 'node:util';
 import { z } from 'zod';
 import type { GitReader } from '../read-git.ts';
-import { skippedDirectories, workerWorkEnvironment } from '../work-locations.ts';
+import {
+  skippedDirectories,
+  workerTemporaryEnvironment,
+  workerWorkEnvironment,
+} from '../work-locations.ts';
 
 export function missingEntry(error: NodeJS.ErrnoException): undefined {
   if (error.code !== 'ENOENT') throw error;
@@ -196,10 +200,15 @@ export async function readGeneratedPaths(
       )
         continue;
       const env = workerWorkEnvironment(workerDirectory, job);
+      const temporary = workerTemporaryEnvironment('');
+      const beforeScopedTemp = Object.fromEntries(
+        Object.entries(env).filter(([key]) => !Object.hasOwn(temporary, key))
+      );
       const candidates =
         path === CLAUDE_SETTINGS
           ? [
               env,
+              beforeScopedTemp,
               {
                 BUN_INSTALL_CACHE_DIR: env.BUN_INSTALL_CACHE_DIR,
                 HYPERNEO_WORKTREES: env.HYPERNEO_WORKTREES,

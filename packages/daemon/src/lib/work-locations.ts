@@ -49,10 +49,19 @@ export function jobCacheEnvironment(builds: string) {
   };
 }
 
+export function workerTemporaryEnvironment(scratch: string) {
+  return { TMPDIR: scratch, TMP: scratch, TEMP: scratch, CLAUDE_CODE_TMPDIR: scratch };
+}
+
 export function workerWorkEnvironment(root: string, job?: string) {
   const locations = workerWorkLocations(root, job);
   return {
-    ...(job ? jobCacheEnvironment(locations.builds) : {}),
+    ...(job
+      ? {
+          ...jobCacheEnvironment(locations.builds),
+          ...workerTemporaryEnvironment(locations.scratch),
+        }
+      : {}),
     BUN_INSTALL_CACHE_DIR: join(locations.builds, bunCacheDirectory),
     HYPERNEO_WORKTREES: locations.worktrees,
     HYPERNEO_BUILDS: locations.builds,
