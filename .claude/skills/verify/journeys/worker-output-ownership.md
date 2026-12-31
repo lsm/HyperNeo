@@ -52,3 +52,5 @@ The first cleanup must keep the root whose receipt was replaced by a FIFO and
 still reclaim the next completed root. A second cleanup must reclaim the first
 root after its original receipt is restored. Check the three counts in the log
 and require exit code zero. Use macOS or Linux, where the fixture can make a FIFO.
+Repeat with malformed npm exec lock metadata. Require both archives to remain
+because the installation references cannot be verified.

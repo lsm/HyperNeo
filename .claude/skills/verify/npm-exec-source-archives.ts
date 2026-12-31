@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
@@ -83,6 +83,14 @@ try {
     row.directory === builds && row.files > 0));
   assert(!existsSync(otherArchive), 'An unrelated cache file was held.');
   assert(existsSync(cachedTarball), 'A retained npm installation lost its verification archive.');
+  const [installation] = readdirSync(join(cache, '_npx'));
+  assert(installation);
+  writeFileSync(join(cache, '_npx', installation, 'package-lock.json'), '{}');
+  mkdirSync(dirname(otherArchive), { recursive: true });
+  writeFileSync(otherArchive, unrelated);
+  await sweep.execute({}, { source: 'rpc', principal: 'local' });
+  assert(existsSync(cachedTarball), 'Unreadable installation metadata discarded a source archive.');
+  assert(existsSync(otherArchive), 'Cleanup discarded an archive while installation references were unknown.');
   assert.equal(readFileSync(evidence, 'utf8'), 'persistent evidence');
   console.log('PASS: preserved a retained npm installation’s source archive and removed unrelated cache data.');
 } finally {
