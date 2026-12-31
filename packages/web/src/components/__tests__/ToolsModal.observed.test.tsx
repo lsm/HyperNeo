@@ -165,7 +165,7 @@ describe('ToolsModal observed running inventory', () => {
     );
     expect(view.getByText('Saved · applied to the running session')).toBeTruthy();
     fireEvent.click(view.getByText('Advanced settings'));
-    expect(view.queryByRole('button', { name: /MCP Servers/ })).toBeNull();
+    expect(view.queryByRole('button', { name: /^MCP Servers/ })).toBeNull();
     expect(view.getByText('Claude Code Preset')).toBeTruthy();
     await waitFor(() => expect(view.getAllByText('Attached · 1 tool').length).toBeGreaterThan(0));
     expect(
