@@ -43,7 +43,7 @@ try {
   app.db.gateway.call = async (...args) => args[1] === 'finishedOutputs' ? [{ folder, job, owners: [] }] : call(...args);
   Bun.spawn = new Proxy(spawn, {
     apply(target, receiver, args) {
-      if (args[0].at(-2) !== '-e' || args[1]?.env?.BUN_BE_BUN !== '1')
+      if (!Array.isArray(args[0]) || args[0].at(-2) !== '-e' || args[1]?.env?.BUN_BE_BUN !== '1')
         return Reflect.apply(target, receiver, args);
       const binding = "const fs = require('node:fs/promises');";
       assert(args[0].at(-1).includes(binding));

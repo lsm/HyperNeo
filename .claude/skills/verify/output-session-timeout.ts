@@ -40,7 +40,7 @@ try {
   gateway.call = async (...args) => args[1] === 'finishedOutputs' ? rows : call(...args);
   Bun.spawn = new Proxy(spawn, {
     apply(target, receiver, args) {
-      if (!holdNextLookup || args[0].at(-2) !== '-e' || args[1]?.env?.BUN_BE_BUN !== '1')
+      if (!holdNextLookup || !Array.isArray(args[0]) || args[0].at(-2) !== '-e' || args[1]?.env?.BUN_BE_BUN !== '1')
         return Reflect.apply(target, receiver, args);
       holdNextLookup = false;
       const child = Reflect.apply(target, receiver, [
