@@ -24,6 +24,7 @@ import {
   queueCodexMessage,
 } from '../../../../src/lib/drivers/codex-desktop-adapter';
 import type { CodexThreadFacts } from '../../../../src/lib/drivers/codex-live-requests';
+import * as transcriptTail from '../../../../src/lib/drivers/transcript-tail';
 import { WorkDetailSchema } from '../../../../src/lib/drivers/types';
 import { createWorkVerbOperations } from '../../../../src/lib/drivers/work-operations';
 import * as sandbox from '../../../../src/lib/drivers/worker-sandbox';
@@ -796,6 +797,31 @@ describe('codex-desktop adapter status and send', () => {
       ok: true,
       value: { status: 'needs_you' },
     });
+  });
+
+  test('bounds concurrent transcript reads and lets queued status requests finish after a failed read', async () => {
+    const driver = adapter();
+    const finish = Promise.withResolvers<void>();
+    let started = 0;
+    const read = vi.spyOn(transcriptTail, 'readTailLines').mockImplementation(async () => {
+      const index = started++;
+      await finish.promise;
+      if (index === 0) throw new Error('transcript unavailable');
+      return { lines: [said('Done.')], truncated: false };
+    });
+    const requests = Array.from({ length: 6 }, () => driver.status!(ref('idle')));
+    try {
+      await vi.waitFor(() => expect(started).toBeGreaterThanOrEqual(4));
+      await setImmediate();
+      expect(started).toBe(4);
+    } finally {
+      finish.resolve();
+      await Promise.allSettled(requests);
+      read.mockRestore();
+    }
+    expect(started).toBe(6);
+    const results = await Promise.all(requests);
+    expect(results.filter((result) => result.ok && result.value.lastReply === 'Done.')).toHaveLength(5);
   });
 
   test('sessions and find report reconciliation and settled waits with a newer activity time', async () => {
