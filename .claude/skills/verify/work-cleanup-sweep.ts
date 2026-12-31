@@ -24,6 +24,7 @@ const run = resolve(process.argv.at(-1)!);
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
+process.env.PATH = [join(run, 'bin'), dirname(process.execPath), '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(':');
 mkdirSync(join(run, 'evidence'), { recursive: true });
 const source = join(run, 'source');
 mkdirSync(source);
@@ -140,7 +141,8 @@ try {
   type Receipt = { reply: { removed: { directory: string; reason: string }[]; kept: Record<string, string[]>; outputs: Record<string, { directory: string; files: number; bytes: number }[]> } };
   const gateway = app.db.gateway;
   const originalCall = gateway.call.bind(gateway);
-  const originalReadFile = asyncFs.readFile;
+  const originalOpen = asyncFs.open;
+  const originalUnlink = asyncFs.unlink;
   const reads = { folders: 0, reused: 0, shared: 0, reasonReads: 0 };
   let lateTree = '';
   let retryFailed = false;
@@ -160,16 +162,18 @@ try {
       }
       if (method === 'markedDirectories') reads.reasonReads++;
     }
-    const result = await originalCall(...args);
-    if (args[1] === 'recordArchived' && (args[2] as { id?: string }).id === todoWorker && !existsSync(archiveFile)) {
-      writeFileSync(archiveReceipt, savedReceipt);
-      retryFailed = true;
-    }
-    return result;
+    return originalCall(...args);
   };
-  const readSpy = spyOn(asyncFs, 'readFile').mockImplementation(async (...args) => {
-    if (retryFailed && args[0] === archiveReceipt) throw Object.assign(new Error('synthetic read error'), { code: 'EACCES' });
-    return originalReadFile(...args);
+  const unlinkSpy = spyOn(asyncFs, 'unlink').mockImplementation(async (path) => {
+    await originalUnlink(path);
+    if (path === archiveReceipt && !existsSync(archiveFile)) writeFileSync(archiveReceipt, savedReceipt);
+  });
+  const readSpy = spyOn(asyncFs, 'open').mockImplementation(async (...args) => {
+    if (args[0] === archiveReceipt && !existsSync(archiveFile)) {
+      retryFailed = true;
+      throw Object.assign(new Error('synthetic read error'), { code: 'EACCES' });
+    }
+    return originalOpen(...args);
   });
   let first: Receipt;
   try {
@@ -177,6 +181,7 @@ try {
   } finally {
     gateway.call = originalCall;
     readSpy.mockRestore();
+    unlinkSpy.mockRestore();
   }
   evidence.first = first;
   evidence.reads = reads;
@@ -310,7 +315,8 @@ try {
       return true;
     };
     const syncRealpath = fs.realpathSync;
-    const asyncRealpath = asyncFs.realpath;
+    const lookupMethod = target === 'slowRealpath' && process.platform === 'darwin' ? 'readlink' : 'realpath';
+    const asyncRealpath = asyncFs[lookupMethod];
     const syncSpy = spyOn(fs, 'realpathSync').mockImplementation((path, options) => {
       if (hold(path)) {
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delayMs);
@@ -318,7 +324,7 @@ try {
       }
       return syncRealpath(path, options);
     });
-    const asyncSpy = spyOn(asyncFs, 'realpath').mockImplementation(async (path, options) => {
+    const asyncSpy = spyOn(asyncFs, lookupMethod).mockImplementation(async (path, options) => {
       if (hold(path)) {
         await new Promise((done) => setTimeout(done, delayMs));
         lookupPending = false;
