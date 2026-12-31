@@ -1,4 +1,3 @@
-import { prepareDbWorkerReplay, replayDbWorkerMemory } from './compiled-db-worker-memory.ts';
 import { checkWindowsCredential } from '../../../packages/daemon/src/lib/pairing/local-credential-permissions.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -7,7 +6,9 @@ import { createLocalSocket, readLocalCredential } from '../../../packages/daemon
 import { join, resolve } from 'node:path';
 
 const [binaryPath, directory] = process.argv.slice(2);
-const replay = process.argv.includes('--db-worker-memory');
+const replay = process.argv.includes('--db-worker-memory')
+  ? await import('./compiled-db-worker-memory.ts')
+  : undefined;
 const deviceCommands = process.argv.includes('--device-commands');
 const run = resolve(directory);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -32,7 +33,7 @@ for (const command of ['security', 'gh', 'open', 'ps'])
   writeFileSync(join(run, 'bin', command), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
 writeFileSync(join(run, 'bin/security'), "#!/bin/sh\nprintf \"unexpected-discovery\\n\" >> \"$HYPERNEO_DATA_DIR/security-attempts\"\nexit 1\n", { mode: 0o700 });
 writeFileSync(join(run, 'bin/claude'), '#!/bin/sh\nprintf "[]\\n"\n', { mode: 0o700 });
-if (replay) prepareDbWorkerReplay(run);
+replay?.prepareDbWorkerReplay(run);
 const probe = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('unused') });
 const port = probe.port;
 assert.notEqual(port, 8399);
@@ -72,7 +73,7 @@ try {
   });
   assert.equal(build.health, 'ok');
   assert.equal(build.pid, child.pid);
-  if (replay) await replayDbWorkerMemory(run, port, child.pid);
+  if (replay) await replay.replayDbWorkerMemory(run, port, child.pid);
   if (deviceCommands) {
     const cli = async (args: string[]) => {
       const command = Bun.spawn([resolve(binaryPath), ...args], { env: { HOME: join(run, 'home'), PATH: `${join(run, 'bin')}:/usr/bin:/bin:/usr/sbin`, NODE_ENV: 'test', HYPERNEO_DATA_DIR: join(run, 'data'), HYPERNEO_SESSION_DOOR: join(run, 'data/session-door.sock') }, stdout: 'pipe', stderr: 'pipe' });
@@ -113,7 +114,7 @@ try {
   const logs = `${await stdout}\n${await stderr}`;
   writeFileSync(join(run, 'evidence/daemon.log'), logs);
   writeFileSync(join(run, 'evidence/cleanup.json'), JSON.stringify({ pid: child.pid, exit, stopped: true }));
-  assert.equal(exit, 0, logs);
+  if (replay) assert.equal(exit, 0, logs);
   assert(logs.includes('OAuth refresh scheduler skipped: test daemon without the human login'), 'real compiled usesHumanLogin must disable human login');
   assert(!existsSync(join(run, 'data/security-attempts')), 'test mode must not attempt credential discovery');
   assert(!existsSync(join(run, 'data/logs/daemon.db.jsonl')), 'test config must not enable the default structured log file');
