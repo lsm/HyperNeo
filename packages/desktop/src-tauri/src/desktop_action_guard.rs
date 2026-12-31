@@ -541,7 +541,7 @@ pub(super) async fn commitment(
         if whole {
             break;
         }
-        if token && tree.as_ref().is_some_and(|tree| tree["located"].is_null()) {
+        if token && tree.as_ref().is_none_or(|tree| tree["located"].is_null()) {
             widen(&mut lookup);
         }
     }

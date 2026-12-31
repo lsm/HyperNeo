@@ -271,6 +271,9 @@ with channel.makefile('rb') as stream:
                                        for token, row in rows.items()],
                           'located': found.get('walk_order')}
             result = {'structuredContent': structured}
+            if arguments.get('session') == 'hyperneo-commitment' and os.path.exists(form + '.fail-once'):
+                os.remove(form + '.fail-once')
+                result = {'isError': True}
         if name == 'get_window_state' and (judged or arguments.get('session') == 'hyperneo-aim'):
             structured = result.setdefault('structuredContent', {})
             structured.setdefault('elements', [])
@@ -3499,6 +3502,10 @@ if CommandLine.arguments.count == 2 {
         deep, before = self.window_reads() - before, self.window_reads()
         send('click', element_token='s00000001:1')
         near = self.window_reads() - before
+        failed = self.work / 'form.json.fail-once'
+        failed.touch()
+        reply = send('click', element_token='s00000001:827')
+        self.assertEqual((reply['reason'], reply['dispatched'], failed.exists()), (None, True, False), reply)
         (self.work / 'form.json.cut').touch()
         for row, reason in ((827, 'target_read_incomplete'), (1, None)):
             reply = send('click', element_token=f's00000001:{row}')
