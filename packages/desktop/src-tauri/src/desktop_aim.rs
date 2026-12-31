@@ -134,7 +134,7 @@ pub(super) fn clearance(
                 .is_none_or(|(start, size)| at >= start && at < start + size)
         };
         other["window_id"] != target["window_id"]
-            && (other["pid"].is_null() || other["pid"] != target["pid"])
+            && !own_menu(other, target)
             && other["is_on_screen"] != false
             && other["z_index"].as_i64().is_none_or(|above| above > z)
             && pixels.iter().any(|&pixel| {
@@ -429,6 +429,14 @@ pub(super) fn bound_press(arguments: &Value, token: String) -> Value {
     args
 }
 
+/// An untitled window of the same app, such as an autofill menu. A modal panel is not one.
+fn own_menu(other: &Value, target: &Value) -> bool {
+    !target["pid"].is_null()
+        && other["pid"] == target["pid"]
+        && other["layer"] != 8
+        && other["title"].as_str().is_some_and(str::is_empty)
+}
+
 /// Whether an untitled window of the same app, such as an autofill menu, lies over `window`.
 pub(super) fn menu_open(listing: &Value, window: u64) -> bool {
     let Some(windows) = listing["structuredContent"]["windows"].as_array() else {
@@ -647,7 +655,13 @@ mod tests {
         assert!(!uncovered(&json!({}), 7, SCREEN, &at));
         let mut popup = listing(400.0, json!(12));
         popup["structuredContent"]["windows"][0]["pid"] = json!(42);
+        assert!(!uncovered(&popup, 7, SCREEN, &at));
+        popup["structuredContent"]["windows"][0]["title"] = json!("Preferences");
+        assert!(!uncovered(&popup, 7, SCREEN, &at));
+        popup["structuredContent"]["windows"][0]["title"] = json!("");
         assert!(uncovered(&popup, 7, SCREEN, &at));
+        popup["structuredContent"]["windows"][0]["layer"] = json!(8);
+        assert!(!uncovered(&popup, 7, SCREEN, &at));
         let mut moved = listing(500.0, json!(12));
         moved["structuredContent"]["windows"][1]["bounds"]["x"] = json!(40);
         assert!(!uncovered(&moved, 7, SCREEN, &at));

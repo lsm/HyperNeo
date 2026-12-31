@@ -214,7 +214,9 @@ pub(super) async fn prepare_key(
             .map_err(|_| "desktop_timeout")?
             .map_err(|_| "driver_error")?;
         ready()?;
-        if !super::aim::menu_open(&listing, args["window_id"].as_u64().unwrap_or_default()) {
+        let listed = listing["isError"] != true
+            && listing["structuredContent"]["windows"].is_array();
+        if listed && !super::aim::menu_open(&listing, args["window_id"].as_u64().unwrap_or_default()) {
             return Ok(false);
         }
     }

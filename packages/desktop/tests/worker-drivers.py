@@ -3670,7 +3670,7 @@ if CommandLine.arguments.count == 2 {
                 'content': [{'type': 'text', 'text': 'Background PX focus is unavailable at the requested point.'}]}
         host = dict(target, z_index=1, layer=0, is_on_screen=True,
                     bounds=dict(x=100, y=50, width=800, height=600))
-        popup = dict(host, window_id=window + 1, z_index=2)
+        popup = dict(host, window_id=window + 1, z_index=2, title='')
         other = dict(popup, pid=pid + 1)
         listing = self.work / 'windows.json'
         listing.write_text(json.dumps([host]))
@@ -3693,8 +3693,9 @@ if CommandLine.arguments.count == 2 {
         retry_off.touch()
         check(once)
         retry_off.unlink()
-        listing.write_text(json.dumps([host, other]))
-        check(once)
+        for cover in (other, dict(popup, title='Preferences')):
+            listing.write_text(json.dumps([host, cover]))
+            check(once)
         twice = ['background', 'foreground']
         for windows in ([host], [host, popup]):
             listing.write_text(json.dumps(windows))
@@ -3921,6 +3922,8 @@ if CommandLine.arguments.count == 2 {
         self.assertEqual((calls, reply['reason']), (['bring_to_front', 'press_key'], None), reply)
         for key in ('a', 'Escape'):
             self.assertEqual(press(key)[0], ['press_key'])
+        listing.write_text(json.dumps(None))
+        self.assertEqual(press('Down')[0], ['bring_to_front', 'press_key'])
         listing.write_text(json.dumps([host, dict(menu, is_on_screen=False)]))
         self.assertEqual(press('Return')[0], ['press_key'])
         print('away=raised_then_pressed menu_and_person=raised_then_pressed no_menu_and_person=background')
