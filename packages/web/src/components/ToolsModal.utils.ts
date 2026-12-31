@@ -1,19 +1,6 @@
-import type { AppMcpServer, AppSkill, SessionMcpServerEntry } from '@hyperneo/shared';
+import type { AppSkill, SessionMcpServerEntry } from '@hyperneo/shared';
 import type { SessionToolInventory } from '@hyperneo/shared/types/observed-tool-inventory';
 import superpipe, { type PipelineAPI } from 'superpipe';
-
-export function computeSkillGroupState(items: { enabled: boolean }[]): {
-  allEnabled: boolean;
-  someEnabled: boolean;
-  isIndeterminate: boolean;
-} {
-  if (items.length === 0) {
-    return { allEnabled: false, someEnabled: false, isIndeterminate: false };
-  }
-  const allEnabled = items.every((s) => s.enabled);
-  const someEnabled = items.some((s) => s.enabled);
-  return { allEnabled, someEnabled, isIndeterminate: someEnabled && !allEnabled };
-}
 
 export type McpSkillRuntimeStatus =
   | 'active'
@@ -81,30 +68,4 @@ export function buildDisabledSkillsList(
     if (pendingDisabledSkills.has(skill.id)) out.push(skill.id);
   }
   return out;
-}
-
-export interface SourceBadgeStyle {
-  label: string;
-  className: string;
-}
-
-export function getMcpServerProvenanceBadge(server: AppMcpServer): SourceBadgeStyle {
-  switch (server.source) {
-    case 'builtin':
-      return { label: 'Built-in', className: 'text-accent/80 bg-accent-soft/10' };
-    case 'imported':
-      return { label: 'Imported', className: 'text-success/80 bg-emerald-400/10' };
-    case 'user':
-      return { label: 'User', className: 'text-fg-soft/80 bg-fg-muted/10' };
-  }
-}
-
-export type PendingMcpOverride = { enabled: boolean };
-
-export function getMcpServerEffectiveEnabled(
-  entry: SessionMcpServerEntry,
-  pending: PendingMcpOverride | undefined
-): boolean {
-  if (pending) return pending.enabled;
-  return entry.enabled;
 }

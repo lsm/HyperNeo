@@ -1,41 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import type { AppMcpServer, AppSkill, SessionMcpServerEntry } from '@hyperneo/shared';
-import {
-  buildDisabledSkillsList,
-  computeSkillGroupState,
-  getMcpServerEffectiveEnabled,
-  getMcpServerProvenanceBadge,
-} from '../ToolsModal.utils.ts';
-
-describe('computeSkillGroupState', () => {
-  it('returns all-false for empty skills list (no vacuous truth)', () => {
-    const state = computeSkillGroupState([]);
-    expect(state.allEnabled).toBe(false);
-    expect(state.someEnabled).toBe(false);
-    expect(state.isIndeterminate).toBe(false);
-  });
-
-  it('returns allEnabled=true when all skills are enabled', () => {
-    const state = computeSkillGroupState([{ enabled: true }, { enabled: true }]);
-    expect(state.allEnabled).toBe(true);
-    expect(state.someEnabled).toBe(true);
-    expect(state.isIndeterminate).toBe(false);
-  });
-
-  it('returns allEnabled=false, someEnabled=false when all skills are disabled', () => {
-    const state = computeSkillGroupState([{ enabled: false }, { enabled: false }]);
-    expect(state.allEnabled).toBe(false);
-    expect(state.someEnabled).toBe(false);
-    expect(state.isIndeterminate).toBe(false);
-  });
-
-  it('returns isIndeterminate=true when some skills are enabled', () => {
-    const state = computeSkillGroupState([{ enabled: true }, { enabled: false }]);
-    expect(state.allEnabled).toBe(false);
-    expect(state.someEnabled).toBe(true);
-    expect(state.isIndeterminate).toBe(true);
-  });
-});
+import type { AppSkill } from '@hyperneo/shared';
+import { buildDisabledSkillsList } from '../ToolsModal.utils.ts';
 
 function makeMcpSkill(overrides: Partial<AppSkill> = {}): AppSkill {
   return {
@@ -85,29 +50,6 @@ function makePluginSkill(overrides: Partial<AppSkill> = {}): AppSkill {
   };
 }
 
-function makeAppMcpServer(overrides: Partial<AppMcpServer> = {}): AppMcpServer {
-  return {
-    id: 'server-1',
-    name: 'chrome-devtools',
-    sourceType: 'stdio',
-    command: 'bunx',
-    args: ['chrome-devtools-mcp@latest'],
-    env: {},
-    enabled: true,
-    source: 'builtin',
-    ...overrides,
-  };
-}
-
-function makeEntry(overrides: Partial<SessionMcpServerEntry> = {}): SessionMcpServerEntry {
-  return {
-    server: makeAppMcpServer(),
-    enabled: true,
-    source: 'registry',
-    ...overrides,
-  };
-}
-
 describe('buildDisabledSkillsList', () => {
   it('returns the IDs of skills currently in the pending set', () => {
     const skills = [
@@ -128,39 +70,5 @@ describe('buildDisabledSkillsList', () => {
   it('returns an empty array when nothing is pending', () => {
     const skills = [makeBuiltinSkill({ id: 'a' })];
     expect(buildDisabledSkillsList(skills, new Set())).toEqual([]);
-  });
-});
-
-describe('getMcpServerProvenanceBadge', () => {
-  it('labels builtin servers as "Built-in"', () => {
-    const badge = getMcpServerProvenanceBadge(makeAppMcpServer({ source: 'builtin' }));
-    expect(badge.label).toBe('Built-in');
-  });
-
-  it('labels imported servers as "Imported"', () => {
-    const badge = getMcpServerProvenanceBadge(
-      makeAppMcpServer({ source: 'imported', sourcePath: '/tmp/.mcp.json' })
-    );
-    expect(badge.label).toBe('Imported');
-  });
-
-  it('labels user-created servers as "User"', () => {
-    const badge = getMcpServerProvenanceBadge(makeAppMcpServer({ source: 'user' }));
-    expect(badge.label).toBe('User');
-  });
-});
-
-describe('getMcpServerEffectiveEnabled', () => {
-  it('uses the daemon-resolved value when there is no pending change', () => {
-    const entry = makeEntry({ enabled: true });
-    expect(getMcpServerEffectiveEnabled(entry, undefined)).toBe(true);
-
-    const entry2 = makeEntry({ enabled: false });
-    expect(getMcpServerEffectiveEnabled(entry2, undefined)).toBe(false);
-  });
-
-  it('uses the pending boolean when set', () => {
-    const entry = makeEntry({ enabled: true });
-    expect(getMcpServerEffectiveEnabled(entry, { enabled: false })).toBe(false);
   });
 });
