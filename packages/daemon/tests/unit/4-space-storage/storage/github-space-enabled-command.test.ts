@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway';
 import type { DbOp } from '../../../../src/storage/db-gateway/db-op';
-import { DB_OPS } from '../../../../src/storage/db-gateway/db-ops';
+import { DB_OPS } from '../../helpers/db-ops.ts';
 import { createWatchedTable, insertWatchedRow } from '../../helpers/github-watched-read-fixture';
 
 const name = 'github.space.enabled.write';

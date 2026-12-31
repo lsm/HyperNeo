@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { NeoPublicationAppendResult } from '@hyperneo/shared/types/neo-publication';
 import { ChangeRecorder } from '../../../../src/storage/db-gateway/db-op';
-import { DB_OPS } from '../../../../src/storage/db-gateway/db-ops';
+import { DB_OPS } from '../../helpers/db-ops.ts';
 import { humanDeviceResetWrites } from '../../../../src/storage/repositories/human-device-reset-write';
 import { NeoPublicationRepository } from '../../../../src/storage/repositories/neo-publication-repository';
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway';

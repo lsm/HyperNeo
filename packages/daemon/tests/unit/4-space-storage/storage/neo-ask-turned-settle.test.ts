@@ -8,7 +8,7 @@ import {
 import { NeoWakeQueueRepository } from '../../../../src/storage/repositories/neo-wake-queue-repository.ts';
 import type { DbOp } from '../../../../src/storage/db-gateway/db-op.ts';
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
-import { DB_OPS } from '../../../../src/storage/db-gateway/db-ops.ts';
+import { DB_OPS } from '../../helpers/db-ops.ts';
 import { choiceCard } from '../../../../src/lib/neo/human-card.ts';
 import { neoLegacyFinishedAskUuids } from '../../../../src/lib/neo/stalled-asks.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';

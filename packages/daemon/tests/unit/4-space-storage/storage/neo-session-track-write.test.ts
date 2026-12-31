@@ -3,7 +3,7 @@ import type { NeoAsk, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { NeoSessionNotice } from '../../../../src/lib/neo/session-watch.ts';
 import { neoSessionKey } from '../../../../src/lib/neo/session-watch.ts';
 import type { DbOp } from '../../../../src/storage/db-gateway/db-op.ts';
-import { DB_OPS } from '../../../../src/storage/db-gateway/db-ops.ts';
+import { DB_OPS } from '../../helpers/db-ops.ts';
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoRepository } from '../../../../src/storage/repositories/neo-repository.ts';

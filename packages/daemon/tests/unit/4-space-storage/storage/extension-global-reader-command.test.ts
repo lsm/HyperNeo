@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway';
 import type { DbOp } from '../../../../src/storage/db-gateway/db-op';
-import { DB_OPS } from '../../../../src/storage/db-gateway/db-ops';
+import { DB_OPS } from '../../helpers/db-ops.ts';
 import { lookupGlobalExtensionConfig } from '../../../../src/storage/repositories/global-extension-config-lookup';
 import type { ExternalEventExtensionConfig } from '../../../../src/lib/external-events/types';
 import { createExternalEventConfigStore } from '../../helpers/external-event-config-store';

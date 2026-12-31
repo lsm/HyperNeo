@@ -64,7 +64,7 @@ try {
   assert.notEqual(app.server.port, 8399); await Promise.all([...processors].map(p => p.stop())); main = app.db.getDatabase(); await waitForSdkBodyCopy(main);
   assert(manager); manager.register({ sourceId: source, async start() { lifecycleCalls++; }, async stop() { lifecycleCalls++; } });
   const hub = new MessageHub({ defaultSessionId: 'global' }); transport = new WebSocketClientTransport({createSocket: createLocalSocket,  url: `ws://127.0.0.1:${app.server.port}/ws`, autoReconnect: false }); hub.registerTransport(transport); await transport.initialize();
-  const op = DB_OPS.get(name) ?? { name, mode: 'write' as const, run() { throw new Error('Native command must never run on main'); } };
+  const op = await DB_OPS.get(name)?.() ?? { name, mode: 'write' as const, run() { throw new Error('Native command must never run on main'); } };
   const persist = (value = config, now = 41) => app!.db.gateway.run(op, { method: 'persist', args: [value.source, value, now] } as never);
   const listed = async () => (await hub.request<{ extensions: { source: string; status: string; config: typeof config }[] }>('externalEvents.extensions.list', {})).extensions.find(e => e.source === source)!;
   const row = () => main!.prepare('SELECT * FROM external_event_extension_configs WHERE source=?').get(source)!;

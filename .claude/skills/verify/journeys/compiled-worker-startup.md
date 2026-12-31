@@ -75,3 +75,16 @@ it does not claim to reproduce Windows runner load naturally.
 The Windows CI job runs that red reproduction and three separate green executions
 on the native Windows runner, then retains each log in its existing evidence
 artifact. A macOS/Linux pass alone does not verify Windows stability.
+
+## Database worker startup and mixed traffic on macOS
+
+Pass `--db-worker-memory` to the same compiled startup proof. Use identical
+isolated Claude CLI caches for a before/after comparison so package installation
+does not dominate startup. The proof creates synthetic Codex transcripts and
+uses only the real loopback RPCs for session creation, draft writes, message pages,
+session lists and turn status. It never sends a model prompt. Set
+`VERIFY_DB_REPLAY_SECONDS` in the proof runner's environment to change the
+180-second default. Retain `db-worker-memory.json` for the first and subsequent
+request latencies and the physical footprint before, during and 65 seconds after
+traffic. Compare runs on the same machine without overlapping either daemon's
+measurement windows.

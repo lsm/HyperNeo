@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { DB_OPS } from '../../../../src/storage/db-gateway/db-ops';
+import { DB_OPS } from '../../helpers/db-ops.ts';
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway';
 import { DevicePairingRepository } from '../../../../src/storage/repositories/device-pairing-repository';
 import { resetHumanDevices } from '../../../../src/storage/repositories/human-device-reset-repository';

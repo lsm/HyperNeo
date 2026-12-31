@@ -17,20 +17,20 @@ publishSQLiteWorkerLogs(
   () => identity
 );
 
-worker.onmessage = ({ data }) => {
+async function runRequest(data: DbGatewayRequest): Promise<void> {
   const { id, lane, op: name } = data;
   const mode = lane === 'write' ? 'write' : 'read';
   identity = { workerOperation: name, workerRequestId: id };
-  if (name === null) {
-    db?.close();
-    db = null;
-    worker.postMessage({ id, result: null });
-    return;
-  }
-
   try {
-    const op = DB_OPS.get(name) ?? extensionDbOperation(name);
-    if (!op || op.mode !== mode) throw new Error(`Unknown ${lane} DB op: ${name}`);
+    if (name === null) {
+      db?.close();
+      db = null;
+      worker.postMessage({ id, result: null });
+      return;
+    }
+    const op = (await DB_OPS.get(name)?.()) ?? extensionDbOperation(name);
+    if (!op || op.name !== name || op.mode !== mode)
+      throw new Error(`Unknown ${lane} DB op: ${name}`);
     if (!db) {
       db = new Database(
         data.dbPath,
@@ -54,6 +54,11 @@ worker.onmessage = ({ data }) => {
   } catch (error) {
     worker.postMessage({ id, error: error instanceof Error ? error.message : String(error) });
   }
+}
+
+let queue = Promise.resolve();
+worker.onmessage = ({ data }) => {
+  queue = queue.then(() => runRequest(data));
 };
 
 for (const schema of await loadExtensionSchemas()) registerSchemaExtension(schema);

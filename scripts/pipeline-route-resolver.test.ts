@@ -604,3 +604,45 @@ test.each([
     kind === 'named' ? { unreadable: 0, misnamed: 0 } : { unreadable: 1 }
   );
 });
+
+test.each([
+  ['literal loader', "'domain.query'", 'm.query', '', true],
+  ['wrong registration key', "'domain.other'", 'm.query', '', false],
+  ['wrong export', "'domain.query'", 'm.other', '', false],
+  [
+    'duplicate key',
+    "'domain.query'",
+    'm.query',
+    ", ['domain.query', () => import('./other.ts').then((m) => m.other)]",
+    false,
+  ],
+])(
+  'traces a lazy database worker with %s only when it selects the registered command',
+  (_case, key, selected, extra, named) => {
+    const path = `${dbDirectory}/route.ts`;
+    const source = `import { defineOperation } from './registry.ts';
+    import { gatewayFor as db } from './db-gateway.ts';
+    import { query } from './read.ts';
+    defineOperation({ name: 'demo.read', execute: (input) => db(database).call(query, 'read', input) });`;
+    const sources = new Map(workerSource)
+      .set(path, source)
+      .set(
+        `${dbDirectory}/db-ops.ts`,
+        `export const DB_OPS = new Map([
+      [${key}, () => import('./read.ts').then((m) => ${selected})]${extra}
+    ]);`
+      )
+      .set(
+        `${dbDirectory}/db-gateway-worker.ts`,
+        `import { DB_OPS } from './db-ops.ts';
+      async function handle() {
+        const op = (await DB_OPS.get(name)?.()) ?? extensionDbOperation(name);
+        if (!op || op.name !== name || op.mode !== mode) throw new Error('unknown operation');
+        op.run(db, args, changes);
+      }`
+      );
+    expect(createLocalPipelineResolver(source, path, true, sources)('demo.read')).toEqual(
+      named ? { kind: 'named', name: 'demo.read' } : { kind: 'unknown' }
+    );
+  }
+);

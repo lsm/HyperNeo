@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { vi } from 'vitest';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway';
-import { DB_OPS } from '../../../../src/storage/db-gateway/db-ops';
+import { DB_OPS } from '../../helpers/db-ops.ts';
 import type { DbOp } from '../../../../src/storage/db-gateway/db-op';
 import { SESSION_EVENT_SCOPE } from '../../../../src/lib/external-events/session-external-event-store';
 import { createWatchedTable, insertWatchedRow } from '../../helpers/github-watched-read-fixture';

@@ -76,7 +76,7 @@ try {
   const state=()=>({source:main!.prepare('SELECT * FROM space_github_source_settings ORDER BY space_id').all(),watched:main!.prepare('SELECT * FROM space_github_watched_repos ORDER BY id').all()});
   const watchedBefore=main.prepare('SELECT * FROM space_github_watched_repos ORDER BY id').all();
   const otherBefore={source:main.prepare("SELECT * FROM space_github_source_settings WHERE space_id='synthetic-other-space'").get(),watched:main.prepare("SELECT * FROM space_github_watched_repos WHERE space_id='synthetic-other-space'").all()};
-  const op=DB_OPS.get(name)??{name,mode:'write' as const,run(){throw new Error('Native command must never execute on main');}};
+  const op=await DB_OPS.get(name)?.()??{name,mode:'write' as const,run(){throw new Error('Native command must never execute on main');}};
   const persist=(enabled=true,now=41,key=spaceId)=>app!.db.gateway.run(op,{method:'persist',args:[key,enabled,now]} as never) as Promise<void>;
   const guards=[{sql:'INSERT INTO space_github_source_settings(space_id,enabled,created_at,updated_at)VALUES(?,?,?,?)',args:[spaceId,1,41,41]},{sql:'UPDATE space_github_watched_repos SET enabled=?,updated_at=? WHERE space_id=?',args:[1,41,spaceId]}];
   const cached=guards.map(g=>main!.prepare(g.sql));measuring=true;for(const[i,g]of guards.entries()){assert.throws(()=>cached[i].run(...g.args as never[]),/Target GitHub SQL reached main/);assert.throws(()=>main!.prepare(g.sql).run(...g.args as never[]),/Target GitHub SQL reached main/);}assert.equal(mainSqlAttempts,4);mainSqlAttempts=0;evidence.mainGuardSelfCheckPassed=true;

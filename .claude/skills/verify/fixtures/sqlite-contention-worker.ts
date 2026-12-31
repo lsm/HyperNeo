@@ -15,5 +15,5 @@ const holder = defineDbOp({
     return 'holder committed';
   },
 });
-(DB_OPS as Map<string, DbOp<never, unknown>>).set(holder.name, holder);
+(DB_OPS as Map<string, () => Promise<DbOp<never, unknown>>>).set(holder.name, async () => holder);
 await import('../../../../packages/daemon/src/storage/db-gateway/db-gateway-worker.ts');
