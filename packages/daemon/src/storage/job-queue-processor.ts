@@ -322,6 +322,8 @@ export class JobQueueProcessor {
         errored = true;
         this.notePollError('dequeue', undefined, error);
       }
+      if (wasRunning && !this.running) return 0;
+
       let cappedSlots = this.maxConcurrent - this.inFlightCapped;
       if (cappedSlots > 0) {
         for (const [queue, reg] of this.handlers) {

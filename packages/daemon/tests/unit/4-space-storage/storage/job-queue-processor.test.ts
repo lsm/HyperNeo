@@ -4,6 +4,7 @@ import {
   JobQueueProcessor,
 } from '../../../../src/storage/job-queue-processor';
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway';
+import type { DbOp } from '../../../../src/storage/db-gateway/db-op';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
 import { Database } from '../../../../src/storage/sqlite-compat';
 
@@ -15,7 +16,8 @@ const gatewayWith = (
 ) => {
   const inline = new DbGateway(':memory:', db);
   return {
-    run: inline.run.bind(inline),
+    run: (op: DbOp<unknown, unknown>, args: unknown) =>
+      intercept(op.name, [args], () => inline.run(op, args)),
     call: (op: never, method: string, ...args: unknown[]) =>
       intercept(method, args, () =>
         (inline.call as (...a: unknown[]) => Promise<unknown>)(op, method, ...args)
@@ -84,6 +86,32 @@ describe('JobQueueProcessor', () => {
     expect(claims).toEqual(['ready']);
     expect(handled).toEqual([due.id]);
     expect(repo.getJob(future.id)?.status).toBe('pending');
+  });
+
+  it('leaves due work pending when polling stops during the readiness read', async () => {
+    const reading = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const claimed: string[] = [];
+    processor = new JobQueueProcessor(repo, {
+      db: gatewayWith(db, async (method, _args, run) => {
+        if (method === 'jobs.dueQueues') {
+          reading.resolve();
+          await resume.promise;
+        }
+        return run();
+      }),
+    });
+    processor.register('ready', async (job) => {
+      claimed.push(job.id);
+    });
+    const job = repo.enqueue({ queue: 'ready', payload: {} });
+    processor.start();
+    await reading.promise;
+    const stopped = processor.stop();
+    resume.resolve();
+    await stopped;
+    expect(claimed).toEqual([]);
+    expect(repo.getJob(job.id)?.status).toBe('pending');
   });
 
   it('drains a pending startup reclaim before stop resolves without dispatching afterward', async () => {
