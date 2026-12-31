@@ -37,7 +37,6 @@ const builds = dirname(build);
 renameSync(builds, protectedBuilds);
 symlinkSync(protectedBuilds, builds);
 
-
 const config = getConfig({ host: '127.0.0.1', port: 0, dbPath: join(run, 'data/daemon.db') });
 const app = await createDaemonApp({ config: { ...config, disableGoalProcessing: true }, verbose: false });
 try {
@@ -45,10 +44,11 @@ try {
   const gateway = app.db.gateway;
   const call = gateway.call.bind(gateway);
   gateway.call = async (...args) => {
-    if (args[1] === 'finishedOutputs') return [
-      { folder: ordinary, job: 'finished', owners: [] },
-      { folder: otherWork, job: 'separate', owners: [] },
-    ];
+    if (args[1] === 'finishedOutputs')
+      return [
+        { folder: ordinary, job: 'finished', owners: [] },
+        { folder: otherWork, job: 'separate', owners: [] },
+      ];
     if (args[1] === 'owners')
       return [privateProject, alias].map((repo, index) => ({
         ref: { adapter: 'hyperneo', id: 'fixture-' + index },
@@ -65,10 +65,14 @@ try {
     assert(!result.kept.error?.includes(inventory), 'Cleanup attempted to list a private worktree root');
     assert(result.kept.outside_cleanup_scope?.includes(inventory), 'Cleanup did not report the skipped scope');
   }
-  assert(result.outputs?.outside_cleanup_scope?.some(({ directory }) => directory === builds),
-    'Cleanup did not exclude the protected build inventory');
-  assert(result.outputs?.outside_cleanup_scope?.some(({ directory }) => directory === build),
-    'Cleanup did not exclude the protected build candidate');
+  assert(
+    result.outputs?.outside_cleanup_scope?.some(({ directory }) => directory === builds),
+    'Cleanup did not exclude the protected build inventory'
+  );
+  assert(
+    result.outputs?.outside_cleanup_scope?.some(({ directory }) => directory === build),
+    'Cleanup did not exclude the protected build candidate'
+  );
   assert(existsSync(join(build, 'compiled.o')));
   assert(!existsSync(otherScratch));
   assert(existsSync(join(scratch, 'report.md')));
