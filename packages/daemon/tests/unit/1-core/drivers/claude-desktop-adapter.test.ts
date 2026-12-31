@@ -699,7 +699,11 @@ describe('claude-desktop adapter against the app session records', () => {
     expect(result).toMatchObject(
       given.archived
         ? { ok: true, value: { archived: true } }
-        : { ok: false, reason: 'unsupported', detail: expect.stringContaining('another') }
+        : {
+            ok: false,
+            reason: 'desktop_login_mismatch',
+            detail: expect.stringContaining('another'),
+          }
     );
     expect(appArchives).toEqual(given.asked);
   });

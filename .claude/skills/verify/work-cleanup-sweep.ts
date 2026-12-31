@@ -244,6 +244,14 @@ try {
   const scheduledJob = app.jobQueue.getJob(job.id);
   evidence.scheduledJob = scheduledJob;
   assert(scheduledJob?.status === 'completed');
+  const saved = JSON.parse(raw.prepare('SELECT result FROM job_queue WHERE id = ?').get(job.id).result);
+  assert(saved.kept.not_started_by_us.includes(trees.clean));
+  assert(saved.kept.error.includes(broken));
+  for (const path of [humanClaude, humanCodex]) {
+    assert(saved.kept.shared_without_worker.includes(workerWorkKey(path)));
+    assert(!JSON.stringify(saved).includes(path));
+  }
+  evidence.skipped = saved.kept.shared_without_worker;
   evidence.humanWorkerAfterHourlySweep = app.db.getSession(humanWorker)?.status;
   assert.equal(evidence.humanWorkerAfterHourlySweep, 'active');
   const { startedAt, completedAt } = scheduledJob;

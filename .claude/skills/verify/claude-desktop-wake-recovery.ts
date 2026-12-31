@@ -470,7 +470,7 @@ try {
   const foreign = seed('Worker saved under another login', 'Synthetic worker', 'stopped');
   const beforeForeign = readEvents().length;
   const foreignArchive = await rpc<Result<unknown>>('neo.session.archive', { ...ref, id: `local_${foreign}` });
-  assert(!foreignArchive.ok && foreignArchive.reason === 'unsupported', JSON.stringify(foreignArchive));
+  assert(!foreignArchive.ok && foreignArchive.reason === 'desktop_login_mismatch', JSON.stringify(foreignArchive));
   assert(!record(foreign).isArchived);
   assert.equal(readEvents().slice(beforeForeign).filter(({ text }) => text?.startsWith('Please archive')).length, 0);
   console.log('Session saved under another login: refused at once, 0 requests to any helper.');
