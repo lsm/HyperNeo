@@ -243,6 +243,8 @@ For stalled file access, check [build health and restart recovery](journeys/file
 
 For retained worker checkouts, check [saved sweep reasons](journeys/sweep-checkout-reasons.md).
 
+For releasing managed job checkouts, check [worker checkout identity](journeys/worker-checkout-identity.md).
+
 ## Rules
 
 - Owned HTTP preview servers must await `app.guardRequest(request)` before

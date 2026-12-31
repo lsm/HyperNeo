@@ -1,4 +1,5 @@
 import { createDatabaseOperationCatalog } from '../operations/database-catalog.ts';
+import type { WorktreeProtection } from '../drivers/work-placement.ts';
 import { neoCloneParent, neoCoordinatorBinding, neoNightlyParent } from '../neo/session-policy.ts';
 import { createNightlyChild } from '../neo/nightly-child.ts';
 import type {
@@ -674,8 +675,8 @@ export class SessionManager {
     return this.sessionLifecycle.markOutputRemoved(sessionId, messageUuid);
   }
 
-  cleanupArchivedWorktree(sessionId: string) {
-    return this.sessionLifecycle.cleanupArchivedWorktree(sessionId);
+  cleanupArchivedWorktree(sessionId: string, protection?: WorktreeProtection) {
+    return this.sessionLifecycle.cleanupArchivedWorktree(sessionId, protection);
   }
 
   async grantOperationMcp(sessionId: string) {
@@ -710,14 +711,18 @@ export class SessionManager {
     return this.sessionLifecycle.operationMcpSession(sessionId).capability(session, directory);
   }
 
-  async archiveSessionResources(sessionId: string, trigger: ArchiveResourcesTrigger) {
+  async archiveSessionResources(
+    sessionId: string,
+    trigger: ArchiveResourcesTrigger,
+    protection?: WorktreeProtection
+  ) {
     const inFlight = this.preparing.get(sessionId);
     if (inFlight) {
       await this.sessionLifecycle.update(sessionId, { status: 'archived' });
       inFlight.session.getSessionData().status = 'archived';
       await inFlight.promise.catch(() => {});
     }
-    return this.sessionLifecycle.archiveResources(sessionId, trigger);
+    return this.sessionLifecycle.archiveResources(sessionId, trigger, protection);
   }
 
   async deleteSessionResources(sessionId: string, trigger: DeleteResourcesTrigger): Promise<void> {

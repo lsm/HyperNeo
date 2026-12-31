@@ -272,29 +272,28 @@ async function archiveSession(
       async (directory, project, recheckKept, relocation) => {
         const saved = recovery && (await realpath(recovery.checkout).catch(() => null));
         const recoverTracked = !!saved && saved === (await realpath(directory).catch(() => null));
-        return (
-          (await protect(directory, project, recheckKept || recoverTracked)) ??
-          (checkout
-            ? ((await checkOpenWorktreeSessions(
-                relocation?.destination ?? directory,
-                ref,
-                await deps.freshAdapters(),
-                undefined,
-                relocation ? [directory, relocation.original] : undefined
-              ).catch((error: unknown) => {
-                if (error instanceof OpenSessionPathPermissionDenied)
-                  return WORKTREE_SESSION_PATH_UNVERIFIED;
-                throw error;
-              })) ?? {
-                checkout,
-                recoverTracked,
-                recoverUntracked:
-                  recoverTracked && recovery?.untracked === true && recheckKept === true,
-                job,
-                recordHistory: (repository: string) => recordWorktreeHistory(deps.db, repository),
-              })
-            : undefined)
-        );
+        const protectedReason = await protect(directory, project, recheckKept || recoverTracked);
+        if (protectedReason) return protectedReason;
+        if (!checkout && ref.adapter !== 'hyperneo' && ref.adapter !== 'copilot-cli') return;
+        const openSession = await checkOpenWorktreeSessions(
+          relocation?.destination ?? directory,
+          ref,
+          await deps.freshAdapters(),
+          undefined,
+          relocation ? [directory, relocation.original] : undefined
+        ).catch((error: unknown) => {
+          if (error instanceof OpenSessionPathPermissionDenied)
+            return WORKTREE_SESSION_PATH_UNVERIFIED;
+          throw error;
+        });
+        if (openSession || !checkout) return openSession;
+        return {
+          checkout,
+          recoverTracked,
+          recoverUntracked: recoverTracked && recovery?.untracked === true && recheckKept === true,
+          job,
+          recordHistory: (repository: string) => recordWorktreeHistory(deps.db, repository),
+        };
       },
       isRelease(caller) && started ? admitRelated : undefined,
       checkInput,

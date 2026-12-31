@@ -4,7 +4,12 @@ import { join } from 'node:path';
 import { lstat, realpath } from 'node:fs/promises';
 import { workerRoot } from '../data-dir.ts';
 import { OperationMcpHttpServer } from '../operations/operation-http-server.ts';
-import { cleanupOwnedWorktree, worktreeUnverified } from '../drivers/work-placement.ts';
+import {
+  cleanupOwnedWorktree,
+  createdCheckoutIdentity,
+  type WorktreeProtection,
+  worktreeUnverified,
+} from '../drivers/work-placement.ts';
 import {
   EXCLUSIVE_WORKSPACE_REFUSAL,
   ExclusiveWorkspaceError,
@@ -110,6 +115,7 @@ export interface CreateSessionParams {
   worktreeBaseBranch?: string;
   worktreeMode?: 'worktree' | 'direct';
   exclusiveWorkspace?: true | 'auto';
+  recordWorkerCheckout?: true;
   detectGit?: false;
   title?: string;
   sessionId?: string;
@@ -316,6 +322,10 @@ export class SessionLifecycle {
       }
     }
 
+    const workerCheckoutIdentity =
+      params.recordWorkerCheckout && worktreeMetadata && !exclusiveWorkspace
+        ? await createdCheckoutIdentity(worktreeMetadata.worktreePath)
+        : undefined;
     const session: Session = {
       id: sessionId,
       title: providedTitle || 'New Session',
@@ -344,6 +354,7 @@ export class SessionLifecycle {
         ...(params.toolProfile ? { toolProfile: params.toolProfile } : {}),
       },
       metadata: {
+        ...(workerCheckoutIdentity ? { workerCheckoutIdentity } : {}),
         ...(params.workerTemplate ? { workerTemplate: params.workerTemplate } : {}),
         ...(desktop
           ? {
@@ -717,7 +728,8 @@ export class SessionLifecycle {
 
   private async cleanupSessionWorktree(
     session: Session,
-    released = false
+    released = false,
+    protection?: WorktreeProtection
   ): Promise<WorktreeCleanup | undefined> {
     const worktree = session.worktree ?? session.metadata?.archivedWorktree;
     const project = worktree?.mainRepoPath ?? session.metadata?.executionProjectPath;
@@ -731,7 +743,11 @@ export class SessionLifecycle {
         reason: 'The exclusive workspace release is incomplete; kept.',
       };
     const recheckArchived = !!exclusive && released && session.status === 'archived';
-    const protect = protectWorktree(this.db, { adapter: 'hyperneo', id: session.id });
+    const createdIdentity =
+      released && protection ? session.metadata.workerCheckoutIdentity : undefined;
+    const protect =
+      (createdIdentity && protection) ||
+      protectWorktree(this.db, { adapter: 'hyperneo', id: session.id });
     const receipt = await cleanupOwnedWorktree(
       directory,
       [
@@ -743,6 +759,7 @@ export class SessionLifecycle {
         protection: (folder, project, recheckKept) =>
           protect(folder, project, recheckArchived || recheckKept),
         exclusive,
+        createdIdentity,
       }
     );
     await recordWorktreeKeep(this.db, receipt);
@@ -855,14 +872,18 @@ export class SessionLifecycle {
     };
   }
 
-  cleanupArchivedWorktree(sessionId: string): Promise<WorktreeCleanup | undefined> {
+  cleanupArchivedWorktree(
+    sessionId: string,
+    protection?: WorktreeProtection
+  ): Promise<WorktreeCleanup | undefined> {
     return this.withSessionResources(sessionId, () =>
-      this.cleanupArchivedWorktreeResources(sessionId)
+      this.cleanupArchivedWorktreeResources(sessionId, protection)
     );
   }
 
   private async cleanupArchivedWorktreeResources(
-    sessionId: string
+    sessionId: string,
+    protection?: WorktreeProtection
   ): Promise<WorktreeCleanup | undefined> {
     const session = this.db.getSession(sessionId);
     if (session?.status !== 'archived') return undefined;
@@ -872,7 +893,9 @@ export class SessionLifecycle {
       return this.archiveSessionResources(sessionId, 'work_archive');
     const cleanup = await this.cleanupSessionWorktree(
       session,
-      session.metadata.exclusiveWorkspaceReleased
+      session.metadata.exclusiveWorkspaceReleased ||
+        (!!session.archivedAt && session.metadata.workerResourcesReleasedAt === session.archivedAt),
+      protection
     );
     if (cleanup) {
       await this.update(sessionId, {
@@ -905,16 +928,18 @@ export class SessionLifecycle {
 
   archiveResources(
     sessionId: string,
-    trigger: ArchiveResourcesTrigger
+    trigger: ArchiveResourcesTrigger,
+    protection?: WorktreeProtection
   ): Promise<WorktreeCleanup | undefined> {
     return this.withSessionResources(sessionId, () =>
-      this.archiveSessionResources(sessionId, trigger)
+      this.archiveSessionResources(sessionId, trigger, protection)
     );
   }
 
   private async archiveSessionResources(
     sessionId: string,
-    trigger: ArchiveResourcesTrigger
+    trigger: ArchiveResourcesTrigger,
+    protection?: WorktreeProtection
   ): Promise<WorktreeCleanup | undefined> {
     const agentSession = this.sessionCache.has(sessionId) ? this.sessionCache.get(sessionId) : null;
     const session = this.db.getSession(sessionId);
@@ -982,7 +1007,7 @@ export class SessionLifecycle {
 
     let cleanup: WorktreeCleanup | undefined;
     try {
-      cleanup = await this.cleanupSessionWorktree(session, !!exclusive && releaseComplete);
+      cleanup = await this.cleanupSessionWorktree(session, releaseComplete, protection);
       if (cleanup?.removed) completedPhases.push('worktree-remove');
     } catch (error) {
       this.logger.error('[SessionLifecycle] archiveResources: worktree removal failed:', error);

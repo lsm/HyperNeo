@@ -38,6 +38,7 @@ import {
   workerExclusions,
   prunePublishedWorkerHistory,
   worktreeKeptUnsaved,
+  WORKTREE_OUTSIDE_ROOT,
 } from '../drivers/work-placement.ts';
 import { workerWorkKey } from '../work-locations.ts';
 import { codexWorkerHome } from '../drivers/worker-directories.ts';
@@ -604,6 +605,26 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
           join(codexWorkerHome(), 'worktrees'),
           ...repos.map((repo) => join(repo, '.claude', 'worktrees')),
         ];
+        for (const { ref, owner, path } of owned) {
+          if (
+            ref.adapter !== 'codex-desktop' ||
+            (path && insideFolder(shared[0], path)) ||
+            (owner.kind !== 'finished_worker' &&
+              (owner.kind !== 'todo' || (owner.state !== 'done' && owner.state !== 'removed')))
+          )
+            continue;
+          const checkout = await db.gateway.call(workStartedSessionReads, 'workerCheckout', ref);
+          if (
+            checkout &&
+            isAbsolute(checkout) &&
+            !insideFolder(shared[0], checkout) &&
+            (await insideScope(checkout)) &&
+            (await exists(checkout))
+          ) {
+            const kept = (digest.kept[WORKTREE_OUTSIDE_ROOT] ??= []);
+            if (!kept.includes(checkout)) kept.push(checkout);
+          }
+        }
         const workers = workerRoot();
         const projects = await list(join(workers, 'projects'));
         const claude = await list(join(workers, 'claude-worktrees'));

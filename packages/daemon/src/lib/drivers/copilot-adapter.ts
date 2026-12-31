@@ -1,6 +1,7 @@
 import {
   prepareWorkerFolder,
   cleanupOwnedWorktree,
+  createdCheckoutIdentity,
   type GitCheckout,
   type WorktreeProtection,
 } from './work-placement.ts';
@@ -41,11 +42,18 @@ type Record = {
   work: W.WorkStarted;
   snapshot: Snapshot;
   directory: string;
+  checkoutIdentity?: string;
   pendingSubmission?: boolean;
   latestReceipt?: Receipt;
   archived?: boolean;
 };
 type LiveWorker = Worker & { record: Record };
+type PreparedWorker = {
+  id: string;
+  directory: string;
+  checkout?: string;
+  checkoutIdentity?: string;
+};
 type Gate<T> = { value: T } | { reason: ReturnType<typeof reject> };
 const COPILOT_PERMISSION_MODES = { bypassPermissions: 'allow-all', default: 'manual' } as const;
 type CopilotPermissionMode = keyof typeof COPILOT_PERMISSION_MODES;
@@ -191,7 +199,7 @@ export function createCopilotAdapter(
   const prepare = async (
     folder: string,
     request: W.StartRequest
-  ): Promise<Gate<{ id: string; directory: string; checkout?: string }>> => {
+  ): Promise<Gate<PreparedWorker>> => {
     const directory = fs.realpathSync(folder);
     if (!fs.statSync(directory).isDirectory())
       return { reason: reject('invalid_place', 'Copilot execution needs a directory.') };
@@ -208,10 +216,18 @@ export function createCopilotAdapter(
     );
     if (!prepared.ok) return { reason: prepared };
     const { cwd } = prepared.value;
-    return { value: { id, directory: cwd, ...(cwd !== directory ? { checkout: cwd } : {}) } };
+    return {
+      value: {
+        id,
+        directory: cwd,
+        ...(cwd !== directory
+          ? { checkout: cwd, checkoutIdentity: await createdCheckoutIdentity(cwd) }
+          : {}),
+      },
+    };
   };
   const launchOwned = async (
-    location: { id: string; directory: string; checkout?: string },
+    location: PreparedWorker,
     request: W.StartRequest
   ): Promise<W.Result<W.WorkStarted>> => {
     const record: Record = {
@@ -233,6 +249,7 @@ export function createCopilotAdapter(
       },
       snapshot: { status: 'queued', inputs: {} },
       directory: location.directory,
+      checkoutIdentity: location.checkoutIdentity,
     };
     let worker: Worker | undefined;
     try {
@@ -271,10 +288,7 @@ export function createCopilotAdapter(
       );
     }
   };
-  const launch = async (
-    location: { id: string; directory: string; checkout?: string },
-    request: W.StartRequest
-  ) => {
+  const launch = async (location: PreparedWorker, request: W.StartRequest) => {
     launching.add(location.id);
     try {
       return await launchOwned(location, request);
@@ -632,7 +646,7 @@ export function createCopilotAdapter(
     const worktree = await cleanupOwnedWorktree(
       record.directory,
       [deps.worktreesDir ?? join(workerRoot(), 'copilot-worktrees')],
-      { protection }
+      { protection, createdIdentity: record.checkoutIdentity }
     );
     return { ok: true, value: { archived, ...(worktree ? { worktree } : {}) } };
   };
@@ -699,7 +713,7 @@ export function createCopilotAdapter(
               : {}),
           },
         };
-      }, id);
+      });
       return result.ok ? result.value : undefined;
     },
     deps.desktop

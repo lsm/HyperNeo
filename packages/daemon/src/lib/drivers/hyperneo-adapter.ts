@@ -912,7 +912,7 @@ export function createHyperneoAdapter(deps: HyperneoAdapterDeps): WorkAdapter {
     unarchive: deps.sessions.unarchive,
     cacheUntil: async (ref) =>
       hyperneoCacheUntil(readWorkerLastTurn(deps.db(), ref.id), deps.sessions.provider?.(ref.id)),
-    archive: async (ref, admit, _protection, _admitRelated, checkInput) => {
+    archive: async (ref, admit, protection, _admitRelated, checkInput) => {
       const check = () => {
         const found = requireHyperneoSession(ref, deps);
         if ('reason' in found) return found.reason;
@@ -925,7 +925,8 @@ export function createHyperneoAdapter(deps: HyperneoAdapterDeps): WorkAdapter {
       const refused = (await checkInput?.()) ?? (await check());
       if (refused) return refused;
       return (
-        deps.sessions.archive?.(ref, check) ?? reject('unsupported', 'Archive is unavailable.')
+        deps.sessions.archive?.(ref, check, protection) ??
+        reject('unsupported', 'Archive is unavailable.')
       );
     },
   };
