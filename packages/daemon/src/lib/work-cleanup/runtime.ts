@@ -11,7 +11,6 @@ import {
   lstat,
   open,
   readdir,
-  realpath,
   rename,
   rm,
   statfs,
@@ -43,6 +42,7 @@ import {
 import { workerWorkKey } from '../work-locations.ts';
 import { codexWorkerHome } from '../drivers/worker-directories.ts';
 import { verifiedClaudeCodeDirectory } from '../drivers/claude-code-adapter.ts';
+import { outsideCleanupScope, scopedCleanupPath } from './path-scope.ts';
 import { WorkSummarySchema, type WorkRef } from '../drivers/types.ts';
 import { NEO_TODO_RELEASE_PRINCIPAL } from '../neo/session-archive-operation.ts';
 import { isNeoConversationSession } from '../neo/publication-read-operation.ts';
@@ -115,7 +115,7 @@ const DAY = 24 * 60 * 60 * 1000;
 const SWEEP_INTERVAL_MS = 60 * 60 * 1000;
 const caller = { source: 'internal', role: 'neo', principal: NEO_TODO_RELEASE_PRINCIPAL } as const;
 const canonical = (path: string) =>
-  realpath(path).catch((error: NodeJS.ErrnoException) => {
+  scopedCleanupPath(path).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return path;
     throw error;
   });
@@ -126,20 +126,26 @@ const exists = (path: string) =>
   );
 const readDisk = (data: string) => statfs(data);
 const presence = (path: string) =>
-  lstat(path).then(
+  (process.platform === 'darwin' ? canonical(path).then(() => lstat(path)) : lstat(path)).then(
     () => 'present' as const,
     (error: NodeJS.ErrnoException) => (error.code === 'ENOENT' ? 'absent' : 'unreadable')
   );
 const isLive = ({ owner }: { owner: WorkOwner }) =>
   owner.kind === 'todo' ? owner.boundToLiveTodo : owner.kind === 'session' && !owner.archived;
 
-async function children(root: string, errors: Set<string>): Promise<string[]> {
+async function children(
+  root: string,
+  errors: Set<string>,
+  outside: Set<string>
+): Promise<string[]> {
   try {
-    return (await readdir(root, { withFileTypes: true }))
+    const directory = process.platform === 'darwin' ? await scopedCleanupPath(root) : root;
+    return (await readdir(directory, { withFileTypes: true }))
       .filter((entry) => entry.isDirectory())
       .map((entry) => join(root, entry.name));
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') errors.add(root);
+    if (outsideCleanupScope(error)) outside.add(root);
+    else if ((error as NodeJS.ErrnoException).code !== 'ENOENT') errors.add(root);
     return [];
   }
 }
@@ -190,7 +196,11 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
             const directory =
               value?.execution?.directory ??
               (row.ref.adapter === 'claude-code' && row.recordedFolder
-                ? await verifiedClaudeCodeDirectory(row.ref.id, row.recordedFolder)
+                ? await verifiedClaudeCodeDirectory(
+                    row.ref.id,
+                    row.recordedFolder,
+                    scopedCleanupPath
+                  )
                 : null);
             return {
               ...row,
@@ -229,6 +239,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
     const deferred = new Set(saved?.deferred);
     let outputsDone = saved?.outputsDone ?? false;
     const errors = new Set<string>();
+    const outside = new Set<string>();
     const outputResults = new Map(saved?.outputs.map((row) => [row.directory, row]));
     const started = Date.now();
     const stage = (phase: string, lastFolder?: string) => {
@@ -320,7 +331,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
         reason,
       });
     };
-    const list = (root: string) => children(root, errors);
+    const list = (root: string) => children(root, errors, outside);
     const selected = new Map<
       string,
       { ref: WorkRef; owner: WorkOwner; archived?: boolean; retry?: boolean }
@@ -333,9 +344,9 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
     const evidenceRoot = join(data, 'work', 'evidence');
     const worktrees = new Map<string, string[]>();
     const insideEvidence = async (folder: string) => {
-      const parent = await realpath(dirname(folder));
+      const parent = await scopedCleanupPath(dirname(folder));
       if (
-        parent !== join(await realpath(data), 'work', 'evidence') ||
+        parent !== join(await scopedCleanupPath(data), 'work', 'evidence') ||
         (await lstat(folder)).isSymbolicLink()
       )
         throw new Error(`${folder} resolves outside the evidence folder; kept.`);
@@ -383,7 +394,25 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
     };
     const codexLive = new Set(saved?.live);
     const unreadable = new Set(saved?.unreadable);
+    const outsideScope = {
+      owner: 'unreadable',
+      inUse: false,
+      unsaved: false,
+      veto: 'outside_cleanup_scope',
+    } as const;
+    const insideScope = async (folder: string) => {
+      if (process.platform !== 'darwin') return true;
+      return canonical(folder).then(
+        () => true,
+        (error: unknown) => {
+          if (!outsideCleanupScope(error)) throw error;
+          outside.add(folder);
+          return false;
+        }
+      );
+    };
     const readFolder = async (folder: string): Promise<WorkFolderFacts> => {
+      if (outside.has(folder) || !(await insideScope(folder))) return outsideScope;
       if (errors.has(folder)) throw new Error('Folder listing failed');
       if (insideFolder(evidenceRoot, folder)) return readEvidence(folder);
       const matched = initial.filter((row) => row.path === folder);
@@ -408,9 +437,9 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
         if (start.ref) continue;
         const scope =
           start.folder && isAbsolute(start.folder)
-            ? await realpath(start.folder).catch(() => null)
+            ? await scopedCleanupPath(start.folder).catch(() => null)
             : null;
-        const path = await realpath(folder).catch(() => null);
+        const path = await scopedCleanupPath(folder).catch(() => null);
         if (scope && path && !insideFolder(path, scope) && !insideFolder(scope, path)) continue;
         const reason = scope && path ? 'overlap' : 'unavailable';
         return { ...unknownOwner(undefined), veto: `unresolved_start:${reason}:${start.todoId}` };
@@ -594,7 +623,12 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
           ...(
             await Promise.all(
               owned.map(async ({ owner, path }) =>
-                owner.kind === 'finished_worker' && path && (await exists(path)) ? [path] : []
+                owner.kind === 'finished_worker' &&
+                path &&
+                (await insideScope(path)) &&
+                (await exists(path))
+                  ? [path]
+                  : []
               )
             )
           ).flat(),
@@ -622,6 +656,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
             shared
           ),
           ...errors,
+          ...outside,
         ];
       },
       read: async (folder) => {

@@ -216,12 +216,16 @@ async function claudeCodeWorkspace(
     : null;
 }
 
-export async function verifiedClaudeCodeDirectory(sessionId: string, folder: string) {
+export async function verifiedClaudeCodeDirectory(
+  sessionId: string,
+  folder: string,
+  canonicalDirectory: (path: string) => Promise<string> = realpath
+) {
   if (!isAbsolute(folder)) return null;
   try {
-    const recorded = await realpath(folder);
+    const recorded = await canonicalDirectory(folder);
     const cwd = await claudeCodeWorkspace(claudeProjectsRoot(), sessionId, folder);
-    return cwd && isAbsolute(cwd) && (await realpath(cwd)) === recorded ? recorded : null;
+    return cwd && isAbsolute(cwd) && (await canonicalDirectory(cwd)) === recorded ? recorded : null;
   } catch {
     return null;
   }

@@ -20,3 +20,7 @@ as a lookup error.
 Run `desktop-worktree-ownership.ts --archive-protected-reference` on macOS.
 Check that the requested session archives, its worktree is kept with an unverified
 reference reason, and the separate session rooted in a personal directory stays open.
+
+Run `scoped-cleanup-inventory.ts` on macOS. Check that the sweep reports the
+private project and its alias outside cleanup scope, does not list either
+shared worktree directory, and continues to reclaim the verified output.
