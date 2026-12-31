@@ -24,6 +24,7 @@ import {
   queueCodexMessage,
 } from '../../../../src/lib/drivers/codex-desktop-adapter';
 import type { CodexThreadFacts } from '../../../../src/lib/drivers/codex-live-requests';
+import * as transcriptTail from '../../../../src/lib/drivers/transcript-tail';
 import { WorkDetailSchema } from '../../../../src/lib/drivers/types';
 import { createWorkVerbOperations } from '../../../../src/lib/drivers/work-operations';
 import * as sandbox from '../../../../src/lib/drivers/worker-sandbox';
@@ -797,6 +798,45 @@ describe('codex-desktop adapter status and send', () => {
       value: { status: 'needs_you' },
     });
   });
+
+  test.each([false, true])(
+    'bounds concurrent transcript reads and returns queued statuses after a failure (receipt: %s)',
+    async (withReceipt) => {
+      const driver = adapter();
+      const receipt = withReceipt ? { executionId: 'idle', inputId: 'msg_1' } : undefined;
+      const finish = Promise.withResolvers<void>();
+      let started = 0;
+      const read = vi.spyOn(transcriptTail, 'readTailLines').mockImplementation(async () => {
+        const index = started++;
+        await finish.promise;
+        if (index === 0) throw new Error('transcript unavailable');
+        return { lines: [heardAs('msg_1', 'go'), saidAt('Done.')], truncated: false };
+      });
+      const requests = Array.from({ length: 6 }, () =>
+        driver.status!(ref('idle'), undefined, receipt)
+      );
+      try {
+        await vi.waitFor(() => expect(started).toBeGreaterThanOrEqual(2));
+        await setImmediate();
+        expect(started).toBe(2);
+      } finally {
+        finish.resolve();
+        await Promise.allSettled(requests);
+        read.mockRestore();
+      }
+      expect(started).toBe(6);
+      const results = await Promise.all(requests);
+      const replies = results.flatMap((result) =>
+        result.ok && result.value.lastReply === 'Done.' ? [result.value] : []
+      );
+      expect(replies).toHaveLength(5);
+      if (receipt) {
+        for (const reply of replies) {
+          expect(reply.inputEvidence).toMatchObject({ receipt, state: 'observed' });
+        }
+      }
+    }
+  );
 
   test('sessions and find report reconciliation and settled waits with a newer activity time', async () => {
     const observer = live({});
