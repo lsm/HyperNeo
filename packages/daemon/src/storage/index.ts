@@ -127,6 +127,7 @@ export class Database {
   private readonly messageSearchIndexFlushIntervalMs: number;
 
   private static readonly MESSAGE_SEARCH_INDEX_FLUSH_INTERVAL_MS = 2_000;
+  private static readonly SEARCH_READER_IDLE_MS = 60_000;
 
   constructor(
     dbPath: string,
@@ -565,7 +566,7 @@ export class Database {
     const family = kind === 'codex' || kind === 'claude' ? kind : 'shared';
     let reader = this.searchReaders.get(family);
     if (!reader) {
-      reader = this.openReader(this.searchAdmission);
+      reader = this.openReader(this.searchAdmission, Database.SEARCH_READER_IDLE_MS);
       this.searchReaders.set(family, reader);
     }
     return reader;
@@ -575,7 +576,7 @@ export class Database {
     return (this.appReader ??= this.openReader());
   }
 
-  private openReader(searchAdmission?: { active: number }) {
+  private openReader(searchAdmission?: { active: number }, idleMs?: number) {
     return new SDKStatusReader(
       this.getDbPath(),
       undefined,
@@ -594,7 +595,8 @@ export class Database {
                     : undefined,
               false
             ),
-      searchAdmission
+      searchAdmission,
+      idleMs
     );
   }
 
