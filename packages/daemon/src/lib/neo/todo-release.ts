@@ -21,6 +21,7 @@ import {
   worktreeKeptUnsaved,
 } from '../drivers/work-placement.ts';
 import {
+  DESKTOP_LOGIN_MISMATCH,
   DESKTOP_STARTER_NOT_RUNNING,
   REMOTE_CONTROL_ON,
   WorkRefSchema,
@@ -85,6 +86,7 @@ const PendingSchema = z.object({
   archivedInApp: z.literal(true).optional(),
   code: z.enum([
     WORKER_FOLDER_DIRTY,
+    DESKTOP_LOGIN_MISMATCH,
     REMOTE_CONTROL_ON,
     'archive_refused',
     'archive_not_delivered',
@@ -134,7 +136,9 @@ export function planReleaseRetry(
   if (code === REMOTE_CONTROL_ON && now < at + REMOTE_CONTROL_RETRY_MS)
     return { reason: { waiting: at + REMOTE_CONTROL_RETRY_MS } };
   const failingFor =
-    code === 'archive_not_delivered' || code === STARTER_NOT_RUNNING
+    code === 'archive_not_delivered' ||
+    code === STARTER_NOT_RUNNING ||
+    code === DESKTOP_LOGIN_MISMATCH
       ? MAX_RETRY_WAIT_MS
       : at - since;
   const retryAt = at + Math.min(failingFor, MAX_RETRY_WAIT_MS);
@@ -353,6 +357,7 @@ export function readNeoTodoArchive(
                   : 'archive_not_delivered'
                 : result?.reason === 'input_unverified' ||
                     result?.reason === WORKER_FOLDER_DIRTY ||
+                    result?.reason === DESKTOP_LOGIN_MISMATCH ||
                     result?.reason === REMOTE_CONTROL_ON
                   ? result.reason
                   : 'archive_refused',

@@ -614,15 +614,17 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
             () => null
           );
         stage('folders');
-        return [
-          ...evidence,
-          ...listWorkCleanupFolders(
+        const candidates = new Set(
+          listWorkCleanupFolders(
             folders,
             owned.flatMap((row) => (row.path ? [{ path: row.path }] : [])),
             shared
-          ),
-          ...errors,
-        ];
+          )
+        );
+        const skipped = [...new Set(folders)].filter((folder) => !candidates.has(folder));
+        if (skipped.length) digest.kept.shared_without_worker = skipped.map(workerWorkKey);
+        else delete digest.kept.shared_without_worker;
+        return [...evidence, ...candidates, ...errors];
       },
       read: async (folder) => {
         const facts = await readFolder(folder);

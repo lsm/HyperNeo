@@ -794,27 +794,30 @@ describe('neo todo runner refresh releases finished workers', () => {
     }
   );
 
-  test('waits ten minutes before retrying an archive that was not delivered', async () => {
-    const h = setup();
-    const now = Date.now();
-    const clock = spyOn(Date, 'now').mockReturnValue(now);
-    try {
-      await h.finishTodo(h.add(started));
-      h.setArchive(() => ({ ok: false, reason: 'not_delivered', detail: 'helper not open' }));
-      await h.refresh();
-      clock.mockReturnValue(now + 10 * 60_000 - 1);
-      await h.refresh();
-      expect(h.archived).toEqual([worker]);
-      clock.mockReturnValue(now + 10 * 60_000);
-      h.setArchive(() => ({ ok: true, value: { archived: true } }));
-      await h.refresh();
-      expect(h.archived).toEqual([worker, worker]);
-      expect(h.released()).toHaveLength(1);
-    } finally {
-      clock.mockRestore();
-      h.db.close();
+  test.each(['not_delivered', 'desktop_login_mismatch'])(
+    'waits ten minutes before retrying %s',
+    async (reason) => {
+      const h = setup();
+      const now = Date.now();
+      const clock = spyOn(Date, 'now').mockReturnValue(now);
+      try {
+        await h.finishTodo(h.add(started));
+        h.setArchive(() => ({ ok: false, reason, detail: 'Desktop unavailable' }));
+        await h.refresh();
+        clock.mockReturnValue(now + 10 * 60_000 - 1);
+        await h.refresh();
+        expect(h.archived).toEqual([worker]);
+        clock.mockReturnValue(now + 10 * 60_000);
+        h.setArchive(() => ({ ok: true, value: { archived: true } }));
+        await h.refresh();
+        expect(h.archived).toEqual([worker, worker]);
+        expect(h.released()).toHaveLength(1);
+      } finally {
+        clock.mockRestore();
+        h.db.close();
+      }
     }
-  });
+  );
 
   test('asks about a worker with Remote Control on every six hours and tells Neo once', async () => {
     const h = setup();

@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { WorkArchivedSchema, workResultSchema } from '../drivers/types.ts';
+import { DESKTOP_LOGIN_MISMATCH, WorkArchivedSchema, workResultSchema } from '../drivers/types.ts';
 import { WORKER_FOLDER_DIRTY } from '../drivers/work-placement.ts';
 import type { OperationOutcome } from '../operations/invoke.ts';
 
@@ -21,6 +21,7 @@ export async function releaseWorkCleanup(
   if (!parsed.success) return { keep: 'archive_unreadable' };
   if (!parsed.data.ok) {
     const { reason, detail } = parsed.data;
+    if (reason === DESKTOP_LOGIN_MISMATCH) return { keep: reason };
     return { keep: reason === WORKER_FOLDER_DIRTY ? `${reason}: ${detail}` : detail };
   }
   if (existsSync(folder)) return { keep: parsed.data.value.worktree?.reason ?? 'archive_kept' };

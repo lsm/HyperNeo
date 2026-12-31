@@ -681,6 +681,17 @@ jobs:
           path: test-results/daemon/output-${{ matrix.shard }}.log
           retention-days: 7
 
+      - name: Verify saved worker cleanup reasons through daemon RPC
+        if: matrix.shard == 'shared'
+        timeout-minutes: 4
+        run: |
+          evidence="$RUNNER_TEMP/sweep-reasons"
+          status=0
+          TMPDIR="$RUNNER_TEMP" bash .claude/skills/verify/proof-run.sh "$evidence" \
+            .claude/skills/verify/work-cleanup-sweep.ts || status=$?
+          cat "$evidence/proof.log" "$evidence/run-status.json"
+          exit "$status"
+
       - name: Verify Claude Desktop wake recovery through daemon RPC
         if: matrix.shard == 'shared'
         run: |
