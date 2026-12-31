@@ -14,13 +14,20 @@ export const COMPILED_WORKER_ENTRYPOINTS = [
   'packages/daemon/src/storage/sdk-status-worker.ts',
 ];
 
+const splittingArgs = (target?: string) => (target === 'bun-darwin-arm64' ? ['--splitting'] : []);
+
 export const compileArgs = (target: string) => [
   'build',
   '--compile',
   '--compile-autoload-package-json',
+  ...splittingArgs(target),
   '--root=packages',
   `--target=${target}`,
   ...(target === 'bun-darwin-x64' ? ['--external', '*onnxruntime_binding.node'] : []),
 ];
 
-if (import.meta.main) process.stdout.write(COMPILED_WORKER_ENTRYPOINTS.join(' '));
+if (import.meta.main) {
+  const [mode, target] = process.argv.slice(2);
+  const values = mode === '--splitting-args' ? splittingArgs(target) : COMPILED_WORKER_ENTRYPOINTS;
+  process.stdout.write(values.join(' '));
+}
