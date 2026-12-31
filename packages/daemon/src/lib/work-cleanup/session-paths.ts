@@ -177,18 +177,26 @@ export async function hasSessionReference(
       env: { BUN_BE_BUN: '1' },
       stdin: 'pipe',
       stdout: 'pipe',
-      stderr: 'ignore',
+      stderr: macScope ? 'pipe' : 'ignore',
     });
   } catch (error) {
     if (macScope) throw protectionUnavailable();
     throw error;
   }
   const exited = child.exited;
-  const exchange = async () => {
+  const sendInput = async () => {
     await child.stdin!.write(JSON.stringify(input));
     await child.stdin!.end();
-    return Promise.all([exited, new Response(child.stdout).text()]);
   };
+  const exchange = Promise.all([
+    exited,
+    new Response(child.stdout).text(),
+    macScope ? new Response(child.stderr).text() : Promise.resolve(''),
+    sendInput().then(
+      () => false,
+      () => true
+    ),
+  ]);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<never>((_, reject) => {
     timer = setTimeout(
@@ -197,13 +205,10 @@ export async function hasSessionReference(
     );
   });
   try {
-    const [code, output] = await Promise.race([exchange(), deadline]).catch((error: unknown) => {
-      if (macScope && !(error instanceof OpenSessionPathLookupTimeout))
+    const [code, output, stderr, inputFailed] = await Promise.race([exchange, deadline]);
+    if (code !== 0 || inputFailed) {
+      if (macScope && code !== 0 && stderr.startsWith('sandbox-exec:'))
         throw protectionUnavailable();
-      throw error;
-    });
-    if (code !== 0) {
-      if (macScope && !output) throw protectionUnavailable();
       if (output === 'EACCES' || output === 'EPERM') throw new OpenSessionPathPermissionDenied();
       const detail = /^E[A-Z0-9_]{1,31}$/.test(output) ? `: ${output}` : '';
       throw new Error(`Could not resolve open session paths${detail}`);

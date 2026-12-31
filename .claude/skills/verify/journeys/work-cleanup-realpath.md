@@ -14,6 +14,8 @@ On macOS, also run `cleanup-personal-paths.ts` with the isolated daemon wrapper.
 Check that direct and aliased personal folders are rejected, ordinary aliases
 still identify a referenced directory, and the sweep reclaims a verified sibling
 while keeping the output with an uncertain reference and both evidence files.
+Verify that a sandbox launch failure is retryable and a lookup failure is reported
+as a lookup error.
 
 Run `desktop-worktree-ownership.ts --archive-protected-reference` on macOS.
 Check that the requested session archives, its worktree is kept with an unverified
