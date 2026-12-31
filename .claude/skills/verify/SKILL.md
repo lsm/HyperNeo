@@ -10,6 +10,8 @@ its web UI. Lint, types and unit tests are not proof. Every helper named here
 lives next to this file in `.claude/skills/verify/`. Run commands from the repo
 root of your worktree.
 
+For advanced tool settings, check [saved disabled skill IDs](journeys/tool-settings-disabled-skills.md).
+
 For DeepSeek plan checks, verify [the thinking level at session open](journeys/deepseek-thinking.md).
 
 For the OpenAI Responses bridge, check [stream endings](journeys/responses-stream-end.md).

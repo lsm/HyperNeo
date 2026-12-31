@@ -26,7 +26,7 @@ const RUNTIME_MCP_LABELS: Record<string, { title: string; description: string }>
     description: 'Read-only SQLite access',
   },
 };
-import { buildDisabledSkillsList, computeObservedRuntimeState } from './ToolsModal.utils.ts';
+import { computeObservedRuntimeState } from './ToolsModal.utils.ts';
 
 interface ToolsModalProps {
   isOpen: boolean;
@@ -49,8 +49,6 @@ export function ToolsModal({ isOpen, onClose, session }: ToolsModalProps) {
 
   const sessionMcpEntries = useSignal<SessionMcpServerEntry[]>([]);
 
-  const pendingDisabledSkills = useSignal<Set<string>>(new Set());
-
   const useClaudeCodePreset = useSignal(true);
   const settingSources = useSignal<import('@hyperneo/shared').SettingSource[]>([
     'user',
@@ -63,15 +61,8 @@ export function ToolsModal({ isOpen, onClose, session }: ToolsModalProps) {
     'local',
   ]);
 
-  const initialDisabledSkills = useSignal<Set<string>>(new Set());
   const initialClaudeCodePreset = useSignal(true);
   const hasChanges = useComputed(() => {
-    const a = pendingDisabledSkills.value;
-    const b = initialDisabledSkills.value;
-    if (a.size !== b.size) return true;
-    for (const id of a) {
-      if (!b.has(id)) return true;
-    }
     if (useClaudeCodePreset.value !== initialClaudeCodePreset.value) return true;
     if (JSON.stringify(settingSources.value) !== JSON.stringify(initialSettingSources.value))
       return true;
@@ -145,10 +136,6 @@ export function ToolsModal({ isOpen, onClose, session }: ToolsModalProps) {
     useClaudeCodePreset.value = tools?.useClaudeCodePreset ?? true;
     initialClaudeCodePreset.value = useClaudeCodePreset.value;
 
-    const disabled = new Set<string>(tools?.disabledSkills ?? []);
-    pendingDisabledSkills.value = disabled;
-    initialDisabledSkills.value = new Set(disabled);
-
     const sources = session.config.settingSources ??
       globalSettings.value?.settingSources ?? ['user', 'project', 'local'];
     settingSources.value = sources;
@@ -197,7 +184,7 @@ export function ToolsModal({ isOpen, onClose, session }: ToolsModalProps) {
       const toolsConfig: ToolsConfig = {
         ...session.config.tools,
         useClaudeCodePreset: useClaudeCodePreset.value,
-        disabledSkills: buildDisabledSkillsList(allSkills.value, pendingDisabledSkills.value),
+        disabledSkills: session.config.tools?.disabledSkills ?? [],
       };
       const hub = await connectionManager.getHub();
       await hub.request('session.update', {
