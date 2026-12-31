@@ -24,6 +24,7 @@ const run = resolve(process.argv.at(-1)!);
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
+process.env.HYPERNEO_TEST_OWN_PROCESSES = '1';
 process.env.PATH = [join(run, 'bin'), dirname(process.execPath), '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(':');
 mkdirSync(join(run, 'evidence'), { recursive: true });
 const source = join(run, 'source');
