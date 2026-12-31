@@ -15,12 +15,12 @@ import {
 import { createCodexCutover } from '../../../../src/lib/drivers/codex-cutover';
 import {
   admitCodexSteerTurn,
+  type CodexDesktopAdapterDeps,
+  type CodexThreadDetail,
   codexExchange,
   codexInputEvidence,
   codexRecentInputs,
   codexTurnState,
-  type CodexDesktopAdapterDeps,
-  type CodexThreadDetail,
   createCodexDesktopAdapter,
   queueCodexMessage,
   readCodexTurn,
@@ -157,7 +157,17 @@ describe('codexInputEvidence', () => {
 
 test('reads Codex input receipts through tool output and identifies an incomplete line', async () => {
   const path = join(workerDataDir, 'status.jsonl');
-  const detail = { thread: { id: 't1', rolloutPath: path }, roots: [] } as CodexThreadDetail;
+  const detail: CodexThreadDetail = {
+    thread: {
+      id: 't1',
+      title: 'Synthetic thread',
+      folder: workerDataDir,
+      archived: 0,
+      updatedAt: NOW,
+      rolloutPath: path,
+    },
+    roots: [],
+  };
   const receipt = { executionId: 't1', inputId: 'msg_1' };
   const output = line('response_item', {
     type: 'function_call_output',
