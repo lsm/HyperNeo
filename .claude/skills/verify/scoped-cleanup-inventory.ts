@@ -39,16 +39,16 @@ try {
     if (args[1] === 'owners')
       return [privateProject, alias].map((repo, index) => ({
         ref: { adapter: 'hyperneo', id: 'fixture-' + index },
-        path: ordinary,
+        path: repo,
         repo,
-        owner: { kind: 'session', archived: false },
+        owner: { kind: 'finished_worker' },
       }));
     return call(...args);
   };
   setOutputSessionCheck(app.db, async () => false);
   const operation = app.sessionManager.getOperationRegistry().get('work.cleanup.sweep')!;
   const result = await operation.execute({}, { source: 'rpc', principal: 'local' });
-  for (const inventory of [privateRoot, aliasRoot]) {
+  for (const inventory of [privateRoot, aliasRoot, privateProject, alias]) {
     assert(!result.kept.error?.includes(inventory), 'Cleanup attempted to list a private worktree root');
     assert(result.kept.outside_cleanup_scope?.includes(inventory), 'Cleanup did not report the skipped scope');
   }
