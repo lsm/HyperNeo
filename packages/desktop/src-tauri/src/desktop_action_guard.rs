@@ -21,8 +21,9 @@ use tokio::time::{timeout_at, Instant};
 
 const HIDDEN: &str = "target_not_visible";
 pub(super) const TARGET_READ_INCOMPLETE: &str = "target_read_incomplete";
-/// How many nodes, and for how long, the one read that checks several tokens may walk. A cut read
-/// proves nothing about secure fields, and the driver cuts a read after one second unless told.
+/// How many nodes, and for how long, a read of the whole window may walk: one that checks several
+/// tokens, or one for an element past the usual limit. A cut read proves nothing about secure
+/// fields, and the driver cuts a read after one second unless told.
 const WHOLE_WINDOW: u64 = 10_000;
 const WHOLE_WINDOW_MS: u64 = 3_000;
 const PAYMENT_CHANGED: &str = "payment_changed";
@@ -539,6 +540,9 @@ pub(super) async fn commitment(
         if whole {
             break;
         }
+        if token && tree.as_ref().is_some_and(|tree| tree["located"].is_null()) {
+            widen(&mut lookup);
+        }
     }
     let tree = tree.ok_or("target_unverified")?;
     let rows = tree["elements"].as_array().map(Vec::as_slice).unwrap_or_default();
@@ -654,6 +658,24 @@ fn lookup(args: &Value, token: &Value) -> Value {
     lookup
 }
 
+fn widen(lookup: &mut Value) {
+    lookup["max_elements"] = json!(WHOLE_WINDOW);
+    lookup["timeout_ms"] = json!(WHOLE_WINDOW_MS);
+}
+
+/// A read that asks for an element, repeated over the whole window when the first stops before it.
+async fn seek(channel: &mut Channel, mut lookup: Value, by: Instant) -> Result<Value, &'static str> {
+    let body = read(channel, lookup.clone(), by).await?;
+    let missed = body["isError"] != true
+        && located_row(&body).is_none()
+        && !complete(&body["structuredContent"]);
+    if !missed || lookup["max_elements"] == WHOLE_WINDOW {
+        return Ok(body);
+    }
+    widen(&mut lookup);
+    read(channel, lookup, by).await
+}
+
 fn located_row(body: &Value) -> Option<&Value> {
     let current = &body["structuredContent"];
     let order = current["located"].as_u64()?;
@@ -665,7 +687,7 @@ fn located_row(body: &Value) -> Option<&Value> {
 
 /// A fresh read of the window, and the row in it of the element a token names.
 async fn located(channel: &mut Channel, args: &Value, token: &Value, by: Instant) -> Result<(Value, Value), &'static str> {
-    let body = read(channel, lookup(args, token), by).await?;
+    let body = seek(channel, lookup(args, token), by).await?;
     let element = located_row(&body).cloned().ok_or_else(|| {
         let tree = &body["structuredContent"];
         if body["isError"] != true && tree["elements"].is_array() && !complete(tree) {
@@ -744,10 +766,9 @@ pub(super) async fn no_secure_field(channel: &mut Channel, tool: &str, args: &Va
         let whole = several && index == 0;
         let mut lookup = lookup(args, token);
         if whole {
-            lookup["max_elements"] = json!(WHOLE_WINDOW);
-            lookup["timeout_ms"] = json!(WHOLE_WINDOW_MS);
+            widen(&mut lookup);
         }
-        let body = read(channel, lookup, by).await?;
+        let body = seek(channel, lookup, by).await?;
         if whole && clear(&body, args, shown, &found) {
             return Ok(());
         }

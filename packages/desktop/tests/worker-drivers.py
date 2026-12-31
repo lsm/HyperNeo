@@ -261,8 +261,12 @@ with channel.makefile('rb') as stream:
             rows = json.load(open(form))
             locate = arguments.get('locate') or {}
             found = rows.get(locate.get('element_token'), {}) if locate.get('session') == reader else {}
+            reached = {token: row for token, row in rows.items()
+                       if row['walk_order'] <= arguments.get('max_elements', row['walk_order'])}
+            cut = os.path.exists(form + '.cut') or len(reached) < len(rows)
+            found, rows = found if found in reached.values() else {}, reached
             structured = {'pid': arguments['pid'], 'window_id': arguments['window_id'], 'snapshot_id': 's00000001',
-                          'observations': [], 'truncated': os.path.exists(form + '.cut'),
+                          'observations': [], 'truncated': cut,
                           'elements': [dict(row, element_token=token, element_index=int(token.partition(':')[2]))
                                        for token, row in rows.items()],
                           'located': found.get('walk_order')}
@@ -3475,6 +3479,26 @@ if CommandLine.arguments.count == 2 {
         reply = send('listed_input', rows=[{'element_token': 's00000001:2', 'value': 'a'}])
         self.assertEqual((reply['reason'], reply['dispatched']), ('secure_field', False), reply)
         print('no_session=sent secure=refused')
+
+    def test_a_control_deep_in_a_long_page_is_found_and_checked(self):
+        send = self.form_window([{'role': 'AXButton', 'label': 'Continue'}])
+        (self.work / 'form.json').write_text(json.dumps({
+            f's00000001:{row}': {'walk_order': row, **field} for row, field in (
+                (1, {'role': 'AXButton', 'label': 'Continue'}), (827, {'role': 'AXButton', 'label': 'Next'}),
+                (828, {'role': 'AXTextField', 'subrole': 'AXSecureTextField'}),
+                (829, {'role': 'AXButton', 'label': 'Pay'}))}))
+        send('get_window_state', session='worker')
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        for tool, row, extra, reason in (('click', 827, {}, None), ('click', 829, {}, 'action_needs_card'),
+                                         ('set_value', 828, {'value': 'a'}, 'secure_field')):
+            with self.subTest(tool=tool, row=row):
+                reply = send(tool, element_token=f's00000001:{row}', **extra)
+                self.assertEqual((reply['reason'], reply['dispatched']), (reason, reason is None), reply)
+        before = self.window_reads()
+        send('click', element_token='s00000001:827')
+        deep, before = self.window_reads() - before, self.window_reads()
+        send('click', element_token='s00000001:1')
+        print(f'deep=sent pay=card secure=refused reads_deep={deep} reads_near={self.window_reads() - before}')
 
     def test_a_click_whose_target_is_missing_from_a_truncated_read_explains_the_refusal(self):
         send = self.form_window([{'role': 'AXButton', 'label': 'Continue'}])
