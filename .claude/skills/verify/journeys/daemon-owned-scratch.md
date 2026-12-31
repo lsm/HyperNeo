@@ -18,6 +18,9 @@ retain scratch even after its recorded daemon owner has exited. Startup captures
 SDK child records before the existing orphan-process sweep; shutdown also checks
 tracked child PIDs after stopping sessions. The fixture records get a known exited child PID to model
 an unclean exit; no real daemon is killed and no system-temp sweep occurs.
+On macOS, shutdown skips a configured output root in a personal folder. Startup
+also skips an alias to the same folder after the owner dies. Both retain the
+scratch directory and its owner record.
 The outer proof wrapper exports evidence, stops owned resources and removes
 only its own fresh run. Abrupt SIGKILL relies on the next startup after a day;
 independent Desktop process ownership is deliberately outside this slice.

@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert';
-import { existsSync, mkdirSync, readFileSync, rmdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
@@ -102,7 +102,8 @@ try {
   evidence.startup = { liveSdkChildRetained: true, staleDeadRemoved: true, recentRetained: true, liveRetained: true, desktopRetained: true };
   await app.cleanup(); app = undefined;
   if (process.platform === 'darwin') {
-    process.env.HYPERNEO_WORKER_ROOT = join(run, 'home', 'Documents', 'worker-outputs');
+    const privateRoot = join(run, 'home', 'Documents', 'worker-outputs');
+    process.env.HYPERNEO_WORKER_ROOT = privateRoot;
     app = await createDaemonApp({ config: config(), verbose: false });
     await app.jobProcessor.stop();
     const protectedWorker = await fixture('protected-empty-scratch', true, true);
@@ -111,6 +112,19 @@ try {
     await app.cleanup(); app = undefined;
     assert(existsSync(scratch), 'Daemon shutdown must skip a scratch root in a personal folder');
     assert(existsSync(ownerPath(protectedWorker)), 'Keep the owner record so a later cleanup can retry');
+    const record = ownerPath(protectedWorker);
+    const owner = JSON.parse(readFileSync(record, 'utf8'));
+    owner.pid = dead.pid;
+    owner.createdAt = Date.now() - 25 * 60 * 60 * 1000;
+    writeFileSync(record, JSON.stringify(owner));
+    const alias = join(run, 'private-output-alias');
+    symlinkSync(privateRoot, alias);
+    process.env.HYPERNEO_WORKER_ROOT = alias;
+    app = await createDaemonApp({ config: config(), verbose: false });
+    await app.jobProcessor.stop();
+    assert(existsSync(scratch), 'Daemon startup must skip a symlink to a personal scratch root');
+    assert(existsSync(record), 'Keep the owner record after a skipped startup check');
+    await app.cleanup(); app = undefined;
     evidence.privateScratchKept = true;
   }
   evidence.passed = true;
