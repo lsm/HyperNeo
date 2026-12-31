@@ -423,10 +423,49 @@ async function verifyClaudeTrackedRecovery() {
   }
 }
 
+async function verifyArchiveWithPrivateReference() {
+  assert.equal(process.platform, 'darwin');
+  const id = 'archive-personal-reference';
+  const checkout = join(codexWorktrees, 'proof-checkouts', id);
+  git(source, 'worktree', 'add', '--quiet', '--detach', checkout, 'HEAD');
+  const personal = join(run, 'home', 'Documents', 'unrelated');
+  mkdirSync(personal, { recursive: true });
+  const insert = codexDb.prepare("INSERT INTO threads VALUES (?, '', '', '', ?, 'vscode', 0, ?, ?)");
+  insert.run(id, checkout, Date.now(), codexRollout);
+  insert.run('unrelated-personal-session', personal, Date.now(), codexRollout);
+  const ref = { adapter: codex.id, id };
+  await app.db.gateway.call(workStartedSessionWrites, 'recordStarted', ref, checkout, {
+    startedBy: 'proof', machine, folder: source, checkout, harness: codex.id,
+  });
+  const adapters = () => [codex, claude];
+  const archive = createNeoSessionArchiveOperation({
+    adapters,
+    remote: { list: () => [], invoke: async () => ({}) },
+    daemonName: 'proof',
+    db: app.db,
+    freshAdapters: async () => adapters(),
+    workerCheckout: (worker) => app.db.gateway.call(workStartedSessionReads, 'workerCheckout', worker),
+  });
+  const result = await archive.execute({ ref }, { source: 'rpc', principal: 'local' }) as Result<WorkArchived>;
+  assert(result.ok, JSON.stringify(result));
+  const outcome = WorkArchivedSchema.parse(result.value).worktree;
+  assert.equal(outcome?.removed, false);
+  assert.equal(outcome?.reason, 'An open session or card references the worktree; kept.');
+  assert(existsSync(checkout));
+  const archived = (thread: string) => codexDb.prepare('SELECT archived FROM threads WHERE id = ?').get(thread)?.archived;
+  assert.equal(archived(id), 1);
+  assert.equal(archived('unrelated-personal-session'), 0);
+  console.log('PASS: archived the requested session and kept its worktree when a private reference could not be checked.');
+}
+
 archiveProof: try {
   await app.spaceRuntimeService.ready();
   await app.jobProcessor.stop();
   configureLogger({ level: LogLevel.INFO, filter: ['hyperneo:daemon:work-placement'], excludeFilter: [] });
+  if (process.argv.includes('--archive-protected-reference')) {
+    await verifyArchiveWithPrivateReference();
+    break archiveProof;
+  }
   if (trackedRecoveryOnly) {
     await verifyTrackedRecovery();
     await verifyClaudeTrackedRecovery();
