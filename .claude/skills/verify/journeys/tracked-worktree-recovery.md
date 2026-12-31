@@ -44,3 +44,9 @@ symlinked path.
 
 If the final ownership, content, or receipt checks fail, open the relocated
 checkout in the recovery directory for changes that could not be compacted.
+
+Run the Desktop proof with `--untracked-recovery` to verify that the active
+worker's untracked draft blocks release, the archived worker's ordinary draft
+restores byte for byte, and a symlink keeps the checkout. Repeat with
+`--untracked-recovery --late-untracked-edit` and check that both draft versions
+survive.

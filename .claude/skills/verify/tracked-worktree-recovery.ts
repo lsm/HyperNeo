@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { workerWorkEnvironment } from '../../../packages/daemon/src/lib/work-locations.ts';
 import { readWorkerFolder } from '../../../packages/daemon/src/lib/drivers/worker-folder-status.ts';
 import { cleanupOwnedWorktree, withCodexArchiveWorktree } from '../../../packages/daemon/src/lib/drivers/work-placement.ts';
-import { preserveTrackedWorktree, recoverableTrackedEntry } from '../../../packages/daemon/src/lib/drivers/worktree-recovery.ts';
+import { preserveTrackedWorktree, recoverableArchiveEntry } from '../../../packages/daemon/src/lib/drivers/worktree-recovery.ts';
 
 const run = process.argv.at(-1)!;
 assert.equal(process.env.NODE_ENV, 'test');
@@ -213,11 +213,11 @@ await writeFile(join(source, 'data.bin'), Buffer.from([0, 254, 255, 0, 42]));
 await unlink(join(source, 'removed.txt'));
 const paths = ['notes.txt', 'data.bin', 'removed.txt'];
 const status = git(source, 'status', '--porcelain=v1', '-z');
-assert.deepEqual(status.split('\0').filter(Boolean).filter(recoverableTrackedEntry), [
+assert.deepEqual(status.split('\0').filter(Boolean).filter((entry) => recoverableArchiveEntry(entry)), [
   ' M data.bin', 'MM notes.txt', ' D removed.txt',
 ]);
 for (const entry of ['AA conflict', ' D .claude/settings.local.json', ' M .env', '?? draft'])
-  assert(!recoverableTrackedEntry(entry));
+  assert(!recoverableArchiveEntry(entry));
 const reader = { raw: async (args: string[]) => git(source, ...args) };
 const saved = (await preserveTrackedWorktree(reader, source, base, paths, recovery)).directory;
 assert.equal((await preserveTrackedWorktree(reader, source, base, paths, recovery)).directory, saved);

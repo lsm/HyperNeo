@@ -45,7 +45,7 @@ import {
 import {
   discardRelocatedWorktree,
   preserveTrackedWorktree,
-  recoverableTrackedEntry,
+  recoverableArchiveEntry,
   relocateRecoveredWorktree,
 } from './worktree-recovery.ts';
 
@@ -706,6 +706,7 @@ export async function prunePublishedWorkerHistory(project: string): Promise<bool
 type DesktopCheckout = {
   checkout: string;
   recoverTracked?: boolean;
+  recoverUntracked?: boolean;
   job?: string;
   recordHistory?: (repository: string) => Promise<void>;
 };
@@ -907,10 +908,15 @@ async function readExclusiveCleanup(
   const head = (await git.raw(['rev-parse', 'HEAD'])).trim();
   const readSafeStatus = async (checkout = canonical, reader = git) => {
     const status = await linkedCleanupStatus(checkout);
-    const trackedPaths: string[] = [];
+    const recoveryPaths: string[] = [];
     const remaining = status.split('\0').filter((entry) => {
-      if (!desktop || !claim.recoverTracked || !recoverableTrackedEntry(entry)) return true;
-      trackedPaths.push(entry.slice(3));
+      if (
+        !desktop ||
+        !claim.recoverTracked ||
+        !recoverableArchiveEntry(entry, claim.recoverUntracked)
+      )
+        return true;
+      recoveryPaths.push(entry.slice(3));
       return false;
     });
     if (
@@ -926,7 +932,7 @@ async function readExclusiveCleanup(
       )) === null
     )
       return undefined;
-    return { status, trackedPaths };
+    return { status, recoveryPaths };
   };
   const readHistory = (reader = git) =>
     readExpandedWorktreeHistory(
@@ -1009,7 +1015,7 @@ async function readExclusiveCleanup(
         const relocate = recoverEdits && safe.status !== '';
         const recoveryRoot = join(getDataDir(), 'work', 'recovery');
         const remove = async (...flags: string[]): Promise<Cleanup> => {
-          const recovery = safe.trackedPaths.length
+          const recovery = safe.recoveryPaths.length
             ? await preserveTrackedWorktree(
                 {
                   raw: (args) =>
@@ -1021,7 +1027,7 @@ async function readExclusiveCleanup(
                 },
                 canonical,
                 head,
-                safe.trackedPaths,
+                safe.recoveryPaths,
                 recoveryRoot
               )
             : undefined;

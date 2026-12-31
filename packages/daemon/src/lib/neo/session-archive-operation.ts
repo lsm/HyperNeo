@@ -220,17 +220,19 @@ async function archiveSession(
     const job = checkout
       ? await gatewayFor(raw).call(workStartedSessionReads, 'outputJob', ref)
       : undefined;
-    const recovery =
-      isRelease(caller) && started && checkout && !caller.releaseRequiresCleanFolder
-        ? { checkout, job }
-        : undefined;
+    const status = deps.adapters().find((adapter) => adapter.id === ref.adapter)?.status;
+    const canRecover =
+      isRelease(caller) && started && checkout && !caller.releaseRequiresCleanFolder;
+    const current = canRecover ? await status?.(ref).catch(() => null) : undefined;
+    const recovery = canRecover
+      ? { checkout, job, untracked: current?.ok === true && current.value.archived === true }
+      : undefined;
     const admitRelated = async (related: WorkRef) =>
       !(await gatewayFor(raw).call(neoTodoSessionReads, 'wasNamedByHuman', related)) &&
       !(await admitArchiveCaller(related, caller, raw, approved));
     const admit = async () =>
       (await admitSessionArchive(ref, caller, deps.db, started, approved)) ??
       workerFolderRefusal(await runWorkFolderStatus(ref, deps, recovery));
-    const status = deps.adapters().find((adapter) => adapter.id === ref.adapter)?.status;
     const checkInput =
       isRelease(caller) && checksArchiveInput(ref)
         ? async () => {
@@ -286,6 +288,8 @@ async function archiveSession(
               })) ?? {
                 checkout,
                 recoverTracked,
+                recoverUntracked:
+                  recoverTracked && recovery?.untracked === true && recheckKept === true,
                 job,
                 recordHistory: (repository: string) => recordWorktreeHistory(deps.db, repository),
               })
