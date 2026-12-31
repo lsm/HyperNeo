@@ -4,6 +4,32 @@ All notable changes to HyperNeo will be documented in this file.
 
 ## [Unreleased]
 
+## [0.81.2] - 2026-12-31
+
+### Desktop
+- A click behind another window brings that window forward instead of being refused (#15261), and a worker can ask for that itself (#15263).
+- Ordinary reads and clicks are no longer refused when another task holds the window, two controls are close together or the page has just changed (#15263).
+- On a locked Mac, desktop work starts at once when nobody has touched it for a minute, and resumes one minute after someone did, instead of ten (#15263).
+- Links and buttons far down a long page can be found and clicked (#15270, #15274), and keyboard shortcuts work there too (#15276).
+- A window behind another one can be scrolled without a scroll point (#15272).
+- The page is read fewer times before a click, so clicks on long pages are faster (#15278).
+
+### Workers
+- Reclaim more space from finished work: archived worktrees, npm installations and busy outputs (#15236, #15238, #15239, #15244, #15245).
+- Keep source archives that are still needed to check an installation (#15240, #15241).
+- Keep cleanup out of personal and private folders (#15237, #15246, #15253, #15254).
+- Put temporary files in the job's own scratch folder (#15251).
+- Explain why a checkout was kept, and verify its identity before releasing it (#15250, #15268).
+
+### Codex
+- The Codex app can open conversations that HyperNeo watches (#15265).
+- Skip folders with only archived conversations during cleanup checks (#15257).
+
+### Performance
+- Release the search model's memory and its workers when they are idle (#15248, #15267).
+- Look for client programs without blocking the daemon (#15243).
+- Limit how many Codex transcripts are read at once (#15259).
+
 ## [0.81.1] - 2026-12-30
 
 ### Desktop
