@@ -24,7 +24,7 @@ const check = (ok: boolean, label: string) => {
   if (!ok) throw new Error(`FAILED: ${label}`);
   console.log(`ok ${label}`);
 };
-const gateway = new DbGateway(path, null, undefined, undefined, 25);
+const gateway = new DbGateway(path, null, undefined, undefined, undefined, 25);
 const db = new BunSqlite(path);
 try {
   const event = {
