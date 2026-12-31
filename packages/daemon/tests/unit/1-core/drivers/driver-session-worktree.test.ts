@@ -535,6 +535,7 @@ describe('createDriverSession', () => {
         workspacePath: '/repo',
         title: 'font size',
         worktreeMode: 'worktree',
+        recordWorkerCheckout: true,
         toolProfile: 'worker',
       },
     ]);

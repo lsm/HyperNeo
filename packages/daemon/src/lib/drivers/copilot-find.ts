@@ -144,7 +144,7 @@ export function createCopilotFind(
       }
     );
     if (!loaded.failures.length) return merged;
-    if (!merged.some((group) => group.work.length)) throw loaded.failures[0].reason;
+    if (query.strict || !merged.some((group) => group.work.length)) throw loaded.failures[0].reason;
     const hint = loaded.failures
       .map(({ source, reason }) => `${source} discovery unavailable: ${errorMessage(reason)}`)
       .join(' ');

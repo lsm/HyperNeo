@@ -281,7 +281,7 @@ export const WORKTREE_REFERENCED = 'An open session or card references the workt
 export const WORKTREE_SESSION_PATH_UNVERIFIED =
   'An open session path could not be verified; the worktree was kept.';
 export const WORKTREE_MARKED = 'Previously marked as kept unsaved work; kept.';
-const WORKTREE_OUTSIDE_ROOT = 'The worktree is outside its managed root; kept.';
+export const WORKTREE_OUTSIDE_ROOT = 'The worktree is outside its managed root; kept.';
 const WORKTREE_EXCLUSIVITY_UNPROVEN = 'Exclusive ownership could not be established; kept.';
 const WORKTREE_LOCKED = 'The worktree is locked; kept.';
 type CleanupFacts = {
@@ -717,9 +717,11 @@ export type WorktreeProtection = (
   relocation?: { original: string; destination: string }
 ) => Promise<string | DesktopCheckout | undefined>;
 type ExclusiveWorkspace = { folder: string; identity: string };
+type CreatedWorkspace = { createdIdentity: string };
 type CleanupOptions = {
   protection?: WorktreeProtection;
   exclusive?: ExclusiveWorkspace;
+  createdIdentity?: string;
   archiveLock?: WorktreeArchiveLock;
   confirmRetainedArchive?: () => Promise<boolean>;
 };
@@ -759,6 +761,24 @@ async function removeVerifiedWorktree(outcome: Cleanup | RetainedRemoval): Promi
 async function directoryIdentity(path: string) {
   const stat = await lstat(path, { bigint: true }).catch(missingEntry);
   if (stat?.isDirectory()) return `${stat.dev}:${stat.ino}`;
+}
+
+export async function createdCheckoutIdentity(directory: string): Promise<string | undefined> {
+  try {
+    const canonical = await realpath(directory);
+    const own = (await cleanupGit(canonical).raw(['rev-parse', '--absolute-git-dir'])).trim();
+    const [root, pointer, admin] = await Promise.all(
+      [directory, join(canonical, '.git'), own].map((path) => lstat(path, { bigint: true }))
+    );
+    if (root.isDirectory() && pointer.isFile() && admin.isDirectory())
+      return JSON.stringify([
+        canonical,
+        own,
+        ...[root, pointer, admin].map((stat) => `${stat.dev}:${stat.ino}:${stat.birthtimeNs}`),
+      ]);
+  } catch (error) {
+    log.warn('Could not verify worker checkout identity', error);
+  }
 }
 
 export async function narrowIdleWorker(
@@ -857,7 +877,7 @@ async function readExclusiveCleanup(
   git: GitReader,
   common: string,
   own: string,
-  claim: ExclusiveWorkspace | DesktopCheckout,
+  claim: ExclusiveWorkspace | CreatedWorkspace | DesktopCheckout,
   protection: WorktreeProtection,
   project: string | undefined,
   { archiveLock, confirmRetainedArchive }: CleanupOptions
@@ -867,7 +887,9 @@ async function readExclusiveCleanup(
     !!(await directoryIdentity(exclusiveRoot)) &&
     dirname(canonical) === (await realpath(exclusiveRoot));
   const desktop = 'checkout' in claim;
-  const identity = desktop ? await directoryIdentity(directory) : claim.identity;
+  const created = 'createdIdentity' in claim;
+  const verifyPublished = desktop || created;
+  const identity = 'folder' in claim ? claim.identity : await directoryIdentity(directory);
   const adminParent = join(common, 'worktrees');
   const adminIdentity = await directoryIdentity(own);
   const checkoutLink = join(canonical, '.git');
@@ -880,11 +902,12 @@ async function readExclusiveCleanup(
     (await sameDirectories()) &&
     (await lstat(checkoutLink)).isFile() &&
     (await lstat(adminLink)).isFile() &&
-    (await realpath((await readFile(adminLink, 'utf8')).trim())) === checkoutLink;
+    (await realpath((await readFile(adminLink, 'utf8')).trim())) === checkoutLink &&
+    (!created || (await createdCheckoutIdentity(directory)) === claim.createdIdentity);
   if (
     (desktop
       ? !isAbsolute(claim.checkout) || canonical !== (await realpath(claim.checkout))
-      : canonical !== claim.folder || !insideExclusiveRoot) ||
+      : 'folder' in claim && (canonical !== claim.folder || !insideExclusiveRoot)) ||
     dirname(own) !== adminParent ||
     !(await directoryIdentity(adminParent)) ||
     !adminIdentity ||
@@ -896,7 +919,7 @@ async function readExclusiveCleanup(
   const lockFile = join(own, 'locked');
   const matchesArchiveLock = (lock: NonNullable<Awaited<ReturnType<typeof readWorktreeLock>>>) =>
     lock.ours && archiveLock?.file === lockFile && archiveLock.identity === lock.identity;
-  const initialLock = desktop ? await readWorktreeLock(lockFile) : undefined;
+  const initialLock = verifyPublished ? await readWorktreeLock(lockFile) : undefined;
   if (initialLock && !matchesArchiveLock(initialLock))
     return { reason: kept(directory, WORKTREE_LOCKED) };
   if (confirmRetainedArchive && !initialLock) return { reason: kept(directory, WORKTREE_LOCKED) };
@@ -950,7 +973,7 @@ async function readExclusiveCleanup(
   const history = await readHistory();
   if (!history) return { reason: kept(directory, WORKTREE_UNSAVED[0]) };
   const branchRef = `refs/heads/session/${basename(canonical)}`;
-  const branch = desktop
+  const branch = verifyPublished
     ? undefined
     : await readWorkerBranchHistory(git, common, branchRef, canonical);
   for (const commit of branch?.commits ?? []) history.add(commit);
@@ -967,18 +990,20 @@ async function readExclusiveCleanup(
     );
   };
 
+  const commits = confirmRetainedArchive || created ? [...history] : [head];
   const published =
     !!confirmRetainedArchive ||
-    (await commitsArePushed(canonical, head).catch((error: unknown) => {
-      if (desktop) throw error;
+    (await commitsArePushed(canonical, ...commits).catch((error: unknown) => {
+      if (verifyPublished) throw error;
       return false;
     }));
-  if (desktop && !published) return { reason: kept(directory, WORKTREE_UNSAVED[1]) };
+  if (verifyPublished && !published) return { reason: kept(directory, WORKTREE_UNSAVED[1]) };
   const historyType = desktop ? 'object' : 'commit';
   const pinOwner = desktop ? `desktop-${workerWorkKey(canonical)}` : basename(canonical);
-  const pins = confirmRetainedArchive
-    ? []
-    : [...history].filter((oid) => !published || oid !== head || branch?.commits.has(oid));
+  const pins =
+    confirmRetainedArchive || created
+      ? []
+      : [...history].filter((oid) => !published || oid !== head || branch?.commits.has(oid));
   try {
     for (const oid of pins) {
       if ((await git.raw(['rev-parse', '--verify', `${oid}^{${historyType}}`])).trim() !== oid)
@@ -996,8 +1021,7 @@ async function readExclusiveCleanup(
       otherCloneState: false,
       inUse: false,
       remove: async () => {
-        const commits = confirmRetainedArchive ? [...history] : [head];
-        if (desktop && !(await commitsArePushed(canonical, ...commits)))
+        if (verifyPublished && !(await commitsArePushed(canonical, ...commits)))
           return kept(directory, WORKTREE_UNSAVED[1]);
         if (await inUse()) return kept(directory, WORKTREE_IN_USE);
         const protectedReason = await protection(directory, project, !!confirmRetainedArchive);
@@ -1126,7 +1150,9 @@ async function readExclusiveCleanup(
             directory: canonical,
             reason: desktop
               ? 'verified published Desktop worktree'
-              : 'verified released exclusive workspace',
+              : created
+                ? 'verified published worker worktree'
+                : 'verified released exclusive workspace',
           });
           if (branch) {
             try {
@@ -1140,7 +1166,7 @@ async function readExclusiveCleanup(
         };
         if ((confirmRetainedArchive || recoverEdits) && archiveLock)
           return { archiveLock, directory, sameDirectories, remove };
-        const lock = desktop ? await readWorktreeLock(lockFile) : undefined;
+        const lock = verifyPublished ? await readWorktreeLock(lockFile) : undefined;
         if (lock?.identity !== initialLock?.identity || (lock && !matchesArchiveLock(lock)))
           return kept(directory, WORKTREE_LOCKED);
         return recoverEdits ? remove() : remove('--force', ...(lock ? ['--force'] : []));
@@ -1185,7 +1211,9 @@ async function readCleanupFacts(
     !!options.confirmRetainedArchive
   );
   if (typeof protectedReason === 'string') return { reason: kept(directory, protectedReason) };
-  const claim = options.exclusive ?? protectedReason;
+  const claim =
+    options.exclusive ??
+    (options.createdIdentity ? { createdIdentity: options.createdIdentity } : protectedReason);
   if (claim && options.protection && !clone)
     return readExclusiveCleanup(
       directory,

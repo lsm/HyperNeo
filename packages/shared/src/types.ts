@@ -351,6 +351,7 @@ export interface SessionMetadata {
     completedAt?: string;
   };
   worktreeCleanup?: { directory: string; removed: boolean; reason?: string };
+  workerCheckoutIdentity?: string;
   exclusiveWorkspaceReleased?: true;
   workerResourcesReleasedAt?: string;
   archivedWorktree?: {

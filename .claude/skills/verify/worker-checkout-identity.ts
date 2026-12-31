@@ -128,9 +128,11 @@ try {
   let held: Result<WorkArchived>;
   try {
     held = await archive('open-file', occupied.ref);
+    assert(held.ok && held.value.worktree?.removed === false && existsSync(occupied.directory));
   } finally {
     closeSync(open);
   }
+  const closed = await archive('closed-file', occupied.ref);
 
   const local = await start('Unpublished worker');
   git(local.directory, 'commit', '-qm', 'Unpublished', '--allow-empty');
@@ -163,13 +165,13 @@ try {
     `Clean Copilot worktree should be removed: ${JSON.stringify(copilotReleased)}`);
   assert(replaced.ok && replaced.value.worktree?.reason?.includes('Exclusive ownership'));
   assert(existsSync(moved) && existsSync(replacement.directory));
-  assert(held.ok && held.value.worktree?.reason?.includes('running process') && existsSync(occupied.directory));
+  assert(closed.ok && closed.value.worktree?.removed && !existsSync(occupied.directory));
   assert(unpublished.ok && unpublished.value.worktree?.reason?.includes('unpushed') && existsSync(local.directory));
   assert(referenced.ok && referenced.value.worktree?.reason?.includes('open session') && existsSync(shared.directory));
   assert.equal(app.db.getSession(human)?.status, 'active');
   assert.equal(evidence.legacy, 'The worktree is outside its managed root; kept.');
   assert(existsSync(legacy));
-  console.log('PASS: 2 clean worktrees removed, 5 guarded worktrees retained, 1 human chat stayed open.');
+  console.log('PASS: 3 worktrees removed, including 1 after closing its file, 4 worktrees retained, 1 human chat stayed open.');
 } finally {
   await app.cleanup();
   mkdirSync(join(run, 'evidence'), { recursive: true });

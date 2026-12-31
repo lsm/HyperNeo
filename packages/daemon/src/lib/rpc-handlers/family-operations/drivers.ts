@@ -295,6 +295,7 @@ export async function createDriverSession(
         ? { sessionId: prepared.sessionId, executionProjectPath: prepared.projectPath }
         : {}),
       worktreeMode: placement.kind === 'worktree' ? 'worktree' : 'direct',
+      ...(placement.kind === 'worktree' ? { recordWorkerCheckout: true as const } : {}),
       ...(sourceRoot ? { exclusiveWorkspace } : {}),
       toolProfile: desktop ? 'desktop' : 'worker',
       ...(desktop ? { workerTemplate } : {}),
@@ -383,7 +384,7 @@ export function hyperneoSessionControl(context: FamilyOperationContext): Hyperne
           return !!removed?.uuid;
         },
       }),
-    archive: async (ref, admit) => {
+    archive: async (ref, admit, protection) => {
       const session = sessionManager.getSessionFromDB(ref.id);
       if (!session) return reject('not_found', 'The session is gone.');
       if (context.deps.db.listChildSessions(ref.id).length)
@@ -395,8 +396,8 @@ export function hyperneoSessionControl(context: FamilyOperationContext): Hyperne
         return reject('busy', 'The HyperNeo session still has a live turn.');
       const archived = session.status !== 'archived';
       const worktree = archived
-        ? await sessionManager.archiveSessionResources(ref.id, 'work_archive')
-        : await sessionManager.cleanupArchivedWorktree(ref.id);
+        ? await sessionManager.archiveSessionResources(ref.id, 'work_archive', protection)
+        : await sessionManager.cleanupArchivedWorktree(ref.id, protection);
       return { ok: true, value: { archived, ...(worktree ? { worktree } : {}) } };
     },
     unarchive: async (ref) => {
