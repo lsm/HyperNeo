@@ -12,7 +12,6 @@ import type {
   SessionMcpListResponse,
   SessionMcpServerEntry,
   McpEnablementSetOverrideResponse,
-  McpEnablementClearOverrideResponse,
   GetSessionToolInventoryResponse,
 } from '@hyperneo/shared';
 import { skillsStore } from '../lib/skills-store.ts';
@@ -226,13 +225,6 @@ export function ToolsModal({ isOpen, onClose, session }: ToolsModalProps) {
     pendingMcpOverrides.value = next;
   };
 
-  const clearMcpOverride = (entry: SessionMcpServerEntry) => {
-    if (entry.source !== 'session') return;
-    const next = new Map(pendingMcpOverrides.value);
-    next.set(entry.server.id, { enabled: null });
-    pendingMcpOverrides.value = next;
-  };
-
   const applyMcpOverrides = async (): Promise<{ ok: number; failed: string[] }> => {
     if (!session) return { ok: 0, failed: [] };
     const hub = await connectionManager.getHub();
@@ -242,12 +234,7 @@ export function ToolsModal({ isOpen, onClose, session }: ToolsModalProps) {
     for (const entry of sessionMcpEntries.value) {
       const pending = pendingMcpOverrides.value.get(entry.server.id);
       if (!pending) continue;
-      if (pending.enabled === null && entry.source !== 'session') continue;
-      if (
-        pending.enabled !== null &&
-        pending.enabled === entry.enabled &&
-        entry.source === 'session'
-      ) {
+      if (pending.enabled === entry.enabled && entry.source === 'session') {
         continue;
       }
       ops.push({ entry, pending });
@@ -255,13 +242,6 @@ export function ToolsModal({ isOpen, onClose, session }: ToolsModalProps) {
 
     const results = await Promise.allSettled(
       ops.map(({ entry, pending }) => {
-        if (pending.enabled === null) {
-          return hub.request<McpEnablementClearOverrideResponse>('mcp.enablement.clearOverride', {
-            scopeType: 'session',
-            scopeId: sessionId,
-            serverId: entry.server.id,
-          });
-        }
         return hub.request<McpEnablementSetOverrideResponse>('mcp.enablement.setOverride', {
           scopeType: 'session',
           scopeId: sessionId,
@@ -465,8 +445,6 @@ export function ToolsModal({ isOpen, onClose, session }: ToolsModalProps) {
                         const pending = pendingMcpOverrides.value.get(entry.server.id);
                         const effectiveEnabled = getMcpServerEffectiveEnabled(entry, pending);
                         const provenanceBadge = getMcpServerProvenanceBadge(entry.server);
-                        const showClearAffordance =
-                          entry.source === 'session' && (!pending || pending.enabled !== null);
                         return (
                           <div
                             key={`mcp-${entry.server.id}`}
@@ -499,16 +477,6 @@ export function ToolsModal({ isOpen, onClose, session }: ToolsModalProps) {
                               )}
                             </div>
                             <div class="flex items-center gap-2 flex-shrink-0">
-                              {showClearAffordance && (
-                                <button
-                                  type="button"
-                                  class="text-[10px] text-fg-faint hover:text-fg-soft transition-colors"
-                                  title="Revert this session back to the inherited value"
-                                  onClick={() => clearMcpOverride(entry)}
-                                >
-                                  Clear
-                                </button>
-                              )}
                               <input
                                 type="checkbox"
                                 checked={effectiveEnabled}
