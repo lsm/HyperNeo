@@ -78,14 +78,22 @@ try {
   app.db.gateway.call = async (...args) => args[1] === 'finishedOutputs' ? rows : call(...args);
   setOutputSessionCheck(app.db, async () => false);
   const sweep = app.sessionManager.getOperationRegistry().get('work.cleanup.sweep')!;
-  const first = await sweep.execute({}, { source: 'rpc', principal: 'local' });
-  assert(first.outputs.retained_contents?.some((row: {directory: string; files: number}) =>
-    row.directory === builds && row.files > 0));
-  assert(!existsSync(otherArchive), 'An unrelated cache file was held.');
-  assert(existsSync(cachedTarball), 'A retained npm installation lost its verification archive.');
   const [installation] = readdirSync(join(cache, '_npx'));
   assert(installation);
   const lockfile = join(cache, '_npx', installation, 'package-lock.json');
+  chmodSync(lockfile, 0o600);
+  const first = await sweep.execute({}, { source: 'rpc', principal: 'local' });
+  assert(first.outputs.retained_contents?.some((row: {directory: string; files: number}) =>
+    row.directory === builds && row.files > 0));
+  assert(!existsSync(otherArchive), 'An owner-only lock prevented unrelated cache reclamation.');
+  assert(existsSync(cachedTarball), 'A retained npm installation lost its verification archive.');
+  chmodSync(lockfile, 0o664);
+  mkdirSync(dirname(otherArchive), { recursive: true });
+  writeFileSync(otherArchive, unrelated);
+  await sweep.execute({}, { source: 'rpc', principal: 'local' });
+  assert(existsSync(cachedTarball), 'A group-writable lock removed the source archive.');
+  assert(existsSync(otherArchive), 'A group-writable lock should keep unverified sources.');
+  chmodSync(lockfile, 0o600);
   const changed = JSON.parse(readFileSync(lockfile, 'utf8'));
   changed.packages['node_modules/' + packageName].integrity =
     'sha512-' + createHash('sha512').update(unrelated).digest('base64');
