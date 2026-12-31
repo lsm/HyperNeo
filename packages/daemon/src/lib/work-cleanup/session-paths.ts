@@ -41,7 +41,10 @@ const lookup = `
 });
 `;
 
-const pendingExits = new Set<Promise<number>>();
+const pendingExits = new Map<Promise<number>, string>();
+const MAX_PENDING_LOOKUPS = 4;
+
+export class OpenSessionPathLookupTimeout extends Error {}
 
 export class OpenSessionPathPermissionDenied extends Error {
   constructor() {
@@ -55,9 +58,15 @@ export async function hasSessionReference(
   workspace?: string,
   originalRoots: readonly string[] = []
 ) {
-  if (pendingExits.size) throw new Error('Previous open session path lookup has not exited');
   const cwd = process.cwd();
   const absolute = (path: string) => (isAbsolute(path) ? path : cwd + sep + path);
+  const scope = absolute(originalRoots.at(-1) ?? directory);
+  if ([...pendingExits.values()].includes(scope))
+    throw new OpenSessionPathLookupTimeout(
+      'The session path lookup for this directory is still exiting.'
+    );
+  if (pendingExits.size >= MAX_PENDING_LOOKUPS)
+    throw new OpenSessionPathLookupTimeout('Too many session path lookups are still exiting.');
   const input = {
     directory: absolute(directory),
     paths: Array.from(paths, absolute),
@@ -79,7 +88,10 @@ export async function hasSessionReference(
   };
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error('Open session path lookup timed out')), 5_000);
+    timer = setTimeout(
+      () => reject(new OpenSessionPathLookupTimeout('Open session path lookup timed out')),
+      5_000
+    );
   });
   try {
     const [code, output] = await Promise.race([exchange(), deadline]);
@@ -92,7 +104,7 @@ export async function hasSessionReference(
   } finally {
     clearTimeout(timer);
     if (child.exitCode === null) {
-      pendingExits.add(exited);
+      pendingExits.set(exited, scope);
       const confirmed = exited.then(() => pendingExits.delete(exited));
       child.kill('SIGKILL');
       await Promise.race([confirmed, delay(500, false, { ref: false })]);

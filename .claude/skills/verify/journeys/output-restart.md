@@ -38,3 +38,14 @@ restores the moved output, and checkpoints an interrupted sibling. The resumed
 sweep retries the two completed permission checks after access is restored.
 A subsequent sweep reclaims the interrupted sibling. All three evidence files
 remain.
+
+For an expired session lookup with delayed exit notification, run:
+
+```sh
+bash .claude/skills/verify/proof-run.sh "$EVIDENCE" \
+  .claude/skills/verify/output-session-timeout.ts
+```
+
+The daemon kills the expired lookup, keeps its output and reclaims an unrelated
+output before the delayed exit arrives. After the exit arrives, the next sweep
+reclaims the first output. Both evidence files remain.

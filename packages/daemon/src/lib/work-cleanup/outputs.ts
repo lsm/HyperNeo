@@ -2,7 +2,7 @@ import { homedir } from 'node:os';
 import { findCodexStatePath } from '../../storage/codex-desktop-read.ts';
 import { bunCacheDirectory, cargoBuildDirectory, outputOwner } from '../work-locations.ts';
 import { tryOutputRemoval } from './output-lease.ts';
-import { OpenSessionPathPermissionDenied } from './session-paths.ts';
+import { OpenSessionPathLookupTimeout, OpenSessionPathPermissionDenied } from './session-paths.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
@@ -626,7 +626,7 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
               }
             }
           } catch (error) {
-            timedOut = error === timeout;
+            timedOut = error === timeout || error instanceof OpenSessionPathLookupTimeout;
             permissionDenied = error instanceof OpenSessionPathPermissionDenied;
             observation.reason = timedOut
               ? 'session_timeout'
