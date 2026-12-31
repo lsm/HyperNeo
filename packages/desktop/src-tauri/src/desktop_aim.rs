@@ -134,6 +134,7 @@ pub(super) fn clearance(
                 .is_none_or(|(start, size)| at >= start && at < start + size)
         };
         other["window_id"] != target["window_id"]
+            && (other["pid"].is_null() || other["pid"] != target["pid"])
             && other["is_on_screen"] != false
             && other["z_index"].as_i64().is_none_or(|above| above > z)
             && pixels.iter().any(|&pixel| {
@@ -296,7 +297,6 @@ pub(super) enum Aim {
     Direct(String),
     Unverified,
     CheckOnly(String),
-    Raises,
     Ambiguous,
     MenuOpen,
 }
@@ -411,9 +411,7 @@ pub(super) fn choose(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<Ai
         .as_array()
         .is_some_and(|actions| actions.iter().any(|action| action == "AXPress"));
     match on["element_token"].as_str() {
-        _ if CLICKABLE.contains(&role) && web && on["in_web_content"] != true && !pressable => {
-            Some(Aim::Raises)
-        }
+        _ if CLICKABLE.contains(&role) && web && on["in_web_content"] != true && !pressable => None,
         Some(token) if CLICKABLE.contains(&role) && !token.is_empty() => Some(Aim::Direct(token.to_owned())),
         _ if CLICKABLE.contains(&role) => Some(Aim::Unverified),
         _ => None,
@@ -460,19 +458,6 @@ pub(super) fn menu_open(listing: &Value, window: u64) -> bool {
             && meets(other, "x", "width")
             && meets(other, "y", "height")
     })
-}
-
-/// Explain why background delivery was withheld without mislabeling field clicks.
-pub(super) fn raises(pressless: bool) -> Value {
-    let text = if pressless {
-        "This browser button has no accessibility press. Clicking it may raise the browser window."
-    } else {
-        "This pointer action may bring a background browser window forward."
-    };
-    json!({"isError": true,
-        "content": [{"type": "text", "text": text}],
-        "structuredContent": {"effect": "refused",
-            "escalation": {"target": "foreground", "reason": "press_would_raise_window"}}})
 }
 
 #[cfg(test)]
@@ -629,7 +614,7 @@ mod tests {
     }
 
     #[test]
-    fn a_click_on_a_browser_button_without_a_press_is_not_sent_in_the_background() {
+    fn a_click_on_a_browser_button_without_a_press_goes_to_the_point() {
         let back = pressable(element("AXButton", "s1:1", 100.0, 10.0, 30.0, 30.0));
         let mut extension = element("AXButton", "s1:2", 140.0, 10.0, 30.0, 30.0);
         extension["custom_actions"] = json!([{"name": "Remove from toolbar", "raw": "x"}]);
@@ -637,7 +622,7 @@ mod tests {
         link["in_web_content"] = json!(true);
         let read = read_with(json!([back, extension, link]));
         assert_eq!(choose(&read, SCREEN, (115.0, 25.0)), Some(direct("s1:1")));
-        assert_eq!(choose(&read, SCREEN, (155.0, 25.0)), Some(Aim::Raises));
+        assert_eq!(choose(&read, SCREEN, (155.0, 25.0)), None);
         assert_eq!(choose(&read, SCREEN, (150.0, 310.0)), Some(direct("s1:3")));
     }
 
@@ -662,7 +647,7 @@ mod tests {
         assert!(!uncovered(&json!({}), 7, SCREEN, &at));
         let mut popup = listing(400.0, json!(12));
         popup["structuredContent"]["windows"][0]["pid"] = json!(42);
-        assert!(!uncovered(&popup, 7, SCREEN, &at));
+        assert!(uncovered(&popup, 7, SCREEN, &at));
         let mut moved = listing(500.0, json!(12));
         moved["structuredContent"]["windows"][1]["bounds"]["x"] = json!(40);
         assert!(!uncovered(&moved, 7, SCREEN, &at));

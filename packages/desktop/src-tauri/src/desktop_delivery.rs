@@ -5,9 +5,6 @@ const AWAY: f64 = 5.0;
 const MISSED: &str = "Check the window for the expected change before repeating the action.";
 const KEPT: &str = "This cannot be done in the background, and HyperNeo did not bring the \
                     window forward: act by element_token, or try again later.";
-pub(super) const MENU_KEY: &str = "Nothing was pressed. This window has a menu open but could not come \
-                                   to the front, so the key would close the menu. Someone may be \
-                                   using this Mac. Wait, read the window, then try again.";
 const TOOLS: [&str; 7] = [
     "click",
     "double_click",
@@ -65,6 +62,9 @@ pub(super) fn wants_foreground(body: &Value, pixel_click: bool) -> bool {
     let code = structured.get("code").unwrap_or(&structured["error"]["code"]);
     structured["effect"] == "refused"
         && (escalates(structured)
+            || (*code == "target_occluded"
+                && !structured["pid"].is_null()
+                && structured["covering_pid"] == structured["pid"])
             || (pixel_click
                 && *code == "background_unavailable"
                 && structured["escalation"].is_null()))
@@ -196,7 +196,6 @@ fn drives_menu(args: &Value) -> bool {
 pub(super) async fn prepare_key(
     channel: &mut super::channel::Channel,
     args: &Value,
-    observed: &Value,
     deadline: tokio::time::Instant,
     ready: impl Fn() -> Result<(), &'static str>,
 ) -> Result<bool, &'static str> {
@@ -206,52 +205,25 @@ pub(super) async fn prepare_key(
     }
     let by = deadline.min(Instant::now() + super::RAISE_WAIT);
     ready()?;
-    if person_away(args) {
-        let target = json!({"pid": args["pid"], "window_id": args["window_id"]});
-        let mut reply = timeout_at(by, channel.call("bring_to_front", Some(target)))
-            .await
-            .map_err(|_| "desktop_timeout")?
-            .map_err(|_| "driver_error")?;
-        ready()?;
-        raise_receipt(&mut reply, observed, by).await;
-        ready()?;
-        return if reply["isError"] == false {
-            Ok(true)
-        } else {
-            Err("bring_to_front_exact_window_unverified")
-        };
-    }
-    if drives_menu(args) {
-        if Instant::now() >= by {
-            return Err("desktop_timeout");
+    if !person_away(args) {
+        if !drives_menu(args) {
+            return Ok(false);
         }
         let listing = timeout_at(by, channel.call("list_windows", Some(json!({}))))
             .await
             .map_err(|_| "desktop_timeout")?
             .map_err(|_| "driver_error")?;
         ready()?;
-        if listing["isError"] == true || !listing["structuredContent"]["windows"].is_array() {
-            return Err("driver_error");
-        }
-        if super::aim::menu_open(&listing, args["window_id"].as_u64().unwrap_or_default()) {
-            return Err("menu_key_requires_front");
+        if !super::aim::menu_open(&listing, args["window_id"].as_u64().unwrap_or_default()) {
+            return Ok(false);
         }
     }
-    ready().map(|_| false)
-}
-
-pub(super) async fn may_raise(bundle: &str, tool: &str, args: &Value, deadline: tokio::time::Instant) -> bool {
-    if !matches!(tool, "click" | "double_click" | "right_click")
-        || !args["element_token"].is_null()
-        || !(bundle.eq_ignore_ascii_case("com.apple.Safari")
-            || bundle.eq_ignore_ascii_case("com.apple.SafariTechnologyPreview"))
-    {
-        return false;
-    }
-    let Some(pid) = args["pid"].as_i64().and_then(|p| i32::try_from(p).ok()) else {
-        return true;
-    };
-    front_window(pid, deadline).await.is_none_or(|front| front["window_id"] != args["window_id"])
+    let target = json!({"pid": args["pid"], "window_id": args["window_id"]});
+    timeout_at(by, channel.call("bring_to_front", Some(target)))
+        .await
+        .map_err(|_| "desktop_timeout")?
+        .map_err(|_| "driver_error")?;
+    ready().map(|_| true)
 }
 
 pub(super) async fn input_receipt(
@@ -586,19 +558,12 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn safari_pixels_require_a_confirmed_front_window() {
-        let args = json!({"pid":42,"window_id":7,"x":12,"y":34});
-        let by = tokio::time::Instant::now();
-        let token = json!({"pid":42,"window_id":7,"element_token":"s00000009:4"});
-        for tool in ["click", "double_click", "right_click"] {
-            for bundle in ["com.apple.Safari", "com.apple.SafariTechnologyPreview"] {
-                assert!(may_raise(bundle, tool, &args, by).await);
-                assert!(!may_raise(bundle, tool, &token, by).await);
-            }
-            assert!(!may_raise("com.apple.finder", tool, &args, by).await);
-        }
-        assert!(!may_raise("com.apple.Safari", "scroll", &args, by).await);
+    #[test]
+    fn a_point_under_the_apps_own_menu_wants_the_front() {
+        let covered = |by: u64| json!({"structuredContent": {"effect": "refused",
+            "code": "target_occluded", "pid": 42, "covering_pid": by}});
+        assert!(wants_foreground(&covered(42), true));
+        assert!(!wants_foreground(&covered(43), true));
     }
 
     #[test]

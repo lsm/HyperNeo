@@ -70,8 +70,6 @@ with channel.makefile('rb') as stream:
         if name == 'list_windows' and os.path.exists(copy_on_list):
             subprocess.run(json.load(open(copy_on_list)), check=True)
             os.remove(copy_on_list)
-        if name == 'list_windows' and os.path.exists(returning):
-            os.remove(open(returning).read())
         if name is not None and request.get('arguments', {}).get('fixture_locked'):
             if name == 'get_window_state':
                 result = {'structuredContent': {'degraded_reason': 'screen_locked: window is hidden'}}
@@ -108,13 +106,10 @@ with channel.makefile('rb') as stream:
         if escalated and arguments.get('fixture_background_wait'):
             open(arguments['fixture_background_wait'], 'w').close()
             time.sleep(0.5)
-        returning = os.path.join(os.path.dirname(home), 'return-on-list')
         if escalated and arguments.get('fixture_ui_moves'):
             open(os.path.join(os.path.dirname(home), 'ui-moved'), 'w').close()
         if escalated and arguments.get('fixture_focus_moves'):
             os.replace(arguments['fixture_focus_moves'], os.path.join(os.path.dirname(home), 'approval.json'))
-        if escalated and isinstance(arguments.get('fixture_away'), str) and not os.path.exists(returning):
-            os.remove(arguments['fixture_away'])
         if escalated:
             result = {'isError': arguments['fixture_effect'] == 'refused', 'content': [{'type': 'text',
                 'text': 'The page did not change. Check the window. Retry with delivery_mode:"foreground" '
@@ -2715,18 +2710,17 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertFalse(reply['dispatched'], reply)
         self.assertEqual(reply['reason'], 'delivery_mode_not_allowed')
         self.assertEqual(after, calls)
-        for effect, away in (('suspected_noop', True), ('unverifiable', True), ('refused', False)):
+        for effect in ('suspected_noop', 'unverifiable'):
             before = len(calls)
-            reply, calls = click(fixture_effect=effect, fixture_away=away)
+            reply, calls = click(fixture_effect=effect, fixture_away=True)
             self.assertEqual(len(calls) - before, 1, (effect, calls))
             self.assertEqual(modes(calls, 1), ['background'], (effect, calls))
             text = json.dumps([reply.get('content'), reply.get('structuredContent')])
             self.assertNotIn('foreground', text, (effect, reply))
-            self.assertIn('did not bring the window forward' if effect == 'refused' else 'Check the window',
-                          text, (effect, reply))
+            self.assertIn('Check the window', text, (effect, reply))
             self.assertNotIn('delivery_mode', text, (effect, reply))
         before = len(calls)
-        reply, calls = click(fixture_effect='refused', fixture_away=True, repeatable=True)
+        reply, calls = click(fixture_effect='refused', repeatable=True)
         self.assertEqual(len(calls) - before, 2, (reply, calls))
         self.assertEqual(modes(calls, 2), ['background', 'foreground'], calls)
         self.assertTrue(all('repeatable' not in attempt for attempt in calls[-2:]), calls)
@@ -2743,14 +2737,7 @@ open(sys.argv[2], 'w').write(reply.decode())
             self.assertEqual(len(calls) - before, 1, calls)
             self.assertEqual(reply['structuredContent']['effect'], 'suspected_noop', reply)
             self.assertNotIn('delivery_mode', json.dumps(reply), reply)
-        returned = self.root / 'away'
-        returned.touch()
-        before = len(calls)
-        reply, calls = click(fixture_effect='refused', fixture_away=str(returned))
-        self.assertEqual(len(calls) - before, 1, calls)
-        self.assertIn('did not bring the window forward', json.dumps(reply.get('content')), reply)
-        print('delivery=host_chosen missed_hint=reworded foreground=refusal_while_away '
-              'returned=stayed_background')
+        print('delivery=host_chosen missed_hint=reworded foreground=refusal')
 
     def test_an_uncertain_chromium_key_is_never_replayed(self):
         pid = finder()
@@ -3684,6 +3671,7 @@ if CommandLine.arguments.count == 2 {
         host = dict(target, z_index=1, layer=0, is_on_screen=True,
                     bounds=dict(x=100, y=50, width=800, height=600))
         popup = dict(host, window_id=window + 1, z_index=2)
+        other = dict(popup, pid=pid + 1)
         listing = self.work / 'windows.json'
         listing.write_text(json.dumps([host]))
         log = next(self.work.glob('log-*'))
@@ -3705,14 +3693,20 @@ if CommandLine.arguments.count == 2 {
         retry_off.touch()
         check(once)
         retry_off.unlink()
-        check(once, away=False)
-        listing.write_text(json.dumps([host, popup]))
+        listing.write_text(json.dumps([host, other]))
         check(once)
-        listing.write_text(json.dumps([host]))
-        check(['background', 'foreground'])
-        miss['structuredContent']['effect'] = 'unverifiable'
+        twice = ['background', 'foreground']
+        for windows in ([host], [host, popup]):
+            listing.write_text(json.dumps(windows))
+            check(twice)
+            check(twice, away=False)
+        miss['structuredContent'].update(code='target_occluded', pid=pid, covering_pid=pid)
+        check(twice, away=False)
+        miss['structuredContent']['covering_pid'] = pid + 1
         check(once)
-        print('pixel_cases=6 clear_retries=1 covered_retries=0 unknown_retries=0')
+        miss['structuredContent'].update(code='background_unavailable', effect='unverifiable')
+        check(once)
+        print('clear_retries=2 own_menu_retries=3 other_app_retries=0 unknown_retries=0')
 
     def test_a_modal_panel_blocks_only_the_covered_point(self):
         pid = finder()
@@ -3744,7 +3738,7 @@ if CommandLine.arguments.count == 2 {
                          [(800, 'background'), (680, 'background'), (680, 'foreground')])
         print('covered_retries=0 clear_retries=1 panel_details=0')
 
-    def test_a_browser_button_without_a_press_is_not_clicked_in_the_background(self):
+    def test_a_browser_button_without_a_press_is_clicked_at_its_point(self):
         pid = finder()
         window = owned_window(pid)
         self.call('fixture-admit', tool='click', arguments={'pid': pid, 'window_id': window})
@@ -3766,17 +3760,16 @@ if CommandLine.arguments.count == 2 {
                                      'session': 'hyperneo-aim', 'delivery_mode': 'background'})
         before = len(calls)
         reply, calls = click(1230, 50)
-        self.assertEqual(len(calls), before, calls)
-        text = json.dumps(reply.get('content'))
-        self.assertIn('no accessibility press', text, reply)
-        self.assertIn('did not bring the window forward', text, reply)
+        self.assertEqual(calls[before:], [{'pid': pid, 'window_id': window, 'x': 1230, 'y': 50,
+                                           'delivery_mode': 'background'}], reply)
         safari = {'window_id': window, 'pid': pid, 'layer': 0, 'z_index': 9, 'is_on_screen': True,
                   'bounds': {'x': 100, 'y': 50, 'width': 800, 'height': 600}}
         cover = {'window_id': window + 1, 'pid': pid + 1, 'layer': 0, 'z_index': 12, 'is_on_screen': True,
                  'bounds': {'x': 600, 'y': 40, 'width': 300, 'height': 200}}
         (self.work / 'windows.json').write_text(json.dumps([cover, safari]))
-        reply, calls = click(1230, 50, fixture_away=True)
-        self.assertEqual(len(calls), before, calls)
+        before = len(calls)
+        reply, calls = click(1230, 50, fixture_effect='refused')
+        self.assertEqual([call['delivery_mode'] for call in calls[before:]], ['background'], calls)
         self.assertIn('did not bring the window forward', json.dumps(reply.get('content')), reply)
         self.dispatch('double_click', {'pid': pid, 'window_id': window, 'x': 1230, 'y': 50,
                                        'fixture_effect': 'refused', 'fixture_away': True}, workDir=str(self.work))
@@ -3792,12 +3785,12 @@ if CommandLine.arguments.count == 2 {
         self.assertEqual([json.loads(line[len('call drag '):])['delivery_mode'] for line in drags], ['background'])
         cover['bounds']['x'] = 750
         (self.work / 'windows.json').write_text(json.dumps([cover, safari]))
-        reply, calls = click(1230, 50, fixture_away=True)
-        self.assertEqual(calls[before:], [{'pid': pid, 'window_id': window, 'x': 1230, 'y': 50,
-                                           'fixture_away': True, 'delivery_mode': 'foreground'}])
-        print('pressless_toolbar_button=kept_behind covered_and_away=kept_behind away=foreground')
+        before = len(calls)
+        reply, calls = click(1230, 50, fixture_effect='refused')
+        self.assertEqual([call['delivery_mode'] for call in calls[before:]], ['background', 'foreground'], calls)
+        print('pressless_toolbar_button=clicked covered=kept_behind uncovered=foreground')
 
-    def test_raise_requires_an_idle_granted_window_and_reports_exact_focus(self):
+    def test_raise_requires_a_granted_window_and_reports_exact_focus(self):
         pid = finder()
         window = owned_window(pid)
         target = {'pid': pid, 'window_id': window}
@@ -3813,8 +3806,7 @@ if CommandLine.arguments.count == 2 {
         self.assertEqual(send(target, apps=[])['reason'], 'app_not_in_todo_scope')
         self.assertFalse(send(target)['dispatched'])
         self.call('fixture-admit', tool='click', arguments=target)
-        self.assertFalse(send(target)['dispatched'])
-        args = dict(target, fixture_away=True)
+        args = target
         reply = send(args)
         self.assertTrue(reply['dispatched'], reply)
         self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
@@ -3891,7 +3883,7 @@ if CommandLine.arguments.count == 2 {
                 self.assertEqual((reply['reason'], reply['dispatched']), (reason, False), reply)
         self.assertNotIn('call press_key ', next(self.work.glob('log-*')).read_text())
 
-    def test_a_key_brings_its_window_forward_only_while_away(self):
+    def test_a_key_for_an_open_menu_brings_its_window_forward(self):
         pid = finder()
         window = owned_window(pid)
         target = {'pid': pid, 'window_id': window}
@@ -3919,19 +3911,19 @@ if CommandLine.arguments.count == 2 {
         self.assertEqual(calls, ['bring_to_front', 'press_key'], reply)
         for key in ('Down', 'Return', 'numpad_enter', 'KP-Enter', 'NumPad Enter'):
             calls, reply = press(key)
-            self.assertEqual((calls, reply['reason'], reply['dispatched']),
-                             ([], 'menu_key_requires_front', False), reply)
-            self.assertIn('the key would close the menu', reply['content'][0]['text'])
+            self.assertEqual((calls, reply['reason']), (['bring_to_front', 'press_key'], None), reply)
         for width in (800, 900):
             menu['bounds'].update(x=100, width=width)
             listing.write_text(json.dumps([host, menu]))
             calls, reply = press('Down')
-            self.assertEqual((calls, reply['reason']), ([], 'menu_key_requires_front'), reply)
+            self.assertEqual((calls, reply['reason']), (['bring_to_front', 'press_key'], None), reply)
+        calls, reply = press('Down', fixture_obstructed=True)
+        self.assertEqual((calls, reply['reason']), (['bring_to_front', 'press_key'], None), reply)
         for key in ('a', 'Escape'):
             self.assertEqual(press(key)[0], ['press_key'])
         listing.write_text(json.dumps([host, dict(menu, is_on_screen=False)]))
         self.assertEqual(press('Return')[0], ['press_key'])
-        print('away=raised_then_pressed menu_and_person=refused no_menu_and_person=background')
+        print('away=raised_then_pressed menu_and_person=raised_then_pressed no_menu_and_person=background')
 
     def test_a_hidden_window_comes_forward_before_a_read_only_while_away(self):
         pid = finder()
@@ -3991,30 +3983,6 @@ if CommandLine.arguments.count == 2 {
         log = (home.parent / f'log-{home.name}').read_text()
         self.assertNotIn('call click ', log)
         print('stop_during_aim_read=no_click')
-
-    def test_a_person_back_during_the_window_listing_keeps_the_background_result(self):
-        pid = finder()
-        window = owned_window(pid)
-        self.call('fixture-admit', tool='double_click', arguments={'pid': pid, 'window_id': window})
-        self.dispatch('get_window_state', {'pid': pid, 'window_id': window, 'fixture_frame': True},
-                      workDir=str(self.work))
-        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
-        (self.work / 'windows.json').write_text(json.dumps([{
-            'window_id': window, 'pid': pid, 'z_index': 9, 'is_on_screen': True,
-            'bounds': {'x': 100, 'y': 50, 'width': 800, 'height': 600}}]))
-        away = self.root / 'away'
-        away.touch()
-        (self.work / 'return-on-list').write_text(str(away))
-        self.dispatch('double_click', {'pid': pid, 'window_id': window, 'x': 400, 'y': 230,
-                                       'fixture_effect': 'refused', 'fixture_away': str(away)},
-                      workDir=str(self.work))
-        self.assertFalse(away.exists())
-        home = next(self.work.glob('d-*'))
-        modes = [json.loads(line[len('call double_click '):])['delivery_mode']
-                 for line in (home.parent / f'log-{home.name}').read_text().splitlines()
-                 if line.startswith('call double_click ')]
-        self.assertEqual(modes, ['background'], modes)
-        print('person_back_during_window_listing=no_foreground_retry')
 
     def test_a_coordinate_action_without_a_screenshot_frame_stays_in_the_background(self):
         pid = finder()

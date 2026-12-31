@@ -9,7 +9,7 @@ cd packages/daemon && bunx vitest run tests/unit/1-core/desktop/mcp-proxy.test.t
 ```
 
 The host starts pointer and keyboard actions with `delivery_mode:"background"`.
-After five idle seconds, the host may retry once if the driver explicitly
+The host may retry once if the driver explicitly
 refused the action and recommended foreground delivery. A suspected no-op
 or an unverifiable result may mean input already reached the app. Neither
 permits a retry, even with `repeatable: true`. The host removes the flag
@@ -43,22 +43,22 @@ python3 packages/desktop/tests/worker-drivers.py \
 ```
 
 The host holds the input lock through the background attempt and any
-foreground retry. A stop, shutdown, unconfirmed driver exit or returning
-person prevents the retry. Check for these lines and a final `OK`.
+foreground retry. A stop, shutdown, or unconfirmed driver exit
+prevents the retry. Check for these lines and a final `OK`.
 
 ```text
 stopped_turn=no_foreground_retry
 approved_input=foreground_retry
 approved_input=stale_window_not_retried
-delivery=host_chosen missed_hint=reworded foreground=refusal_while_away returned=stayed_background
+delivery=host_chosen missed_hint=reworded foreground=refusal
 chromium_key=no_retry native_key=background present=background no_window=background
 foreground=serialized
 ```
 
 The fake driver returns `{target: "foreground", reason}` for escalation.
-The fixture stands in for idle time with `fixture_away`
-(a flag, or a file that the fake driver deletes during the background attempt).
-The release host reads the HID idle time instead.
+A refused click retries while a person is at the Mac too. A point under the
+app's own menu retries in the foreground, where the click lands on the menu. A
+point under another app's window stays in the background.
 
 ## Focus-gated web button on a laptop
 
@@ -105,30 +105,22 @@ python3 packages/desktop/tests/worker-drivers.py \
   packages/desktop/tests/driver-host/target/debug/desktop-driver-fixture \
   WorkerDrivers.test_a_click_beside_a_control_is_refused_after_a_frame \
   WorkerDrivers.test_a_click_binds_controls_and_preserves_field_coordinates \
-  WorkerDrivers.test_a_browser_button_without_a_press_is_not_clicked_in_the_background \
-  WorkerDrivers.test_a_stop_during_the_aim_read_sends_no_click \
-  WorkerDrivers.test_a_person_back_during_the_window_listing_keeps_the_background_result
+  WorkerDrivers.test_a_browser_button_without_a_press_is_clicked_at_its_point \
+  WorkerDrivers.test_a_stop_during_the_aim_read_sends_no_click
 ```
 
 Pass prints `near_miss=refused approved_click=unchanged far_click=unchanged aim_reads=2`,
 `on_control=bound in_field=unchanged`,
-`pressless_toolbar_button=kept_behind covered_and_away=kept_behind away=foreground` and
-`stop_during_aim_read=no_click` and
-`person_back_during_window_listing=no_foreground_retry`, then `OK`. A stop or shutdown that arrives
+`pressless_toolbar_button=clicked covered=kept_behind uncovered=foreground` and
+`stop_during_aim_read=no_click`, then `OK`. A stop or shutdown that arrives
 while the host reads the controls returns `turn_stopped` or
 `desktop_shutting_down`, and the click is never sent.
 
 Live check, on a Mac running a signed HyperNeo Desktop with a worker allowed
 to use Safari: put a TextEdit window over Safari and have the worker click a
-page link, the address field and Back by coordinates. Safari must stay
-behind TextEdit after each click, and each click must still take effect. While
-you use the Mac, and also after 5 seconds without input, a coordinate click on
-the 1Password toolbar button under TextEdit must leave Safari behind TextEdit
-and return the no-accessibility-press refusal. Then move TextEdit off the
-button and leave the Mac for 5 seconds: the same click must go through in the
-foreground and open the 1Password menu. If it is refused instead, the
-`list_windows` fields differ from what the host reads, and every covered-point
-check refuses.
+page link, the address field and Back by coordinates. Each click must take
+effect. Then open the autofill menu in a login field and click a saved account
+in it by coordinates of the login window. Both fields must fill.
 
 ## Reads of a hidden window
 
@@ -179,14 +171,14 @@ Pass prints `run_steps_hints=dropped`, then `OK`.
 A background key moves the app's key focus to its window and back, which closes
 a menu that window has open. Before `press_key`, while nobody is at the Mac, the
 host brings the window to the front and leaves it there. With a person at the
-Mac the window stays behind. An arrow, Return or Space is then refused with
-`menu_key_requires_front` if the window has a menu open. Other keys still go in
-the background. For an obstructed raise, check [menu ownership and interrupted delivery](desktop-menu-keys.md#interrupted-key-delivery).
+Mac it does so only for an arrow, Return or Space on a window with a menu open.
+Other keys go in the background. The key is sent even when the driver cannot
+confirm the raise. For an obstructed raise, check [menu ownership and interrupted delivery](desktop-menu-keys.md#interrupted-key-delivery).
 
 ```bash
 python3 packages/desktop/tests/worker-drivers.py \
   packages/desktop/tests/driver-host/target/debug/desktop-driver-fixture \
-  WorkerDrivers.test_a_key_brings_its_window_forward_only_while_away
+  WorkerDrivers.test_a_key_for_an_open_menu_brings_its_window_forward
 ```
 
 On a real Mac, open two Safari login windows with a saved password. Open the

@@ -1415,17 +1415,13 @@ impl Drivers {
                                 Ok(())
                             }
                         };
-                        match delivery::prepare_key(&mut active.channel, args, &observed, deadline, ready).await {
+                        match delivery::prepare_key(&mut active.channel, args, deadline, ready).await {
                             Ok(false) => break aim,
                             Ok(true) => {}
                             Err(reason) => {
                                 acting.settled = !matches!(reason, "desktop_timeout" | "driver_error")
                                     || self.retire(&worker_id, &mut worker).await.is_ok();
-                                let mut reply = finish(bundle, class, "refused", json!(reason), false);
-                                if reason == "menu_key_requires_front" {
-                                    reply["content"] = json!([{"type": "text", "text": delivery::MENU_KEY}]);
-                                }
-                                return Ok(Some(reply));
+                                return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
                             }
                         }
                         if self.resolve(tool, args, observed.get("instance"))["value"] != observed {
@@ -1438,7 +1434,6 @@ impl Drivers {
                         }
                     };
                     let near = matches!(aim, Some(aim::Aim::CheckOnly(_)));
-                    let pressless = aim == Some(aim::Aim::Raises);
                     let binding = match aim {
                         Some(aim::Aim::Menu(token)) => Some(("menu_item", token)),
                         Some(aim::Aim::Direct(token)) => Some(("checked_control", token)),
@@ -1447,10 +1442,6 @@ impl Drivers {
                     if let (Some(args), Some((_, token))) = (arguments.as_mut(), &binding) {
                         *args = aim::bound_press(args, token.clone());
                     }
-                    let raises = pressless || match arguments.as_ref() {
-                        Some(args) => delivery::may_raise(bundle.as_str().unwrap_or_default(), tool, args, deadline).await,
-                        None => false,
-                    };
                     // A preflight read can end after a stop or shutdown began.
                     if Call::stopped(&call) {
                         acting.settled = true;
@@ -1504,11 +1495,7 @@ impl Drivers {
                             .await;
                         }
                     }
-                    if tool == "bring_to_front" && !arguments.as_ref().is_some_and(delivery::person_away) {
-                        acting.settled = true;
-                        return Ok(Some(finish(bundle, class, "refused", json!("bring_to_front_requires_idle"), false)));
-                    }
-                    let track_clipboard = clipboard::tracks(tool) && !raises;
+                    let track_clipboard = clipboard::tracks(tool);
                     let before_copy = track_clipboard.then(clipboard::baseline).flatten();
                     let launch_chrome = tool == "launch_app"
                         && bundle.as_str().is_some_and(|id| id.eq_ignore_ascii_case(profile::BUNDLE));
@@ -1529,9 +1516,7 @@ impl Drivers {
                         acting.settled = true;
                         return Ok(Some(finish(bundle, class, "refused", json!("desktop_timeout"), false)));
                     }
-                    let mut outcome = if raises {
-                        Ok(Ok(aim::raises(pressless)))
-                    } else if let Some(pid) = chrome {
+                    let mut outcome = if let Some(pid) = chrome {
                         Ok(Ok(self.open_tab(&directory, &request, pid, &observed["instance"], page.as_ref().and_then(Value::as_str))))
                     } else {
                         timeout_at(
@@ -1540,7 +1525,7 @@ impl Drivers {
                         )
                         .await
                     };
-                    let mut sent = chrome.is_some() || (!raises && active.channel.sent);
+                    let mut sent = chrome.is_some() || active.channel.sent;
                     let mut clipboard = clipboard::observe(
                         before_copy,
                         outcome
@@ -1561,7 +1546,6 @@ impl Drivers {
                         if clipboard["changed"] != true
                             && delivery::wants_foreground(body, tool == "click" && point.is_some())
                             && !self.records.join("foreground-retry.off").exists()
-                            && delivery::person_away(arguments)
                             && !Call::stopped(&call)
                             && match point {
                                 Some((Some(window), Some(frame), pixels)) => timeout_at(
@@ -1582,7 +1566,6 @@ impl Drivers {
                             && !Call::stopped(&call)
                             && !self.closing.load(std::sync::atomic::Ordering::SeqCst)
                             && !self.unconfirmed.lock().unwrap().contains(&worker_id)
-                            && delivery::person_away(arguments)
                             && Instant::now() < deadline
                             // A write between attempts can prevent a replay, but cannot verify a copy.
                             && before_copy.is_none_or(|before| clipboard::change_count() == Some(before.count))
@@ -1618,7 +1601,6 @@ impl Drivers {
                                 Ok(_) if !Call::stopped(&call)
                                     && !self.closing.load(std::sync::atomic::Ordering::SeqCst)
                                     && !self.unconfirmed.lock().unwrap().contains(&worker_id)
-                                    && delivery::person_away(arguments)
                                     && before_copy.is_none_or(|before| clipboard::change_count() == Some(before.count))
                                     && delivery::focus_matches(tool, arguments)
                                     && target::resolve(tool, arguments, observed.get("instance"))["value"] == observed
