@@ -384,9 +384,7 @@ pub(super) fn choose(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<Ai
                     rivals.clear();
                 } else if area == smallest && held["label"] != element["label"] {
                     rivals.extend(
-                        [held, element]
-                            .into_iter()
-                            .filter_map(|row| row["element_token"].as_str()),
+                        [held, element].map(|row| row["element_token"].as_str().unwrap_or_default()),
                     );
                 }
             }
@@ -406,15 +404,19 @@ pub(super) fn choose(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<Ai
             best = Some((away, element["element_token"].as_str().unwrap_or_default()));
         }
     }
+    // A control without a token cannot be checked, so a click it may take is refused.
+    let check_only = |tokens: Vec<&str>| {
+        if tokens.contains(&"") {
+            Aim::Unverified
+        } else {
+            Aim::CheckOnly(tokens.into_iter().map(str::to_owned).collect())
+        }
+    };
     if !rivals.is_empty() {
-        return Some(Aim::CheckOnly(
-            rivals.into_iter().map(str::to_owned).collect(),
-        ));
+        return Some(check_only(rivals));
     }
     let Some((_, on)) = on else {
-        return best
-            .filter(|(_, token)| !token.is_empty())
-            .map(|(_, token)| Aim::CheckOnly(vec![token.to_owned()]));
+        return best.map(|(_, token)| check_only(vec![token]));
     };
     let role = on["role"].as_str().unwrap_or_default();
     match on["element_token"].as_str() {
@@ -794,11 +796,13 @@ mod tests {
             row["label"] = json!(label);
             row
         };
-        let read = read_with(json!([
+        let mut read = read_with(json!([
             row("s1:1", "Visa 3229"),
             row("s1:2", "Store Card 2770"),
         ]));
         assert_eq!(choose(&read, SCREEN, (200.0, 115.0)), Some(Aim::CheckOnly(vec!["s1:1".into(), "s1:2".into()])));
+        read["structuredContent"]["elements"][0]["element_token"] = Value::Null;
+        assert_eq!(choose(&read, SCREEN, (200.0, 115.0)), Some(Aim::Unverified));
         let same = read_with(json!([row("s1:1", "Visa 3229"), row("s1:2", "Visa 3229"),]));
         assert_eq!(choose(&same, SCREEN, (200.0, 115.0)), Some(direct("s1:2")));
     }
