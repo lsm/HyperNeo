@@ -264,13 +264,28 @@ pub(super) fn payment_facts(read: &Value, target: &Value, address: Option<&str>)
     })
 }
 
+/// Whether a control's name says it finishes a page, so it pays when that page shows a payment.
+fn finishes(row: &Value) -> bool {
+    has(row, BUTTONS) && names(row).iter().any(|name| starts(name, FINISHES) && !any(CONTACTS, name))
+}
+
 /// Whether pressing a control pays: its name says so, or it finishes a page that shows a payment.
 fn pressed(row: &Value, read: Option<&Value>) -> bool {
-    let names = names(row);
-    names.iter().any(|name| pays(row, name))
-        || (has(row, BUTTONS)
-            && names.iter().any(|name| starts(name, FINISHES) && !any(CONTACTS, name))
-            && read.is_some_and(payment_page))
+    names(row).iter().any(|name| pays(row, name)) || (finishes(row) && read.is_some_and(payment_page))
+}
+
+fn submits(field: &Value) -> bool {
+    has(field, FIELDS) && field["in_web_content"] == true && field["subrole"] != "AXSearchField"
+}
+
+/// Whether the rest of the page decides if an input pays, so a cut read cannot answer.
+pub(super) fn page_decides(input: &Input) -> bool {
+    match input {
+        Input::Press(row) => finishes(row),
+        Input::Return { field, default } => {
+            default.is_some_and(finishes) || submits(field) || finishes(field)
+        }
+    }
 }
 
 /// Whether pressing some control in the window would need a card.
@@ -289,9 +304,7 @@ pub(super) fn gate(input: &Input, effect: Option<Effect>, read: Option<&Value>) 
             Input::Return { field, default } => {
                 default.is_some_and(|row| pressed(row, read))
                     || if has(field, FIELDS) {
-                        field["in_web_content"] == true
-                            && field["subrole"] != "AXSearchField"
-                            && read.is_some_and(payment_page)
+                        submits(field) && read.is_some_and(payment_page)
                     } else {
                         pressed(field, read)
                     }
@@ -428,6 +441,20 @@ mod tests {
             }
         }
         assert_eq!(gate(&Input::Press(&button("Confirm")), None, None), None);
+    }
+
+    #[test]
+    fn only_a_finishing_control_or_a_form_needs_the_rest_of_the_page() {
+        for (label, needs) in [("Zimbabwe", false), ("Next", false), ("Pay", false), ("Confirm email", false),
+                               ("Confirm", true), ("Submit", true), ("完成", true)] {
+            let row = button(label);
+            assert_eq!(page_decides(&Input::Press(&row)), needs, "{label}");
+            assert_eq!(page_decides(&Input::Return { field: &json!({}), default: Some(&row) }), needs, "{label}");
+        }
+        let mut typed = json!({"role":"AXTextField","in_web_content":true});
+        assert!(page_decides(&Input::Return { field: &typed, default: None }));
+        typed["subrole"] = json!("AXSearchField");
+        assert!(!page_decides(&Input::Return { field: &typed, default: None }));
     }
 
     #[test]

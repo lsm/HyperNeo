@@ -3455,7 +3455,7 @@ if CommandLine.arguments.count == 2 {
                  for log in self.work.glob('log-*') for line in log.read_text().splitlines()
                  if line.startswith('call get_window_state ') and 'locate' in line]
         self.assertEqual([(look['max_elements'], look.get('timeout_ms')) for look in looks[-20:]],
-                         [(10000, 3000)] + [(600, None)] * 19)
+                         [(50000, 3000)] + [(600, None)] * 19)
         print('shown_fields=1_read unshown=refused missing_row=refused truncated_read=20_reads later_reads_capped=600')
 
     def test_an_input_that_names_no_session_is_checked_in_the_session_that_read_the_window(self):
@@ -3476,7 +3476,7 @@ if CommandLine.arguments.count == 2 {
             f's00000001:{row}': {'walk_order': row, **field} for row, field in (
                 (1, {'role': 'AXButton', 'label': 'Continue'}), (827, {'role': 'AXButton', 'label': 'Next'}),
                 (828, {'role': 'AXTextField', 'subrole': 'AXSecureTextField'}),
-                (829, {'role': 'AXButton', 'label': 'Pay'}))}))
+                (829, {'role': 'AXButton', 'label': 'Pay'}), (830, {'role': 'AXButton', 'label': 'Confirm'}))}))
         send('get_window_state', session='worker')
         self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
         for tool, row, extra, reason in (('click', 827, {}, None), ('click', 829, {}, 'action_needs_card'),
@@ -3498,10 +3498,12 @@ if CommandLine.arguments.count == 2 {
         reply = send('click', element_token='s00000001:1')
         self.assertEqual((reply['reason'], reply['dispatched'], lost.exists()), (None, True, False), reply)
         (self.work / 'form.json.cut').touch()
-        for row, reason in ((827, 'target_read_incomplete'), (1, None)):
-            reply = send('click', element_token=f's00000001:{row}')
-            self.assertEqual((reply['reason'], reply['dispatched']), (reason, reason is None), reply)
-        print(f'deep=sent pay=card secure=refused cut=refused reads_deep={deep} reads_near={near}')
+        for tool, row, extra, reason in (('click', 827, {}, None), ('click', 829, {}, 'action_needs_card'),
+                                         ('click', 830, {}, 'target_read_incomplete'), ('click', 1, {}, None)):
+            with self.subTest(cut=tool, row=row):
+                reply = send(tool, element_token=f's00000001:{row}', **extra)
+                self.assertEqual((reply['reason'], reply['dispatched']), (reason, reason is None), reply)
+        print(f'deep=sent pay=card secure=refused cut=sent confirm=refused reads_deep={deep} reads_near={near}')
 
     def test_a_click_whose_target_is_missing_from_a_truncated_read_explains_the_refusal(self):
         send = self.form_window([{'role': 'AXButton', 'label': 'Continue'}])
