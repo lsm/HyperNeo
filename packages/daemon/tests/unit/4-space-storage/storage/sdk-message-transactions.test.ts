@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { SDKUserMessage } from '@hyperneo/shared/sdk';
 import { DbGateway, bindGateway } from '../../../../src/storage/db-gateway/db-gateway';
-import { DB_OPS } from '../../../../src/storage/db-gateway/db-ops';
+import { DB_OPS } from '../../helpers/db-ops.ts';
 import type { TableChange } from '../../../../src/storage/db-gateway/db-op';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index';

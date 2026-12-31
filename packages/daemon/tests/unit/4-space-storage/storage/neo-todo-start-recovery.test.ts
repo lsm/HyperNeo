@@ -3,7 +3,7 @@ import type { NeoAsk, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { recordWorkerStarted } from '../../../../src/storage/repositories/work-started-sessions-worker.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
-import { DB_OPS } from '../../../../src/storage/db-gateway/db-ops.ts';
+import { DB_OPS } from '../../helpers/db-ops.ts';
 import type { DbOp } from '../../../../src/storage/db-gateway/db-op.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { neoTodoMoveWrites } from '../../../../src/storage/repositories/neo-todo-move-worker.ts';

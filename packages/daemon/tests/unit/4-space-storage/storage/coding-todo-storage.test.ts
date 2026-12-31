@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
-import { DB_OPS } from '../../../../src/storage/db-gateway/db-ops.ts';
+import { DB_OPS } from '../../helpers/db-ops.ts';
 import {
   NeoAskTodoRepository,
   type NeoTodoStorageBoundary,

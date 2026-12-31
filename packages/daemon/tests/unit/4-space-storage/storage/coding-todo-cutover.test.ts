@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
-import { DB_OPS } from '../../../../src/storage/db-gateway/db-ops.ts';
+import { DB_OPS } from '../../helpers/db-ops.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';

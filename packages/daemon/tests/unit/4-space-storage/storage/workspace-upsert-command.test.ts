@@ -3,7 +3,7 @@ import { vi } from 'vitest';
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway';
 import type { DbOp } from '../../../../src/storage/db-gateway/db-op';
 import { workspaceHistoryUpsertWrites } from '../../../../src/storage/repositories/workspace-history-upsert-write';
-import { DB_OPS } from '../../../../src/storage/db-gateway/db-ops';
+import { DB_OPS } from '../../helpers/db-ops.ts';
 import {
   WorkspaceHistoryRepository,
   type WorkspaceHistoryRow,

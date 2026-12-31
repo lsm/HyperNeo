@@ -9,7 +9,7 @@ import {
 } from '../../../../src/storage/db-gateway/db-gateway';
 import { spaceTaskLaneFor } from '../../../../../space/src/storage/space-task-lane.ts';
 import { defineDbOp, defineRepositoryOp } from '../../../../src/storage/db-gateway/db-op';
-import { DB_OPS } from '../../../../src/storage/db-gateway/db-ops';
+import { DB_OPS } from '../../helpers/db-ops.ts';
 import { recordWouldRefuse } from '../../../../src/storage/repositories/device-pairing-repository';
 import {
   ClaudeInboxRouteRepository,

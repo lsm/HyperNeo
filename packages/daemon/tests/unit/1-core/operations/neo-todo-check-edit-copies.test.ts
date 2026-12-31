@@ -5,7 +5,7 @@ import { createNeoTodoOperations } from '../../../../src/lib/neo/todo-operations
 import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import type { DbOp } from '../../../../src/storage/db-gateway/db-op.ts';
-import { DB_OPS } from '../../../../src/storage/db-gateway/db-ops.ts';
+import { DB_OPS } from '../../helpers/db-ops.ts';
 import {
   NeoAskTodoRepository,
   type NeoTodoPatch,

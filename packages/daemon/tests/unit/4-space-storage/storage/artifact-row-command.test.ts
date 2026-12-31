@@ -7,7 +7,7 @@ import { runMigration432 } from '../../../../src/storage/schema/m432-artifact-fi
 import { ArtifactFileRepository } from '../../../../src/storage/repositories/artifact-file-repository';
 import { serializeArtifactReceipt } from '../../../../src/storage/repositories/artifact-file-receipt';
 import { ChangeRecorder, type DbOp } from '../../../../src/storage/db-gateway/db-op';
-import { DB_OPS } from '../../../../src/storage/db-gateway/db-ops';
+import { DB_OPS } from '../../helpers/db-ops.ts';
 
 type Args = Parameters<ArtifactFileRepository['save']>;
 const artifact: ArtifactRef = {

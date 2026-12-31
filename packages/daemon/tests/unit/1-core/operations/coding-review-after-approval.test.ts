@@ -8,7 +8,7 @@ import {
 import { deliverCodingReviewAfterApproval } from '../../../../src/lib/neo/packs/coding/review-after-approval.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
 import { CODING_REVIEW_AFTER_PREFERENCE } from '../../../../src/lib/neo/packs/coding/stage-preferences.ts';
-import { DB_OPS } from '../../../../src/storage/db-gateway/db-ops.ts';
+import { DB_OPS } from '../../helpers/db-ops.ts';
 import {
   codingReviewAfterReads,
   codingReviewAfterWrites,

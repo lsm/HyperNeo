@@ -29,7 +29,7 @@ import { persistGitHubWatchedRepoUpdate } from '../../../../src/storage/reposito
 import { upsertGitHubWatchedRepo } from '../../../../src/storage/repositories/github-watched-upsert-persist';
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway';
 import type { DbOp } from '../../../../src/storage/db-gateway/db-op';
-import { DB_OPS } from '../../../../src/storage/db-gateway/db-ops';
+import { DB_OPS } from '../../helpers/db-ops.ts';
 const name = 'github.space.polling.write';
 type Args = { spaceId: string; enabled: boolean };
 async function operation(): Promise<DbOp<Args, void>> {

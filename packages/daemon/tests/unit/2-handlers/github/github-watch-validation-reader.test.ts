@@ -1,5 +1,5 @@
 import { gitHubWatchedRepoRead } from '../../../../src/storage/repositories/github-watched-repo-read';
-import { DB_OPS } from '../../../../src/storage/db-gateway/db-ops';
+import { DB_OPS } from '../../helpers/db-ops.ts';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { vi } from 'vitest';
 import { InProcessTransport, MessageHub } from '@hyperneo/shared';

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway';
 import type { DbOp } from '../../../../src/storage/db-gateway/db-op';
-import { DB_OPS } from '../../../../src/storage/db-gateway/db-ops';
+import { DB_OPS } from '../../helpers/db-ops.ts';
 import { ensureArtifactFileIdentity } from '../../../../src/storage/repositories/artifact-file-identity';
 import { ArtifactFileRepository } from '../../../../src/storage/repositories/artifact-file-repository';
 import { Database } from '../../../../src/storage/sqlite-compat';

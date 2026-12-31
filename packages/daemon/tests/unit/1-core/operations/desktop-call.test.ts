@@ -15,7 +15,7 @@ import { closeEndedDesktopTabs } from '../../../../src/lib/desktop/close-ended.t
 import { desktopTodoEnds } from '../../../../src/lib/desktop/end-todos.ts';
 import { desktopTodosRead } from '../../../../src/lib/desktop/opt-in.ts';
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
-import { DB_OPS } from '../../../../src/storage/db-gateway/db-ops.ts';
+import { DB_OPS } from '../../helpers/db-ops.ts';
 import catalog from '../../../../src/lib/desktop/tool-catalog.json' with { type: 'json' };
 import {
   createDiscoveryOperations,

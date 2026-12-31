@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { DbGateway, bindGateway } from '../../../../src/storage/db-gateway/db-gateway';
-import { DB_OPS } from '../../../../src/storage/db-gateway/db-ops';
+import { DB_OPS } from '../../helpers/db-ops.ts';
 import type { TableChange } from '../../../../src/storage/db-gateway/db-op';
 import { sdkPendingRemoval } from '../../../../src/storage/repositories/sdk-message-transactions';
 import { createMailboxTestDb, type MailboxTestDb } from '../../../helpers/mailbox-test-db';

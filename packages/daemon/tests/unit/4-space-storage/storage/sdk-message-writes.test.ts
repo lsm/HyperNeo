@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { SDKMessage } from '@hyperneo/shared/sdk';
 import { bindGateway, DbGateway } from '../../../../src/storage/db-gateway/db-gateway';
 import type { TableChange } from '../../../../src/storage/db-gateway/db-op';
-import { DB_OPS } from '../../../../src/storage/db-gateway/db-ops';
+import { DB_OPS } from '../../helpers/db-ops.ts';
 import { createReactiveDatabase } from '../../../../src/storage/reactive-database';
 import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository';
 import { sdkMessageWrites } from '../../../../src/storage/repositories/sdk-message-writes';

@@ -8,7 +8,7 @@ import type {
   DbGatewayReply,
   DbGatewayRequest,
 } from '../../../../src/storage/db-gateway/db-gateway';
-import { DB_OPS } from '../../../../src/storage/db-gateway/db-ops';
+import { DB_OPS } from '../../helpers/db-ops.ts';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { createSpaceTables } from '../../helpers/space-test-db';
 
@@ -46,7 +46,11 @@ describe('Space database operations', () => {
   async function listSpacesInWorker(setting: 'on' | 'off'): Promise<DbGatewayReply[]> {
     process.env.HYPERNEO_SPACE = setting;
     const replies: DbGatewayReply[] = [];
-    scope.postMessage = (reply) => replies.push(reply);
+    const closed = Promise.withResolvers<void>();
+    scope.postMessage = (reply) => {
+      replies.push(reply);
+      if ('id' in reply && reply.id === 2) closed.resolve();
+    };
     vi.resetModules();
     const freshWorker = `${workerFile}?space=${setting}`;
     await import(freshWorker);
@@ -60,6 +64,7 @@ describe('Space database operations', () => {
       },
     });
     scope.onmessage?.({ data: { id: 2, dbPath, lane: 'read', op: null } });
+    await closed.promise;
     return replies;
   }
 

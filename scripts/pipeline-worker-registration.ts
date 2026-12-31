@@ -53,14 +53,28 @@ function identifierUses(parsed: ts.SourceFile, name: string): ts.Identifier[] {
   return uses;
 }
 
-function isRegistryLookup(parsed: ts.SourceFile, node: ts.Identifier): boolean {
+function isRegistryLookup(parsed: ts.SourceFile, node: ts.Identifier, lazy: boolean): boolean {
   const access = node.parent;
   const call = access.parent;
+  let value: ts.Node = call;
+  if (lazy) {
+    const load = call.parent;
+    if (
+      !ts.isCallExpression(load) ||
+      load.expression !== call ||
+      !load.questionDotToken ||
+      load.arguments.length !== 0 ||
+      !ts.isAwaitExpression(load.parent)
+    )
+      return false;
+    value = load.parent;
+    if (ts.isParenthesizedExpression(value.parent)) value = value.parent;
+  }
   const fallback =
-    ts.isBinaryExpression(call.parent) &&
-    call.parent.left === call &&
-    call.parent.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken;
-  const lookup = fallback ? call.parent : call;
+    ts.isBinaryExpression(value.parent) &&
+    value.parent.left === value &&
+    value.parent.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken;
+  const lookup = fallback ? value.parent : value;
   const binding = lookup.parent;
   if (
     !ts.isPropertyAccessExpression(access) ||
@@ -92,7 +106,7 @@ function isRegistryLookup(parsed: ts.SourceFile, node: ts.Identifier): boolean {
       return true;
     }
     return (
-      parent.name.text === 'mode' &&
+      (parent.name.text === 'mode' || (lazy && parent.name.text === 'name')) &&
       ts.isBinaryExpression(consumer) &&
       consumer.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsEqualsToken
     );
@@ -129,7 +143,9 @@ export function confinedWorkerRegistration(
   const sourceOf = (file: string) => sources.get(file);
   const entry = parse(sourceOf, route);
   const definition = parse(sourceOf, command.file);
-  if (!entry || !definition) return false;
+  const registrySource = parse(sourceOf, registryFile);
+  if (!entry || !definition || !registrySource) return false;
+  const lazy = isRegistrationList(namedConstant(registrySource, 'DB_OPS')) === undefined;
   const [binding, ...otherUses] = identifierUses(definition, command.name);
   if (
     !binding ||
@@ -153,7 +169,7 @@ export function confinedWorkerRegistration(
       !uses.length
     )
       return false;
-    if (lookup) return uses.length === 1 && isRegistryLookup(parsed, uses[0]);
+    if (lookup) return uses.length === 1 && isRegistryLookup(parsed, uses[0], lazy);
     const gateways = namedImports(parsed.fileName, parsed).filter(
       ([, ref]) => ref?.file === dbGatewayFile && ref.name === 'gatewayFor'
     );
@@ -199,6 +215,7 @@ export function confinedWorkerRegistration(
       [registry, file === workerFile],
       [command, file === route || file === registryFile],
     ] as const) {
+      if (lazy && file === registryFile && target === command) continue;
       const count = importedFiles.filter(({ fileName }) =>
         importsModule(file, fileName, target.file)
       ).length;
@@ -289,6 +306,56 @@ function isRegistrationList(expression: ts.Expression | undefined) {
     : undefined;
 }
 
+function lazyRegistrationList(expression: ts.Expression | undefined, file: string) {
+  if (
+    !expression ||
+    !ts.isNewExpression(expression) ||
+    !ts.isIdentifier(expression.expression) ||
+    expression.expression.text !== 'Map' ||
+    expression.arguments?.length !== 1 ||
+    !ts.isArrayLiteralExpression(expression.arguments[0])
+  )
+    return undefined;
+
+  const registrations = new Map<string, ImportRef>();
+  for (const entry of expression.arguments[0].elements) {
+    if (!ts.isArrayLiteralExpression(entry) || entry.elements.length !== 2) return undefined;
+    const [key, loader] = entry.elements;
+    if (
+      !ts.isStringLiteral(key) ||
+      registrations.has(key.text) ||
+      !ts.isArrowFunction(loader) ||
+      loader.parameters.length !== 0 ||
+      !ts.isCallExpression(loader.body) ||
+      loader.body.arguments.length !== 1
+    )
+      return undefined;
+    const { expression: then } = loader.body;
+    const [select] = loader.body.arguments;
+    if (
+      !ts.isPropertyAccessExpression(then) ||
+      then.name.text !== 'then' ||
+      !ts.isCallExpression(then.expression) ||
+      then.expression.expression.kind !== ts.SyntaxKind.ImportKeyword ||
+      then.expression.arguments.length !== 1 ||
+      !ts.isArrowFunction(select) ||
+      select.parameters.length !== 1 ||
+      !ts.isIdentifier(select.parameters[0].name) ||
+      !ts.isPropertyAccessExpression(select.body) ||
+      !ts.isIdentifier(select.body.expression) ||
+      select.body.expression.text !== select.parameters[0].name.text
+    )
+      return undefined;
+    const [path] = then.expression.arguments;
+    if (!ts.isStringLiteral(path) || !/^\.\.?\/[^\\?#]+\.tsx?$/.test(path.text)) return undefined;
+    registrations.set(key.text, {
+      file: posix.normalize(posix.join(posix.dirname(file), path.text)),
+      name: select.body.name.text,
+    });
+  }
+  return registrations;
+}
+
 function registeredCall(command: ImportRef, source: ts.SourceFile) {
   const registration = namedConstant(source, command.name);
   if (
@@ -360,7 +427,18 @@ function verifiedRegistration(command: ImportRef, sourceOf: SourceOf) {
   )
     return undefined;
   const registrations = isRegistrationList(table);
-  if (!registrations) return undefined;
+  if (!registrations) {
+    const registration = registeredCall(command, source);
+    const name = registrationKey(command, sourceOf);
+    const lazy = lazyRegistrationList(table, file);
+    const ref = name === undefined ? undefined : lazy?.get(name);
+    return registration &&
+      name !== undefined &&
+      ref?.file === command.file &&
+      ref.name === command.name
+      ? { registration, name, source }
+      : undefined;
+  }
   const imports = namedImports(file, registry);
   const registered = imports.filter(
     ([local, ref]) =>
