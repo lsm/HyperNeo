@@ -19,7 +19,7 @@ export function prepareDbWorkerReplay(run: string): void {
     type: 'response_item',
     payload: { type: 'function_call_output', output: 'synthetic output '.repeat(512) },
   }) + '\n';
-  for (let i = 0; i < clientCount; i++) {
+  for (let i = 0; i < clientCount + 2; i++) {
     const id = 'db-replay-' + i;
     const path = join(home, id + '.jsonl');
     const end = JSON.stringify({
@@ -80,6 +80,25 @@ export async function replayDbWorkerMemory(run: string, port: number, pid: numbe
       assert.equal(typeof sessionId, 'string');
       sessions.push(sessionId);
     }
+    const expectedBody = 'Synthetic stored transcript proof';
+    const messageId = crypto.randomUUID();
+    const body = JSON.stringify({
+      type: 'assistant', uuid: messageId, session_id: sessions[0],
+      message: { role: 'assistant', content: [{ type: 'text', text: expectedBody }] },
+    });
+    const fixtureDb = new Database(join(run, 'data/daemon.db'));
+    try {
+      fixtureDb.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000');
+      fixtureDb.transaction(() => {
+        const row = fixtureDb.prepare(
+          "INSERT INTO sdk_messages(id,session_id,message_type,sdk_message,timestamp,sdk_uuid) VALUES (?,?,'assistant',?,?,?)"
+        ).run(messageId, sessions[0], body, new Date().toISOString(), messageId);
+        fixtureDb.prepare('INSERT INTO sdk_message_bodies(seq,sdk_message) VALUES (?,?)')
+          .run(row.lastInsertRowid, body);
+      })();
+    } finally {
+      fixtureDb.close();
+    }
     const durationMs = Number(process.env.VERIFY_DB_REPLAY_SECONDS ?? 180) * 1000;
     assert(Number.isFinite(durationMs) && durationMs > 0);
     const activeUntil = performance.now() + durationMs;
@@ -121,6 +140,22 @@ export async function replayDbWorkerMemory(run: string, port: number, pid: numbe
         name: 'neo.snapshot', input: {},
       });
       assert.equal(inbox.ok, true);
+    }
+    await Bun.sleep(65000);
+    await sample('quiet-after-inbox');
+    for (const key of ['pageAfterIdle', 'pageWarm']) {
+      const page = await request<{ sdkMessages: unknown[] }>(key, 'message.sdkMessages', {
+        sessionId: sessions[0], limit: 20,
+      });
+      assert(JSON.stringify(page.sdkMessages).includes(expectedBody));
+    }
+    for (const [index, key] of ['desktopAfterIdle', 'desktopWarm'].entries()) {
+      const id = 'db-replay-' + (clientCount + index);
+      const status = await request<{
+        ok: boolean; value?: { turnEnds?: { message: string }[] };
+      }>(key, 'operation.invoke', {name: 'work.status', input: {ref: {adapter: 'codex-desktop', id}}});
+      assert(status.ok);
+      assert.equal(status.value?.turnEnds?.at(-1)?.message, id);
     }
     const data = { batches, requests, samples };
     writeFileSync(join(run, 'evidence/db-worker-memory.json'), JSON.stringify(data, null, 2));
