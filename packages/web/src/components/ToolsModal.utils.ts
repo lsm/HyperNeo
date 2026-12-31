@@ -99,12 +99,12 @@ export function getMcpServerProvenanceBadge(server: AppMcpServer): SourceBadgeSt
   }
 }
 
-export type PendingMcpOverride = { enabled: boolean | null };
+export type PendingMcpOverride = { enabled: boolean };
 
 export function getMcpServerEffectiveEnabled(
   entry: SessionMcpServerEntry,
   pending: PendingMcpOverride | undefined
 ): boolean {
-  if (pending && pending.enabled !== null) return pending.enabled;
+  if (pending) return pending.enabled;
   return entry.enabled;
 }

@@ -163,9 +163,4 @@ describe('getMcpServerEffectiveEnabled', () => {
     const entry = makeEntry({ enabled: true });
     expect(getMcpServerEffectiveEnabled(entry, { enabled: false })).toBe(false);
   });
-
-  it('falls back to the daemon-resolved value when pending is a clear (null)', () => {
-    const entry = makeEntry({ enabled: false, source: 'session' });
-    expect(getMcpServerEffectiveEnabled(entry, { enabled: null })).toBe(false);
-  });
 });
