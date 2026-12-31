@@ -24,7 +24,7 @@ const check = (ok: boolean, label: string) => {
   if (!ok) throw new Error(`FAILED: ${label}`);
   console.log(`ok ${label}`);
 };
-const gateway = new DbGateway(path, null);
+const gateway = new DbGateway(path, null, undefined, undefined, undefined, 25);
 const db = new BunSqlite(path);
 try {
   const event = {
@@ -41,6 +41,7 @@ try {
   const first = await gateway.run(ingestSessionEvent, event);
   const again = await gateway.run(ingestSessionEvent, { ...event, id: 'verify-duplicate' });
   check(first.action === 'ingested' && again.action === 'duplicate', 'ingest commits once');
+  await Bun.sleep(100);
 
   const insert = db.prepare(
     `INSERT INTO message_search_content(kind,source_id,session_id,message_type,title,body,timestamp)

@@ -14,6 +14,7 @@ const gatewayWith = (
 ) => {
   const inline = new DbGateway(':memory:', db);
   return {
+    run: inline.run.bind(inline),
     call: (op: never, method: string, ...args: unknown[]) =>
       intercept(method, args, () =>
         (inline.call as (...a: unknown[]) => Promise<unknown>)(op, method, ...args)

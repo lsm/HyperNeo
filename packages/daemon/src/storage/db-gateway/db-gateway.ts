@@ -32,12 +32,16 @@ export type DbGatewayReply =
 const log = new Logger('db-gateway');
 const MAX_PENDING = 1024;
 const REPLY_TIMEOUT_MS = 30_000;
+const IDLE_TIMEOUT_MS = 15_000;
+const RETIRE_TIMEOUT_MS = 5_000;
 
 class WorkerLane {
   private worker: Worker | null = null;
   private ready: Promise<Worker> | null = null;
   private closed = false;
   private watchdog: ReturnType<typeof setTimeout> | null = null;
+  private idleTimer: ReturnType<typeof setTimeout> | null = null;
+  private retiring: Promise<void> | null = null;
   private id = 0;
   private readonly pending = new Map<
     number,
@@ -49,6 +53,7 @@ class WorkerLane {
     private readonly dbPath: string,
     private readonly createWorker: () => Worker,
     private readonly replyTimeoutMs: number,
+    private readonly idleTimeoutMs: number,
     private readonly replay: (changes: TableChange[]) => void,
     private readonly queryObservability?: SQLiteQueryObservabilityOptions
   ) {}
@@ -58,11 +63,16 @@ class WorkerLane {
       return Promise.reject(new Error(`DB gateway ${this.lane} closed`));
     if (op !== null && this.pending.size >= MAX_PENDING)
       return Promise.reject(new Error(`DB gateway ${this.lane} queue full`));
+    this.clearIdleTimer();
     const id = ++this.id;
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
       this.watchdog ??= this.armWatchdog();
-      void this.open().then((worker) => {
+      const available = this.retiring
+        ? this.retiring.then(() => (this.pending.has(id) ? this.open() : null))
+        : this.open();
+      void available.then((worker) => {
+        if (!worker || worker !== this.worker || !this.pending.has(id)) return;
         try {
           worker.postMessage({
             id,
@@ -84,7 +94,8 @@ class WorkerLane {
 
   close(): Promise<void> {
     this.closed = true;
-    if (!this.worker) return Promise.resolve();
+    this.clearIdleTimer();
+    if (!this.worker && this.pending.size === 0) return this.retiring ?? Promise.resolve();
     return this.send(null)
       .catch(() => {})
       .then(() => this.stop());
@@ -100,6 +111,7 @@ class WorkerLane {
         return;
       }
       worker.onmessage = ({ data }: MessageEvent<DbGatewayReply>) => {
+        if (this.worker !== worker) return;
         if ('ready' in data) resolve(worker);
         else if ('log' in data) forwardSQLiteWorkerLog(data, `db-gateway-${this.lane}`);
         else {
@@ -115,6 +127,7 @@ class WorkerLane {
       };
       worker.onerror = (event) => {
         event.preventDefault?.();
+        if (this.worker !== worker) return;
         this.stop(new Error(event.message || `DB gateway ${this.lane} worker failed`));
       };
     }));
@@ -135,9 +148,64 @@ class WorkerLane {
   private rearmWatchdog(): void {
     if (this.watchdog) clearTimeout(this.watchdog);
     this.watchdog = this.pending.size > 0 ? this.armWatchdog() : null;
+    if (this.watchdog || this.closed || this.lane === 'read') return;
+    this.clearIdleTimer();
+    const delay = this.lane === 'background' ? this.idleTimeoutMs * 2 : this.idleTimeoutMs;
+    this.idleTimer = setTimeout(() => this.retire(), delay);
+    this.idleTimer.unref?.();
+  }
+
+  private clearIdleTimer(): void {
+    if (this.idleTimer) clearTimeout(this.idleTimer);
+    this.idleTimer = null;
+  }
+
+  private retire(): void {
+    this.idleTimer = null;
+    const worker = this.worker;
+    if (!worker || this.pending.size > 0 || this.closed) return;
+    this.worker = null;
+    this.ready = null;
+    const id = ++this.id;
+    this.retiring = new Promise<void>((resolve) => {
+      let finished = false;
+      const finish = () => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        try {
+          worker.terminate();
+        } finally {
+          resolve();
+        }
+      };
+      const timer = setTimeout(finish, Math.min(this.replyTimeoutMs, RETIRE_TIMEOUT_MS));
+      timer.unref?.();
+      worker.onmessage = ({ data }: MessageEvent<DbGatewayReply>) => {
+        if ('log' in data) forwardSQLiteWorkerLog(data, `db-gateway-${this.lane}`);
+        else if ('id' in data && data.id === id) finish();
+      };
+      worker.onerror = (event) => {
+        event.preventDefault?.();
+        finish();
+      };
+      try {
+        worker.postMessage({
+          id,
+          dbPath: this.dbPath,
+          lane: this.lane,
+          op: null,
+        } satisfies DbGatewayRequest);
+      } catch {
+        finish();
+      }
+    }).finally(() => {
+      this.retiring = null;
+    });
   }
 
   private stop(error = new Error(`DB gateway ${this.lane} worker closed`)): void {
+    this.clearIdleTimer();
     this.worker?.terminate();
     this.worker = null;
     this.ready = null;
@@ -165,10 +233,19 @@ export class DbGateway {
         import.meta.url,
         extensionWorkerEnv
       ),
-    replyTimeoutMs = REPLY_TIMEOUT_MS
+    replyTimeoutMs = REPLY_TIMEOUT_MS,
+    idleTimeoutMs = IDLE_TIMEOUT_MS
   ) {
     const lane = (name: Lane) =>
-      new WorkerLane(name, dbPath, createWorker, replyTimeoutMs, this.replay, queryObservability);
+      new WorkerLane(
+        name,
+        dbPath,
+        createWorker,
+        replyTimeoutMs,
+        idleTimeoutMs,
+        this.replay,
+        queryObservability
+      );
     this.lanes = { read: lane('read'), background: lane('background'), write: lane('write') };
   }
 

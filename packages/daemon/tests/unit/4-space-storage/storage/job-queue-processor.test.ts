@@ -4,6 +4,7 @@ import {
   JobQueueProcessor,
 } from '../../../../src/storage/job-queue-processor';
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway';
+import type { DbOp } from '../../../../src/storage/db-gateway/db-op';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
 import { Database } from '../../../../src/storage/sqlite-compat';
 
@@ -15,6 +16,8 @@ const gatewayWith = (
 ) => {
   const inline = new DbGateway(':memory:', db);
   return {
+    run: (op: DbOp<unknown, unknown>, args: unknown) =>
+      intercept(op.name, [args], () => inline.run(op, args)),
     call: (op: never, method: string, ...args: unknown[]) =>
       intercept(method, args, () =>
         (inline.call as (...a: unknown[]) => Promise<unknown>)(op, method, ...args)
@@ -57,6 +60,58 @@ describe('JobQueueProcessor', () => {
   afterEach(async () => {
     await processor.stop();
     db.close();
+  });
+
+  it('leaves the writer idle until a queue has a job due', async () => {
+    const claims: string[] = [];
+    processor = new JobQueueProcessor(repo, {
+      db: gatewayWith(db, (method, args, run) => {
+        if (method === 'dequeue') claims.push(String(args[0]));
+        return run();
+      }),
+    });
+    const handled: string[] = [];
+    processor.register('empty', async (job) => {
+      handled.push(job.id);
+    });
+    processor.register('ready', async (job) => {
+      handled.push(job.id);
+    });
+    const future = repo.enqueue({ queue: 'empty', payload: {}, runAt: Date.now() + 60_000 });
+    expect(await processor.tick()).toBe(0);
+    expect(claims).toEqual([]);
+    const due = repo.enqueue({ queue: 'ready', payload: {} });
+    expect(await processor.tick()).toBe(1);
+    await processor.stop();
+    expect(claims).toEqual(['ready']);
+    expect(handled).toEqual([due.id]);
+    expect(repo.getJob(future.id)?.status).toBe('pending');
+  });
+
+  it('leaves due work pending when polling stops during the readiness read', async () => {
+    const reading = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const claimed: string[] = [];
+    processor = new JobQueueProcessor(repo, {
+      db: gatewayWith(db, async (method, _args, run) => {
+        if (method === 'jobs.dueQueues') {
+          reading.resolve();
+          await resume.promise;
+        }
+        return run();
+      }),
+    });
+    processor.register('ready', async (job) => {
+      claimed.push(job.id);
+    });
+    const job = repo.enqueue({ queue: 'ready', payload: {} });
+    processor.start();
+    await reading.promise;
+    const stopped = processor.stop();
+    resume.resolve();
+    await stopped;
+    expect(claimed).toEqual([]);
+    expect(repo.getJob(job.id)?.status).toBe('pending');
   });
 
   it('drains a pending startup reclaim before stop resolves without dispatching afterward', async () => {
