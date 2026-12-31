@@ -252,6 +252,7 @@ export function sdkReadOperation(args: SDKReadArgs | null): string {
 
 export class SDKStatusReader {
   private worker: Worker | null = null;
+  private idleTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly ready = new WeakSet<Worker>();
   private queue: Promise<unknown> = Promise.resolve();
   private waiting = 0;
@@ -274,7 +275,8 @@ export class SDKStatusReader {
     private readonly timeoutMs = 30_000,
     private readonly queryObservability?: SQLiteQueryObservabilityOptions,
     private readonly beforeRead?: (args: SDKReadArgs) => Promise<void>,
-    private readonly searchAdmission = { active: 0 }
+    private readonly searchAdmission = { active: 0 },
+    private readonly idleMs?: number
   ) {}
 
   read(args: SDKStatusArgs): Promise<SDKStatusPage> {
@@ -402,6 +404,7 @@ export class SDKStatusReader {
     const search = 'query' in args || 'cardQuery' in args;
     if ((search ? this.searchAdmission.active : this.waiting) >= (search ? 3 : 16))
       return Promise.reject(new Error('SDK reader queue full'));
+    clearTimeout(this.idleTimer);
     const epoch = this.epoch,
       queuedAt = performance.now();
     if (search) this.searchAdmission.active++;
@@ -434,9 +437,17 @@ export class SDKStatusReader {
       await this.pending.splice(Math.max(0, next), 1)[0].run();
     }
     this.running = false;
+    if (this.idleMs === undefined || this.closing || !this.worker) return;
+    this.idleTimer = setTimeout(() => {
+      const idleWorker = this.worker;
+      this.worker = null;
+      idleWorker?.terminate();
+    }, this.idleMs);
+    this.idleTimer.unref();
   }
 
   close(): Promise<void> {
+    clearTimeout(this.idleTimer);
     return (this.closing ??= this.queue
       .then(async () => {
         if (this.worker) await this.exchange(null, performance.now());

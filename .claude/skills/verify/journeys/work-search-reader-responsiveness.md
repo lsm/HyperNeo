@@ -77,3 +77,48 @@ A three-family search fills admission; another text is rejected. After the first
 drains, retry that same rejected text within the two-second reuse interval.
 Require no unreachable adapter and both retained matches, with unchanged stored
 hash. The baseline reuses the rejected promise; failed-entry eviction recovers.
+
+## Idle memory and restart latency
+
+Run .claude/skills/verify/search-reader-idle.ts using proof-run.sh on a
+disposable macOS daemon, once on the base and once on the candidate. Use a fresh
+test HOME and data directory for each. The proof seeds 20,000 ranking vectors
+and 12 large synthetic Codex rollouts. It uses the production search readers
+with precomputed vectors and real WebSocket status, message-page and health
+calls. No external model turn is used.
+
+Compare the first search after each 66-second quiet period with its immediate
+repeat. Check that both queries in every pair return 20 semantic hits each.
+Compare the physical footprint during searches, during a status-only burst,
+during eight spaced mixed bursts and after the final quiet period. Keep the
+samples and response counts even if the memory target is missed.
+
+For footprint numbers comparable to a compiled daemon, compile the same
+probe with the release worker entry points. Use Bash from the repository root
+and a short temporary path for the local sockets.
+
+```bash
+RUN=$(mktemp -d /private/tmp/hn-idle.XXXXXX)
+ENTRY=$(mktemp packages/.hn-idle.XXXXXX)
+mv "$ENTRY" "$ENTRY.ts"
+ENTRY="$ENTRY.ts"
+trap 'rm -f "$ENTRY"' EXIT
+mkdir -p "$RUN"/{home,tmp,bin}
+for command in security gh open codex; do
+  printf '#!/bin/sh\nexit 1\n' > "$RUN/bin/$command"
+  chmod 700 "$RUN/bin/$command"
+done
+printf '#!/bin/sh\nprintf "[]\\n"\n' > "$RUN/bin/claude"
+chmod 700 "$RUN/bin/claude"
+sed 's@../../../packages/@./@g' .claude/skills/verify/search-reader-idle.ts > "$ENTRY"
+read -r -a workers <<< "$(bun scripts/compiled-worker-entrypoints.ts)"
+bun build --compile --compile-autoload-package-json --root=packages \
+  --target=bun-darwin-arm64 --define 'process.env.NODE_ENV="test"' \
+  --outfile="$RUN/probe" "$ENTRY" "${workers[@]}"
+env -i HOME="$RUN/home" PATH="$RUN/bin:/usr/bin:/bin:/usr/sbin" \
+  TMPDIR="$RUN/tmp" NODE_ENV=test HYPERNEO_DATA_DIR="$RUN/data" "$RUN/probe" "$RUN"
+```
+
+The probe prints timing and memory samples and writes
+`$RUN/evidence/search-reader-idle.json`. The times cover ranker and
+database work. Deterministic vectors exclude model startup and inference.
