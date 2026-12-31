@@ -1761,6 +1761,15 @@ export async function resumeIdleClaudeSession(
   if ('reason' in recheck) return recheck;
   const current = owners(recheck.value);
   if (current.length && !(worker && idleSpare(current))) return recheck;
+  if (worker && job && !policy.value) {
+    try {
+      await prepareWorkerOutputs(folder, job);
+    } catch (error) {
+      return {
+        reason: reject('preparation_failed', `Could not prepare job scratch: ${String(error)}`),
+      };
+    }
+  }
   const turn = await runClaudeTurn(
     [
       'claude',
