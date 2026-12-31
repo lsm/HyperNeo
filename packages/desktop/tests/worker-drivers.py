@@ -235,6 +235,8 @@ with channel.makefile('rb') as stream:
                 result['structuredContent'].update(json.load(open(approval)))
                 if os.path.exists(os.path.join(os.path.dirname(home), 'ui-moved')):
                     result['structuredContent']['elements'][0]['label'] = 'Next'
+                if arguments['max_elements'] <= result['structuredContent'].pop('past', 0):
+                    result['structuredContent'].update(elements=[], truncated=True)
             swap = os.path.join(os.path.dirname(home), 'swap-control')
             if os.path.exists(swap):
                 first = open(swap).read() == ''
@@ -3400,6 +3402,10 @@ if CommandLine.arguments.count == 2 {
                          [('secure_field', False)] * 4)
         focus({'role': 'AXTextField'}, truncated=True)
         self.assertEqual(send(), ('target_unverified', False))
+        focus({'role': 'AXTextField'}, past=600)
+        self.assertEqual(send('w', given={'modifiers': ['cmd']}), (None, True))
+        focus(secure, past=600)
+        self.assertEqual(send(), ('secure_field', False))
         focus(ordinary)
         self.assertEqual(send(), (None, True))
 
@@ -3408,8 +3414,8 @@ if CommandLine.arguments.count == 2 {
                     'fixture_focus_moves': str(self.work / 'moved.json')})
         sent = [json.loads(line.split(' ', 2)[2]) for log in self.work.glob('log-*')
                 for line in log.read_text().splitlines() if line.startswith('call press_key ')]
-        self.assertEqual([call['delivery_mode'] for call in sent], ['background'] * 3)
-        print('secure_refused=5 unread_refused=1 sent=3 retried_into_secure=0')
+        self.assertEqual([call['delivery_mode'] for call in sent], ['background'] * 4)
+        print('secure_refused=6 unread_refused=1 long_page_sent=1 sent=4 retried_into_secure=0')
 
     def form_window(self, fields):
         pid = finder()
