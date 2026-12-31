@@ -1,4 +1,4 @@
-import type { AppSkill, SessionMcpServerEntry } from '@hyperneo/shared';
+import type { SessionMcpServerEntry } from '@hyperneo/shared';
 import type { SessionToolInventory } from '@hyperneo/shared/types/observed-tool-inventory';
 import superpipe, { type PipelineAPI } from 'superpipe';
 
@@ -58,14 +58,3 @@ export const computeObservedRuntimeState = (superpipe({})('observed-tool-row') a
   .input(['inventory', 'name'])
   .pipe(projectObservedRuntime, ['inventory', 'name'], 'state')
   .end('state') as (inventory: SessionToolInventory | null, name: string) => McpSkillRuntimeState;
-
-export function buildDisabledSkillsList(
-  skills: AppSkill[],
-  pendingDisabledSkills: ReadonlySet<string>
-): string[] {
-  const out: string[] = [];
-  for (const skill of skills) {
-    if (pendingDisabledSkills.has(skill.id)) out.push(skill.id);
-  }
-  return out;
-}
