@@ -799,32 +799,44 @@ describe('codex-desktop adapter status and send', () => {
     });
   });
 
-  test('bounds concurrent transcript reads and lets queued status requests finish after a failed read', async () => {
-    const driver = adapter();
-    const finish = Promise.withResolvers<void>();
-    let started = 0;
-    const read = vi.spyOn(transcriptTail, 'readTailLines').mockImplementation(async () => {
-      const index = started++;
-      await finish.promise;
-      if (index === 0) throw new Error('transcript unavailable');
-      return { lines: [said('Done.')], truncated: false };
-    });
-    const requests = Array.from({ length: 6 }, () => driver.status!(ref('idle')));
-    try {
-      await vi.waitFor(() => expect(started).toBeGreaterThanOrEqual(2));
-      await setImmediate();
-      expect(started).toBe(2);
-    } finally {
-      finish.resolve();
-      await Promise.allSettled(requests);
-      read.mockRestore();
+  test.each([false, true])(
+    'bounds concurrent transcript reads and returns queued statuses after a failure (receipt: %s)',
+    async (withReceipt) => {
+      const driver = adapter();
+      const receipt = withReceipt ? { executionId: 'idle', inputId: 'msg_1' } : undefined;
+      const finish = Promise.withResolvers<void>();
+      let started = 0;
+      const read = vi.spyOn(transcriptTail, 'readTailLines').mockImplementation(async () => {
+        const index = started++;
+        await finish.promise;
+        if (index === 0) throw new Error('transcript unavailable');
+        return { lines: [heardAs('msg_1', 'go'), saidAt('Done.')], truncated: false };
+      });
+      const requests = Array.from({ length: 6 }, () =>
+        driver.status!(ref('idle'), undefined, receipt)
+      );
+      try {
+        await vi.waitFor(() => expect(started).toBeGreaterThanOrEqual(2));
+        await setImmediate();
+        expect(started).toBe(2);
+      } finally {
+        finish.resolve();
+        await Promise.allSettled(requests);
+        read.mockRestore();
+      }
+      expect(started).toBe(6);
+      const results = await Promise.all(requests);
+      const replies = results.flatMap((result) =>
+        result.ok && result.value.lastReply === 'Done.' ? [result.value] : []
+      );
+      expect(replies).toHaveLength(5);
+      if (receipt) {
+        for (const reply of replies) {
+          expect(reply.inputEvidence).toMatchObject({ receipt, state: 'observed' });
+        }
+      }
     }
-    expect(started).toBe(6);
-    const results = await Promise.all(requests);
-    expect(
-      results.filter((result) => result.ok && result.value.lastReply === 'Done.')
-    ).toHaveLength(5);
-  });
+  );
 
   test('sessions and find report reconciliation and settled waits with a newer activity time', async () => {
     const observer = live({});
