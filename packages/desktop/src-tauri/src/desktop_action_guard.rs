@@ -122,13 +122,15 @@ unsafe fn default_button(app: ax::AXUIElementRef, pid: i32, window: Option<u32>)
 }
 
 /// What macOS itself reports for an input: the default button Return may press and the element
-/// under a point. `None` when the app or either of them could not be read.
+/// under a point. A foreground click lands on whichever of the app's windows is on top there, such as
+/// a menu, so its element counts too. `None` when the app or either of them could not be read.
 #[cfg(target_os = "macos")]
 fn native(args: &Value, pid: i32, window: Option<u32>, frame: Option<Frame>, returns: bool) -> Option<Value> {
     #[cfg(test)]
     if !super::delivery::live_proof() {
         let default = &args["fixture_key"]["default"];
-        let hit = &args["fixture_point"];
+        let front = args["delivery_mode"] == "foreground";
+        let hit = Some(&args["fixture_point"]).filter(|hit| front || hit["sibling"] != true).unwrap_or(&Value::Null);
         return (*default != "unreadable" && *hit != "unreadable")
             .then(|| json!({"default": default, "hit": hit}));
     }
@@ -152,6 +154,8 @@ fn native(args: &Value, pid: i32, window: Option<u32>, frame: Option<Frame>, ret
             let _owned = take(found);
             if ours(found) {
                 hit = named(found)?;
+            } else if args["delivery_mode"] == "foreground" {
+                hit = named(found).unwrap_or_default();
             }
         }
         Some(json!({"default": default, "hit": hit}))

@@ -1583,7 +1583,9 @@ impl Drivers {
                             let frame = active.frame(arguments);
                             let by = deadline.min(Instant::now() + limit);
                             let guard = async {
-                                if let Some(judged) = action_guard::commitment(&mut active.channel, tool, &action_guard::sourced(arguments, &seen), effect, frame, false, held, by).await? {
+                                let mut retry = action_guard::sourced(arguments, &seen);
+                                retry["delivery_mode"] = json!("foreground");
+                                if let Some(judged) = action_guard::commitment(&mut active.channel, tool, &retry, effect, frame, false, held, by).await? {
                                     commitment::admit(&judged, request.card_kind)?;
                                 }
                                 if matches!(tool, "type_text" | "press_key") {

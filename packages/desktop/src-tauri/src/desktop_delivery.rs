@@ -223,11 +223,26 @@ pub(super) async fn prepare_key(
         }
     }
     let target = json!({"pid": args["pid"], "window_id": args["window_id"]});
-    timeout_at(by, channel.call("bring_to_front", Some(target)))
+    let raised = timeout_at(by, channel.call("bring_to_front", Some(target)))
         .await
         .map_err(|_| "desktop_timeout")?
         .map_err(|_| "driver_error")?;
-    ready().map(|_| true)
+    ready()?;
+    // A menu over its own window also fails the raise, but then the app did come forward.
+    if raised["isError"] == true
+        && raised["structuredContent"]["process_activated"] != true
+        && drives_menu(args)
+    {
+        let listing = timeout_at(by, channel.call("list_windows", Some(json!({}))))
+            .await
+            .map_err(|_| "desktop_timeout")?
+            .map_err(|_| "driver_error")?;
+        ready()?;
+        if super::aim::menu_open(&listing, args["window_id"].as_u64().unwrap_or_default()) {
+            return Err("window_not_raised");
+        }
+    }
+    Ok(true)
 }
 
 /// Whether another window covers a point the action lands on, by a fresh window listing.

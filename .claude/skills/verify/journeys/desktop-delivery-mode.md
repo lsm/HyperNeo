@@ -37,6 +37,7 @@ python3 packages/desktop/tests/worker-drivers.py \
   packages/desktop/tests/driver-host/target/debug/desktop-driver-fixture \
   WorkerDrivers.test_a_worker_may_ask_for_a_foreground_click \
   WorkerDrivers.test_a_foreground_click_never_lands_on_a_covering_window \
+  WorkerDrivers.test_a_foreground_click_checks_the_menu_it_lands_on \
   WorkerDrivers.test_an_approved_input_retries_in_the_foreground \
   WorkerDrivers.test_an_approved_input_is_not_retried_after_the_window_changed \
   WorkerDrivers.test_an_uncertain_chromium_key_is_never_replayed \
@@ -174,8 +175,9 @@ A background key moves the app's key focus to its window and back, which closes
 a menu that window has open. Before `press_key`, while nobody is at the Mac, the
 host brings the window to the front and leaves it there. With a person at the
 Mac it does so only for an arrow, Return or Space on a window with a menu open.
-Other keys go in the background. The key is sent even when the driver cannot
-confirm the raise. For an obstructed raise, check [menu ownership and interrupted delivery](desktop-menu-keys.md#interrupted-key-delivery).
+Other keys go in the background. The key is sent when the app came forward but
+the menu hides its window. When the app did not come forward and a menu is
+open, the reply is `window_not_raised` and the key is not sent. For an obstructed raise, check [menu ownership and interrupted delivery](desktop-menu-keys.md#interrupted-key-delivery).
 
 ```bash
 python3 packages/desktop/tests/worker-drivers.py \

@@ -86,6 +86,9 @@ with channel.makefile('rb') as stream:
                 json.dump(terms, file)
         if name == 'bring_to_front':
             pid, window = arguments['pid'], arguments['window_id']
+            outcome = os.path.join(os.path.dirname(home), 'raise-outcome')
+            if os.path.exists(outcome):
+                arguments[open(outcome).read()] = True
             focus = os.path.join(os.path.dirname(home), 'on-raise.json')
             if os.path.exists(focus):
                 os.replace(focus, os.path.join(os.path.dirname(home), 'approval.json'))
@@ -3751,6 +3754,30 @@ if CommandLine.arguments.count == 2 {
                  if line.startswith('call click ')]
         self.assertEqual([(c['x'], c['delivery_mode']) for c in calls], [(680, 'foreground')])
 
+    def test_a_foreground_click_checks_the_menu_it_lands_on(self):
+        pid = finder()
+        window = owned_window(pid)
+        target = {'pid': pid, 'window_id': window}
+        self.call('fixture-admit', tool='click', arguments=target)
+        self.dispatch('get_window_state', dict(target, fixture_frame=True), workDir=str(self.work))
+        (self.work / 'windows.json').write_text(json.dumps([
+            dict(target, layer=0, z_index=4, is_on_screen=True, title='Shop',
+                 bounds={'x': 100, 'y': 50, 'width': 800, 'height': 600}),
+            dict(target, window_id=window + 1, layer=0, z_index=5, is_on_screen=True, title='',
+                 bounds={'x': 450, 'y': 240, 'width': 100, 'height': 80})]))
+        pay = {'role': 'AXButton', 'label': 'Pay', 'sibling': True}
+        for label, extra, reason in (('Pay', {'delivery_mode': 'foreground'}, 'action_needs_card'),
+                                     ('Pay', {'fixture_effect': 'refused'}, 'driver_error'),
+                                     ('Pay', {}, None), ('Help', {'delivery_mode': 'foreground'}, None)):
+            with self.subTest(label=label, extra=extra):
+                reply = self.dispatch('click', dict(target, x=800, y=440, fixture_point=dict(pay, label=label), **extra),
+                                      workDir=str(self.work))['result']
+                self.assertEqual(reply['reason'], reason, reply)
+        home = next(self.work.glob('d-*'))
+        calls = [json.loads(line[len('call click '):]) for line in
+                 (home.parent / f'log-{home.name}').read_text().splitlines() if line.startswith('call click ')]
+        self.assertEqual([call['delivery_mode'] for call in calls], ['background', 'background', 'foreground'])
+
     def test_a_browser_button_without_a_press_is_clicked_at_its_point(self):
         pid = finder()
         window = owned_window(pid)
@@ -3948,8 +3975,15 @@ if CommandLine.arguments.count == 2 {
             listing.write_text(json.dumps([host, menu]))
             calls, reply = press('Down')
             self.assertEqual((calls, reply['reason']), (['bring_to_front', 'press_key'], None), reply)
-        calls, reply = press('Down', fixture_obstructed=True)
+        outcome = self.work / 'raise-outcome'
+        outcome.write_text('fixture_obstructed')
+        calls, reply = press('Down')
         self.assertEqual((calls, reply['reason']), (['bring_to_front', 'press_key'], None), reply)
+        outcome.write_text('fixture_unavailable')
+        calls, reply = press('Down')
+        self.assertEqual((calls, reply['reason'], reply['dispatched']),
+                         (['bring_to_front'], 'window_not_raised', False), reply)
+        outcome.unlink()
         for key in ('a', 'Escape'):
             self.assertEqual(press(key)[0], ['press_key'])
         listing.write_text(json.dumps(None))
