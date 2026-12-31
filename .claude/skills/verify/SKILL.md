@@ -124,6 +124,8 @@ For resuming owned Copilot work on slow storage, check [receipt restoration](jou
 
 For work listing, status and turn history on slow storage, check [driver file reads](journeys/work-driver-slow-storage.md).
 
+For client lookups on slow storage, check [health and login checks](journeys/executable-lookup-lag.md).
+
 For the project list, check [workspace folders and sessions](journeys/project-list-worker.md).
 For workspace identity writes, check [identity persistence](journeys/nightly-identity-writes.md).
 

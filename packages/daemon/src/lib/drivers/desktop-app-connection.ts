@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
 import { sleep } from '../utils/sleep.ts';
-import { findExecutable } from './find-executable.ts';
+import { findExecutableAtStartup } from './find-executable.ts';
 
 const run = promisify(execFile);
 const FAILED_START_RETRY_MS = 5_000;
@@ -15,7 +15,7 @@ export function desktopAppLauncher(appPath: string) {
   if (process.env.NODE_ENV !== 'test')
     return inHome || existsSync(appPath) ? '/usr/bin/open' : undefined;
   if (!inHome) return undefined;
-  const fixture = findExecutable('open');
+  const fixture = findExecutableAtStartup('open');
   if (fixture && realpathSync(fixture) !== '/usr/bin/open') return fixture;
 }
 
