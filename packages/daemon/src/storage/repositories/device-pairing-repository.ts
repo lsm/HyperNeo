@@ -19,6 +19,7 @@ import { pairingCodeCreateWrites, type PairingCodeDraft } from './pairing-code-c
 import type { PairingCodeCaller } from './pairing-code-create-write.ts';
 import { pairingRevokeWrites } from './pairing-revoke-write.ts';
 import { pairingStateReads } from './pairing-state-read.ts';
+import { isPairedDeviceActive } from './connected-device-read.ts';
 import type { RelayQrPeer } from './relay-qr-repository.ts';
 
 export type DeviceKind = 'human' | 'relay' | 'daemon' | 'agent';
@@ -271,9 +272,7 @@ export class DevicePairingRepository {
   }
 
   isActiveDevice(id: string): boolean {
-    return !!this.db
-      .prepare('SELECT 1 FROM paired_devices WHERE id = ? AND revoked_at IS NULL')
-      .get(id);
+    return isPairedDeviceActive(this.db, id);
   }
 
   listDevicesAsync() {

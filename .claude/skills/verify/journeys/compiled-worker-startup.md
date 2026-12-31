@@ -92,5 +92,6 @@ session lists and turn status. It never sends a model prompt. Set
 `VERIFY_DB_REPLAY_SECONDS` in the proof runner's environment to change the
 180-second default. Retain `db-worker-memory.json` for the first and subsequent
 request latencies and the physical footprint before, during and 65 seconds after
-traffic. Compare runs on the same machine without overlapping either daemon's
+traffic. The final two Inbox snapshots measure the first read after
+retirement and its immediate repeat. Compare runs on the same machine without overlapping either daemon's
 measurement windows.

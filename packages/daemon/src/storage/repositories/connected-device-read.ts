@@ -1,13 +1,14 @@
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
-import { DevicePairingRepository } from './device-pairing-repository.ts';
+export function isPairedDeviceActive(db: Database, id: string): boolean {
+  return !!db.prepare('SELECT 1 FROM paired_devices WHERE id = ? AND revoked_at IS NULL').get(id);
+}
 
 class ConnectedDeviceReader {
   constructor(private readonly db: Database) {}
 
   inactive(ids: readonly string[]) {
-    const repo = new DevicePairingRepository(this.db);
-    return ids.filter((id) => !repo.isActiveDevice(id));
+    return ids.filter((id) => !isPairedDeviceActive(this.db, id));
   }
 }
 

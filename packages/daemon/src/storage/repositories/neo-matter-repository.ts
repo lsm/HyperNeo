@@ -1,3 +1,4 @@
+import { OPEN_ACTION_CARD } from './idle-work-reads-worker.ts';
 import { neoImplementationKinds } from '../../lib/neo/todo-work.ts';
 import type { ArtifactProjection } from '@hyperneo/shared/types/artifact-file';
 import type { NeoStatusLine } from '../../lib/neo/status-codes.ts';
@@ -1723,7 +1724,7 @@ export class NeoMatterRepository {
   }
 
   openActionCards() {
-    return this.actionQuestions("state = 'open' AND action_json IS NOT NULL");
+    return this.actionQuestions(OPEN_ACTION_CARD);
   }
 
   private actionQuestions(condition: string) {
