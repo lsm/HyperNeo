@@ -1356,6 +1356,7 @@ impl Drivers {
                     });
                     let aim = loop {
                         let mut aim = None;
+                        let mut view = Ok(());
                         if let Some(args) = arguments.as_ref() {
                             let by = deadline.min(Instant::now() + limit);
                             let frame = active.frame(args);
@@ -1364,7 +1365,7 @@ impl Drivers {
                                 Ok(Some(judged)) => {
                                     judgement = json!({"card": judged.card, "label": judged.label});
                                     match commitment::admit(&judged, request.card_kind) {
-                                        Ok(()) => aim = judged.aim,
+                                        Ok(()) => (aim, view) = (judged.aim, judged.view),
                                         Err(reason) => {
                                             acting.settled = true;
                                             return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
@@ -1399,12 +1400,9 @@ impl Drivers {
                                 return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
                             }
                         }
-                        if let Some(args) = arguments.as_ref().filter(|_| request.approved_card.is_none()) {
-                            let by = deadline.min(Instant::now() + limit);
-                            let args = action_guard::sourced(args, &seen);
-                            if let Err(reason) = action_guard::in_view(&mut active.channel, tool, &args, front, by).await {
-                                acting.settled = !matches!(reason, "desktop_timeout" | "driver_error")
-                                    || self.retire(&worker_id, &mut worker).await.is_ok();
+                        if request.approved_card.is_none() {
+                            if let Err(reason) = view {
+                                acting.settled = true;
                                 return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
                             }
                         }
@@ -1585,8 +1583,10 @@ impl Drivers {
                             let guard = async {
                                 let mut retry = action_guard::sourced(arguments, &seen);
                                 retry["delivery_mode"] = json!("foreground");
+                                let mut view = Ok(());
                                 if let Some(judged) = action_guard::commitment(&mut active.channel, tool, &retry, effect, frame, false, held, by).await? {
                                     commitment::admit(&judged, request.card_kind)?;
+                                    view = judged.view;
                                 }
                                 if matches!(tool, "type_text" | "press_key") {
                                     action_guard::no_secure_field(&mut active.channel, tool, &action_guard::sourced(arguments, &seen), &rows, share, by).await?;
@@ -1600,7 +1600,7 @@ impl Drivers {
                                     action_guard::revision(&mut active.channel, &active.views, &rows, arguments, approval.as_ref(), request.card_compare, facts, by).await?;
                                 }
                                 if request.approved_card.is_none() {
-                                    action_guard::in_view(&mut active.channel, tool, &action_guard::sourced(arguments, &seen), true, by).await?;
+                                    view?;
                                 }
                                 Ok(())
                             }.await;

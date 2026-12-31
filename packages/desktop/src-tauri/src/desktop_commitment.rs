@@ -321,6 +321,8 @@ pub(super) struct Judged {
     pub read: bool,
     /// How the host sends a click at a point, chosen from the read that was judged.
     pub aim: Option<super::aim::Aim>,
+    /// Whether the control a press names was found where the press can reach it.
+    pub view: Result<(), &'static str>,
 }
 
 /// Whether a judged input may go. An approved input goes only when its card is of the kind the
@@ -628,7 +630,7 @@ mod tests {
 
     #[test]
     fn an_input_goes_only_with_a_card_of_its_own_kind() {
-        let judged = |card, read| Judged { card, label: String::new(), read, aim: None };
+        let judged = |card, read| Judged { card, label: String::new(), read, aim: None, view: Ok(()) };
         assert_eq!(admit(&judged(None, true), None), Ok(()));
         assert_eq!(admit(&judged(None, false), None), Ok(()));
         assert_eq!(admit(&judged(Some(Card::Payment), true), None), Err("action_needs_card"));

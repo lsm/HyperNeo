@@ -275,6 +275,8 @@ with channel.makefile('rb') as stream:
                           'elements': [dict(row, element_token=token, element_index=int(token.partition(':')[2]))
                                        for token, row in rows.items()],
                           'located': found.get('walk_order')}
+            if len(reached) < len(json.load(open(form))):
+                structured['truncation_reason'] = 'node_budget'
             result = {'structuredContent': structured}
             if arguments.get('session') == 'hyperneo-commitment' and os.path.exists(form + '.fail-once'):
                 os.remove(form + '.fail-once')
@@ -286,6 +288,7 @@ with channel.makefile('rb') as stream:
                     structured.update(located=None, elements=[])
                 else:
                     open(lose, 'w').write('read')
+                    structured['truncation_reason'] = 'timeout'
         if name == 'get_window_state' and (judged or arguments.get('session') == 'hyperneo-aim'):
             structured = result.setdefault('structuredContent', {})
             structured.setdefault('elements', [])
@@ -3495,6 +3498,7 @@ if CommandLine.arguments.count == 2 {
         deep, before = self.window_reads() - before, self.window_reads()
         send('click', element_token='s00000001:1')
         near = self.window_reads() - before
+        self.assertEqual((deep, near), (2, 1))
         failed = self.work / 'form.json.fail-once'
         failed.touch()
         reply = send('click', element_token='s00000001:827')
