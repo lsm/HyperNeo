@@ -355,3 +355,25 @@ it('saves advanced settings through the session configuration update', async () 
   });
   expect(backend.request.mock.calls.some(([name]) => name === 'tools.save')).toBe(false);
 });
+
+it('preserves disabled skill IDs when saving advanced settings', async () => {
+  const previous = backend.request.getMockImplementation()!;
+  backend.request.mockImplementation(async (name: string, input: unknown) => {
+    if (name === 'session.update') return { success: true };
+    return previous(name, input);
+  });
+  const current = {
+    ...session,
+    config: { ...session.config, tools: { disabledSkills: ['missing-skill'] } },
+  };
+  const onClose = vi.fn();
+  const view = render(<ToolsModal isOpen onClose={onClose} session={current} />);
+  fireEvent.click(view.getByText('Advanced settings'));
+  fireEvent.click(view.getByRole('checkbox', { name: /Claude Code Preset/ }));
+  fireEvent.click(view.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(backend.request).toHaveBeenCalledWith('session.update', {
+    sessionId: 'one',
+    config: { tools: { useClaudeCodePreset: false, disabledSkills: ['missing-skill'] } },
+  });
+});
