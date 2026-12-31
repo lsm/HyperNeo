@@ -1,11 +1,12 @@
 import { strict as assert } from 'node:assert';
 import { existsSync, mkdirSync, readFileSync, rmdirSync, symlinkSync, writeFileSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { basename, join, relative, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { installClaudeNativeWrites } from '../../../packages/daemon/src/lib/drivers/claude-native-writes.ts';
+import { collectDaemonScratch } from '../../../packages/daemon/src/lib/drivers/daemon-scratch.ts';
 import { AgentChildProcessRepository } from '../../../packages/daemon/src/storage/repositories/agent-child-process-repository.ts';
 import { workerWorkLocations } from '../../../packages/daemon/src/lib/work-locations.ts';
 
@@ -102,6 +103,14 @@ try {
   evidence.startup = { liveSdkChildRetained: true, staleDeadRemoved: true, recentRetained: true, liveRetained: true, desktopRetained: true };
   await app.cleanup(); app = undefined;
   if (process.platform === 'darwin') {
+    process.env.HYPERNEO_WORKER_ROOT = relative(process.cwd(), join(run, 'relative-output-root'));
+    app = await createDaemonApp({ config: config(), verbose: false });
+    await app.jobProcessor.stop();
+    const relativeWorker = await fixture('relative-worker-root', true, true);
+    const relativeScratch = workerWorkLocations(relativeWorker).scratch;
+    assert(existsSync(relativeScratch));
+    await app.cleanup(); app = undefined;
+    const relativeScratchRemoved = !existsSync(relativeScratch);
     const privateRoot = join(run, 'home', 'Documents', 'worker-outputs');
     process.env.HYPERNEO_WORKER_ROOT = privateRoot;
     app = await createDaemonApp({ config: config(), verbose: false });
@@ -109,6 +118,8 @@ try {
     const protectedWorker = await fixture('protected-empty-scratch', true, true);
     const scratch = workerWorkLocations(protectedWorker).scratch;
     assert(existsSync(scratch));
+    const errors: unknown[] = [];
+    await collectDaemonScratch(false, [], (error) => errors.push(error));
     await app.cleanup(); app = undefined;
     assert(existsSync(scratch), 'Daemon shutdown must skip a scratch root in a personal folder');
     assert(existsSync(ownerPath(protectedWorker)), 'Keep the owner record so a later cleanup can retry');
@@ -126,6 +137,9 @@ try {
     assert(existsSync(record), 'Keep the owner record after a skipped startup check');
     await app.cleanup(); app = undefined;
     evidence.privateScratchKept = true;
+    assert.deepEqual({ relativeScratchRemoved, privateCleanupErrors: errors.length },
+      { relativeScratchRemoved: true, privateCleanupErrors: 0 });
+    evidence.relativeScratchRemoved = relativeScratchRemoved;
   }
   evidence.passed = true;
   console.log('PASS archive preserves scratch contents; startup and shutdown remove only eligible empty scratch');
