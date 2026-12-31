@@ -11,7 +11,6 @@ import type {
   GlobalToolsConfig,
   SessionMcpListResponse,
   SessionMcpServerEntry,
-  McpEnablementSetOverrideResponse,
   GetSessionToolInventoryResponse,
 } from '@hyperneo/shared';
 import { skillsStore } from '../lib/skills-store.ts';
@@ -27,13 +26,7 @@ const RUNTIME_MCP_LABELS: Record<string, { title: string; description: string }>
     description: 'Read-only SQLite access',
   },
 };
-import {
-  buildDisabledSkillsList,
-  computeObservedRuntimeState,
-  getMcpServerEffectiveEnabled,
-  getMcpServerProvenanceBadge,
-  type PendingMcpOverride,
-} from './ToolsModal.utils.ts';
+import { buildDisabledSkillsList, computeObservedRuntimeState } from './ToolsModal.utils.ts';
 
 interface ToolsModalProps {
   isOpen: boolean;
@@ -41,16 +34,11 @@ interface ToolsModalProps {
   session: Session | null;
 }
 
-function SourceBadge({ label, className }: { label: string; className: string }) {
-  return <span class={`text-[10px] px-1.5 py-0.5 rounded font-medium ${className}`}>{label}</span>;
-}
-
 export function ToolsModal({ isOpen, onClose, session }: ToolsModalProps) {
   const saving = useSignal(false);
   const globalConfig = useSignal<GlobalToolsConfig | null>(null);
 
   const runtimeMcpGroupOpen = useSignal(true);
-  const mcpServersGroupOpen = useSignal(true);
   const advancedOpen = useSignal(false);
 
   const inventory = useSignal<GetSessionToolInventoryResponse | null>(null);
@@ -60,9 +48,6 @@ export function ToolsModal({ isOpen, onClose, session }: ToolsModalProps) {
   );
 
   const sessionMcpEntries = useSignal<SessionMcpServerEntry[]>([]);
-  const mcpServerSearch = useSignal('');
-
-  const pendingMcpOverrides = useSignal<Map<string, PendingMcpOverride>>(new Map());
 
   const pendingDisabledSkills = useSignal<Set<string>>(new Set());
 
@@ -81,7 +66,6 @@ export function ToolsModal({ isOpen, onClose, session }: ToolsModalProps) {
   const initialDisabledSkills = useSignal<Set<string>>(new Set());
   const initialClaudeCodePreset = useSignal(true);
   const hasChanges = useComputed(() => {
-    if (pendingMcpOverrides.value.size > 0) return true;
     const a = pendingDisabledSkills.value;
     const b = initialDisabledSkills.value;
     if (a.size !== b.size) return true;
@@ -169,8 +153,6 @@ export function ToolsModal({ isOpen, onClose, session }: ToolsModalProps) {
       globalSettings.value?.settingSources ?? ['user', 'project', 'local'];
     settingSources.value = sources;
     initialSettingSources.value = [...sources];
-
-    pendingMcpOverrides.value = new Map();
   };
 
   const loadGlobalConfig = async () => {
@@ -207,70 +189,10 @@ export function ToolsModal({ isOpen, onClose, session }: ToolsModalProps) {
     )
   );
 
-  const filteredMcpEntries = useComputed(() => {
-    const q = mcpServerSearch.value.trim().toLowerCase();
-    if (!q) return sessionMcpEntries.value;
-    return sessionMcpEntries.value.filter(
-      (e) =>
-        e.server.name.toLowerCase().includes(q) ||
-        (e.server.description?.toLowerCase().includes(q) ?? false)
-    );
-  });
-
-  const toggleMcpServer = (entry: SessionMcpServerEntry) => {
-    const current = pendingMcpOverrides.value.get(entry.server.id);
-    const effective = getMcpServerEffectiveEnabled(entry, current);
-    const next = new Map(pendingMcpOverrides.value);
-    next.set(entry.server.id, { enabled: !effective });
-    pendingMcpOverrides.value = next;
-  };
-
-  const applyMcpOverrides = async (): Promise<{ ok: number; failed: string[] }> => {
-    if (!session) return { ok: 0, failed: [] };
-    const hub = await connectionManager.getHub();
-    const sessionId = session.id;
-
-    const ops: Array<{ entry: SessionMcpServerEntry; pending: PendingMcpOverride }> = [];
-    for (const entry of sessionMcpEntries.value) {
-      const pending = pendingMcpOverrides.value.get(entry.server.id);
-      if (!pending) continue;
-      if (pending.enabled === entry.enabled && entry.source === 'session') {
-        continue;
-      }
-      ops.push({ entry, pending });
-    }
-
-    const results = await Promise.allSettled(
-      ops.map(({ entry, pending }) => {
-        return hub.request<McpEnablementSetOverrideResponse>('mcp.enablement.setOverride', {
-          scopeType: 'session',
-          scopeId: sessionId,
-          serverId: entry.server.id,
-          enabled: pending.enabled,
-        });
-      })
-    );
-
-    const failed: string[] = [];
-    let ok = 0;
-    results.forEach((r, i) => {
-      if (r.status === 'fulfilled') ok++;
-      else failed.push(ops[i].entry.server.name);
-    });
-    return { ok, failed };
-  };
-
   const handleSave = async () => {
     if (!session || !hasChanges.value) return;
     try {
       saving.value = true;
-
-      const mcp = await applyMcpOverrides();
-      if (mcp.failed.length > 0) {
-        toast.error(
-          `Failed to update ${mcp.failed.length} MCP server(s): ${mcp.failed.join(', ')}`
-        );
-      }
 
       const toolsConfig: ToolsConfig = {
         ...session.config.tools,
@@ -310,8 +232,6 @@ export function ToolsModal({ isOpen, onClose, session }: ToolsModalProps) {
   };
 
   if (!session) return null;
-
-  const mcpRows = filteredMcpEntries.value;
 
   return (
     <Modal isOpen={isOpen} onClose={handleCancel} title="Tools" size="md">
@@ -398,113 +318,6 @@ export function ToolsModal({ isOpen, onClose, session }: ToolsModalProps) {
             onApplied={() => refreshInventory.value++}
           />
         )}
-
-        <div hidden={!advancedOpen.value}>
-          {sessionMcpEntries.value.length > 0 ? (
-            <>
-              <button
-                type="button"
-                class="flex items-center gap-2 py-2 text-left text-sm font-medium text-fg-soft"
-                onClick={() => {
-                  mcpServersGroupOpen.value = !mcpServersGroupOpen.value;
-                }}
-                aria-expanded={mcpServersGroupOpen.value}
-              >
-                <ChevronRightGlyph
-                  class={`w-3.5 h-3.5 text-fg-faint transition-transform ${mcpServersGroupOpen.value ? 'rotate-90' : ''}`}
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                />
-                MCP Servers ({sessionMcpEntries.value.length})
-              </button>
-              {mcpServersGroupOpen.value && (
-                <div class="mt-2 ml-5 space-y-2">
-                  <div class="text-xs text-fg-faint">
-                    Save persists this session's choices. Attachment is confirmed separately above;
-                    some changes may require a restart.
-                  </div>
-                  {sessionMcpEntries.value.length > 4 && (
-                    <input
-                      type="search"
-                      placeholder="Filter MCP servers…"
-                      value={mcpServerSearch.value}
-                      onInput={(e) => {
-                        mcpServerSearch.value = (e.target as HTMLInputElement).value;
-                      }}
-                      class="w-full text-xs bg-surface border border-line rounded px-2.5 py-1.5 text-fg-soft placeholder:text-fg-faint focus:outline-none focus:border-accent/50"
-                    />
-                  )}
-                  {mcpRows.length === 0 ? (
-                    <div class="text-xs text-fg-faint py-1">
-                      No servers match &ldquo;{mcpServerSearch.value}&rdquo;.
-                    </div>
-                  ) : (
-                    <div class="space-y-1">
-                      {mcpRows.map((entry) => {
-                        const pending = pendingMcpOverrides.value.get(entry.server.id);
-                        const effectiveEnabled = getMcpServerEffectiveEnabled(entry, pending);
-                        const provenanceBadge = getMcpServerProvenanceBadge(entry.server);
-                        return (
-                          <div
-                            key={`mcp-${entry.server.id}`}
-                            class="flex items-center gap-2 p-2 rounded-lg bg-surface-raised/50 min-w-0"
-                          >
-                            <svg
-                              class="w-3.5 h-3.5 text-warning flex-shrink-0"
-                              fill="none"
-                              viewBox="0 0 24 24"
-                              stroke="currentColor"
-                            >
-                              <path
-                                stroke-linecap="round"
-                                stroke-linejoin="round"
-                                stroke-width={2}
-                                d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2"
-                              />
-                            </svg>
-                            <div class="flex-1 min-w-0">
-                              <div class="flex items-center gap-1.5">
-                                <span class="text-xs text-fg-soft truncate">
-                                  {entry.server.name}
-                                </span>
-                                <SourceBadge {...provenanceBadge} />
-                              </div>
-                              {entry.server.description && (
-                                <div class="text-[10px] text-fg-faint truncate">
-                                  {entry.server.description}
-                                </div>
-                              )}
-                            </div>
-                            <div class="flex items-center gap-2 flex-shrink-0">
-                              <input
-                                type="checkbox"
-                                checked={effectiveEnabled}
-                                onChange={() => toggleMcpServer(entry)}
-                                class="w-3.5 h-3.5 rounded border-line-strong text-accent focus:ring-accent focus:ring-offset-dark-900"
-                              />
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
-            </>
-          ) : (
-            <div class="flex items-center gap-2 py-1">
-              <ChevronRightGlyph
-                class="w-3.5 h-3.5 text-fg-faint"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              />
-              <span class="text-sm font-medium text-fg-faint">MCP Servers</span>
-              <span class="text-xs text-gray-700">(none configured)</span>
-            </div>
-          )}
-        </div>
 
         <div hidden={!advancedOpen.value} class="border-t border-line-strong" />
 
