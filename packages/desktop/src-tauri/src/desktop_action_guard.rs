@@ -152,10 +152,8 @@ fn native(args: &Value, pid: i32, window: Option<u32>, frame: Option<Frame>, ret
         let mut hit = Value::Null;
         if let Some(found) = found {
             let _owned = take(found);
-            if ours(found) {
+            if args["delivery_mode"] == "foreground" || ours(found) {
                 hit = named(found)?;
-            } else if args["delivery_mode"] == "foreground" {
-                hit = named(found).unwrap_or_default();
             }
         }
         Some(json!({"default": default, "hit": hit}))
