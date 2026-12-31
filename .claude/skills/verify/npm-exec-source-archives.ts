@@ -80,7 +80,11 @@ try {
   const sweep = app.sessionManager.getOperationRegistry().get('work.cleanup.sweep')!;
   const [installation] = readdirSync(join(cache, '_npx'));
   assert(installation);
-  const lockfile = join(cache, '_npx', installation, 'package-lock.json');
+  const install = join(cache, '_npx', installation);
+  const edited = join(install, 'node_modules', packageName, executable);
+  const localEdit = original.replace('original fixture', 'modified fixture');
+  writeFileSync(edited, localEdit);
+  const lockfile = join(install, 'package-lock.json');
   chmodSync(lockfile, 0o600);
   const first = await sweep.execute({}, { source: 'rpc', principal: 'local' });
   assert(first.outputs.retained_contents?.some((row: {directory: string; files: number}) =>
@@ -109,6 +113,7 @@ try {
   await sweep.execute({}, { source: 'rpc', principal: 'local' });
   assert(existsSync(cachedTarball), 'Unreadable installation metadata discarded a source archive.');
   assert(existsSync(otherArchive), 'Cleanup discarded an archive while installation references were unknown.');
+  assert.equal(readFileSync(edited, 'utf8'), localEdit);
   assert.equal(readFileSync(evidence, 'utf8'), 'persistent evidence');
   console.log('PASS: preserved a retained npm installation’s source archive and removed unrelated cache data.');
 } finally {

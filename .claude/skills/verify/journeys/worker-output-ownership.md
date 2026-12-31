@@ -55,3 +55,12 @@ and require exit code zero. Use macOS or Linux, where the fixture can make a FIF
 Repeat with conflicting npm exec lockfiles, then with malformed lock metadata.
 Require both archives to remain because the installation references cannot be
 verified.
+
+Run the installation proof with Node and npm on PATH:
+
+```sh
+bash .claude/skills/verify/proof-run.sh "$INSTALL_EVIDENCE" .claude/skills/verify/npm-exec-output.ts
+```
+
+Check that the confirmed installation is removed, local edits and unverified
+entries stay, and its source archive is reclaimed by the following sweep.

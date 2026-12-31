@@ -57,7 +57,7 @@ async function clientVersions(id: string, home: string): Promise<Record<string, 
     }
     throw new Error(`${apps.join(' or ')} is not installed or its version cannot be read.`);
   }
-  const command = findExecutable(id === 'claude-code' ? 'claude' : 'copilot');
+  const command = await findExecutable(id === 'claude-code' ? 'claude' : 'copilot');
   if (!command) throw new Error(`${id} client is not installed on PATH.`);
   const output = await readVersion([command, '--version']);
   const version = output.match(/\d+\.\d+\.\d+(?:[-+][\w.-]+)?/)?.[0];

@@ -71,7 +71,7 @@ export async function detectOxapExecutable(harness: OxapHarnessId): Promise<stri
   const command = codex ? codexCommand() : name;
   for (const path of [
     codex ? process.env.CODEX_CLI_PATH : undefined,
-    findExecutable(name),
+    await findExecutable(name),
     join(homedir(), '.local', 'bin', name),
     isAbsolute(command) ? command : undefined,
   ]) {

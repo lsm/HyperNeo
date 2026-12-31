@@ -146,8 +146,8 @@ export async function readDesktopOrganization(sessionsDir: string): Promise<stri
   return sessions.sort((a, b) => b.at - a.at)[0]?.organization ?? null;
 }
 
-function claudeCli(): string {
-  const command = findExecutable('claude');
+async function claudeCli(): Promise<string> {
+  const command = await findExecutable('claude');
   if (!command) throw new Error('claude is not installed on PATH.');
   return command;
 }
@@ -155,18 +155,22 @@ function claudeCli(): string {
 export function claudeLoginUsageSource(desktopSessionsDir: string): ClaudeLoginUsageDeps {
   return {
     login: async (env) => {
-      const { stdout } = await promisify(execFile)(claudeCli(), ['auth', 'status', '--json'], {
-        env,
-        timeout: 10_000,
-      });
+      const { stdout } = await promisify(execFile)(
+        await claudeCli(),
+        ['auth', 'status', '--json'],
+        {
+          env,
+          timeout: 10_000,
+        }
+      );
       return JSON.parse(stdout);
     },
-    usage: (env) =>
+    usage: async (env) =>
       runClaudeControlQuery(
         {
           env,
           cwd: homedir(),
-          pathToClaudeCodeExecutable: claudeCli(),
+          pathToClaudeCodeExecutable: await claudeCli(),
           persistSession: false,
         },
         (query) =>

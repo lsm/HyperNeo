@@ -3,6 +3,7 @@ import { findCodexStatePath } from '../../storage/codex-desktop-read.ts';
 import { bunCacheDirectory, cargoBuildDirectory, outputOwner } from '../work-locations.ts';
 import { tryOutputRemoval } from './output-lease.ts';
 import { retainedNpmExecSources } from './npm-exec-manifest.ts';
+import { inspectNpmExecOutputs } from './npm-exec-output.ts';
 import { OpenSessionPathLookupTimeout, OpenSessionPathPermissionDenied } from './session-paths.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { createHash } from 'node:crypto';
@@ -244,13 +245,15 @@ async function disposable(
   if (tag && !(await taggedCargoCache(tag))) return false;
   let whole = true;
   const start = files.size;
-  if (generated === npmCacheFiles && path === cacheRoot)
+  if (generated === npmCacheFiles && path === cacheRoot) {
     retainedNpmSources = await retainedNpmExecSources(path, dir, signal);
+    const npm = await inspectNpmExecOutputs(path, dir, signal);
+    for (const [file, metadata] of npm.files) files.set(file, metadata);
+    directories.push(...npm.directories);
+    if (npm.kept) whole = false;
+  }
   for (const entry of await readdir(path, { withFileTypes: true })) {
-    if (generated === npmCacheFiles && path === cacheRoot && entry.name === '_npx') {
-      whole = false;
-      continue;
-    }
+    if (generated === npmCacheFiles && path === cacheRoot && entry.name === '_npx') continue;
     const child = join(path, entry.name);
     if (entry.isDirectory()) {
       if (generated === goDownloads && /@v\d+\./.test(entry.name)) {

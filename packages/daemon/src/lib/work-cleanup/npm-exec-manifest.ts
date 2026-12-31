@@ -5,7 +5,7 @@ import { lstat, open, readdir, realpath } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { z } from 'zod';
 
-type NpmCacheIdentity = { dev: bigint; uid: bigint };
+export type NpmCacheIdentity = { dev: bigint; uid: bigint };
 const dependencyList = z.record(z.string(), z.string());
 const packageManifest = z
   .object({
@@ -19,16 +19,17 @@ const npmExecLockfile = z.object({
     z.string(),
     z.object({
       integrity: z.string().optional(),
+      bin: dependencyList.optional(),
       dependencies: dependencyList.optional(),
     })
   ),
 });
 const integrity = /^sha512-([A-Za-z0-9+/]{86}==)$/;
-const npmExecKey = /^[a-f0-9]{16}$/;
+export const npmExecKey = /^[a-f0-9]{16}$/;
 const maxManifestBytes = 1024 * 1024;
 const unsupportedManifestMode = 0o7777n & ~0o644n;
 
-async function isOwnedNpmDirectory(path: string, identity: NpmCacheIdentity) {
+export async function isOwnedNpmDirectory(path: string, identity: NpmCacheIdentity) {
   const stat = await lstat(path, { bigint: true });
   return (
     stat.isDirectory() &&
@@ -38,10 +39,15 @@ async function isOwnedNpmDirectory(path: string, identity: NpmCacheIdentity) {
   );
 }
 
-const npmOutputStamp = (stat: BigIntStats) =>
+export const npmOutputStamp = (stat: BigIntStats) =>
   [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':');
 
-async function readNpmCacheFile(path: string, identity: NpmCacheIdentity, maxBytes: number) {
+export async function readNpmCacheFile(
+  path: string,
+  identity: NpmCacheIdentity,
+  maxBytes: number,
+  acceptMode?: (mode: bigint) => boolean
+) {
   const entry = await lstat(path, { bigint: true });
   if (
     !entry.isFile() ||
@@ -49,7 +55,7 @@ async function readNpmCacheFile(path: string, identity: NpmCacheIdentity, maxByt
     entry.uid !== identity.uid ||
     entry.nlink !== 1n ||
     entry.size > BigInt(maxBytes) ||
-    (entry.mode & unsupportedManifestMode) !== 0n ||
+    (acceptMode && !acceptMode(entry.mode & 0o7777n)) ||
     (await realpath(path)) !== path
   )
     throw new Error('Unverified npm cache file');
@@ -71,22 +77,27 @@ async function readNpmCacheFile(path: string, identity: NpmCacheIdentity, maxByt
       npmOutputStamp(current) !== stamp
     )
       throw new Error('npm cache file changed during verification');
-    return bytes.subarray(0, bytesRead);
+    return { bytes: bytes.subarray(0, bytesRead), stamp };
   } finally {
     await file.close();
   }
 }
 
 async function readManifest(path: string, identity: NpmCacheIdentity) {
-  const bytes = await readNpmCacheFile(path, identity, maxManifestBytes);
+  const { bytes, stamp } = await readNpmCacheFile(
+    path,
+    identity,
+    maxManifestBytes,
+    (mode) => (mode & unsupportedManifestMode) === 0n
+  );
   const source = bytes.toString();
   const json: unknown = JSON.parse(source);
   if (source !== JSON.stringify(json, null, 2) + '\n')
     throw new Error('npm exec metadata was reformatted');
-  return json;
+  return { json, stamp };
 }
 
-async function readVerifiedNpmExecRecords(path: string, identity: NpmCacheIdentity) {
+export async function readVerifiedNpmExecRecords(path: string, identity: NpmCacheIdentity) {
   const modules = join(path, 'node_modules');
   if (
     !(await isOwnedNpmDirectory(path, identity)) ||
@@ -99,24 +110,31 @@ async function readVerifiedNpmExecRecords(path: string, identity: NpmCacheIdenti
   const manifest = await readManifest(packageFile, identity);
   const visible = await readManifest(visibleLock, identity);
   const hidden = await readManifest(hiddenLock, identity);
-  const lock = verifiedNpmExecManifest(basename(path), manifest, visible);
-  const { packages, ...header } = visible as { packages: Record<string, unknown> };
+  const lock = verifiedNpmExecManifest(basename(path), manifest.json, visible.json);
+  const { packages, ...header } = visible.json as { packages: Record<string, unknown> };
   const { '': root, ...installedPackages } = packages;
   if (
     !root ||
     Object.keys(header).some(
       (name) => !['name', 'version', 'lockfileVersion', 'requires'].includes(name)
     ) ||
-    !isDeepStrictEqual(hidden, { ...header, packages: installedPackages })
+    !isDeepStrictEqual(hidden.json, { ...header, packages: installedPackages })
   )
     throw new Error('npm exec lockfile copies disagree');
-  return lock;
+  return {
+    lock,
+    files: new Map([
+      [packageFile, manifest.stamp],
+      [visibleLock, visible.stamp],
+      [hiddenLock, hidden.stamp],
+    ]),
+  };
 }
 
 async function readInstallationSources(path: string, identity: NpmCacheIdentity) {
-  const lock = await readVerifiedNpmExecRecords(path, identity);
+  const { lock } = await readVerifiedNpmExecRecords(path, identity);
   return Object.entries(lock.packages).flatMap(([relative, entry]) =>
-    relative ? [npmArchivePath(entry.integrity)] : []
+    relative ? [npmArchiveIdentity(entry.integrity).relative] : []
   );
 }
 
@@ -136,11 +154,14 @@ function verifiedNpmExecManifest(name: string, contents: unknown, lockContents: 
   return lock;
 }
 
-function npmArchivePath(value?: string) {
+export function npmArchiveIdentity(value?: string) {
   const expected = integrity.exec(value ?? '')?.[1];
   if (!expected) throw new Error('npm exec package archive could not be identified');
   const hash = Buffer.from(expected, 'base64').toString('hex');
-  return `_cacache/content-v2/sha512/${hash.slice(0, 2)}/${hash.slice(2, 4)}/${hash.slice(4)}`;
+  return {
+    expected,
+    relative: `_cacache/content-v2/sha512/${hash.slice(0, 2)}/${hash.slice(2, 4)}/${hash.slice(4)}`,
+  };
 }
 
 export async function retainedNpmExecSources(
