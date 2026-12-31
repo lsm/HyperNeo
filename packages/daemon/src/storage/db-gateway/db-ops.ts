@@ -528,6 +528,10 @@ export const DB_OPS: ReadonlyMap<string, () => Promise<DbOp<never, unknown>>> = 
     () => import('../repositories/idle-work-reads-worker.ts').then((m) => m.dueJobQueues),
   ],
   [
+    'neo.hasOpenActionCards',
+    () => import('../repositories/idle-work-reads-worker.ts').then((m) => m.hasOpenActionCards),
+  ],
+  [
     'search.pendingIndex',
     () =>
       import('../repositories/idle-work-reads-worker.ts').then(

@@ -22,3 +22,12 @@ export const hasPendingMessageSearchIndex = defineDbOp({
   mode: 'read',
   run: (db) => Boolean(db.prepare('SELECT 1 FROM message_search_pending LIMIT 1').get()),
 });
+
+export const OPEN_ACTION_CARD = "state = 'open' AND action_json IS NOT NULL";
+
+export const hasOpenActionCards = defineDbOp({
+  name: 'neo.hasOpenActionCards',
+  mode: 'read',
+  run: (db) =>
+    Boolean(db.prepare(`SELECT 1 FROM neo_questions WHERE ${OPEN_ACTION_CARD} LIMIT 1`).get()),
+});

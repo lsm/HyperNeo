@@ -1,3 +1,4 @@
+import { hasOpenActionCards } from '../../storage/repositories/idle-work-reads-worker.ts';
 import { neoTodoWorkRefusal, readNeoImplementations } from './todo-work.ts';
 import { neoHumanInputReads } from '../../storage/repositories/neo-human-input-worker.ts';
 import { neoUnresolvedHumanInputs } from '../../storage/repositories/neo-turn-list-worker.ts';
@@ -2167,6 +2168,7 @@ export class NeoService {
   }
 
   private async checkActionCards() {
+    if (!(await this.runDbOp(hasOpenActionCards, null).catch(() => true))) return;
     const cards = await this.todos.read('openActionCards');
     for (const card of cards) {
       if (this.disposed) return;

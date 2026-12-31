@@ -341,6 +341,9 @@
   "packages/daemon/src/storage/repositories/client-registration-repository.ts": {
     "db": 6
   },
+  "packages/daemon/src/storage/repositories/connected-device-read.ts": {
+    "db": 2
+  },
   "packages/daemon/src/storage/repositories/credential-store-writes.ts": {
     "db": 4
   },
@@ -348,7 +351,7 @@
     "db": 8
   },
   "packages/daemon/src/storage/repositories/device-pairing-repository.ts": {
-    "db": 54
+    "db": 52
   },
   "packages/daemon/src/storage/repositories/github-cursor-persist.ts": {
     "db": 2

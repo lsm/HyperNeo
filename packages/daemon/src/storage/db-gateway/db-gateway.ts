@@ -1,3 +1,9 @@
+import { connectedDeviceReads } from '../repositories/connected-device-read.ts';
+import {
+  dueJobQueues,
+  hasPendingMessageSearchIndex,
+  hasOpenActionCards,
+} from '../repositories/idle-work-reads-worker.ts';
 import { sdkSideOnlyWrites } from '../sdk-message-body-admission.ts';
 import { startRuntimeWorker } from '../../lib/runtime-worker-url.ts';
 import { forwardSQLiteWorkerLog } from '../sqlite-worker-observability.ts';
@@ -14,7 +20,14 @@ import {
   type TableChange,
 } from './db-op.ts';
 
-type Lane = DbOp<unknown, unknown>['mode'] | 'background';
+type Lane = DbOp<unknown, unknown>['mode'] | 'background' | 'maintenance';
+
+const MAINTENANCE_READS: ReadonlySet<string> = new Set([
+  dueJobQueues.name,
+  hasPendingMessageSearchIndex.name,
+  hasOpenActionCards.name,
+  connectedDeviceReads.name,
+]);
 
 export type DbGatewayRequest = {
   id: number;
@@ -148,7 +161,7 @@ class WorkerLane {
   private rearmWatchdog(): void {
     if (this.watchdog) clearTimeout(this.watchdog);
     this.watchdog = this.pending.size > 0 ? this.armWatchdog() : null;
-    if (this.watchdog || this.closed || this.lane === 'read') return;
+    if (this.watchdog || this.closed || this.lane === 'maintenance') return;
     this.clearIdleTimer();
     const delay = this.lane === 'background' ? this.idleTimeoutMs * 2 : this.idleTimeoutMs;
     this.idleTimer = setTimeout(() => this.retire(), delay);
@@ -246,7 +259,12 @@ export class DbGateway {
         this.replay,
         queryObservability
       );
-    this.lanes = { read: lane('read'), background: lane('background'), write: lane('write') };
+    this.lanes = {
+      read: lane('read'),
+      background: lane('background'),
+      write: lane('write'),
+      maintenance: lane('maintenance'),
+    };
   }
 
   run<A, R>(op: DbOp<A, R>, args: A): Promise<R> {
@@ -268,7 +286,11 @@ export class DbGateway {
         if (recorder.changes.length) this.replay(recorder.changes);
         return result;
       });
-    const lane = op.mode === 'read' && op.background?.(args) ? 'background' : op.mode;
+    let lane: Lane = op.mode;
+    if (op.mode === 'read') {
+      if (MAINTENANCE_READS.has(op.name)) lane = 'maintenance';
+      else if (op.background?.(args)) lane = 'background';
+    }
     return this.lanes[lane].send(op.name, args).catch((error) => {
       if (op.mode === 'write') this.writeFailureVersion += 1;
       throw error;

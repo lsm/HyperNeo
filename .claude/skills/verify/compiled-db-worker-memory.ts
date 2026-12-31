@@ -116,6 +116,12 @@ export async function replayDbWorkerMemory(run: string, port: number, pid: numbe
     await Bun.sleep(50000);
     await sample('quiet-65s');
     assert.equal((await hub.request<{status:string}>('system.health', {})).status, 'ok');
+    for (const key of ['inboxAfterIdle', 'inboxWarm']) {
+      const inbox = await request<{ok: boolean}>(key, 'operation.invoke', {
+        name: 'neo.snapshot', input: {},
+      });
+      assert.equal(inbox.ok, true);
+    }
     const data = { batches, requests, samples };
     writeFileSync(join(run, 'evidence/db-worker-memory.json'), JSON.stringify(data, null, 2));
     console.log(JSON.stringify({ batches, counts: Object.fromEntries(Object.entries(requests).map(
