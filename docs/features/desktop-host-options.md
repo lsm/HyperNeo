@@ -9,7 +9,6 @@ checks approved retries before waiting and refreshes ordering advice once per se
 | foreground-retry.off | On | Stop automatic foreground retries. Explicit window raises still require an idle user. |
 | raise-hidden.on | Off | Raise a fully hidden window before reading while the user is idle. |
 | shared-field-read.off | On | Check each field separately even when one complete read could verify them all. |
-| revision-refresh.off | On | Refuse revision changes even when the visible view or approved target still matches. |
 | approved-retry.off | On | Return the first unsent refusal for an approved click or key. |
 | window-wait.off | On | Return a busy window immediately. |
 | window-order.off | On | Omit same-window scheduling advice. |

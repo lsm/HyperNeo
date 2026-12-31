@@ -49,7 +49,7 @@ const ordinaryReport = 'The ordinary worker sent its milestone.';
 const bundleId = 'com.apple.calculator';
 const otherApp = 'com.apple.TextEdit';
 const toolPrefix = 'mcp__desktop__';
-const modelTools = ['report', 'blue_pill', ...catalog.map(({ name }) => name)].map(name => toolPrefix + name);
+const modelTools = ['report', 'ask_permission', 'blue_pill', ...catalog.map(({ name }) => name)].map(name => toolPrefix + name);
 const ordinaryPrefix = 'mcp__hyperneo-operations__';
 const ordinaryCalls = [
   { name: 'operations_list', input: { query: 'message.send' } },
@@ -320,7 +320,7 @@ try {
   assert.deepEqual({
     desktopOnly: outbound.system.includes('Carry out only the desktop steps'),
     neoPrepares: outbound.system.includes('Neo handles file reads, writes, and other preparation'),
-    reportsOnly: outbound.system.includes('only the report tool reaches them'),
+    reportsOnly: outbound.system.includes('only report and ask_permission reach them'),
     noNarration: outbound.system.includes('Call tools without narrating or explaining them.'),
     reportDetail: outbound.system.includes('Include as much detail as Neo needs.'),
     turnEnd: outbound.system.includes(String.raw`End every turn with exactly \"No response requested.\" and nothing else.`),
@@ -401,11 +401,10 @@ try {
     const [, , raise, click] = results;
     assert(Array.isArray(raise.content));
     assert.deepEqual(JSON.parse(raise.content[0].text ?? '').structuredContent, { activated: true, frontmost: targetWindow });
-    assert(click.is_error, JSON.stringify(click));
-    assert.match(JSON.stringify(click.content), /delivery_mode/);
-    assert(!requests.some(request => request.tool === 'click'));
+    assert(!click.is_error, JSON.stringify(click));
+    assert.deepEqual(requests.filter(request => request.tool === 'click').map(request => request.arguments.delivery_mode), ['foreground']);
     writeFileSync(join(run, 'evidence/desktop-foreground.json'), JSON.stringify({ raise, click }, null, 2));
-    console.log('desktop foreground PASS exact_raise=1 foreground_click_dispatches=0');
+    console.log('desktop foreground PASS exact_raise=1 foreground_click_dispatches=1');
   }
   assert(Array.isArray(refusal.content));
   const refused = JSON.parse(refusal.content[0].text ?? '');
@@ -436,7 +435,7 @@ try {
   assert.match(stored, /Desktop observation redacted because it contains a possible secret/);
   assert(!stored.includes('get_window_state pid=123 window_id=7 ok'));
   assert.deepEqual(requests.map(({ tool, arguments: args, apps }) => ({ tool, args, apps })),
-    toolCalls.slice(0, foreground ? 3 : 2).map(({ name, input }) => {
+    toolCalls.slice(0, foreground ? 4 : 2).map(({ name, input }) => {
       const { since, ...full } = 'since' in input ? input : { ...input, since: undefined };
       return { tool: name, args: collapse ? full : input, apps: [bundleId] };
     }));
@@ -445,7 +444,7 @@ try {
   sql.prepare("DELETE FROM mcp_audit_log WHERE session_id = ?").run(ref.id);
   const options = await templated.optionsBuilder.build();
   assert.deepEqual(options.tools, []);
-  assert.deepEqual(options.allowedTools, modelTools);
+  assert.deepEqual(options.allowedTools, [...modelTools, 'mcp__desktop']);
   assert.deepEqual(Object.keys(options.mcpServers ?? {}), ['desktop']);
   assert(options.systemPrompt && typeof options.systemPrompt === 'object');
   assert.equal(options.systemPrompt.type, 'custom');

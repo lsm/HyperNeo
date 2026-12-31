@@ -29,8 +29,7 @@ to that exact covering window can confirm the raise. Stop before submitting.
 ## Focus after activation
 
 Run `WorkerDrivers.test_a_raise_changes_the_key_target_before_dispatch`
-with the same fixture. When activation restores a secure field, focuses a
-payment button or changes the checked revision, expect `secure_field`,
-`action_needs_card` or `stale_revision` respectively. No key may reach the
+with the same fixture. When activation restores a secure field or focuses a
+payment button, expect `secure_field` or `action_needs_card`. No key may reach the
 driver. The background window journey also checks an open popup as wide as
 the window and one wider than it. Down must raise the window for both.

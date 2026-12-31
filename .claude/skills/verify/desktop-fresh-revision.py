@@ -73,12 +73,12 @@ def verify(root, evidence, pid):
         assert reply['ok'], reply
         return reply['result']
 
-    def dispatch(tool, args, refused=None):
+    def dispatch(tool, args):
         call('fixture-admit', tool=tool, arguments=args)
         reply = call('dispatch', tool=tool, arguments=args, apps=[APP], todo='revision', todos=['revision'],
                      workDir=str(work), callId=f'{tool}-{time.monotonic_ns()}')
         text = '\n'.join(block['text'] for block in reply.get('content', []) if block['type'] == 'text')
-        assert (reply['dispatched'], reply['reason']) == (refused is None, refused), reply
+        assert (reply['dispatched'], reply['reason']) == (True, None), reply
         steps.append(tool)
         (evidence / f'{len(steps)}-{tool}.txt').write_text(text)
         return text, reply.get('structuredContent', {})
@@ -102,10 +102,10 @@ def verify(root, evidence, pid):
                           ui_tree_revision=state['ui_tree_revision'])
             dispatch('click', target)
             time.sleep(1)
-            dispatch('click', target, refused='stale_revision')
+            dispatch('click', target)
             page, state = dispatch('get_window_state', window)
             assert shown in page, page
-            print(f'{label}: sent on the first try, refused after the page changed')
+            print(f'{label}: sent on the first try and after the page changed')
     finally:
         call('stop')
 

@@ -392,7 +392,6 @@ pub(super) async fn revision(
     approval: Option<&Value>,
     compare: Option<CardCompare>,
     facts: Option<&Value>,
-    refresh: bool,
     by: Instant,
 ) -> Result<(), &'static str> {
     let compare = compare.filter(|_| args["element_token"].is_string());
@@ -435,9 +434,6 @@ pub(super) async fn revision(
     let next = &current["ui_tree_revision"];
     // Any read of the window can move its revision. The worker's rows are what must be unchanged,
     // and the worker keeps the revision it was given, so only the driver gets the new one.
-    if next != revision && !refresh {
-        return Err("stale_revision");
-    }
     if next != revision && current["since_status"] == "no_change" {
         args["ui_tree_revision"] = next.clone();
     } else if next != revision {
@@ -544,22 +540,24 @@ pub(super) async fn commitment(
     let rows = tree["elements"].as_array().map(Vec::as_slice).unwrap_or_default();
     let pointed = !token && key.is_none() && args["x"].is_number() && args["y"].is_number();
     let mut pressed = None;
+    let mut nearby = Vec::new();
+    let front = args["delivery_mode"] == "foreground";
     let body = json!({"structuredContent": &tree});
     let aim = point.filter(|_| whole).and_then(|((_, x, y), frame)| aim::choose(&body, frame, (x, y)));
     match &aim {
-        Some(aim::Aim::Menu(token) | aim::Aim::Direct(token) | aim::Aim::CheckOnly(token)) => {
+        Some(aim::Aim::Menu(token) | aim::Aim::Direct(token)) => {
             pressed = rows.iter().find(|row| row["element_token"] == token.as_str());
-            if pressed.is_some_and(|row| !aim::visible(&body, row)) {
+            if pressed.is_some_and(|row| !aim::visible(&body, row) && (front || !aim::pressable(row))) {
                 return Err(HIDDEN);
             }
         }
+        Some(aim::Aim::CheckOnly(tokens)) => {
+            nearby = rows.iter()
+                .filter(|row| row["element_token"].as_str().is_some_and(|token| tokens.iter().any(|near| near == token)))
+                .collect();
+        }
         Some(aim::Aim::Unverified) => return Err("target_unverified"),
-        Some(aim::Aim::Ambiguous) => return Err("ambiguous_target"),
         _ => {}
-    }
-    let candidate = pressed;
-    if matches!(aim, Some(aim::Aim::CheckOnly(_))) {
-        pressed = None;
     }
     let found = if token {
         rows.iter().find(|row| tree["located"].is_u64() && row["walk_order"] == tree["located"])
@@ -574,7 +572,7 @@ pub(super) async fn commitment(
     let pid = args["pid"].as_i64().and_then(|pid| i32::try_from(pid).ok());
     let window = args["window_id"].as_u64().or(tree["window_id"].as_u64()).and_then(|id| u32::try_from(id).ok());
     let mut system = json!({});
-    if let Some(pid) = pid.filter(|_| returns || (pointed && pressed.is_none())) {
+    if let Some(pid) = pid.filter(|_| returns || (pointed && (front || pressed.is_none()))) {
         let args = args.clone();
         let asked = tokio::task::spawn_blocking(move || native(&args, pid, window, frame, returns));
         system = timeout_at(by, asked).await.ok().and_then(Result::ok).flatten().ok_or("target_unverified")?;
@@ -593,7 +591,7 @@ pub(super) async fn commitment(
         _ => Input::Press(target),
     };
     let (card, target) = judge(&input).map(|card| (Some(card), target))
-        .or_else(|| [hit, candidate].into_iter().flatten().find_map(|row| {
+        .or_else(|| hit.into_iter().chain(nearby).find_map(|row| {
             judge(&Input::Press(row)).map(|card| (Some(card), row))
         }))
         .unwrap_or((None, target));
@@ -623,14 +621,17 @@ fn document(pid: i32, window: u32) -> Option<String> {
     }
 }
 
-/// Refuse a press on a named control that is scrolled out of view.
-pub(super) async fn in_view(channel: &mut Channel, tool: &str, args: &Value, by: Instant) -> Result<(), &'static str> {
+/// Refuse a press on a named control that is scrolled out of view, unless the driver presses it by
+/// name: a press by position would land on whatever covers that spot.
+pub(super) async fn in_view(channel: &mut Channel, tool: &str, args: &Value, front: bool, by: Instant) -> Result<(), &'static str> {
     let presses = matches!(tool, "click" | "double_click" | "right_click") || activation_key(tool, args).is_some();
     if !presses || !args["element_token"].is_string() {
         return Ok(());
     }
     let (body, element) = located(channel, args, &args["element_token"], by).await?;
-    if aim::visible(&body, &element) { Ok(()) } else { Err(HIDDEN) }
+    let named = tool == "press_key"
+        || (tool == "click" && !front && aim::pressable(&element));
+    if named || aim::visible(&body, &element) { Ok(()) } else { Err(HIDDEN) }
 }
 
 /// The arguments a window check reads with. The driver finds a token only in the session that read

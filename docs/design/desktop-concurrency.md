@@ -56,7 +56,7 @@ before leasing or sending input. Refuse missing IDs and mismatched owners.
 Lease only the verified process instance and native window ID. Remove
 process-wide leases.
 
-- `list_windows` (including by PID) and `clipboard_status` take no lease.
+- Window reads, `list_windows` (including by PID) and `clipboard_status` take no lease.
 - `clipboard_clear` and `clipboard_save` take no app or window lease.
   Serialize them with all other clipboard access under the input lock.
   Recheck grants, idle or card requirements and pasteboard change count
@@ -79,8 +79,8 @@ listings outside Locked Use may overlap.
 
 After waiting, recheck cancellation, grants, the exact window and current
 UI revision. Require fresh focus and hit checks before foreground input.
-Keep the human-idle and approval gates. Refuse stale or ambiguous targets
-and require a fresh read. For cross-call clipboard use, require the same
+Keep the human-idle and approval gates. Refuse an approved input whose page
+changed and require a fresh read. For cross-call clipboard use, require the same
 worker's verified pasteboard change count. Never replay uncertain input.
 
 ## One Locked Use session per Mac

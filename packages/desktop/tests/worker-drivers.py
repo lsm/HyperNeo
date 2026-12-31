@@ -199,7 +199,7 @@ with channel.makefile('rb') as stream:
                     'text': '~ [5] AXStaticText = "Runs in the foreground"'}}}
         if name in ('click', 'type_text', 'set_value') and os.path.exists(scenario) and not escalated:
             result = {'structuredContent': {'effect': 'confirmed' if selected is not None
-                                            or arguments['ui_tree_revision'] == revision else 'refused'}}
+                                            or arguments.get('ui_tree_revision', revision) == revision else 'refused'}}
         if name == 'get_window_state' and arguments.get('fixture_frame'):
             result = {'content': [{'type': 'text', 'text': 'tree'}], 'structuredContent': {
                 'window_id': arguments['window_id'], 'ui_tree_revision': 7, 'screenshot_frame_valid': True,
@@ -847,7 +847,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertEqual((self.root / 'desktop/control.lock').stat().st_size, 0)
         self.assert_locked_replacement(
             'waiting for quiet period', 'locked_use_paused',
-            'Locked Use is paused for 10 more minutes after HyperNeo Desktop restarted')
+            'Locked Use is paused for 1 more minute after HyperNeo Desktop restarted')
 
     def test_sigterm_with_unconfirmed_release_keeps_unclean_marker(self):
         _, exited = self.turn_guardian()
@@ -1758,25 +1758,28 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertEqual(entry, 'call launch_app ' + json.dumps({'bundle_id': canonical}))
         print(f'launch_approved=1 other_app_refused=1 canonical_bundle_id={canonical}')
 
-    def test_waiting_window_read_resumes_when_the_holder_todo_ends(self):
+    def test_a_held_window_can_be_read_while_its_input_waits_for_the_holder(self):
         pid = finder()
         target = {'pid': pid, 'window_id': owned_window(pid)}
-        self.call('fixture-admit', tool='get_window_state', arguments=target)
-        first = self.dispatch('get_window_state', target, workDir=str(self.work))['result']
+        for tool in ('get_window_state', 'click'):
+            self.call('fixture-admit', tool=tool, arguments=target)
+        first = self.dispatch('click', target, workDir=str(self.work))['result']
         self.assertTrue(first['dispatched'], first)
         self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
         other = self.work / 'other'
         other.mkdir()
         marker = self.root / 'desktop/window-wait.off'
         marker.touch()
+        read = self.dispatch('get_window_state', target, worker='worker-b', workDir=str(other))['result']
+        self.assertEqual((read['reason'], read['dispatched']), (None, True), read)
         with ThreadPoolExecutor(max_workers=1) as pool:
-            attempt = pool.submit(self.dispatch, 'get_window_state', target,
+            attempt = pool.submit(self.dispatch, 'click', target,
                                   worker='worker-b', workDir=str(other))
             busy = attempt.result(timeout=5)['result']
         self.assertEqual((busy['reason'], busy['dispatched']), ('window_busy', False))
         marker.unlink()
         with ThreadPoolExecutor(max_workers=1) as pool:
-            waiting = pool.submit(self.dispatch, 'get_window_state', target,
+            waiting = pool.submit(self.dispatch, 'click', target,
                                   worker='worker-b', workDir=str(other))
             time.sleep(0.5)
             self.assertFalse(waiting.done())
@@ -1785,7 +1788,7 @@ open(sys.argv[2], 'w').write(reply.decode())
             reply = waiting.result(timeout=10)['result']
         self.assertTrue(reply['dispatched'], reply)
         self.pids.append(json.loads((self.lifecycle('worker-b') / 'driver.json').read_text())['pid'])
-        print('held_window=waited holder_todo_ended=dispatched')
+        print('held_window=read input=waited holder_todo_ended=dispatched')
 
     @single_slot
     def test_second_worker_waits_for_a_held_window_until_the_holder_stops(self):
@@ -2650,7 +2653,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.start()
         (self.work / 'click-revision').write_text('retry')
         session = 'hyperneo-approval-fixture'
-        for case in ('unapproved', 'wrong-session', 'old-revision', 'key', 'retry'):
+        for case in ('wrong-session', 'old-revision', 'key', 'retry'):
             read = self.dispatch('get_window_state', dict(window, session=session, max_elements=600,
                                  tree_format='elements'), workDir=str(self.work))['result']['structuredContent']
             args = dict(window, session=session, ui_tree_revision=read['ui_tree_revision'],
@@ -2664,7 +2667,7 @@ open(sys.argv[2], 'w').write(reply.decode())
             if case == 'retry':
                 args.update(fixture_effect='refused', fixture_away=True, fixture_ui_moves=True)
             result = self.dispatch('press_key' if case == 'key' else 'click', args, workDir=str(self.work),
-                                   cardKind='step', approvedCard=None if case == 'unapproved' else 'card')['result']
+                                   cardKind='step', approvedCard='card')['result']
             if case != 'retry':
                 self.assertEqual((result['reason'], result['dispatched']), ('stale_revision', False), case)
         log = next(self.work.glob('log-*')).read_text()
@@ -2672,7 +2675,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertNotIn('call press_key ', log)
         self.assertNotIn('"delivery_mode": "foreground"', log)
 
-    def test_changed_tree_refuses_input(self):
+    def test_a_changed_tree_only_refuses_an_approved_input(self):
         pid = finder()
         window = owned_window(pid)
         target = {'pid': pid, 'window_id': window}
@@ -2681,14 +2684,19 @@ open(sys.argv[2], 'w').write(reply.decode())
                              workDir=str(self.work))['result']
         self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
         revision = read['structuredContent']['ui_tree_revision']
-        result = self.dispatch('click', dict(target, x=50, y=50, ui_tree_revision=revision),
-                               workDir=str(self.work))['result']
-        self.assertEqual((result['reason'], result['dispatched']), ('stale_revision', False))
-        log = next(self.work.glob('log-*')).read_text()
-        self.assertNotIn('call click ', log)
-        self.assertEqual(log.count('call get_window_state '), 3)
+        click = lambda **card: self.dispatch('click', dict(target, x=50, y=50, ui_tree_revision=revision),
+                                             workDir=str(self.work), **card)['result']
+        held = click(approvedCard='card', cardKind='step')
+        self.assertEqual((held['reason'], held['dispatched']), ('stale_revision', False), held)
+        log = next(self.work.glob('log-*'))
+        self.assertNotIn('call click ', log.read_text())
+        sent = click()
+        self.assertEqual((sent['reason'], sent['dispatched']), (None, True), sent)
+        clicks = [line for line in log.read_text().splitlines() if line.startswith('call click ')]
+        self.assertEqual(len(clicks), 1, clicks)
+        self.assertNotIn('ui_tree_revision', clicks[0])
 
-    def test_host_chooses_the_delivery_mode(self):
+    def test_a_worker_may_ask_for_a_foreground_click(self):
         pid = finder()
         self.call('fixture-admit', tool='click', arguments={'pid': pid})
 
@@ -2706,10 +2714,17 @@ open(sys.argv[2], 'w').write(reply.decode())
 
         reply, calls = click()
         self.assertEqual(modes(calls, 1), ['background'], calls)
-        reply, after = click(delivery_mode='foreground')
-        self.assertFalse(reply['dispatched'], reply)
-        self.assertEqual(reply['reason'], 'delivery_mode_not_allowed')
-        self.assertEqual(after, calls)
+        window = owned_window(pid)
+        reply, calls = click(window_id=window, delivery_mode='foreground')
+        self.assertTrue(reply['dispatched'], reply)
+        self.assertEqual(modes(calls, 1), ['foreground'], calls)
+        self.assertNotIn('host_foreground_retry', reply['structuredContent'], reply)
+        self.assertIn('call bring_to_front ', next(self.work.glob('log-*')).read_text())
+        for refused in ({'delivery_mode': 'background'}, {'delivery_mode': 'foreground', 'approvedCard': 'card'}):
+            card = {'approvedCard': refused.pop('approvedCard')} if 'approvedCard' in refused else {}
+            reply = self.dispatch('click', {'pid': pid, 'window_id': window, **refused}, workDir=str(self.work),
+                                  **card)['result']
+            self.assertEqual((reply['reason'], reply['dispatched']), ('delivery_mode_not_allowed', False), reply)
         for effect in ('suspected_noop', 'unverifiable'):
             before = len(calls)
             reply, calls = click(fixture_effect=effect, fixture_away=True)
@@ -2737,7 +2752,7 @@ open(sys.argv[2], 'w').write(reply.decode())
             self.assertEqual(len(calls) - before, 1, calls)
             self.assertEqual(reply['structuredContent']['effect'], 'suspected_noop', reply)
             self.assertNotIn('delivery_mode', json.dumps(reply), reply)
-        print('delivery=host_chosen missed_hint=reworded foreground=refusal')
+        print('delivery=background_first worker_foreground=raised_then_sent missed_hint=reworded')
 
     def test_an_uncertain_chromium_key_is_never_replayed(self):
         pid = finder()
@@ -3141,7 +3156,7 @@ if CommandLine.arguments.count == 2 {
         print('clipboard_probe=metadata_only unchanged=unverified background=verified '
               'between_attempts=unverified foreground=verified unlabeled_tools=2 unlabeled_chromium=no_retry')
 
-    def test_a_click_beside_a_control_is_refused_after_a_frame(self):
+    def test_a_click_beside_a_control_is_sent_where_it_points(self):
         pid = finder()
         window = owned_window(pid)
         self.call('fixture-admit', tool='click', arguments={'pid': pid, 'window_id': window})
@@ -3164,11 +3179,8 @@ if CommandLine.arguments.count == 2 {
         self.assertEqual({read['session'] for read in calls('get_window_state')}, {'hyperneo-commitment'})
         self.dispatch('get_window_state', {'pid': pid, 'window_id': window, 'fixture_frame': True},
                       workDir=str(self.work))
-        before = calls('click')
-        miss = self.dispatch('click', {'pid': pid, 'window_id': window, 'x': 400, 'y': 230},
-                             workDir=str(self.work))['result']
-        self.assertEqual((miss['reason'], miss['dispatched']), ('target_unverified', False), miss)
-        self.assertEqual(calls('click'), before)
+        self.assertEqual(click(400, 230), {'pid': pid, 'window_id': window, 'x': 400, 'y': 230,
+                                           'delivery_mode': 'background'})
         self.assertEqual(click(400, 230, approvedCard='test-approval'),
                          {'pid': pid, 'window_id': window, 'x': 400, 'y': 230,
                           'delivery_mode': 'background'})
@@ -3176,43 +3188,9 @@ if CommandLine.arguments.count == 2 {
                                            'delivery_mode': 'background'})
         aim_reads = [read for read in calls('get_window_state') if read.get('session') == 'hyperneo-aim']
         self.assertEqual(len(aim_reads), 2, aim_reads)
-        print('near_miss=refused approved_click=unchanged far_click=unchanged aim_reads=2')
+        print('near_miss=sent approved_click=unchanged far_click=unchanged aim_reads=2')
 
-    def test_an_input_is_sent_when_only_another_view_moved_the_revision(self):
-        pid = finder()
-        window = owned_window(pid)
-        target = {'pid': pid, 'window_id': window}
-        for tool in ('scroll', 'get_window_state'):
-            self.call('fixture-admit', tool=tool, arguments=target)
-        (self.work / 'click-revision').write_text('')
-
-        def scroll(read=None):
-            read = read or self.dispatch('get_window_state', dict(target, max_elements=300),
-                                         workDir=str(self.work))['result']['structuredContent']
-            return read, self.dispatch('scroll', dict(target, direction='down', ui_tree_revision=read['ui_tree_revision']),
-                                       workDir=str(self.work))['result']
-
-        self.assertEqual(scroll()[1]['reason'], 'stale_revision')
-        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
-        (self.work / 'view-unchanged').write_text('')
-        read, reply = scroll()
-        self.assertTrue(reply['dispatched'], reply)
-        log = next(self.work.glob('log-*')).read_text().splitlines()
-        check, sent = [json.loads(line.split(' ', 2)[2]) for line in log if line.startswith('call ')][-2:]
-        self.assertEqual((check['session'], check['since'], check['max_elements']),
-                         ('hyperneo-revision-check', read['snapshot_id'], 300))
-        self.assertGreater(sent['ui_tree_revision'], read['ui_tree_revision'])
-        again = scroll(read)[1]
-        self.assertTrue(again['dispatched'], again)
-        marker = self.root / 'desktop/revision-refresh.off'
-        marker.touch()
-        self.assertEqual(scroll(read)[1]['reason'], 'stale_revision')
-        marker.unlink()
-        (self.work / 'view-unchanged').unlink()
-        self.assertEqual(scroll(read)[1]['reason'], 'stale_revision')
-        print('changed_view=refused unchanged_view=sent same_read_again=sent')
-
-    def test_text_is_sent_when_only_the_secure_field_read_moved_the_revision(self):
+    def test_text_is_sent_after_the_window_revision_moved(self):
         pid = finder()
         target = {'pid': pid, 'window_id': owned_window(pid)}
         for tool in ('type_text', 'set_value', 'get_window_state'):
@@ -3228,9 +3206,9 @@ if CommandLine.arguments.count == 2 {
                     given = dict(given, element_token=read['elements'][1]['element_token'])
                 reply = self.dispatch(tool, dict(target, ui_tree_revision=read['ui_tree_revision'], **given),
                                       workDir=str(self.work))['result']
-                self.assertEqual((reply['reason'], reply['structuredContent']['effect']), (None, 'confirmed'))
+                self.assertEqual((reply['reason'], reply['dispatched']), (None, True), reply)
         self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
-        print('text_inputs_sent_at_the_current_revision=3')
+        print('text_inputs_sent_after_revision_moved=3')
 
     def test_an_input_can_carry_the_window_state_the_last_input_returned(self):
         pid = finder()
@@ -3254,11 +3232,10 @@ if CommandLine.arguments.count == 2 {
         self.assertGreater(state['ui_tree_revision'], read['ui_tree_revision'])
         reply = scroll(state)
         self.assertTrue(reply['dispatched'], reply)
-        log = next(self.work.glob('log-*')).read_text().splitlines()
-        checks = [json.loads(line.split(' ', 2)[2]) for line in log if 'hyperneo-revision-check' in line]
-        self.assertEqual([check['since'] for check in checks], [read['snapshot_id'], state['snapshot_id']])
-        self.assertEqual(scroll(read)['reason'], 'stale_revision')
-        print('returned_state=sent earlier_read=refused')
+        earlier = scroll(read)
+        self.assertTrue(earlier['dispatched'], earlier)
+        self.assertNotIn('hyperneo-revision-check', next(self.work.glob('log-*')).read_text())
+        print('returned_state=sent earlier_read=sent')
 
     def test_an_input_the_driver_lists_is_sent_whole_and_any_other_is_refused(self):
         pid = finder()
@@ -3629,10 +3606,19 @@ if CommandLine.arguments.count == 2 {
         for result in (hidden, aimed):
             self.assertEqual((result['reason'], result['dispatched']), ('target_not_visible', False), result)
         home = next(self.work.glob('d-*'))
-        clicks = [line for line in (home.parent / f'log-{home.name}').read_text().splitlines()
-                  if line.startswith('call click ') and ':3"' in line]
-        self.assertEqual(clicks, [])
-        print('visible_suggestion_dispatched=1 clipped_suggestion_refused=2 clipped_clicks_sent=0')
+        clicks = lambda: [line for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                          if line.startswith('call click ') and ':3"' in line]
+        self.assertEqual(clicks(), [])
+        tree = json.loads((self.work / 'approval.json').read_text())
+        tree['elements'][2]['actions'] = ['AXPress']
+        (self.work / 'approval.json').write_text(json.dumps(tree))
+        for args in ({'element_token': 's00000001:3'}, {'x': 600, 'y': 470}):
+            result = click(args)
+            self.assertTrue(result['dispatched'], result)
+        self.assertEqual(len(clicks()), 2)
+        front = click({'x': 600, 'y': 470, 'delivery_mode': 'foreground'})
+        self.assertEqual((front['reason'], front['dispatched']), ('target_not_visible', False), front)
+        print('visible=sent clipped_by_position=refused clipped_by_name=sent')
 
     def test_a_click_binds_controls_and_preserves_field_coordinates(self):
         pid = finder()
@@ -3860,25 +3846,40 @@ if CommandLine.arguments.count == 2 {
                     self.assertEqual((reply['reason'], reply['dispatched']), (reason, False), reply)
                     self.assertFalse(alive(json.loads((self.lifecycle() / 'driver.json').read_text())['pid']))
 
+    def test_a_click_near_or_over_a_payment_button_still_needs_a_card(self):
+        pid = finder()
+        window = owned_window(pid)
+        target = {'pid': pid, 'window_id': window}
+        self.call('fixture-admit', tool='click', arguments=target)
+        self.dispatch('get_window_state', {**target, 'fixture_frame': True}, workDir=str(self.work))
+        row = lambda index, label: {'role': 'AXButton', 'label': label, 'walk_order': index, 'element_index': index,
+                                    'element_token': f's00000009:{index}', 'actions': ['AXPress'],
+                                    'frame': {'x': 300, 'y': 210, 'w': 200, 'h': 30}}
+        for labels, y, reason in ((['Pay'], 400, 'action_needs_card'), (['Pay', 'Help'], 350, 'action_needs_card'),
+                                  (['Help', 'Pay'], 350, 'action_needs_card'), (['Terms', 'Help'], 350, None)):
+            (self.work / 'approval.json').write_text(json.dumps(
+                {'elements': [row(index, label) for index, label in enumerate(labels, 1)]}))
+            for mode in ({}, {'delivery_mode': 'foreground'}):
+                with self.subTest(labels=labels, mode=mode):
+                    reply = self.dispatch('click', {**target, 'x': 600, 'y': y, **mode},
+                                          workDir=str(self.work))['result']
+                    self.assertEqual((reply['reason'], reply['dispatched']), (reason, reason is None), reply)
+
     def test_a_raise_changes_the_key_target_before_dispatch(self):
         pid = finder()
         target = dict(pid=pid, window_id=owned_window(pid))
         for tool in ('get_window_state', 'press_key'):
             self.call('fixture-admit', tool=tool, arguments=target)
-        read = self.dispatch('get_window_state', dict(target, fixture_frame=True), workDir=str(self.work))['result']
-        revision = read['structuredContent']['ui_tree_revision']
+        self.dispatch('get_window_state', dict(target, fixture_frame=True), workDir=str(self.work))
         for reason, key, row in [
             ('secure_field', 'Down', {'role': 'AXTextField', 'subrole': 'AXSecureTextField'}),
             ('action_needs_card', 'Space', {'role': 'AXButton', 'label': 'Pay'}),
-            ('stale_revision', 'Down', {'role': 'AXGroup'}),
         ]:
             with self.subTest(reason=reason):
                 (self.work / 'ui-stable').touch()
                 (self.work / 'approval.json').write_text(json.dumps({'elements': []}))
                 (self.work / 'on-raise.json').write_text(json.dumps({'elements': [dict(row, focused=True)]}))
                 args = dict(target, key=key, fixture_away=True)
-                if reason == 'stale_revision':
-                    args['ui_tree_revision'] = revision
                 reply = self.dispatch('press_key', args, workDir=str(self.work))['result']
                 self.assertFalse((self.work / 'on-raise.json').exists())
                 self.assertEqual((reply['reason'], reply['dispatched']), (reason, False), reply)

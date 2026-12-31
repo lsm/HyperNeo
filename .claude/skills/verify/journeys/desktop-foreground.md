@@ -10,8 +10,7 @@ bash .claude/skills/verify/proof-run.sh "$EVIDENCE" \
 
 Check the wrapper exit code and `desktop-foreground.json`. The SDK exposes
 `bring_to_front` and returns the approved PID and window ID to the model.
-A click with `delivery_mode: "foreground"` fails validation without reaching
-the host. Only the host can choose a foreground retry.
+A click may carry `delivery_mode: "foreground"`; no other tool has it.
 
 Build the [native fixture](desktop-driver-private-channel.md) with the fake
 driver. Run these cases against its control socket. No GUI input is sent.
@@ -19,7 +18,7 @@ driver. Run these cases against its control socket. No GUI input is sent.
 ```bash
 python3 packages/desktop/tests/worker-drivers.py "$FIXTURE" \
   WorkerDrivers.test_raise_requires_an_idle_granted_window_and_reports_exact_focus \
-  WorkerDrivers.test_host_chooses_the_delivery_mode
+  WorkerDrivers.test_a_worker_may_ask_for_a_foreground_click
 ```
 
 The host refuses missing or mismatched IDs, unapproved apps and a raise while

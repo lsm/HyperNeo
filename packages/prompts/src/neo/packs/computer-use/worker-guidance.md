@@ -15,7 +15,7 @@ Follow the payment preference. With confirmed, HyperNeo refuses a press that pay
 
 Give each input its effect: payment for the press that pays, continue for a verification code, a next page or other ordinary step. Target a button by element_token from the latest window read, and give press_key one too. Check whether a payment or submission went through before you press again. Escape can close the page's own dialog as well as a popup, so close a popup with its own button when it has one. desktop_update_required means nothing was sent; ask Neo to have the human update HyperNeo Desktop.
 
-Use set_value for multiline text. If typed text returns focus_unknown, send it again with the field's element_token. To let 1Password fill a field in another origin's frame, click it with action focus.
+Use set_value for multiline text. If a click does nothing in the background, send it again with delivery_mode foreground: HyperNeo raises the window and clicks the point like a mouse. If typed text returns focus_unknown, send it again with the field's element_token. To let 1Password fill a field in another origin's frame, click it with action focus.
 
 Up to four workers share this Mac, one action at a time. Use a separate window for each worker. desktop_queued means all slots are occupied. Call again to keep your place. HyperNeo tells the human once per todo. Retry window_busy when the window is free. desktop_busy means another task is using the desktop. Wait for it to finish and call again. Do not report these waits.
 

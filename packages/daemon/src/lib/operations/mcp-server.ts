@@ -232,8 +232,8 @@ export function registerOperationMcpTools(
         inputSchema as unknown as z.core.JSONSchema.JSONSchema
       ) as z.ZodObject;
       const shape = {
-        ...schema.shape,
         ...('window_id' in schema.shape && { delivery_mode: z.never().optional() }),
+        ...schema.shape,
         effect: DesktopEffect.optional(),
       };
       register(name, description, shape, async (input) => {

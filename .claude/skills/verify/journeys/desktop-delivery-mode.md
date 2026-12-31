@@ -1,14 +1,14 @@
 # Desktop delivery mode
 
-The model cannot choose foreground input. The desktop catalog has no
-`delivery_mode`, so a call that sends one gets `invalid_arguments` before
-dispatch:
+A worker may ask for a click with `delivery_mode:"foreground"`. The host raises
+the window, repeats its payment and visibility checks, then sends a real click at
+the point. Any other tool or value gets `invalid_arguments` before dispatch:
 
 ```bash
 cd packages/daemon && bunx vitest run tests/unit/1-core/desktop/mcp-proxy.test.ts
 ```
 
-The host starts pointer and keyboard actions with `delivery_mode:"background"`.
+Otherwise the host starts pointer and keyboard actions with `delivery_mode:"background"`.
 The host may retry once if the driver explicitly
 refused the action and recommended foreground delivery. A suspected no-op
 or an unverifiable result may mean input already reached the app. Neither
@@ -34,7 +34,7 @@ Fake driver, no GUI input (also runs in CI). Build the fixture as in
 cargo test --locked --manifest-path packages/desktop/tests/driver-host/Cargo.toml delivery
 python3 packages/desktop/tests/worker-drivers.py \
   packages/desktop/tests/driver-host/target/debug/desktop-driver-fixture \
-  WorkerDrivers.test_host_chooses_the_delivery_mode \
+  WorkerDrivers.test_a_worker_may_ask_for_a_foreground_click \
   WorkerDrivers.test_an_approved_input_retries_in_the_foreground \
   WorkerDrivers.test_an_approved_input_is_not_retried_after_the_window_changed \
   WorkerDrivers.test_an_uncertain_chromium_key_is_never_replayed \

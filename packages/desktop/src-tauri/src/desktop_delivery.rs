@@ -192,10 +192,12 @@ fn drives_menu(args: &Value) -> bool {
 }
 
 /// A background key moves focus away again, closing the window's open menu.
+/// An action the worker wants in front always raises the window.
 /// Return whether activation changed the window and requires fresh input checks.
 pub(super) async fn prepare_key(
     channel: &mut super::channel::Channel,
     args: &Value,
+    raise: bool,
     deadline: tokio::time::Instant,
     ready: impl Fn() -> Result<(), &'static str>,
 ) -> Result<bool, &'static str> {
@@ -205,7 +207,7 @@ pub(super) async fn prepare_key(
     }
     let by = deadline.min(Instant::now() + super::RAISE_WAIT);
     ready()?;
-    if !person_away(args) {
+    if !raise && !person_away(args) {
         if !drives_menu(args) {
             return Ok(false);
         }

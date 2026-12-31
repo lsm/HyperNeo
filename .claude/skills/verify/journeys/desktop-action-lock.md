@@ -18,8 +18,8 @@ Keep the human desktop and clipboard out of the run.
    recorded tab. Confirm no close during input and one close on the next sweep.
 3. Hold an unconfirmed driver exit. Dispatch to a different app until
    `desktop_busy`. Check zero new events. Confirm Stop before continuing.
-4. Change a row between read and click. Send the old `ui_tree_revision`.
-   Expect `stale_revision` and zero clicks. Change key focus before a
+4. Change a row between read and click. Send the old `ui_tree_revision`
+   with an approved card. Expect `stale_revision` and zero clicks. Change key focus before a
    foreground retry. Neither window should receive the key.
 5. Return an uncertain result after a single press. Check the event count
    stays at one even for a repeatable action. Change the test pasteboard

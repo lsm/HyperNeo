@@ -12,7 +12,7 @@ python3 packages/desktop/tests/worker-drivers.py \
     WorkerDrivers.test_an_input_can_carry_the_window_state_the_last_input_returned
 ```
 
-Expect `returned_state=sent earlier_read=refused`: an input with the returned
-revision is sent, one with the revision from before it is `stale_revision`, and
+Expect `returned_state=sent earlier_read=sent`: an input with the returned
+revision is sent, so is one with the revision from before it, and
 the rows reach the worker unedited. On `dev` from before this change the first of
 these inputs is refused.

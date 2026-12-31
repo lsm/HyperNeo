@@ -123,6 +123,7 @@
         "y": { "type": "number" },
         "action": { "type": "string" },
         "button": { "enum": ["left", "right", "middle"], "type": "string" },
+        "delivery_mode": { "const": "foreground" },
         "repeatable": {
           "type": "boolean",
           "description": "Allow one idle retry only if two presses have the same effect as one."
