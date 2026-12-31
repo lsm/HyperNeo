@@ -1,3 +1,5 @@
+import { fork } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'bun:test';
 import { WorkerAgentMemoryEmbedder } from '../../../src/storage/repositories/agent-memory-worker-embedder.ts';
 
@@ -5,19 +7,25 @@ const isBun = typeof (globalThis as { Bun?: unknown }).Bun !== 'undefined';
 const fakeWorker =
   (load = '') =>
   () => {
-    process.env.FAKE_EMBED_LOAD = load;
-    return new Worker(new URL('../../helpers/fake-embed-worker.ts', import.meta.url).href, {
-      type: 'module',
+    return fork(fileURLToPath(new URL('../../helpers/fake-embed-worker.ts', import.meta.url)), {
+      env: { ...process.env, FAKE_EMBED_LOAD: load },
+      execArgv: [],
+      serialization: 'advanced',
+      stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
     });
   };
 
 describe.skipIf(!isBun)('WorkerAgentMemoryEmbedder', () => {
   test('reuses a warm embedder and releases it after the last request goes idle', async () => {
     let spawned = 0;
-    const embedder = new WorkerAgentMemoryEmbedder(() => {
-      spawned += 1;
-      return fakeWorker()();
-    }, 200, 40);
+    const embedder = new WorkerAgentMemoryEmbedder(
+      () => {
+        spawned += 1;
+        return fakeWorker()();
+      },
+      200,
+      40
+    );
     try {
       expect(spawned).toBe(0);
       const vectors = await Promise.all(['one', 'two'].map((text) => embedder.embedQuery(text)));
@@ -27,7 +35,7 @@ describe.skipIf(!isBun)('WorkerAgentMemoryEmbedder', () => {
       expect((await embedder.embedQuery('again'))[0]).toBe(5);
       expect(spawned).toBe(2);
     } finally {
-      embedder.stop();
+      await embedder.stop();
     }
   });
 
@@ -45,7 +53,7 @@ describe.skipIf(!isBun)('WorkerAgentMemoryEmbedder', () => {
       }
       expect(attempts).toBe(1);
     } finally {
-      embedder.stop();
+      await embedder.stop();
     }
   });
 
@@ -61,7 +69,7 @@ describe.skipIf(!isBun)('WorkerAgentMemoryEmbedder', () => {
         )
       );
     } finally {
-      embedder.stop();
+      await embedder.stop();
     }
   });
 
@@ -74,7 +82,7 @@ describe.skipIf(!isBun)('WorkerAgentMemoryEmbedder', () => {
       await expect(embedder.embedQuery('hang')).rejects.toThrow('gave no answer in 200 ms');
       expect(Array.from(await embedder.embedQuery('again'))[0]).toBe(5);
     } finally {
-      embedder.stop();
+      await embedder.stop();
     }
   });
 
@@ -83,7 +91,7 @@ describe.skipIf(!isBun)('WorkerAgentMemoryEmbedder', () => {
     try {
       expect(Array.from(await embedder.embedPassage('loaded'))[0]).toBe(6);
     } finally {
-      embedder.stop();
+      await embedder.stop();
     }
   });
 
@@ -105,7 +113,7 @@ describe.skipIf(!isBun)('WorkerAgentMemoryEmbedder', () => {
       expect(spawned).toBe(2);
     } finally {
       Date.now = originalNow;
-      embedder.stop();
+      await embedder.stop();
     }
   });
 });

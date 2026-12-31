@@ -1,6 +1,8 @@
 export {};
 
-if (process.argv[2] === '--hyperneo-relay-handshake-check') {
+if (process.argv[2] === '--hyperneo-embedding-process') {
+  await import('@hyperneo/daemon/embedding-process');
+} else if (process.argv[2] === '--hyperneo-relay-handshake-check') {
   const { runRelayHandshakeCheck } = await import(
     '@hyperneo/daemon/lib/relay/relay-handshake-check'
   );

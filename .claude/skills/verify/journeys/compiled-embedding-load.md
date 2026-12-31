@@ -26,8 +26,6 @@ requires a normalized 768-dimensional vector. Without the flag it fails with
 `$RUN/evidence/compiled-embedding-load.json`. CI runs it on Windows for pull
 requests and on linux-x64 for pushes to dev.
 
-It proves the runtime and model load in a compiled binary. The daemon only
-warms embeddings outside `NODE_ENV=test`, so a whole-daemon semantic search in
-a compiled binary is not part of this journey. For daemon startup and worker
+It proves the runtime and model load in a compiled binary. A whole-daemon semantic search in a compiled binary is outside this journey. For daemon startup and worker
 loading with the same flags, follow the compiled worker startup check
 (`compiled-worker-startup.ts`).
