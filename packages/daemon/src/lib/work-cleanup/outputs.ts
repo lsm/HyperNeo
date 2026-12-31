@@ -646,7 +646,8 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
               const scanned = sweep.deferred.has(path);
               if (!timedOut) {
                 sweep.deferred.delete(path);
-                if (!permissionDenied) sweep.completed.add(path);
+                if (!permissionDenied && !observation.reason.endsWith('removal_busy'))
+                  sweep.completed.add(path);
               }
               if (scanned || sweep.completed.size % 16 === 0) await sweep.checkpoint(path);
             }
