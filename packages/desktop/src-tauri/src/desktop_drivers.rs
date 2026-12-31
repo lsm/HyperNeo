@@ -1446,6 +1446,21 @@ impl Drivers {
                     if let (Some(args), Some((_, token))) = (arguments.as_mut(), &binding) {
                         *args = aim::bound_press(args, token.clone());
                     }
+                    // The raise may have failed, or a floating window may still cover the point.
+                    if let Some((window, pixels)) = arguments.as_ref().filter(|_| front).and_then(|args| aim::landing(tool, args)) {
+                        let frame = arguments.as_ref().and_then(|args| active.frame(args));
+                        let by = deadline.min(Instant::now() + limit);
+                        let clear = match window.zip(frame) {
+                            Some((window, frame)) => {
+                                delivery::clearance(&mut active.channel, window, frame, &pixels, by).await == aim::Clearance::Clear
+                            }
+                            None => false,
+                        };
+                        if !clear {
+                            acting.settled = true;
+                            return Ok(Some(finish(bundle, class, "refused", json!("target_not_visible"), false)));
+                        }
+                    }
                     // A preflight read can end after a stop or shutdown began.
                     if Call::stopped(&call) {
                         acting.settled = true;
@@ -1549,18 +1564,12 @@ impl Drivers {
                             && !self.records.join("foreground-retry.off").exists()
                             && !Call::stopped(&call)
                             && match point {
-                                Some((Some(window), Some(frame), pixels)) => timeout_at(
-                                    deadline.min(Instant::now() + limit),
-                                    active.channel.call("list_windows", Some(json!({}))),
-                                )
-                                .await
-                                .ok()
-                                .and_then(|listing| listing.ok())
-                                .is_some_and(|listing| {
-                                    let clearance = aim::clearance(&listing, window, frame, &pixels);
+                                Some((Some(window), Some(frame), pixels)) => {
+                                    let by = deadline.min(Instant::now() + limit);
+                                    let clearance = delivery::clearance(&mut active.channel, window, frame, &pixels, by).await;
                                     panel = clearance == aim::Clearance::Panel;
                                     clearance == aim::Clearance::Clear
-                                }),
+                                }
                                 Some(_) => false,
                                 None => true,
                             }

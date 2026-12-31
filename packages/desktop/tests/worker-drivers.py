@@ -3725,6 +3725,32 @@ if CommandLine.arguments.count == 2 {
                          [(800, 'background'), (680, 'background'), (680, 'foreground')])
         print('covered_retries=0 clear_retries=1 panel_details=0')
 
+    def test_a_foreground_click_never_lands_on_a_covering_window(self):
+        pid = finder()
+        window = owned_window(pid)
+        target = {'pid': pid, 'window_id': window}
+        self.call('fixture-admit', tool='click', arguments=target)
+        self.dispatch('get_window_state', dict(target, fixture_frame=True), workDir=str(self.work))
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        (self.work / 'windows.json').write_text(json.dumps([
+            dict(target, layer=0, z_index=4, is_on_screen=True,
+                 bounds={'x': 100, 'y': 50, 'width': 800, 'height': 600}),
+            dict(pid=pid + 1, window_id=window + 1, layer=0, z_index=5, is_on_screen=True,
+                 bounds={'x': 450, 'y': 240, 'width': 100, 'height': 80})]))
+
+        def click(x):
+            return self.dispatch('click', dict(target, x=x, y=440, delivery_mode='foreground'),
+                                 workDir=str(self.work))['result']
+
+        covered = click(800)
+        self.assertEqual((covered['reason'], covered['dispatched']), ('target_not_visible', False), covered)
+        self.assertTrue(click(680)['dispatched'])
+        home = next(self.work.glob('d-*'))
+        calls = [json.loads(line[len('call click '):])
+                 for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                 if line.startswith('call click ')]
+        self.assertEqual([(c['x'], c['delivery_mode']) for c in calls], [(680, 'foreground')])
+
     def test_a_browser_button_without_a_press_is_clicked_at_its_point(self):
         pid = finder()
         window = owned_window(pid)
@@ -3852,6 +3878,9 @@ if CommandLine.arguments.count == 2 {
         target = {'pid': pid, 'window_id': window}
         self.call('fixture-admit', tool='click', arguments=target)
         self.dispatch('get_window_state', {**target, 'fixture_frame': True}, workDir=str(self.work))
+        (self.work / 'windows.json').write_text(json.dumps([
+            {**target, 'layer': 0, 'z_index': 4, 'is_on_screen': True,
+             'bounds': {'x': 100, 'y': 50, 'width': 800, 'height': 600}}]))
         row = lambda index, label: {'role': 'AXButton', 'label': label, 'walk_order': index, 'element_index': index,
                                     'element_token': f's00000009:{index}', 'actions': ['AXPress'],
                                     'frame': {'x': 300, 'y': 210, 'w': 200, 'h': 30}}

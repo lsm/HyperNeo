@@ -230,6 +230,20 @@ pub(super) async fn prepare_key(
     ready().map(|_| true)
 }
 
+/// Whether another window covers a point the action lands on, by a fresh window listing.
+pub(super) async fn clearance(
+    channel: &mut super::channel::Channel,
+    window: u64,
+    frame: super::aim::Frame,
+    pixels: &[(f64, f64)],
+    by: tokio::time::Instant,
+) -> super::aim::Clearance {
+    match tokio::time::timeout_at(by, channel.call("list_windows", Some(json!({})))).await {
+        Ok(Ok(listing)) => super::aim::clearance(&listing, window, frame, pixels),
+        _ => super::aim::Clearance::Blocked,
+    }
+}
+
 pub(super) async fn input_receipt(
     body: &mut Value,
     target: &Value,

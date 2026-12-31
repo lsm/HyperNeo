@@ -2,7 +2,8 @@
 
 A worker may ask for a click with `delivery_mode:"foreground"`. The host raises
 the window, repeats its payment and visibility checks, then sends a real click at
-the point. Any other tool or value gets `invalid_arguments` before dispatch:
+the point. It refuses with `target_not_visible` when another app's window still
+covers the point. Any other tool or value gets `invalid_arguments` before dispatch:
 
 ```bash
 cd packages/daemon && bunx vitest run tests/unit/1-core/desktop/mcp-proxy.test.ts
@@ -35,6 +36,7 @@ cargo test --locked --manifest-path packages/desktop/tests/driver-host/Cargo.tom
 python3 packages/desktop/tests/worker-drivers.py \
   packages/desktop/tests/driver-host/target/debug/desktop-driver-fixture \
   WorkerDrivers.test_a_worker_may_ask_for_a_foreground_click \
+  WorkerDrivers.test_a_foreground_click_never_lands_on_a_covering_window \
   WorkerDrivers.test_an_approved_input_retries_in_the_foreground \
   WorkerDrivers.test_an_approved_input_is_not_retried_after_the_window_changed \
   WorkerDrivers.test_an_uncertain_chromium_key_is_never_replayed \
