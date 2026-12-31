@@ -205,6 +205,7 @@ describe('createCodexLiveRequests', () => {
       threadId: 't',
       excludeTurns: true,
       initialTurnsPage: { limit: 50, itemsView: 'notLoaded' },
+      config: { thread_unload_delay_secs: 1 },
     });
     resume.resolve({
       ...thread(waiting),
@@ -223,6 +224,43 @@ describe('createCodexLiveRequests', () => {
     });
     expect([...live.facts('t').terminal]).toEqual(['T2']);
     expect(server.closed).toBe(false);
+  });
+
+  test('an unloaded thread is settled as inactive and never resumed again', async () => {
+    const h = harness();
+    const live = createCodexLiveRequests(h.deps);
+    await tick();
+    const server = h.server();
+    server.send('thread/status/changed', { threadId: 't', status: idle });
+    server.take('thread/resume').resolve(thread(idle, [{ id: 'T1', status: 'completed' }]));
+    await tick();
+    server.take('thread/unsubscribe').resolve({ status: 'unsubscribed' });
+    await tick();
+    server.send('thread/status/changed', { threadId: 't', status: { type: 'notLoaded' } });
+    await tick();
+    expect(server.methods()).toBe('');
+    expect(live.facts('t')).toMatchObject({
+      live: { active: false, waiting: false, settled: true },
+      reconciling: false,
+    });
+  });
+
+  test('an unload keeps the pending check of a turn the rollout still shows open', async () => {
+    const h = harness();
+    const live = createCodexLiveRequests(h.deps);
+    await tick();
+    const server = h.server();
+    live.reconcile('t', 'T2');
+    server.take('thread/resume').resolve(thread(idle, [{ id: 'T1', status: 'completed' }]));
+    await tick();
+    server.send('thread/status/changed', { threadId: 't', status: { type: 'notLoaded' } });
+    expect(server.methods()).toBe('');
+    expect(live.facts('t').reconciling).toBe(true);
+    await h.fire();
+    server.take('thread/resume').resolve(thread(idle, [{ id: 'T2', status: 'interrupted' }]));
+    await tick();
+    expect(live.facts('t').reconciling).toBe(false);
+    expect([...live.facts('t').terminal]).toEqual(['T1', 'T2']);
   });
 
   test('a fenced resume still records its terminal turns', async () => {
