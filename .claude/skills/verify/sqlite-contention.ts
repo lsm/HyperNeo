@@ -113,7 +113,12 @@ try {
   const place = { machine: 'synthetic', folder: '/synthetic/project', name: 'Synthetic', toolProject: { id: 'tool', name: 'Synthetic' } };
   const unmirrored = [{ place, lastActivityAt: 1, openCount: 1, archivedCount: 0, adapters: ['hyperneo'],
     work: [{ ref: { adapter: 'hyperneo', id: 'worker' }, title: 'Synthetic', status: 'idle' as const, lastActivityAt: 1, place }] }];
-  assert.equal(await mirrorNeoWorkspaceProjectsAsync({ getDbPath: () => path, getDatabase: () => db } as never, unmirrored), false);
+  assert.equal(await mirrorNeoWorkspaceProjectsAsync({ getDbPath: () => path, getDatabase: () => db } as never, unmirrored, () => {
+    const worker = new Worker(new URL('./fixtures/sqlite-contention-mirror-worker.ts', import.meta.url).href, { type: 'module' });
+    const post = worker.postMessage.bind(worker);
+    worker.postMessage = (message: object) => post({ ...message, startDelayMs: 650 });
+    return worker;
+  }), false);
   await fourth.call;
   assert.equal((db.prepare("SELECT project_id FROM neo_project_workspaces WHERE alias LIKE 'folder:%'").get() as { project_id: string }).project_id, 'project');
   for (const workerKind of ['message-search-merge', 'project-mirror']) {
