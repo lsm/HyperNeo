@@ -15,6 +15,7 @@ import {
   WORKER_FOLDER_DIRTY,
   WORKTREE_IN_USE,
   WORKTREE_REFERENCED,
+  WORKTREE_SESSION_PATH_UNVERIFIED,
   WORKTREE_UNVERIFIED,
   WORKTREE_MARKED,
   worktreeKeptUnsaved,
@@ -334,7 +335,10 @@ export function readNeoTodoArchive(
   if (result?.reason === 'not_started_by_us')
     return { value: { released: { kept: 'not_started_by_us' } } };
   const kept = result?.value?.worktree?.reason;
-  const inUse = kept === WORKTREE_IN_USE || kept === WORKTREE_REFERENCED;
+  const inUse =
+    kept === WORKTREE_IN_USE ||
+    kept === WORKTREE_REFERENCED ||
+    kept === WORKTREE_SESSION_PATH_UNVERIFIED;
   return result?.ok && !inUse && !kept?.startsWith(WORKTREE_UNVERIFIED)
     ? { value: { released: result } }
     : {

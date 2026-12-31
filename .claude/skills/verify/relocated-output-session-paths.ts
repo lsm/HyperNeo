@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
@@ -15,6 +15,8 @@ assert.notEqual(process.platform, 'win32');
 process.env.HYPERNEO_WORKER_ROOT = join(run, 'workers');
 
 const unrelated = join(run, 'outside', 'unrelated');
+const lookupTrace = join(run, 'unrelated-lookup-methods');
+writeFileSync(lookupTrace, '');
 const earlier = join(run, 'outside', 'original-checkout');
 const relocated = join(run, 'outside', 'relocated-checkout');
 for (const path of [unrelated, earlier, relocated]) mkdirSync(path, { recursive: true });
@@ -48,11 +50,20 @@ try {
       const binding = "const fs = require('node:fs/promises');";
       assert(args[0].at(-1).includes(binding));
       const instrumented = args[0].at(-1).replace(binding, `${binding}
-        const nativeRealpath = fs.realpath;
-        fs.realpath = async (path) => {
-          if (path === ${JSON.stringify(unrelated)}) await Bun.sleep(60_000);
-          return nativeRealpath(path);
-        };`);
+        const record = (method, path) => {
+          if (path === ${JSON.stringify(unrelated)}) {
+            require('node:fs').appendFileSync(${JSON.stringify(lookupTrace)}, method + '\\n');
+            return true;
+          }
+          return false;
+        };
+        for (const method of ['stat', 'lstat', 'readlink', 'realpath']) {
+          const native = fs[method];
+          fs[method] = async (path, ...rest) => {
+            if (record(method, path) && method === 'realpath') await Bun.sleep(60_000);
+            return native(path, ...rest);
+          };
+        }`);
       return Reflect.apply(target, receiver, [[...args[0].slice(0, -1), instrumented], args[1]]);
     },
   });
@@ -66,7 +77,10 @@ try {
   assert(result.outputs.removed.some((row: { directory: string }) => row.directory === builds));
   assert(existsSync(join(scratch, 'proof.txt')));
   assert(existsSync(unrelated));
-  console.log('PASS: reclaimed the relocated output without resolving the unrelated session path and kept protected evidence and both alias checks.');
+  const lookups = readFileSync(lookupTrace, 'utf8').trim().split('\n');
+  assert(!lookups.includes('realpath'));
+  assert(lookups.filter((method) => method === (process.platform === 'darwin' ? 'lstat' : 'stat')).length >= 2, JSON.stringify(lookups));
+  console.log('PASS: checked the unrelated path before and after moving the output without the slow realpath lookup, reclaimed the output, and kept evidence and both alias matches.');
 } finally {
   Bun.spawn = spawn;
   await app.cleanup();

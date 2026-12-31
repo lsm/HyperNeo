@@ -16,5 +16,5 @@ still identify a referenced directory, and the sweep reclaims a verified sibling
 while keeping the output with an uncertain reference and both evidence files.
 
 Run `desktop-worktree-ownership.ts --archive-protected-reference` on macOS.
-Check that the requested session archives, its worktree is kept as a possible
-reference, and the separate session rooted in a personal directory stays open.
+Check that the requested session archives, its worktree is kept with an unverified
+reference reason, and the separate session rooted in a personal directory stays open.

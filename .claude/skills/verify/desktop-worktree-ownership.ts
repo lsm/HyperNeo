@@ -24,6 +24,7 @@ import { createWorkVerbOperations } from '../../../packages/daemon/src/lib/drive
 import { configureLogger, getLoggerConfig, LogLevel, subscribeToStructuredLogs } from '../../../packages/daemon/src/lib/logger.ts';
 import { WORKTREE_REFERENCED } from '../../../packages/daemon/src/lib/drivers/work-placement.ts';
 import { checkOpenWorktreeSessions, createNeoSessionArchiveOperation, NEO_TODO_RELEASE_PRINCIPAL } from '../../../packages/daemon/src/lib/neo/session-archive-operation.ts';
+import { readNeoTodoArchive } from '../../../packages/daemon/src/lib/neo/todo-release.ts';
 import { createOperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import type { FamilyOperationContext } from '../../../packages/daemon/src/lib/rpc-handlers/family-operations/context.ts';
@@ -450,7 +451,9 @@ async function verifyArchiveWithPrivateReference() {
   assert(result.ok, JSON.stringify(result));
   const outcome = WorkArchivedSchema.parse(result.value).worktree;
   assert.equal(outcome?.removed, false);
-  assert.equal(outcome?.reason, 'An open session or card references the worktree; kept.');
+  assert.equal(outcome?.reason, 'An open session path could not be verified; the worktree was kept.');
+  const release = readNeoTodoArchive({ kind: 'completed', value: result });
+  assert('reason' in release && release.reason.code === 'worktree_in_use', JSON.stringify(release));
   assert(existsSync(checkout));
   const archived = (thread: string) => codexDb.prepare('SELECT archived FROM threads WHERE id = ?').get(thread)?.archived;
   assert.equal(archived(id), 1);
