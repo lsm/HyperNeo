@@ -35,17 +35,27 @@ export const prepareWorkerOutputs = (superpipe({})('work.outputs.prepare') as Pi
     async (folder: string, paths: string[], job?: string) => {
       let createdScratch = false;
       for (const path of paths) {
+        const scratch = basename(dirname(path)) === 'scratch';
         await mkdir(dirname(path), { recursive: true });
         try {
           await mkdir(path, { mode: 0o700 });
         } catch (error) {
-          if ((error as NodeJS.ErrnoException).code === 'EEXIST') continue;
-          throw error;
+          if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+          if (job && scratch) {
+            const owner = process.getuid
+              ? await identity(outputOwner(folder, job), path)
+              : (await lstat(path)).isDirectory();
+            if (!owner) throw new Error('Job scratch resolves outside the worker directory');
+          }
+          continue;
         }
-        createdScratch ||= basename(dirname(path)) === 'scratch';
+        createdScratch ||= scratch;
         if (!process.getuid) continue;
         const owner = await identity(outputOwner(folder, job), path);
-        if (!owner) continue;
+        if (!owner) {
+          if (job && scratch) throw new Error('Job scratch resolves outside the worker directory');
+          continue;
+        }
         await mkdir(registry(), { recursive: true, mode: 0o700 });
         await unlink(receipt(path)).catch((error: NodeJS.ErrnoException) => {
           if (error.code !== 'ENOENT') throw error;

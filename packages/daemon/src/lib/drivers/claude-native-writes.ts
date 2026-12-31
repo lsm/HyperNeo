@@ -1,3 +1,4 @@
+import { prepareWorkerOutputs } from '../work-cleanup/output-ownership.ts';
 import { prepareDaemonWorkerSandbox } from './daemon-scratch.ts';
 import {
   lstat,
@@ -274,6 +275,7 @@ export async function readClaudeWorkerSandbox(
     .catch(() => ({}));
   if (existing?.sandbox?.enabled !== false)
     await (daemonOwned ? prepareDaemonWorkerSandbox : prepareWorkerSandbox)(directory, job);
+  else if (job) await prepareWorkerOutputs(directory, job);
   const computed = policy(directory, roots, [], job);
   const before = JSON.stringify(existing);
   const upgraded = withSecretDenials(computed, existing, true);

@@ -1,3 +1,4 @@
+import { prepareWorkerOutputs } from '../work-cleanup/output-ownership.ts';
 import { workStartedSessionReads } from '../../storage/repositories/work-started-sessions-worker.ts';
 import { deepSeekThinking, usesDeepSeekThinking } from '@hyperneo/shared/types/oxap-harnesses';
 import {
@@ -494,7 +495,9 @@ export class QueryOptionsBuilder {
       id: session.id,
     });
 
-    const workerSandbox = await readClaudeWorkerSandbox(this.getCwd(), true, owner);
+    const cwd = this.getCwd();
+    const workerSandbox = await readClaudeWorkerSandbox(cwd, true, owner);
+    if (!workerSandbox && cwd && owner) await prepareWorkerOutputs(cwd, owner);
     this.outputJob = workerSandbox?.job ?? owner;
     this.skipped = session.worktree
       ? await skippedDirectories(session.worktree.worktreePath, true)

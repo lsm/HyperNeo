@@ -18,7 +18,11 @@ import type { WorkerSandboxMode } from '@hyperneo/shared';
 import { parse, stringify } from 'smol-toml';
 import { getDataDir, workerRoot } from '../data-dir.ts';
 import { secretHomePaths, secretNamePatterns } from '../neo/secret-read-rules.ts';
-import { workerWorkEnvironment, workerWorkLocations } from '../work-locations.ts';
+import {
+  workerTemporaryEnvironment,
+  workerWorkEnvironment,
+  workerWorkLocations,
+} from '../work-locations.ts';
 import type { CodexAppServer } from './codex-app-server.ts';
 
 let readWorkerSandbox = (): WorkerSandboxMode => 'off';
@@ -41,10 +45,7 @@ export function workerSandboxPaths(root: string, job?: string) {
   const locations = workerWorkLocations(root, job);
   return {
     ...workerWorkEnvironment(root, job),
-    TMPDIR: locations.scratch,
-    TMP: locations.scratch,
-    TEMP: locations.scratch,
-    CLAUDE_CODE_TMPDIR: locations.scratch,
+    ...workerTemporaryEnvironment(locations.scratch),
     XDG_CACHE_HOME: locations.cache,
     GH_CONFIG_DIR: locations.ghConfig,
   };
