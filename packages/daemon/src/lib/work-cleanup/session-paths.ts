@@ -1,4 +1,5 @@
-import { isAbsolute, parse, sep } from 'node:path';
+import { homedir } from 'node:os';
+import { isAbsolute, join, parse, resolve, sep } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import { spawnProcess } from '../runtime-spawn/index.ts';
@@ -8,14 +9,54 @@ const lookup = `
   const fs = require('node:fs/promises');
   let input = '';
   for await (const chunk of process.stdin.setEncoding('utf8')) input += chunk;
-  const { resolve, sep } = require('node:path');
-  const { directory, paths, workspace, originalRoots } = JSON.parse(input);
-  const root = await fs.realpath(directory);
+  const { dirname, join, resolve, sep } = require('node:path');
+  const { directory, paths, workspace, originalRoots, privateRoots } = JSON.parse(input);
+  // Check each symlink destination before asking the filesystem about it.
+  const examined = new Map();
+  async function scopedPath(path) {
+    if (process.platform !== 'darwin') return fs.realpath(path);
+    let current = '/';
+    let pending = path.split('/');
+    let symlinks = 0;
+    while (pending.length) {
+      const part = pending.shift();
+      if (!part || part === '.') continue;
+      if (part === '..') {
+        current = dirname(current);
+        continue;
+      }
+      const next = join(current, part);
+      const folded = next.normalize('NFC').toLowerCase();
+      if (privateRoots.some((root) => folded === root || folded.startsWith(root + '/')))
+        throw Object.assign(new Error('Out-of-scope session path'), { code: 'EACCES' });
+      let observation = examined.get(next);
+      if (!observation) {
+        const entry = await fs.lstat(next);
+        observation = {
+          directory: entry.isDirectory(),
+          target: entry.isSymbolicLink() ? await fs.readlink(next) : null,
+        };
+        examined.set(next, observation);
+      }
+      if (observation.target !== null) {
+        if (++symlinks > 40) throw Object.assign(new Error('Too many links'), { code: 'ELOOP' });
+        if (observation.target.startsWith('/')) current = '/';
+        pending = observation.target.split('/').concat(pending);
+      } else {
+        if (!observation.directory && pending.length)
+          throw Object.assign(new Error('Not a directory'), { code: 'ENOTDIR' });
+        current = next;
+      }
+    }
+    return current;
+  }
+  const root = await scopedPath(directory);
   const roots = [root, ...originalRoots.map(path => resolve(path))];
   const inside = path => path === workspace || roots.some(base => path === base || path.startsWith(base + sep));
   if (paths.some(path => inside(resolve(path)))) return true;
   const identity = !workspace && !originalRoots.length && process.platform !== 'win32' && await fs.stat(root, { bigint: true });
   async function sessionPath(path) {
+    if (process.platform === 'darwin') return scopedPath(path);
     if (!identity) return fs.realpath(path);
     let entry = await fs.stat(path, { bigint: true });
     if (!entry.isDirectory()) return fs.realpath(path);
@@ -52,6 +93,36 @@ export class OpenSessionPathPermissionDenied extends Error {
   }
 }
 
+function macSessionPathScope() {
+  if (process.platform !== 'darwin') return null;
+  const personal = [
+    'Desktop',
+    'Documents',
+    'Downloads',
+    'Music',
+    'Pictures',
+    'Library/CloudStorage',
+    'Library/Mobile Documents',
+  ].map((path) => join(homedir(), path));
+  const roots = [...personal, '/Volumes', '/Network'].flatMap((path) => [
+    path,
+    '/System/Volumes/Data' + path,
+  ]);
+  const profileRules = roots.map((root) => {
+    const escaped = root.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return '(regex #' + JSON.stringify('^' + escaped + '(/|$)') + ')';
+  });
+  const foldedRoots = roots.map((path) => path.normalize('NFC').toLowerCase());
+  return {
+    roots: foldedRoots,
+    profile: '(version 1) (allow default) (deny file-read* ' + profileRules.join(' ') + ')',
+    restricted(path: string) {
+      const absolute = resolve(path).normalize('NFC').toLowerCase();
+      return foldedRoots.some((root) => absolute === root || absolute.startsWith(root + '/'));
+    },
+  };
+}
+
 export async function hasSessionReference(
   directory: string,
   paths: Set<string>,
@@ -67,13 +138,22 @@ export async function hasSessionReference(
     );
   if (pendingExits.size >= MAX_PENDING_LOOKUPS)
     throw new OpenSessionPathLookupTimeout('Too many session path lookups are still exiting.');
+  const macScope = macSessionPathScope();
   const input = {
+    privateRoots: macScope?.roots ?? [],
     directory: absolute(directory),
     paths: Array.from(paths, absolute),
     workspace,
     originalRoots: originalRoots.map(absolute),
   };
-  const child = spawnProcess([process.execPath, '-e', lookup], {
+  const command = [process.execPath, '-e', lookup];
+  if (macScope) {
+    if ([input.directory, ...input.paths, ...input.originalRoots].some(macScope.restricted))
+      throw new OpenSessionPathPermissionDenied();
+    // The kernel restriction also covers a path changed during a lookup.
+    command.unshift('/usr/bin/sandbox-exec', '-p', macScope.profile);
+  }
+  const child = spawnProcess(command, {
     cwd: parse(cwd).root,
     env: { BUN_BE_BUN: '1' },
     stdin: 'pipe',

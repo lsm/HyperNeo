@@ -9,3 +9,8 @@ Require the sweep RPC to keep the candidate as live and retain its subdirectory.
 Require one delayed lookup, zero event-loop blocks of one second or longer, and
 a successful `system.health` WebSocket reply while the lookup is pending.
 Read these counts in `work-cleanup-sweep.json` and check the wrapper exit code.
+
+On macOS, also run `cleanup-personal-paths.ts` with the isolated daemon wrapper.
+Check that direct and aliased personal folders are rejected, ordinary aliases
+still identify a referenced directory, and the sweep reclaims a verified sibling
+while keeping the output with an uncertain reference and both evidence files.
