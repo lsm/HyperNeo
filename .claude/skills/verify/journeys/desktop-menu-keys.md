@@ -2,8 +2,7 @@
 
 Run the [background window journey](desktop-delivery-mode.md#keys-for-a-window-behind).
 With a person present and a menu open, each of `numpad_enter`, `KP-Enter`
-and `NumPad Enter` must return `menu_key_requires_front` with
-`dispatched: false`. The driver log must show neither a raise nor a key press.
+and `NumPad Enter` must raise the window and then press the key.
 
 ## Interrupted key delivery
 
@@ -15,7 +14,7 @@ python3 packages/desktop/tests/worker-drivers.py \
   "$CARGO_TARGET_DIR/debug/desktop-driver-fixture" \
   WorkerDrivers.test_a_stop_during_the_focus_read_prevents_the_raise \
   WorkerDrivers.test_a_late_key_preflight_retires_the_driver \
-  WorkerDrivers.test_raise_requires_an_idle_granted_window_and_reports_exact_focus
+  WorkerDrivers.test_raise_requires_a_granted_window_and_reports_exact_focus
 ```
 
 A stop during the focus read must leave both the raise and key out of the log.
@@ -34,4 +33,4 @@ with the same fixture. When activation restores a secure field, focuses a
 payment button or changes the checked revision, expect `secure_field`,
 `action_needs_card` or `stale_revision` respectively. No key may reach the
 driver. The background window journey also checks an open popup as wide as
-the window and one wider than it. Both must block Down while a person is present.
+the window and one wider than it. Down must raise the window for both.

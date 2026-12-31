@@ -13,7 +13,7 @@
   },
   {
     "name": "bring_to_front",
-    "description": "Raise an approved window while idle. Verify activated and frontmost before retrying input.",
+    "description": "Raise an approved window. Verify activated and frontmost before retrying input.",
     "inputSchema": {
       "type": "object",
       "properties": {
