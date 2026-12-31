@@ -33,6 +33,8 @@ For Copilot quota recovery, check [compact replay](journeys/copilot-compact-repl
 
 For message search maintenance, check [backup completeness](journeys/search-maintenance-backup.md).
 
+For SQLite mirror contention, check [a delayed worker start](journeys/sqlite-mirror-delayed-start.md).
+
 For the shared search and usage refresh, follow [transcript refresh](journeys/transcript-refresh.md).
 
 For the usage table on model ranking, check [the usage table result](journeys/usage-table-rank.md).
