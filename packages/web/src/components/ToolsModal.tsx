@@ -200,21 +200,15 @@ export function ToolsModal({ isOpen, onClose, session }: ToolsModalProps) {
         disabledSkills: buildDisabledSkillsList(allSkills.value, pendingDisabledSkills.value),
       };
       const hub = await connectionManager.getHub();
-      const result = await hub.request<{ success: boolean; error?: string }>('tools.save', {
+      await hub.request('session.update', {
         sessionId: session.id,
-        tools: toolsConfig,
+        config: {
+          tools: toolsConfig,
+          ...(JSON.stringify(settingSources.value) !== JSON.stringify(initialSettingSources.value)
+            ? { settingSources: settingSources.value }
+            : {}),
+        },
       });
-      if (!result.success) {
-        toast.error(result.error || 'Failed to save tools configuration');
-        return;
-      }
-
-      if (JSON.stringify(settingSources.value) !== JSON.stringify(initialSettingSources.value)) {
-        await hub.request('session.update', {
-          sessionId: session.id,
-          config: { settingSources: settingSources.value },
-        });
-      }
 
       await loadSessionMcpEntries();
       toast.success('Tools configuration saved');

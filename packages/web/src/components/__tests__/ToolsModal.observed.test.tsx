@@ -336,3 +336,22 @@ it('uses the canonical skill picker without a second Advanced skills group', asy
     view.getByRole('checkbox', { name: 'User settings (~/.claude/settings.json)' })
   ).toBeTruthy();
 });
+
+it('saves advanced settings through the session configuration update', async () => {
+  const previous = backend.request.getMockImplementation()!;
+  backend.request.mockImplementation(async (name: string, input: unknown) => {
+    if (name === 'session.update') return { success: true };
+    return previous(name, input);
+  });
+  const onClose = vi.fn();
+  const view = render(<ToolsModal isOpen onClose={onClose} session={session} />);
+  fireEvent.click(view.getByText('Advanced settings'));
+  fireEvent.click(view.getByRole('checkbox', { name: /Claude Code Preset/ }));
+  fireEvent.click(view.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(backend.request).toHaveBeenCalledWith('session.update', {
+    sessionId: 'one',
+    config: { tools: { useClaudeCodePreset: false, disabledSkills: [] } },
+  });
+  expect(backend.request.mock.calls.some(([name]) => name === 'tools.save')).toBe(false);
+});
