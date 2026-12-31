@@ -43,7 +43,7 @@ try {
   const {skill:instruction}=await hub.request<{skill:{id:string}}>('skill.create',{params:{name:'fixture-instruction',displayName:'Fixture instruction',description:'Fixture only',sourceType:'builtin',config:{type:'builtin',commandName:'fixture-instruction'},enabled:false,validationStatus:'valid'}});
   const {sessionId}=await hub.request<{sessionId:string}>('session.create',{workspacePath:join(run,'workspace'),config:{model:'haiku',provider:'anthropic',thinkingLevel:'off',queryMode:'manual',sdkToolsPreset:['Read']}});
   const source={session:{id:sessionId},skills:app.db.skills.findAll(),registry:app.db.appMcpServers.list(),overrides:app.db.mcpEnablement.listAll()};
-  await hub.request('tools.save',{sessionId,tools:{disabledSkills:[wrapper.id,instruction.id]}});
+  await hub.request('session.update',{sessionId,config:{tools:{disabledSkills:[wrapper.id,instruction.id]}}});
   const captured=app.db.captureSessionRuntimeSettings(sessionId)!;
   const config=JSON.parse(captured.config) as Session['config'];
   const translated=translateLegacyToolPreference(source,config,{kind:'skills',disabledSkills:[]});

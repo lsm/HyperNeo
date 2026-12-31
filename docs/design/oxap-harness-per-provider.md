@@ -382,7 +382,7 @@ provider, thinking, tools, skills, MCP, sandbox and permission settings on
 | live `setPermissionMode` | `permissionMode` | admission (PR 2) |
 | live `setMaxThinkingTokens` | `maxThinkingTokens` | admission (PR 2) |
 | `session.sandbox.switch` | `sandbox` | admission (PR 2) |
-| `tools.save`, `mcp.enablement.setOverride` / `clearOverride` at session scope | tool, skill and MCP preferences, copied to the live config | the shared `writePreferences` boundary (`write-session-tool-preferences.ts`) refuses before it writes (PR 2) |
+| `session.update`, `mcp.enablement.setOverride` / `clearOverride` at session scope | tool, skill and MCP preferences, copied to the live config | the shared `writePreferences` boundary (`write-session-tool-preferences.ts`) refuses before it writes (PR 2) |
 | rate-limit fallback switch | `provider`, `thinkingLevel` | goes through `ModelSwitchHandler`, so `decideSwitch` covers it |
 | query start provider pin (`query-runner.ts`) | normalized id of the same provider | out of scope: never changes provider |
 | Neo and Space writers (`neo/service.ts`, `neo/folder.ts`) | Neo and Space sessions | out of scope: `codexSessionRefusal` refuses those chats |

@@ -44,7 +44,7 @@ try {
   const {sessionId}=await hub.request<{sessionId:string}>('session.create',{workspacePath:join(run,'workspace'),config:{model:'haiku',provider:'anthropic',thinkingLevel:'off',queryMode:'manual',sdkToolsPreset:['Read']}});
   const raw=app.db.getDatabase();
   const seeded:SessionToolSelection={version:1,choices:{[`mcp:${server.id}`]:{selected:false,aliases:['frozen-fixture']},[`skill:${instruction.id}`]:{selected:false}}};
-  await hub.request('tools.save',{sessionId,tools:{disabledSkills:[wrapper.id,instruction.id]}});
+  await hub.request('session.update',{sessionId,config:{tools:{disabledSkills:[wrapper.id,instruction.id]}}});
   assert.equal(await app.db.casSessionRuntimeSettings(app.db.captureSessionRuntimeSettings(sessionId)!,{toolSelection:seeded}),'won');
   const notices:string[]=[];
   const write=createSessionToolPreferenceWriter(app.db,async id=>{notices.push(id);});

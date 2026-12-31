@@ -46,7 +46,7 @@ try {
   const {sessionId}=await hub.request<{sessionId:string}>('session.create',{workspacePath:join(run,'workspace'),config:{model:'haiku',provider:'anthropic',thinkingLevel:'off',queryMode:'manual',sdkToolsPreset:['Read']}});
   const raw=app.db.getDatabase();
   const seeded:SessionToolSelection={version:1,choices:{[`mcp:${server.id}`]:{selected:false,aliases:['frozen-fixture']},[`skill:${instruction.id}`]:{selected:false}}};
-  await hub.request('tools.save',{sessionId,tools:{disabledSkills:[wrapper.id,instruction.id]}});
+  await hub.request('session.update',{sessionId,config:{tools:{disabledSkills:[wrapper.id,instruction.id]}}});
   assert.equal(await app.db.casSessionRuntimeSettings(app.db.captureSessionRuntimeSettings(sessionId)!,{toolSelection:seeded}),'won');
   await app.sessionManager.interruptInMemorySession(sessionId);
   const reload=async()=>(await hub.request<{session:Session}>('session.get',{sessionId})).session;
@@ -61,7 +61,7 @@ try {
   const originalCapture=app.db.captureSessionRuntimeSettings.bind(app.db);
   app.db.captureSessionRuntimeSettings=()=>{throw new Error('caller-thread preference capture');};
   try {
-    assert.deepEqual(await hub.request('tools.save',{sessionId,tools}),{success:true});
+    assert.deepEqual(await hub.request('session.update',{sessionId,config:{tools}}),{success:true});
     evidence.workerCaptureVerified=true;
   } finally {app.db.captureSessionRuntimeSettings=originalCapture;}
   let session=await reload();
@@ -84,9 +84,8 @@ try {
   assert.deepEqual(duplicate.getSessionData().config.tools,session.config.tools);
   const beforeFailure=app.db.captureSessionRuntimeSettings(sessionId)!;
   raw.exec("CREATE TRIGGER legacy_door_failure BEFORE UPDATE ON sessions WHEN NEW.config IS NOT OLD.config BEGIN SELECT RAISE(ABORT,'synthetic door failure'); END");
-  const failed=await hub.request<{success:boolean;error?:string}>('tools.save',{sessionId,tools:{disabledSkills:[]}});
+  await assert.rejects(hub.request('session.update',{sessionId,config:{tools:{disabledSkills:[]}}}));
   raw.exec('DROP TRIGGER legacy_door_failure');
-  assert.equal(failed.success,false);
   assert.equal(app.db.captureSessionRuntimeSettings(sessionId)!.config,beforeFailure.config);
   assert.deepEqual((await reload()).config.toolSelection,session.config.toolSelection);
   assert.deepEqual(duplicate.getSessionData().config.toolSelection,session.config.toolSelection);
@@ -106,12 +105,12 @@ try {
   assert(!duplicate.queryObject);
   assert.equal((await hub.request<{state:string}>('session.getToolInventory',{sessionId})).state,'not_running');
   assert.deepEqual((await client.listTools()).tools.map(tool=>tool.name),['navigate']);
-  for(const method of ['tools.save','session.update']) {
+  for(const method of ['session.update']) {
     const {skill:doomed}=await hub.request<{skill:{id:string}}>('skill.create',{params:{name:`deleted-${method}`,displayName:'Deleted fixture',description:'Synthetic',sourceType:'builtin',config:{type:'builtin',commandName:'deleted-fixture'},enabled:false,validationStatus:'valid'}});
-    assert.deepEqual(await hub.request('tools.save',{sessionId,tools:{disabledSkills:[instruction.id,doomed.id]}}),{success:true});
+    assert.deepEqual(await hub.request('session.update',{sessionId,config:{tools:{disabledSkills:[instruction.id,doomed.id]}}}),{success:true});
     assert.deepEqual(await hub.request('skill.delete',{id:doomed.id}),{success:true});
     const settings={disabledSkills:[instruction.id]};
-    const params=method==='tools.save'?{sessionId,tools:settings}:{sessionId,config:{autoScroll:true,tools:settings}};
+    const params={sessionId,config:{autoScroll:true,tools:settings}};
     assert.deepEqual(await hub.request(method,params),{success:true});
     session=await reload();
     assert.deepEqual(session.config.tools,settings);
@@ -121,9 +120,9 @@ try {
   }
   const {server:removedServer}=await hub.request<{server:{id:string}}>('mcp.registry.create',{name:'deleted-server',sourceType:'stdio',command:'not-executed',enabled:false});
   const {skill:orphan}=await hub.request<{skill:{id:string}}>('skill.create',{params:{name:'orphan-wrapper',displayName:'Orphan wrapper',description:'Synthetic',sourceType:'mcp_server',config:{type:'mcp_server',appMcpServerId:removedServer.id},enabled:false,validationStatus:'valid'}});
-  assert.deepEqual(await hub.request('tools.save',{sessionId,tools:{disabledSkills:[instruction.id,orphan.id]}}),{success:true});
+  assert.deepEqual(await hub.request('session.update',{sessionId,config:{tools:{disabledSkills:[instruction.id,orphan.id]}}}),{success:true});
   assert.deepEqual(await hub.request('mcp.registry.delete',{id:removedServer.id}),{success:true});
-  assert.deepEqual(await hub.request('tools.save',{sessionId,tools:{disabledSkills:[instruction.id]}}),{success:true});
+  assert.deepEqual(await hub.request('session.update',{sessionId,config:{tools:{disabledSkills:[instruction.id]}}}),{success:true});
   session=await reload();
   assert.deepEqual(session.config.tools?.disabledSkills,[instruction.id]);
   assert.equal(session.config.toolSelection!.choices[`mcp:${removedServer.id}`]?.selected,false);
@@ -198,7 +197,7 @@ try {
   assert.deepEqual(session.config.tools,evidence.tools);
   evidence.restartRetainedPreferences=true;
   evidence.pass=true;
-  console.log('PASS legacy RPC wiring: tools.save/session.update/override set-clear, both cache owners, failed-write preservation and restart; no SDK/UI consumer flip');
+  console.log('PASS legacy RPC wiring: session.update/override set-clear, both cache owners, failed-write preservation and restart; no SDK/UI consumer flip');
 } finally {
   await connection.close();
   await restarted.cleanup();

@@ -17,7 +17,7 @@ old effective projection. Alias-only catalog changes preserve explicit choices.
 Pass requires:
 
 - Seed globally disabled synthetic wrapper/instruction rows and a manual session
-  via RPC, then save legacy disabled IDs through the existing tools.save door.
+  via RPC, then save legacy disabled IDs through the existing session.update door.
 - Translate removal of those two vetoes. A denied target refuses the whole batch
   without a write. The accepted batch performs one real CAS and preserves aliases.
 - Unload only this owned session. RPC readback matches both canonical choices,

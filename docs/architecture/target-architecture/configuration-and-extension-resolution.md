@@ -468,7 +468,7 @@ Compatibility mappings:
   for any future per-key write surface.
 - `config.updateBulk` was removed with the rest of the `config.*` family in PR #3885; if bulk settings
   edits return, they should use scoped `config.values.patch` requests.
-- `tools.save` maps to `config.values.patch` at session scope.
+- The former `tools.save` endpoint was removed; session settings use `session.update`.
 - `globalTools.getConfig` maps to `tools.globalConfig.get` or `config.effective.preview` at global tools
   scope so ToolsModal can hydrate saved global tool settings before writing changes.
 - `globalTools.saveConfig` was removed in PR #3897 (2026-09-09): the dead-surface audit (#3824) found
