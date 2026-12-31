@@ -137,7 +137,6 @@ try {
   }
   async function observe(phase: string, activity: () => Promise<unknown>) {
     const pending = activity();
-    // Keep a timed observation separate from the search latency samples.
     let done = false;
     void pending.then(() => { done = true; }, () => { done = true; });
     await sample(phase + '-early');
