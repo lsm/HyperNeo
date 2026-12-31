@@ -5,9 +5,12 @@ if (process.env.NODE_ENV !== 'test') throw new Error('Synthetic worker requires 
 const holder = defineDbOp({
   name: 'test.holdWriter',
   mode: 'write',
-  run(db, args: { signal: SharedArrayBuffer; delayMs: number }) {
+  run(db, args: { signal: SharedArrayBuffer; delayMs: number; waiterSignal?: SharedArrayBuffer }) {
     db.run('INSERT INTO contention VALUES (?)', 'synthetic holder');
     Atomics.store(new Int32Array(args.signal), 0, 1);
+    if (args.waiterSignal && Atomics.wait(new Int32Array(args.waiterSignal), 0, 0, 5000) === 'timed-out') {
+      throw new Error('Mirror worker did not attempt its write');
+    }
     Bun.sleepSync(args.delayMs);
     return 'holder committed';
   },

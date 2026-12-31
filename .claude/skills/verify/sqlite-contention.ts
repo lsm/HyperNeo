@@ -8,7 +8,7 @@ import { DbGateway } from '../../../packages/daemon/src/storage/db-gateway/db-ga
 import { defineDbOp } from '../../../packages/daemon/src/storage/db-gateway/db-op.ts';
 import { withBusyRetry } from '../../../packages/daemon/src/storage/busy-retry.ts';
 import { runMessageSearchMerge } from '../../../packages/daemon/src/lib/message-search-merge.ts';
-import { mirrorNeoWorkspaceProjectsAsync } from '../../../packages/daemon/src/lib/neo/packs/coding/project-mirror-async.ts';
+import { mirrorNeoWorkspaceProjectsAsync, stopProjectMirror } from '../../../packages/daemon/src/lib/neo/packs/coding/project-mirror-async.ts';
 
 if (process.env.NODE_ENV !== 'test') throw new Error('Synthetic proof requires NODE_ENV=test');
 for (const entry of ['lib/message-search-merge-worker.ts', 'lib/neo/packs/coding/project-mirror-worker.ts']) {
@@ -49,9 +49,9 @@ const gateway = new DbGateway(path, null, observed, () =>
   new Worker(new URL('./fixtures/sqlite-contention-worker.ts', import.meta.url).href, { type: 'module' })
 );
 const holder = defineDbOp({ name: 'test.holdWriter', mode: 'write', run: () => 'unused' });
-const hold = async (delayMs: number) => {
+const hold = async (delayMs: number, waiterSignal?: SharedArrayBuffer) => {
   const signal = new SharedArrayBuffer(4);
-  const call = gateway.run(holder, { signal, delayMs } as never);
+  const call = gateway.run(holder, { signal, delayMs, waiterSignal } as never);
   const deadline = Date.now() + 10_000;
   while (!Atomics.load(new Int32Array(signal), 0)) {
     if (Date.now() >= deadline) throw new Error('Holding worker did not acquire write transaction');
@@ -109,12 +109,19 @@ try {
   const third = await hold(500);
   assert.equal(await runMessageSearchMerge(path).promise, 'merged');
   await third.call;
-  const fourth = await hold(500);
+  const mirrorWaiter = new SharedArrayBuffer(4);
+  const fourth = await hold(500, mirrorWaiter);
   const place = { machine: 'synthetic', folder: '/synthetic/project', name: 'Synthetic', toolProject: { id: 'tool', name: 'Synthetic' } };
   const unmirrored = [{ place, lastActivityAt: 1, openCount: 1, archivedCount: 0, adapters: ['hyperneo'],
     work: [{ ref: { adapter: 'hyperneo', id: 'worker' }, title: 'Synthetic', status: 'idle' as const, lastActivityAt: 1, place }] }];
-  assert.equal(await mirrorNeoWorkspaceProjectsAsync({ getDbPath: () => path, getDatabase: () => db } as never, unmirrored), false);
+  assert.equal(await mirrorNeoWorkspaceProjectsAsync({ getDbPath: () => path, getDatabase: () => db } as never, unmirrored, () => {
+    const worker = new Worker(new URL('./fixtures/sqlite-contention-mirror-worker.ts', import.meta.url).href, { type: 'module' });
+    const post = worker.postMessage.bind(worker);
+    worker.postMessage = (message: object) => post({ ...message, startDelayMs: 650, waiterSignal: mirrorWaiter });
+    return worker;
+  }), false);
   await fourth.call;
+  assert.equal(Atomics.load(new Int32Array(mirrorWaiter), 0), 1, 'Mirror attempted its write before holder release');
   assert.equal((db.prepare("SELECT project_id FROM neo_project_workspaces WHERE alias LIKE 'folder:%'").get() as { project_id: string }).project_id, 'project');
   for (const workerKind of ['message-search-merge', 'project-mirror']) {
     const log = events.find((e) => e.metadata.workerKind === workerKind && e.metadata.event === 'slow');
@@ -122,6 +129,11 @@ try {
     assert.equal(typeof log.metadata.workerTimestamp, 'number');
     assert.equal(typeof log.metadata.workerRequestId, 'string');
   }
+  const mirrorWaiting = events.find((e) => e.metadata.workerKind === 'project-mirror' && e.metadata.operation === 'transaction')?.metadata.transaction as Transaction;
+  const mirrorHolding = events.find((e) => e.metadata.workerOperation === 'test.holdWriter' && e.metadata.workerRequestId === 4 && e.metadata.operation === 'transaction')?.metadata.transaction as Transaction;
+  assert(mirrorWaiting && mirrorHolding, 'Mirror contention retains both transaction intervals');
+  assert(mirrorWaiting.phases[0].durationMs >= 250, 'Mirror BEGIN waits beyond the slow SQL threshold');
+  assertContentionIntervals(mirrorHolding, mirrorWaiting);
   const workerSummaries = events.filter((event) => event.metadata.workerKind && event.metadata.event === 'summary');
   assert(workerSummaries.length >= 2, 'Real workers publish window summaries');
   assert(workerSummaries.some((event) => event.metadata.reason === 'interval'));
@@ -132,6 +144,7 @@ try {
   writeFileSync(join(root, 'observed.json'), JSON.stringify(summary, null, 2));
   console.log(JSON.stringify(summary, null, 2));
 } finally {
+  stopProjectMirror(path);
   await gateway.close();
   db.close();
   off();
