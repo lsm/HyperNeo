@@ -28,7 +28,7 @@ import { neoUserFolder } from '../../neo/folder.ts';
 import { createWorkerNameSource } from '../../drivers/worker-names.ts';
 import { createCursorDiscovery } from '../../drivers/cursor-discovery.ts';
 import { PACKAGE_DOWNLOAD_WAIT_MS } from '../../agent/npm-package-download.ts';
-import { findExecutable } from '../../drivers/find-executable.ts';
+import { findExecutableAtStartup } from '../../drivers/find-executable.ts';
 import { createAntigravityAdapter } from '../../drivers/antigravity-adapter.ts';
 import {
   antigravityDesktopStatePath,
@@ -337,7 +337,7 @@ const localFolders = () => ({
 });
 
 const installedExecutable = (name: string) =>
-  findExecutable(name) ?? findExecutable(name, join(homedir(), '.local', 'bin'));
+  findExecutableAtStartup(name) ?? findExecutableAtStartup(name, join(homedir(), '.local', 'bin'));
 
 async function readGitCheckout(folder: string): Promise<GitCheckout | null> {
   return checkoutAt((await new WorktreeManager().detectGitSupport(folder)).gitRoot);
@@ -639,7 +639,7 @@ function copilotAdapters(
   desktopOnline: () => boolean,
   readSession: (id: string) => WorkSessionFact | null
 ): WorkAdapter[] {
-  if (!findExecutable(COPILOT_CLIENT.bin)) return [];
+  if (!findExecutableAtStartup(COPILOT_CLIENT.bin)) return [];
   const directory = copilotWorkerDirectory(context.deps.config.dbPath);
   const resolveCliPath = async (waitMs?: number) =>
     (await resolveCopilotRuntime(process.env, waitMs)).path;

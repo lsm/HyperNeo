@@ -1,4 +1,4 @@
-import { findExecutable } from '../../../../src/lib/drivers/find-executable';
+import { findExecutableAtStartup } from '../../../../src/lib/drivers/find-executable';
 import { gitWorktreeProject } from '../../../../src/lib/drivers/worktree-project';
 import { testDirectories } from '../../../helpers/temporary-directory';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -108,11 +108,11 @@ describe('Copilot discovery helpers', () => {
     expect(copilotSessionTitle('x'.repeat(200))).toHaveLength(80);
   });
 
-  test('findExecutable resolves the first PATH entry holding the binary', () => {
+  test('findExecutableAtStartup resolves the first PATH entry holding the binary', () => {
     const dir = createTestDirectory(join(tmpdir(), 'copilot-bin-'));
     writeFileSync(join(dir, 'copilot'), '');
-    expect(findExecutable('copilot', `/nowhere:${dir}`)).toBe(join(dir, 'copilot'));
-    expect(findExecutable('copilot', '/nowhere')).toBeNull();
+    expect(findExecutableAtStartup('copilot', `/nowhere:${dir}`)).toBe(join(dir, 'copilot'));
+    expect(findExecutableAtStartup('copilot', '/nowhere')).toBeNull();
   });
 
   test('gitWorktreeProject maps a linked worktree to its main repository', async () => {
