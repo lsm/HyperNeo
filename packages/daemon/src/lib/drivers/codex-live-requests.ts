@@ -7,6 +7,7 @@ const log = new Logger('codex-live-requests');
 const FIRST_RETRY_MS = 1_000;
 const MAX_RETRY_MS = 60_000;
 const LATEST_TURNS = { limit: 50, itemsView: 'notLoaded' };
+const RELEASE_WRITER_SOON = { thread_unload_delay_secs: 1 };
 const TERMINAL_TURNS = new Set(['completed', 'interrupted', 'failed']);
 
 export interface CodexLiveFact {
@@ -172,6 +173,19 @@ function applyEdge(state: ThreadState, status: WireStatus | undefined) {
   };
 }
 
+function applyUnload(state: ThreadState) {
+  state.edges += 1;
+  state.subscribed = false;
+  state.recording = false;
+  state.started = undefined;
+  state.prompts.clear();
+  state.live = { active: false, waiting: false, settled: true };
+  if (!reconciled(state)) return;
+  state.marked = false;
+  state.cancelRetry?.();
+  state.cancelRetry = undefined;
+}
+
 function applyResume(state: ThreadState, sentAt: number, response: WireResume | null) {
   const thread = response?.thread ?? {};
   const newestFirst = response?.initialTurnsPage?.data;
@@ -299,6 +313,7 @@ export function createCodexLiveRequests(deps: CodexLiveRequestsDeps): CodexLiveR
       const response = (await resumeCodexThread(server, {
         threadId,
         initialTurnsPage: LATEST_TURNS,
+        config: RELEASE_WRITER_SOON,
       })) as WireResume | null;
       if (current !== connection) return false;
       state.subscribed = true;
@@ -379,6 +394,8 @@ export function createCodexLiveRequests(deps: CodexLiveRequestsDeps): CodexLiveR
       if (prompt && ![...state.prompts.values()].some((entry) => entry.turnId === prompt.turnId)) {
         state.drainedPromptTurn = prompt.turnId;
       }
+    } else if (message.method === 'thread/status/changed' && params.status?.type === 'notLoaded') {
+      applyUnload(state);
     } else if (message.method === 'thread/status/changed') {
       applyEdge(state, params.status);
       kick(connection, params.threadId);

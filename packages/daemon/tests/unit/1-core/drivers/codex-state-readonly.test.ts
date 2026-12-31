@@ -101,6 +101,9 @@ describe('loadCodexSnapshot for the archive open-session check', () => {
     db.exec(`CREATE TABLE threads (id TEXT PRIMARY KEY, name TEXT, title TEXT, first_user_message TEXT,
       cwd TEXT, source TEXT, archived INTEGER, updated_at_ms INTEGER)`);
     db.exec(`INSERT INTO threads VALUES ('t1', 'open', '', '', '/work/a', 'vscode', 0, 5)`);
+    db.exec(
+      `INSERT INTO threads VALUES ('t2', 'archived', '', '', '/work/archived', 'vscode', 1, 6)`
+    );
     db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
     db.close();
     rmSync(`${statePath}-wal`, { force: true });
@@ -127,6 +130,17 @@ describe('loadCodexSnapshot for the archive open-session check', () => {
     expect(snapshot.threads.map(({ id, folder }) => ({ id, folder }))).toEqual([
       { id: 't1', folder: '/work/a' },
     ]);
+  });
+
+  test('omits archived-only folders from open-session protection reads', async () => {
+    const statePath = closedState();
+    const snapshot = await loadCodexSnapshot(query, { statePath } as never);
+    expect(snapshot.folders.map(({ folder }) => folder)).toEqual(['/work/a']);
+
+    const browsing = await loadCodexSnapshot({ includeClosed: false, limit: 1 }, {
+      statePath,
+    } as never);
+    expect(browsing.folders.map(({ folder }) => folder)).toEqual(['/work/a', '/work/archived']);
   });
 
   test('reads a closed database in a folder whose name holds URI delimiters', async () => {
