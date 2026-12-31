@@ -20,8 +20,10 @@ import {
   codexRecentInputs,
   codexTurnState,
   type CodexDesktopAdapterDeps,
+  type CodexThreadDetail,
   createCodexDesktopAdapter,
   queueCodexMessage,
+  readCodexTurn,
 } from '../../../../src/lib/drivers/codex-desktop-adapter';
 import type { CodexThreadFacts } from '../../../../src/lib/drivers/codex-live-requests';
 import * as transcriptTail from '../../../../src/lib/drivers/transcript-tail';
@@ -150,6 +152,43 @@ describe('codexInputEvidence', () => {
     expect(codexInputEvidence([heardAs('msg_1', 'fix'), '{"cut'], receipt, 't1').state).toBe(
       'unavailable'
     );
+  });
+});
+
+test('reads Codex input receipts through tool output and identifies an incomplete line', async () => {
+  const path = join(workerDataDir, 'status.jsonl');
+  const detail = { thread: { id: 't1', rolloutPath: path }, roots: [] } as CodexThreadDetail;
+  const receipt = { executionId: 't1', inputId: 'msg_1' };
+  const output = line('response_item', {
+    type: 'function_call_output',
+    output: 'Synthetic output',
+  });
+  const input = [
+    line('event_msg', { type: 'task_started', turn_id: 'turn-a' }),
+    heardAs('msg_1', 'fix'),
+  ];
+  writeFileSync(path, [...input, output, saidAt('fixed')].join('\n'));
+  expect(await readCodexTurn(detail, undefined, receipt)).toMatchObject({
+    rollout: { state: 'open', turnId: 'turn-a' },
+    reply: 'fixed',
+    inputEvidence: {
+      state: 'observed',
+      exchange: [
+        { role: 'user', text: 'fix' },
+        { role: 'agent', text: 'fixed' },
+      ],
+    },
+  });
+
+  writeFileSync(
+    path,
+    [...input, output, '{"type":"response_item","payload":{"type":"function_call_output"'].join(
+      '\n'
+    )
+  );
+  expect(await readCodexTurn(detail, undefined, receipt)).toMatchObject({
+    rollout: { state: 'open', turnId: 'turn-a' },
+    inputEvidence: { state: 'unavailable' },
   });
 });
 
