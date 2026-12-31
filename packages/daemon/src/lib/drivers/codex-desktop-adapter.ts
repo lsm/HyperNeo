@@ -242,6 +242,7 @@ export interface CodexTurnState {
   inputs?: WorkInput[];
   humanInputSince?: boolean;
   exchange?: WorkExchange;
+  inputEvidence?: CodexInputEvidence;
 }
 
 type Gate<Value> = { value: Value } | { reason: Rejected };
@@ -818,12 +819,15 @@ const waitingCodexTurnReads: (() => void)[] = [];
 
 export async function readCodexTurn(
   detail: CodexThreadDetail,
-  since?: number
+  since?: number,
+  receipt?: CodexReceipt
 ): Promise<CodexTurnState & { rollout: CodexRolloutTurn }> {
   if (activeCodexTurnReads < MAX_CODEX_TURN_READS) activeCodexTurnReads++;
   else await new Promise<void>((resolve) => waitingCodexTurnReads.push(resolve));
+  let inputEvidence: CodexInputEvidence | undefined = receipt && { receipt, state: 'unavailable' };
   try {
     const { lines, truncated } = await readTailLines(detail.thread.rolloutPath, ROLLOUT_TAIL_BYTES);
+    if (receipt) inputEvidence = codexInputEvidence(lines, receipt, detail.thread.id);
     let startedAt: number | undefined;
     const turnEnds = lines.flatMap((line, index) => {
       const entry = parseLine(line),
@@ -870,6 +874,7 @@ export async function readCodexTurn(
       ...recordedCodexConfiguration(lines),
       ...(turnEnds.length ? { turnEnds } : {}),
       inputs: codexRecentInputs(lines, since),
+      inputEvidence,
       ...(since !== undefined
         ? {
             exchange: codexExchange(lines, since, truncated),
@@ -879,7 +884,7 @@ export async function readCodexTurn(
       rollout: await readRolloutTurn(lines, truncated, detail.thread.rolloutPath),
     };
   } catch {
-    return { marker: null, reply: null, rollout: { state: 'unknown' } };
+    return { marker: null, reply: null, rollout: { state: 'unknown' }, inputEvidence };
   } finally {
     const next = waitingCodexTurnReads.shift();
     if (next) next();
@@ -915,6 +920,7 @@ export async function describeCodexThread(
       ...(state.reply ? { lastReply: state.reply } : {}),
       ...(state.reply && state.replyAt !== undefined ? { lastReplyAt: state.replyAt } : {}),
       ...(state.inputs ? { recentInputs: state.inputs } : {}),
+      ...(state.inputEvidence ? { inputEvidence: state.inputEvidence } : {}),
       ...(state.humanInputSince !== undefined ? { humanInputSince: state.humanInputSince } : {}),
       ...withExchange(state.exchange),
       ...(detail.linkedPrs ? { linkedPrs: detail.linkedPrs.map((url) => ({ url })) } : {}),
@@ -1005,31 +1011,6 @@ export function codexInputEvidence(
     exchange: [first, ...turnReplies(replies)],
     exchangeCut: replies.length > TURN_REPLIES,
   };
-}
-
-export async function readCodexInputEvidence(
-  detail: CodexThreadDetail,
-  receipt: CodexReceipt | undefined
-): Promise<CodexInputEvidence | null> {
-  if (!receipt) return null;
-  try {
-    return codexInputEvidence(
-      await readRolloutTail(detail.thread.rolloutPath),
-      receipt,
-      detail.thread.id
-    );
-  } catch {
-    return { receipt, state: 'unavailable' };
-  }
-}
-
-export function withCodexInputEvidence(
-  outcome: Result<WorkDetail>,
-  evidence: CodexInputEvidence | null
-): Result<WorkDetail> {
-  return outcome.ok && evidence
-    ? { ok: true, value: { ...outcome.value, inputEvidence: evidence } }
-    : outcome;
 }
 
 async function queueCodexCliMessage(
@@ -1589,10 +1570,8 @@ const runCodexStatus = (superpipe({})('codex-work-status') as PipelineAPI)
   .input(['ref', 'deps', 'since', 'receipt', 'compacting'])
   .pipe(requireCodexThread, ['ref', 'deps'], 'result:outcome')
   .pipe((detail: CodexThreadDetail) => detail, 'outcome', 'detail')
-  .pipe(readCodexTurn, ['detail', 'since'], 'turn')
-  .pipe(readCodexInputEvidence, ['detail', 'receipt'], 'evidence')
+  .pipe(readCodexTurn, ['detail', 'since', 'receipt'], 'turn')
   .pipe(describeCodexThread, ['detail', 'turn', 'deps'], 'outcome')
-  .pipe(withCodexInputEvidence, ['outcome', 'evidence'], 'outcome')
   .pipe((turn: { rollout: CodexRolloutTurn }) => turn.rollout, 'turn', 'rolloutTurn')
   .pipe(
     (detail: CodexThreadDetail, deps: CodexDesktopAdapterDeps) =>

@@ -12,7 +12,7 @@ for 80 concurrent daemon reads. Require one shared root list, all 80 results
 in request order and exit code zero.
 
 On macOS, use `codex-status-memory.ts` with the same isolated proof wrapper.
-It seeds 24 long synthetic transcripts, drives concurrent public status calls,
-and records the physical footprint before, during and after the burst. Require
-all 24 completed turns and at most 240 MiB of burst growth. This caps allocations
+It seeds 24 long synthetic transcripts, drives concurrent public status calls
+with input receipts, and records the physical footprint before, during and after the burst. Require
+all 24 completed turns with their receipt evidence and at most 240 MiB of burst growth. This caps allocations
 for this journey; measure the full daemon separately.

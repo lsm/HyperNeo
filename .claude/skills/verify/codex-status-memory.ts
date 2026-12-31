@@ -51,6 +51,17 @@ state.transaction(() => {
 state.close();
 for (let i = 0; i < rounds; i++) {
   const timestamp = new Date().toISOString();
+  const input =
+    JSON.stringify({
+      type: 'response_item',
+      timestamp,
+      payload: {
+        id: 'input-' + i,
+        type: 'message',
+        role: 'user',
+        content: [{ type: 'input_text', text: 'Synthetic input ' + i }],
+      },
+    }) + '\n';
   const header =
     JSON.stringify({
       type: 'event_msg',
@@ -69,7 +80,7 @@ for (let i = 0; i < rounds; i++) {
     }) + '\n';
   writeFileSync(
     rollout(i),
-    payload.repeat(Math.ceil((4 * 1024 * 1024) / payload.length)) + header + end
+    payload.repeat(Math.ceil((4 * 1024 * 1024) / payload.length)) + input + header + end
   );
 }
 const app = await createDaemonApp({
@@ -127,13 +138,22 @@ try {
     const read = async (i: number) => {
       const reply = await hub.request<{
         ok: boolean;
-        value?: { turnEnds?: Array<{ message: string }> };
+        value?: {
+          turnEnds?: Array<{ message: string }>;
+          inputEvidence?: { state: string; exchange?: { text: string }[] };
+        };
       }>('operation.invoke', {
         name: 'work.status',
-        input: { ref: { adapter: 'codex-desktop', id: 'thread-' + i } },
+        input: {
+          ref: { adapter: 'codex-desktop', id: 'thread-' + i },
+          receipt: { executionId: 'thread-' + i, inputId: 'input-' + i },
+        },
       });
       assert.equal(reply.ok, true, JSON.stringify(reply));
       assert.equal(reply.value?.turnEnds?.at(-1)?.message, 'Completed synthetic ' + i);
+      assert.equal(reply.value?.inputEvidence?.state, 'observed');
+      assert.equal(reply.value?.inputEvidence?.exchange?.[0]?.text, 'Synthetic input ' + i);
+      assert.equal(reply.value?.inputEvidence?.exchange?.at(-1)?.text, 'Completed synthetic ' + i);
     };
     await read(0);
     sample('first-status');
