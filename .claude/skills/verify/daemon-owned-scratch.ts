@@ -101,6 +101,18 @@ try {
   assert(existsSync(workerWorkLocations(childLive).scratch), 'startup must retain scratch with a live recorded SDK child');
   evidence.startup = { liveSdkChildRetained: true, staleDeadRemoved: true, recentRetained: true, liveRetained: true, desktopRetained: true };
   await app.cleanup(); app = undefined;
+  if (process.platform === 'darwin') {
+    process.env.HYPERNEO_WORKER_ROOT = join(run, 'home', 'Documents', 'worker-outputs');
+    app = await createDaemonApp({ config: config(), verbose: false });
+    await app.jobProcessor.stop();
+    const protectedWorker = await fixture('protected-empty-scratch', true, true);
+    const scratch = workerWorkLocations(protectedWorker).scratch;
+    assert(existsSync(scratch));
+    await app.cleanup(); app = undefined;
+    assert(existsSync(scratch), 'Daemon shutdown must skip a scratch root in a personal folder');
+    assert(existsSync(ownerPath(protectedWorker)), 'Keep the owner record so a later cleanup can retry');
+    evidence.privateScratchKept = true;
+  }
   evidence.passed = true;
   console.log('PASS archive preserves scratch contents; startup and shutdown remove only eligible empty scratch');
 } finally {
