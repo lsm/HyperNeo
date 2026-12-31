@@ -48,13 +48,24 @@ try {
   Bun.spawn = new Proxy(spawn, {
     apply(target, receiver, args) {
       if (Array.isArray(args[0]) && args[0][0] === '/usr/bin/sandbox-exec')
-        args[0] = ['/usr/bin/false'];
+        args[0][2] = '(reject)';
       return Reflect.apply(target, receiver, args);
     },
   });
   await assert.rejects(
     hasSessionReference(physical, new Set([managedAlias]), safe),
     OpenSessionPathPermissionDenied
+  );
+  Bun.spawn = new Proxy(spawn, {
+    apply(target, receiver, args) {
+      if (Array.isArray(args[0]) && args[0][0] === '/usr/bin/sandbox-exec')
+        args[0] = ['/usr/bin/false'];
+      return Reflect.apply(target, receiver, args);
+    },
+  });
+  await assert.rejects(
+    hasSessionReference(physical, new Set([managedAlias]), safe),
+    /^Error: Could not resolve open session paths$/
   );
 } finally {
   Bun.spawn = spawn;
@@ -87,7 +98,7 @@ try {
   assert(!existsSync(removable));
   assert(result.outputs.session_permission_denied.some((entry: {directory: string}) => entry.directory === held));
   for (const {folder} of rows) assert(existsSync(join(outputs(folder)[1], 'evidence.txt')));
-  console.log('PASS: protected four personal directories and their symlink aliases, retried unavailable sandbox starts, held the uncertain output, reclaimed its sibling, and preserved evidence.');
+  console.log('PASS: protected four personal directories and their symlink aliases, distinguished unavailable sandbox starts from lookup failures, held the uncertain output, reclaimed its sibling, and preserved evidence.');
 } finally {
   await app.cleanup();
 }
