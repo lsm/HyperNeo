@@ -1,4 +1,5 @@
 import { prepareWorkerOutputs } from '../work-cleanup/output-ownership.ts';
+import { outsideCleanupScope, scopedCleanupPath } from '../work-cleanup/path-scope.ts';
 import { constants, existsSync } from 'node:fs';
 import {
   chmod,
@@ -6,7 +7,6 @@ import {
   lstat,
   mkdir,
   open,
-  realpath,
   rename,
   rm,
   rmdir,
@@ -59,9 +59,11 @@ export async function releaseWorkerSandbox(root: string | null | undefined, job?
 export async function releaseWorkerWorkFolders(root: string) {
   if (!isAbsolute(root)) return;
   try {
+    if (process.platform === 'darwin') await scopedCleanupPath(root);
     await lstat(root);
     return;
   } catch (error) {
+    if (outsideCleanupScope(error)) return;
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   }
   const { builds, scratch, ghConfig } = workerWorkLocations(root);
@@ -79,19 +81,14 @@ export async function releaseWorkerWorkFolders(root: string) {
 
 async function removeWorkFolder(folder: string) {
   const category = dirname(folder);
-  const canonical = await realpath(category).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT') return null;
-    throw error;
-  });
+  const cleanupPath = (path: string) =>
+    scopedCleanupPath(path).catch((error: NodeJS.ErrnoException) => {
+      if (outsideCleanupScope(error) || error.code === 'ENOENT') return null;
+      throw error;
+    });
+  const canonical = await cleanupPath(category);
   if (canonical === null) return;
-  const allowed = await Promise.all(
-    workFolderRoots(basename(category)).map((root) =>
-      realpath(root).catch((error: NodeJS.ErrnoException) => {
-        if (error.code === 'ENOENT') return null;
-        throw error;
-      })
-    )
-  );
+  const allowed = await Promise.all(workFolderRoots(basename(category)).map(cleanupPath));
   if (
     !allowed.some((root) => root !== null && canonical === join(root, 'work', basename(category)))
   )

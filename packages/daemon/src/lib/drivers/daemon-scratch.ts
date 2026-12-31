@@ -4,6 +4,7 @@ import { basename, join } from 'node:path';
 import { z } from 'zod';
 import { getDataDir } from '../data-dir.ts';
 import { prepareWorkerOutputs } from '../work-cleanup/output-ownership.ts';
+import { outsideCleanupScope, scopedCleanupPath } from '../work-cleanup/path-scope.ts';
 import { workerWorkLocations } from '../work-locations.ts';
 import { prepareWorkerSandbox, releaseWorkerSandbox } from './worker-sandbox.ts';
 
@@ -151,19 +152,22 @@ export async function collectDaemonScratch(
         continue;
       const runtime = workerWorkLocations(lease.root, lease.job).scratch;
       const legacy = join(getDataDir(), 'work', 'scratch', basename(runtime));
-      const stat = (folder: string) =>
-        lstat(folder).catch((error: NodeJS.ErrnoException) => {
+      const inspect = async (folder: string) => {
+        if (process.platform === 'darwin') await scopedCleanupPath(folder);
+        return lstat(folder);
+      };
+      for (const folder of [runtime, legacy]) {
+        const entry = await inspect(folder).catch((error: NodeJS.ErrnoException) => {
           if (error.code === 'ENOENT') return null;
           throw error;
         });
-      for (const folder of [runtime, legacy]) {
-        const entry = await stat(folder);
         if (entry && (!entry.isDirectory() || entry.dev !== lease.dev || entry.ino !== lease.ino))
           continue outer;
         if (entry) await releaseWorkerSandbox(lease.root, lease.job);
       }
       await unlink(path);
     } catch (error) {
+      if (outsideCleanupScope(error)) continue;
       onError(error);
     }
   }
