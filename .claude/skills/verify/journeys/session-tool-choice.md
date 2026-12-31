@@ -17,7 +17,7 @@ Pass requires four sessions created through the public RPC door:
 - Wrapper on: its captured canonical alias and `navigate`; an earlier saved
   registry alias remains authoritative even when the wrapper name differs.
 - Session skill veto: no browser alias or browser tool.
-- Session MCP override off: no browser alias or browser tool.
+- Canonical session MCP choice off: no browser alias or browser tool.
 
 Legacy on/off projections must equal the saved selection's on/off decision.
 Every saved selection alias must equal the SDK options and observed inventory;
