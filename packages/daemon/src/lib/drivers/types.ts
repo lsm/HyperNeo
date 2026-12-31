@@ -159,6 +159,7 @@ export const AdapterIdentitySchema = z.object({
 });
 export type AdapterIdentity = z.infer<typeof AdapterIdentitySchema>;
 
+export const DESKTOP_LOGIN_MISMATCH = 'desktop_login_mismatch';
 export const REMOTE_CONTROL_ON = 'remote_control_on';
 export const DESKTOP_STARTER_NOT_RUNNING =
   'Open the HyperNeo starter in Claude Desktop and send it one word, then tap Open again.';
@@ -184,6 +185,7 @@ export const WorkRejectionSchema = z.enum([
   'human_input',
   'input_unverified',
   'worker_folder_dirty',
+  DESKTOP_LOGIN_MISMATCH,
   REMOTE_CONTROL_ON,
   'todo_required',
 ]);

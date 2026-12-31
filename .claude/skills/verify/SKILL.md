@@ -241,6 +241,8 @@ For web and desktop colors, check [Accent Color](journeys/accent-color.md).
 
 For stalled file access, check [build health and restart recovery](journeys/file-health.md).
 
+For retained worker checkouts, check [saved sweep reasons](journeys/sweep-checkout-reasons.md).
+
 ## Rules
 
 - Owned HTTP preview servers must await `app.guardRequest(request)` before

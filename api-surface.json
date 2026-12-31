@@ -59862,6 +59862,7 @@
                   "human_input",
                   "input_unverified",
                   "worker_folder_dirty",
+                  "desktop_login_mismatch",
                   "remote_control_on",
                   "todo_required"
                 ],
@@ -60389,6 +60390,7 @@
                   "human_input",
                   "input_unverified",
                   "worker_folder_dirty",
+                  "desktop_login_mismatch",
                   "remote_control_on",
                   "todo_required"
                 ],
@@ -85108,6 +85110,7 @@
                   "human_input",
                   "input_unverified",
                   "worker_folder_dirty",
+                  "desktop_login_mismatch",
                   "remote_control_on",
                   "todo_required"
                 ],
@@ -86065,6 +86068,7 @@
                   "human_input",
                   "input_unverified",
                   "worker_folder_dirty",
+                  "desktop_login_mismatch",
                   "remote_control_on",
                   "todo_required"
                 ],
@@ -86687,6 +86691,7 @@
                   "human_input",
                   "input_unverified",
                   "worker_folder_dirty",
+                  "desktop_login_mismatch",
                   "remote_control_on",
                   "todo_required"
                 ],
@@ -87101,6 +87106,7 @@
                   "human_input",
                   "input_unverified",
                   "worker_folder_dirty",
+                  "desktop_login_mismatch",
                   "remote_control_on",
                   "todo_required"
                 ],
@@ -87315,6 +87321,7 @@
                   "human_input",
                   "input_unverified",
                   "worker_folder_dirty",
+                  "desktop_login_mismatch",
                   "remote_control_on",
                   "todo_required"
                 ],
@@ -87471,6 +87478,7 @@
               "code": {
                 "enum": [
                   "worker_folder_dirty",
+                  "desktop_login_mismatch",
                   "remote_control_on",
                   "archive_refused",
                   "archive_not_delivered",
@@ -87739,6 +87747,7 @@
                   "human_input",
                   "input_unverified",
                   "worker_folder_dirty",
+                  "desktop_login_mismatch",
                   "remote_control_on",
                   "todo_required"
                 ],
@@ -87965,6 +87974,7 @@
                   "human_input",
                   "input_unverified",
                   "worker_folder_dirty",
+                  "desktop_login_mismatch",
                   "remote_control_on",
                   "todo_required"
                 ],
@@ -88229,6 +88239,7 @@
                   "human_input",
                   "input_unverified",
                   "worker_folder_dirty",
+                  "desktop_login_mismatch",
                   "remote_control_on",
                   "todo_required"
                 ],
@@ -89066,6 +89077,7 @@
                   "human_input",
                   "input_unverified",
                   "worker_folder_dirty",
+                  "desktop_login_mismatch",
                   "remote_control_on",
                   "todo_required"
                 ],
@@ -89865,6 +89877,7 @@
                   "human_input",
                   "input_unverified",
                   "worker_folder_dirty",
+                  "desktop_login_mismatch",
                   "remote_control_on",
                   "todo_required"
                 ],
@@ -90002,6 +90015,7 @@
                   "human_input",
                   "input_unverified",
                   "worker_folder_dirty",
+                  "desktop_login_mismatch",
                   "remote_control_on",
                   "todo_required"
                 ],
@@ -90272,6 +90286,7 @@
                   "human_input",
                   "input_unverified",
                   "worker_folder_dirty",
+                  "desktop_login_mismatch",
                   "remote_control_on",
                   "todo_required"
                 ],
@@ -90429,6 +90444,7 @@
                   "human_input",
                   "input_unverified",
                   "worker_folder_dirty",
+                  "desktop_login_mismatch",
                   "remote_control_on",
                   "todo_required"
                 ],

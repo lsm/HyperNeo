@@ -64,7 +64,7 @@ import type {
   ArchiveAdmission,
   ArchiveInputCheck,
 } from './types.ts';
-import { REMOTE_CONTROL_ON } from './types.ts';
+import { DESKTOP_LOGIN_MISMATCH, REMOTE_CONTROL_ON } from './types.ts';
 import { selectLocalStartFolder, type StartFolderDeps } from './start-folder.ts';
 import { workExecutionLocation } from './execution-location.ts';
 import { reject } from './work-operations.ts';
@@ -2419,7 +2419,7 @@ async function archiveClaudeSession(
     return reject('unsupported', 'Archiving in Claude Desktop needs the Claude Desktop helper.');
   if (await recordOfAnotherLogin(paths[0][0], deps))
     return reject(
-      'unsupported',
+      DESKTOP_LOGIN_MISMATCH,
       `${record.title} belongs to another Claude Desktop login, so the signed-in Desktop cannot archive it. Sign in to that login to archive it.`
     );
   if (
