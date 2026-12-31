@@ -42,7 +42,7 @@ try{
   const store=new ExternalEventExtensionConfigStore(main);await store.setGlobalConfig('github',{source:'github',globallyEnabled:false,capabilities:{rpcConfig:true,polling:false,webhooks:false}});
   const hub=new MessageHub({defaultSessionId:'global'});transport=new WebSocketClientTransport({url:`ws://127.0.0.1:${app.server.port}/ws`,autoReconnect:false,createSocket:url=>createLocalSocket(url,join(run,'data/local-rpc.credential'))});hub.registerTransport(transport);await transport.initialize();await hub.request('externalEvents.extensions.setGlobalEnabled',{source:'github',enabled:true});
   insertWatchedRow(main,{space_id:space,webhook_enabled:0});assert.deepEqual(await hub.request('space.github.setPollingEnabled',{spaceId:space,enabled:true}),{spaceId:space,pollingEnabled:true});const listed=await hub.request<{settings:{pollingIntent:boolean;watchedRepos:{id:string}[]}}>('space.github.listConfig',{spaceId:space});assert.equal(listed.settings.pollingIntent,true);assert.equal(listed.settings.watchedRepos[0].id,'synthetic-one');evidence.publicRpcReadback=true;
-  const operation=DB_OPS.get(readName);assert(operation&&operation.mode==='read');
+  const operation=await DB_OPS.get(readName)?.();assert(operation&&operation.mode==='read');
   const persist=(enabled:boolean)=>{const p=hub.request('space.github.setPollingEnabled',{spaceId:space,enabled});pending.add(p);p.then(()=>pending.delete(p),()=>pending.delete(p));return p;};
   const polling=async()=>(await store.getGlobalConfig('github')).capabilities.polling;
   const listedIntent=async()=>(await hub.request<{settings:{pollingIntent:boolean}}>('space.github.listConfig',{spaceId:space})).settings.pollingIntent;

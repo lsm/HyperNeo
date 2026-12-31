@@ -6,9 +6,9 @@ import { createLocalSocket, readLocalCredential } from '../../../packages/daemon
 import { join, resolve } from 'node:path';
 
 const [binaryPath, directory] = process.argv.slice(2);
-const replay = process.argv.includes('--db-worker-memory')
-  ? await import('./compiled-db-worker-memory.ts')
-  : undefined;
+const replayRequested = process.argv.includes('--db-worker-memory');
+if (replayRequested) assert.equal(process.platform, 'darwin', 'Memory replay requires macOS');
+const replay = replayRequested ? await import('./compiled-db-worker-memory.ts') : undefined;
 const deviceCommands = process.argv.includes('--device-commands');
 const run = resolve(directory);
 assert.equal(process.env.NODE_ENV, 'test');

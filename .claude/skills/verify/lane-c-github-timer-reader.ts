@@ -45,7 +45,7 @@ try{
   assert(manager&&context);await manager.startExtension('github',context);
   const active=async()=>{const before=measuring;measuring=false;try{return(await hub.request<{polling:{active:boolean}}>('space.github.health',{spaceId:space,lightweight:true})).polling.active;}finally{measuring=before;}};
   assert.equal(await active(),true);evidence.activeTimerBeforeMeasurement=true;
-  const op=DB_OPS.get(readName);assert(op&&op.mode==='read');
+  const op=await DB_OPS.get(readName)?.();assert(op&&op.mode==='read');
   const persist=(enabled:boolean)=>{const p=hub.request('space.github.setPollingEnabled',{spaceId:space,enabled});pending.add(p);p.then(()=>pending.delete(p),()=>pending.delete(p));return p;};
   let last=performance.now();tick=setInterval(()=>{const now=performance.now();maxLag=Math.max(maxLag,Math.max(0,now-last-10));last=now;},10);measuring=true;
   evidence.phase='disable';const first=performance.now();assert.deepEqual(await persist(false),{spaceId:space,pollingEnabled:false});evidence.firstDisableMs=performance.now()-first;assert.equal(await active(),false);assert.equal(reads,1);evidence.timerCallerActivated=true;
