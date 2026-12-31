@@ -1,4 +1,7 @@
-import { hasSessionReference } from '../work-cleanup/session-paths.ts';
+import {
+  hasSessionReference,
+  OpenSessionPathPermissionDenied,
+} from '../work-cleanup/session-paths.ts';
 import { releaseWorkerOutputs } from '../work-cleanup/outputs.ts';
 import {
   protectWorktree,
@@ -272,7 +275,10 @@ async function archiveSession(
                 await deps.freshAdapters(),
                 undefined,
                 relocation ? [directory, relocation.original] : undefined
-              )) ?? {
+              ).catch((error: unknown) => {
+                if (error instanceof OpenSessionPathPermissionDenied) return WORKTREE_REFERENCED;
+                throw error;
+              })) ?? {
                 checkout,
                 recoverTracked,
                 job,
