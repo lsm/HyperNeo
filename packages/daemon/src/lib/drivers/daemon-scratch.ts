@@ -4,7 +4,7 @@ import { basename, join } from 'node:path';
 import { z } from 'zod';
 import { getDataDir } from '../data-dir.ts';
 import { prepareWorkerOutputs } from '../work-cleanup/output-ownership.ts';
-import { scopedCleanupPath } from '../work-cleanup/path-scope.ts';
+import { outsideCleanupScope, scopedCleanupPath } from '../work-cleanup/path-scope.ts';
 import { workerWorkLocations } from '../work-locations.ts';
 import { prepareWorkerSandbox, releaseWorkerSandbox } from './worker-sandbox.ts';
 
@@ -167,6 +167,7 @@ export async function collectDaemonScratch(
       }
       await unlink(path);
     } catch (error) {
+      if (outsideCleanupScope(error)) continue;
       onError(error);
     }
   }

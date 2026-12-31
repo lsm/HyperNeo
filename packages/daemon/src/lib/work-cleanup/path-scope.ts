@@ -1,6 +1,6 @@
 import { lstat, readlink, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join, sep } from 'node:path';
 
 export function macCleanupPrivateRoots() {
   const personal = [
@@ -65,7 +65,7 @@ export async function scopedCleanupPath(path: string) {
   if (process.platform !== 'darwin') return realpath(path);
   const roots = macCleanupPrivateRoots().map((root) => root.normalize('NFC').toLowerCase());
   return resolveMacCleanupPath(
-    path,
+    isAbsolute(path) ? path : process.cwd() + sep + path,
     roots,
     async (next) => {
       const entry = await lstat(next);

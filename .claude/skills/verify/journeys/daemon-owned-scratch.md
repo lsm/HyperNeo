@@ -20,7 +20,8 @@ tracked child PIDs after stopping sessions. The fixture records get a known exit
 an unclean exit; no real daemon is killed and no system-temp sweep occurs.
 On macOS, shutdown skips a configured output root in a personal folder. Startup
 also skips an alias to the same folder after the owner dies. Both retain the
-scratch directory and its owner record.
+scratch directory and its owner record without reporting a cleanup error.
+A relative worker root still permits ordinary scratch removal.
 The outer proof wrapper exports evidence, stops owned resources and removes
 only its own fresh run. Abrupt SIGKILL relies on the next startup after a day;
 independent Desktop process ownership is deliberately outside this slice.
