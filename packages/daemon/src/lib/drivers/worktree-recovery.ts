@@ -6,10 +6,19 @@ import { pipeline } from 'node:stream/promises';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { GitReader } from '../read-git.ts';
 
-export function recoverableTrackedEntry(entry: string): boolean {
+export function recoverableArchiveEntry(entry: string, allowUntracked = false): boolean {
   const path = entry.slice(3);
+  const eligible = entry.startsWith('?? ')
+    ? allowUntracked &&
+      basename(path) !== '.DS_Store' &&
+      !path
+        .split('/')
+        .some((part) =>
+          /^\.(?:ssh|gnupg|aws|kube|azure|gcloud|npmrc|netrc|git-credentials)$/i.test(part)
+        )
+    : /^(?: M|M |MM|MD|A |AM|AD| D|D ) /.test(entry);
   return (
-    /^(?: M|M |MM|MD|A |AM|AD| D|D ) /.test(entry) &&
+    eligible &&
     !!path &&
     !path.includes('\ufffd') &&
     !/(^|\/)(?:\.claude\/settings\.local\.json|\.env(?:\.[^/]*)?|credentials?|auth\.json|[^/]+\.(?:pem|key|p12|pfx))$/i.test(
@@ -98,7 +107,7 @@ async function prepareRecovery(
           .some((part) => !part || part === '.' || part === '..' || part.toLowerCase() === '.git')
     )
   )
-    throw new Error('Recovery requires a commit and relative tracked paths.');
+    throw new Error('Recovery requires a commit and relative file paths.');
 
   return privateRecoveryRoot(checkout, recoveryRoot);
 }

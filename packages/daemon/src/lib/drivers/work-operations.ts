@@ -2101,7 +2101,7 @@ export const runWorkFolderStatus = (superpipe({})('work.folder.status') as Pipel
     async (
       ref: WorkRef,
       deps: WorkVerbDeps,
-      recovery?: { checkout: string; job?: string }
+      recovery?: { checkout: string; job?: string; untracked?: boolean }
     ): Promise<Result<WorkerFolder>> => {
       if (ref.daemon)
         return forwardWork(
@@ -2118,7 +2118,8 @@ export const runWorkFolderStatus = (superpipe({})('work.folder.status') as Pipel
           value: await readWorkerFolder(
             checkout,
             !!checkout && checkout === recovery?.checkout,
-            recovery?.job
+            recovery?.job,
+            checkout === recovery?.checkout && recovery?.untracked === true
           ),
         };
       } catch (error) {
@@ -2131,7 +2132,7 @@ export const runWorkFolderStatus = (superpipe({})('work.folder.status') as Pipel
   .endAsync('outcome') as (
   ref: WorkRef,
   deps: WorkVerbDeps,
-  recovery?: { checkout: string; job?: string }
+  recovery?: { checkout: string; job?: string; untracked?: boolean }
 ) => Promise<Result<WorkerFolder>>;
 
 type TurnsInput = z.infer<typeof WorkTurnsInputSchema>;

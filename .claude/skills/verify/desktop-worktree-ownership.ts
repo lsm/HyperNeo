@@ -365,6 +365,10 @@ async function verifyTrackedRecovery(aliased = false) {
     { ...releaseCaller, releaseRequiresCleanFolder: true }
   ) as Result<WorkArchived>;
   assert(!normalRelease.ok && normalRelease.reason === 'worker_folder_dirty', JSON.stringify(normalRelease));
+  if (untracked) {
+    const legacyRelease = await recoveryArchive.execute({ ref: recoveryRef }, releaseCaller) as Result<WorkArchived>;
+    assert(!legacyRelease.ok && legacyRelease.reason === 'worker_folder_dirty', JSON.stringify(legacyRelease));
+  }
   assert.equal(readFileSync(join(recoveryCheckout, '.gitignore'), 'utf8'), 'working\n');
   assert.equal(git(recoveryCheckout, 'show', ':.gitignore').toString(), 'staged\n');
   assert.equal(readFileSync(join(source, '.gitignore'), 'utf8'), '/.claude/\n/ignored.local\n');

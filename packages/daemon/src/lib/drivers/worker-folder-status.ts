@@ -7,7 +7,7 @@ import {
   readGeneratedPaths,
   statusWithoutClaudeSettings,
 } from './worktree-cleanup-facts.ts';
-import { recoverableTrackedEntry } from './worktree-recovery.ts';
+import { recoverableArchiveEntry } from './worktree-recovery.ts';
 
 const LISTED_LEFTOVERS = 20;
 
@@ -39,7 +39,8 @@ const exists = (path: string) =>
 export async function readWorkerFolder(
   checkout: string | null,
   recoverTracked = false,
-  job?: string
+  job?: string,
+  recoverUntracked = false
 ): Promise<WorkerFolder> {
   if (!checkout) return { state: 'not_owned' };
   if (!(await exists(checkout))) return { state: 'gone' };
@@ -64,7 +65,7 @@ export async function readWorkerFolder(
     const path = entry.slice(3);
     const tracked = !/^(?:\?\?|!!) /.test(entry);
     if (recoverTracked && own !== common) {
-      if (recoverableTrackedEntry(entry)) continue;
+      if (recoverableArchiveEntry(entry, recoverUntracked)) continue;
       if (
         legacyTrackedClaudeSettings(entry) &&
         (await readGeneratedPaths(git, checkout, entry, true, job, true))
