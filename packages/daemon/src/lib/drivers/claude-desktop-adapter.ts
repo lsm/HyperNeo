@@ -31,7 +31,6 @@ import {
   fillPrompt,
 } from '@hyperneo/prompts';
 import { open, readdir, readFile, realpath, stat } from 'node:fs/promises';
-import { readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -2366,7 +2365,7 @@ async function archiveClaudeSession(
   );
   if (paths.length !== 1) return reject('not_found', 'Expected exactly one Claude session record.');
   const live = await deps.liveSessions();
-  const record = ClaudeDesktopRecordSchema.parse(JSON.parse(readFileSync(paths[0][0], 'utf8')));
+  const record = ClaudeDesktopRecordSchema.parse(JSON.parse(await readFile(paths[0][0], 'utf8')));
   if (releaseCheckout && (!record.isArchived || record.cwd !== releaseCheckout))
     return reject('busy', 'The archived checkout changed.');
   if (record.sessionId !== ref.id) return reject('not_found', 'The Claude session changed.');
