@@ -177,7 +177,7 @@ export function registerOperationMcpTools(
   if (descriptionRole === 'desktop' || descriptionRole === 'worker')
     register(
       'ask_permission',
-      'Ask the human to approve the input that was just refused with action_needs_card. HyperNeo runs that input once if they approve.',
+      'Ask the human to approve the input that was just refused with action_needs_card. On approval HyperNeo runs the input once, except for payments, which you must recheck and complete yourself.',
       DesktopAsk.shape,
       async (args) => {
         const summary = DesktopAsk.parse(args).summary.replace(/\s+/g, ' ');

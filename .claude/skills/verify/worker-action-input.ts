@@ -356,8 +356,14 @@ try {
     assert.match(store.getQuestion(control)?.retiredReason ?? '', /expired after 10 minutes/);
     for (const questionId of [payment, decline])
       assert.equal((await rpc('neo.question.get', { questionId })).question.state, 'open');
+    const handlers = (app.jobProcessor as unknown as {
+      handlers: Map<string, { handler: (job: ReturnType<typeof app.jobQueue.dequeue>[number]) => Promise<unknown> }>;
+    }).handlers;
     for (const [questionId, answer] of [[payment, 'Approve'], [decline, "Don't approve"]]) {
       await rpc('neo.question.answer', { questionId, answer: [answer] });
+      const [followup] = app.jobQueue.dequeue('neo.question.followup', 1);
+      assert(followup);
+      await handlers.get('neo.question.followup')!.handler(followup);
       const result = await rpc('neo.question.get', { questionId });
       assert.deepEqual(result.question.answer, [answer]);
       assert(result.answerDelivery[0].receipt);
@@ -370,9 +376,6 @@ try {
     const jobs = app.jobQueue.dequeue('worker_input', 3);
     assert.equal(jobs.length, 2);
     db.prepare("UPDATE sessions SET session_context = NULL WHERE id = ?").run(worker);
-    const handlers = (app.jobProcessor as unknown as {
-      handlers: Map<string, { handler: (job: typeof jobs[number]) => Promise<unknown> }>;
-    }).handlers;
     for (const job of jobs) await handlers.get('worker_input')!.handler(job);
     const mail = app.db.getJobQueueRepo().listActiveByPayload('mailbox', { 'to.sessionId': worker });
     assert.equal(mail.length, 2);

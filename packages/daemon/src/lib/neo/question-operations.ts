@@ -1185,6 +1185,16 @@ export function requireNeoQuestionAnswered(written: {
 }
 
 export function neoQuestionAnsweredNote(question: NeoQuestion, matterId?: string | null): string {
+  if (
+    question.action?.kind === 'payment' &&
+    !question.action.outcome &&
+    question.answeredBy === 'button'
+  ) {
+    const summary = question.action.summary;
+    return [question.answer].flat()[0] === question.options?.[0]
+      ? `The human approved "${summary}". No input was sent. Read the current page and match the amount, currency and payee to the card. Confirm no charge has been made. If anything differs, stop and ask again with report. If already charged or uncertain, do not pay. Otherwise use the current control once.`
+      : `The human declined "${summary}". Do not pay.`;
+  }
   if (question.action)
     return `The human pressed ${[question.answer].flat().join(', ')} for "${question.action.summary}". Read the card for the action outcome.`;
   const answer = question.answer ?? '';
