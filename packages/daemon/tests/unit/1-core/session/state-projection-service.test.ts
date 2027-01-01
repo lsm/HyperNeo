@@ -54,6 +54,7 @@ describe('StateProjectionService', () => {
       }),
       getSessionAsync: mock(async () => null),
       getSessionForControl: mock(async () => null),
+      getColdArchivedSession: mock(() => null),
     } as unknown as SessionManager;
 
     mockAuthManager = {

@@ -31,8 +31,16 @@ import { sanitizeGlobalSettings } from './rpc-handlers/settings-handlers.ts';
 import { BUILD_METADATA } from './build-metadata.ts';
 import { getDataDir } from './data-dir.ts';
 import { readDesktopAppHealth } from './desktop/app-build.ts';
+import { readPersistedProcessingState } from './agent/processing-state-manager.ts';
+import { getBuiltInCommandNames } from './built-in-commands.ts';
 
 const startTime = Date.now();
+
+function archivedSessionCommands(session: Session): string[] {
+  if (session.config.toolProfile === 'desktop') return [];
+  const stored = session.availableCommands;
+  return Array.isArray(stored) && stored.length > 0 ? stored : getBuiltInCommandNames();
+}
 
 export class StateProjectionService {
   private channelVersions = new Map<string, number>();
@@ -363,8 +371,12 @@ export class StateProjectionService {
   private async getSessionState(
     sessionId: string
   ): Promise<SessionState & ClientEventData<'state.session'>> {
-    const agentSession = await this.sessionManager.getSessionForControl(sessionId);
-    if (!agentSession) {
+    const archived = this.sessionManager.getColdArchivedSession(sessionId);
+    const agentSession = archived
+      ? null
+      : await this.sessionManager.getSessionForControl(sessionId);
+    const sessionData = archived ?? agentSession?.getSessionData();
+    if (!sessionData) {
       if (sessionId.startsWith('room:') || sessionId.startsWith('conv:')) {
         return {
           sessionInfo: null,
@@ -381,17 +393,22 @@ export class StateProjectionService {
 
     const revision = this.nextSessionRevision(sessionId);
 
-    const sessionData = agentSession.getSessionData();
     const agentState =
-      this.processingStateCache.get(sessionId) ?? agentSession.getProcessingState();
-    const commands = await agentSession.getSlashCommands();
+      this.processingStateCache.get(sessionId) ??
+      agentSession?.getProcessingState() ??
+      readPersistedProcessingState(sessionData.processingState, this.logger);
+    const commands = agentSession
+      ? await agentSession.getSlashCommands()
+      : archivedSessionCommands(sessionData);
 
     const error = this.errorCache.get(sessionId) || null;
 
     return {
       worker: workerIdentity(
         { adapter: 'hyperneo', id: sessionData.id },
-        this.db ? (this.db.getSession(sessionData.id)?.title ?? null) : sessionData.title
+        agentSession && this.db
+          ? (this.db.getSession(sessionData.id)?.title ?? null)
+          : sessionData.title
       ),
       sessionInfo: sessionData,
       agentState: agentState,
