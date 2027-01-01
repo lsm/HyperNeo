@@ -23,9 +23,7 @@ Pass requires:
 - Unload only this owned session. RPC readback matches both canonical choices,
   while legacy fields and the native Read preset remain unchanged.
 - Prepare a default edit turning one server off. A future initial selection is off;
-  the existing session read through RPC remains on. Matching Space defaults take
-  precedence; an inbox uses global defaults. Clear-override translation uses the
-  chosen default, not the old current-session override.
+  the existing session read through RPC remains on.
 - Hold captured settings, perform an ordinary RPC edit, and reject the stale batch.
 - The projected alias matches the frozen binding, the MCP fixture exposes navigate,
   and session inventory remains not_running.
