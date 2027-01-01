@@ -282,43 +282,39 @@ export async function extractFileFromTarGz(
   targetFileName: string,
   destPath: string
 ): Promise<void> {
-  const { list } = await import('tar');
+  const { entries } = await import('tar');
   const staging = await mkdtemp(join(dirname(destPath), '.npm-extract-'));
+  const decompressed = createGunzip({ chunkSize: CLI_ARCHIVE_CHUNK_BYTES });
+  const completed = pipeline(createReadStream(tarballPath), decompressed);
+  void completed.catch(() => {});
   try {
+    const chunks = decompressed[Symbol.asyncIterator]();
+    const input = {
+      async *[Symbol.asyncIterator]() {
+        for (let chunk = await chunks.next(); !chunk.done; chunk = await chunks.next())
+          yield chunk.value;
+      },
+    };
     const output = join(staging, 'binary');
     let found = false;
-    await pipeline(
-      createReadStream(tarballPath),
-      createGunzip({ chunkSize: CLI_ARCHIVE_CHUNK_BYTES }),
-      async (source) => {
-        const chunks = source[Symbol.asyncIterator]();
-        const input = {
-          async *[Symbol.asyncIterator]() {
-            for (let chunk = await chunks.next(); !chunk.done; chunk = await chunks.next())
-              yield chunk.value;
-          },
-        };
-        await list({
-          input,
-          strict: true,
-          async onEntry(entry) {
-            if (
-              found ||
-              (entry.type !== 'File' && entry.type !== 'OldFile') ||
-              entry.path.replace(/^package\//, '') !== targetFileName ||
-              entry.size === 0
-            )
-              return;
-            await pipeline(entry.body, createWriteStream(output));
-            found = true;
-          },
-        });
-        for await (const remaining of input) void remaining;
-      }
-    );
+    for await (const entry of entries(input, { strict: true })) {
+      if (
+        found ||
+        (entry.type !== 'File' && entry.type !== 'OldFile') ||
+        entry.path.replace(/^package\//, '') !== targetFileName ||
+        entry.size === 0
+      )
+        continue;
+      await pipeline(entry.body, createWriteStream(output));
+      found = true;
+    }
+    for await (const remaining of input) void remaining;
+    await completed;
     if (!found) throw new Error(`File "${targetFileName}" not found in tarball`);
     await rename(output, destPath);
   } finally {
+    decompressed.destroy();
+    await completed.catch(() => {});
     await rm(staging, { recursive: true, force: true });
   }
 }
