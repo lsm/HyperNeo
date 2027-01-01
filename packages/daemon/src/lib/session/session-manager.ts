@@ -549,6 +549,18 @@ export class SessionManager {
     return null;
   }
 
+  getColdArchivedSession(sessionId: string): Session | null {
+    if (
+      this.sessionCache.has(sessionId) ||
+      this.isRuntimeSettingsPreparing(sessionId) ||
+      this.db.getDataMigrationStatus().state !== 'complete'
+    ) {
+      return null;
+    }
+    const session = this.db.getSession(sessionId);
+    return session?.status === 'archived' ? session : null;
+  }
+
   async getSessionForControl(sessionId: string): Promise<AgentSession | null> {
     if (this.db.getDataMigrationStatus().state !== 'complete')
       await this.db.waitForSdkMessageColumns(sessionId, false);

@@ -4,7 +4,7 @@ import { flattenSDKSlashCommands, type SlashCommand } from '@hyperneo/shared/sdk
 import type { DaemonInternalEventMap, InternalEventBus } from '../internal-event-bus.ts';
 import type { Database } from '../../storage/database.ts';
 import type { Logger } from '../logger.ts';
-import { getBuiltInCommandNames } from '../built-in-commands.ts';
+import { getBuiltInCommandNames, visibleSlashCommandNames } from '../built-in-commands.ts';
 
 export interface SlashCommandManagerContext {
   readonly session: Session;
@@ -31,24 +31,20 @@ export class SlashCommandManager {
 
   async getSlashCommands(): Promise<string[]> {
     const { logger, queryObject } = this.ctx;
-    if (this.ctx.session.config.toolProfile === 'desktop') return [];
-
-    if (this.slashCommands.length > 0) {
-      if (!this.commandsFetchedFromSDK && !this.commandsRestoredFromDb && queryObject) {
+    const { toolProfile } = this.ctx.session.config;
+    if (toolProfile !== 'desktop') {
+      if (this.slashCommands.length === 0) {
+        await this.fetchAndCache();
+      } else if (!this.commandsFetchedFromSDK && !this.commandsRestoredFromDb && queryObject) {
         this.fetchAndCache().catch((e) => {
           logger.warn('Background refresh of slash commands failed:', e);
         });
       }
-      return this.slashCommands;
     }
 
-    await this.fetchAndCache();
-
-    if (this.slashCommands.length === 0) {
-      this.slashCommands = getBuiltInCommandNames();
-    }
-
-    return this.slashCommands;
+    const commands = visibleSlashCommandNames(toolProfile, this.slashCommands);
+    if (commands.length > 0) this.slashCommands = commands;
+    return commands;
   }
 
   async updateFromInit(sdkCommands: string[]): Promise<void> {

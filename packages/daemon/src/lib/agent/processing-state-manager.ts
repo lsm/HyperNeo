@@ -17,6 +17,27 @@ import { type IdleOwnerScope, isIdleWaiterAdmitted } from './idle-waiter-admissi
 import { deliveryMetrics } from './message-delivery-metrics.ts';
 import { isModelOutput } from './stream-silence-watch.ts';
 
+export function readPersistedProcessingState(
+  value: string | null | undefined,
+  logger: Pick<Logger, 'error'>
+): AgentProcessingState {
+  if (value) {
+    try {
+      const state = JSON.parse(value) as AgentProcessingState;
+      if (
+        state.status !== 'processing' &&
+        state.status !== 'queued' &&
+        state.status !== 'rate_limit_cooldown'
+      ) {
+        return state;
+      }
+    } catch (error) {
+      logger.error('Failed to parse persisted processing state:', error);
+    }
+  }
+  return { status: 'idle' };
+}
+
 type StreamingPhase = 'initializing' | 'thinking' | 'streaming' | 'finalizing';
 
 export class ProcessingStateManager {
@@ -180,22 +201,7 @@ export class ProcessingStateManager {
       return;
     }
 
-    try {
-      const restoredState = JSON.parse(session.processingState) as AgentProcessingState;
-
-      if (restoredState.status === 'processing' || restoredState.status === 'queued') {
-        this.processingState = { status: 'idle' };
-      } else if (restoredState.status === 'rate_limit_cooldown') {
-        this.processingState = { status: 'idle' };
-      } else if (restoredState.status === 'waiting_for_input') {
-        this.processingState = restoredState;
-      } else {
-        this.processingState = restoredState;
-      }
-    } catch (error) {
-      this.logger.error('Failed to parse persisted processing state:', error);
-      this.processingState = { status: 'idle' };
-    }
+    this.processingState = readPersistedProcessingState(session.processingState, this.logger);
   }
 
   private async persistToDatabase(state = this.processingState): Promise<boolean> {

@@ -54,6 +54,7 @@ describe('StateProjectionService', () => {
       }),
       getSessionAsync: mock(async () => null),
       getSessionForControl: mock(async () => null),
+      getColdArchivedSession: mock(() => null),
     } as unknown as SessionManager;
 
     mockAuthManager = {
@@ -354,6 +355,34 @@ describe('StateProjectionService', () => {
   describe('getSessionState', () => {
     it('should throw error for non-existent session', async () => {
       await expect(service.getSessionState('nonexistent')).rejects.toThrow('Session not found');
+    });
+
+    it.each([
+      { profile: 'desktop', stored: ['custom'], expected: [] },
+      { profile: undefined, stored: ['custom'], expected: ['custom'] },
+      { profile: undefined, stored: [], expected: ['merge-session'] },
+    ] as const)('projects a cold archived chat with $profile and $stored', async (fixture) => {
+      const archived = {
+        id: 'archived-chat',
+        title: 'Archived chat',
+        status: 'archived',
+        config: { toolProfile: fixture.profile },
+        availableCommands: [...fixture.stored],
+        processingState: JSON.stringify({ status: 'queued' }),
+      };
+      (mockSessionManager.getColdArchivedSession as ReturnType<typeof mock>).mockReturnValue(
+        archived
+      );
+      const handler = mockMessageHub.onRequest.mock.calls.find(
+        ([name]) => name === STATE_CHANNELS.SESSION
+      )![1];
+
+      const state = await handler({ sessionId: archived.id });
+
+      expect(state.sessionInfo).toEqual(archived);
+      expect(state.agentState).toEqual({ status: 'idle' });
+      expect(state.commandsData.availableCommands).toEqual([...fixture.expected]);
+      expect(mockSessionManager.getSessionForControl).not.toHaveBeenCalled();
     });
 
     it('should return session state for existing session', async () => {
