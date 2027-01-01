@@ -30,8 +30,12 @@ function requireCredentialsOrFail(): void {
   }
 }
 
-function dumpThinkingBlocks(workspacePath: string, sdkSessionId: string, label: string): void {
-  const filePath = getSDKSessionFilePath(workspacePath, sdkSessionId);
+async function dumpThinkingBlocks(
+  workspacePath: string,
+  sdkSessionId: string,
+  label: string
+): Promise<void> {
+  const filePath = await getSDKSessionFilePath(workspacePath, sdkSessionId);
   if (!existsSync(filePath)) {
     // biome-ignore lint/suspicious/noConsole: test diagnostic
     console.log(`[${label}] Session file not found: ${filePath}`);
@@ -156,7 +160,7 @@ describe.skip('GLM → Anthropic Resume Investigation', () => {
     const sdkIdBefore = await waitForSDKSessionEstablished(daemon, sessionId);
     expect(sdkIdBefore).toBeTruthy();
 
-    const filePathBefore = getSDKSessionFilePath(workspacePath, sdkIdBefore);
+    const filePathBefore = await getSDKSessionFilePath(workspacePath, sdkIdBefore);
     const fileExistsBefore = existsSync(filePathBefore);
     // biome-ignore lint/suspicious/noConsole: test diagnostic
     console.log(`Before switch: session file exists=${fileExistsBefore}, path=${filePathBefore}`);
@@ -181,7 +185,7 @@ describe.skip('GLM → Anthropic Resume Investigation', () => {
     })) as { success: boolean; model: string };
     expect(switchResult.success).toBe(true);
 
-    dumpThinkingBlocks(workspacePath, sdkIdBefore, 'GLM→Anthropic BEFORE switch');
+    await dumpThinkingBlocks(workspacePath, sdkIdBefore, 'GLM→Anthropic BEFORE switch');
 
     const fileExistsAfterSwitch = existsSync(filePathBefore);
     // biome-ignore lint/suspicious/noConsole: test diagnostic
@@ -383,9 +387,9 @@ describe.skip('GLM → Anthropic Resume Investigation', () => {
     const sdkIdBefore = await waitForSDKSessionEstablished(daemon, sessionId);
     expect(sdkIdBefore).toBeTruthy();
 
-    dumpThinkingBlocks(workspacePath, sdkIdBefore, 'MiniMax→Anthropic BEFORE switch');
+    await dumpThinkingBlocks(workspacePath, sdkIdBefore, 'MiniMax→Anthropic BEFORE switch');
 
-    const filePathBefore = getSDKSessionFilePath(workspacePath, sdkIdBefore);
+    const filePathBefore = await getSDKSessionFilePath(workspacePath, sdkIdBefore);
     const fileExistsBefore = existsSync(filePathBefore);
     // biome-ignore lint/suspicious/noConsole: test diagnostic
     console.log(`[MiniMax→Anthropic] Before switch: session file exists=${fileExistsBefore}`);

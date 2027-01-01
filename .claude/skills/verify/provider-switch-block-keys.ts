@@ -13,10 +13,7 @@ import {
   writeSync,
 } from 'node:fs';
 import { join, resolve } from 'node:path';
-import {
-  getSDKProjectDir,
-  getSDKSessionFilePath,
-} from '../../../packages/daemon/src/lib/sdk-session-file-manager.ts';
+import { getSDKProjectDir } from '../../../packages/daemon/src/lib/sdk-session-file-manager.ts';
 import { mock } from 'bun:test';
 import type { Session } from '@hyperneo/shared';
 
@@ -28,6 +25,7 @@ for (const name of ['workspace', 'evidence', 'bin'])
   mkdirSync(join(run, name), { recursive: true });
 writeFileSync(join(run, 'bin/gh'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
 const workspace = join(run, 'workspace');
+const project = await getSDKProjectDir(workspace);
 const sdk = await import(
   '../../../packages/daemon/node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs'
 );
@@ -72,10 +70,9 @@ const mcpBlocks = [
 const starts: { model: string; replayedBlocks: { type: string; text?: string }[] }[] = [];
 const releases: (() => void)[] = [];
 let sdkSessionId = '';
+const transcript = () => join(project, `${sdkSessionId}.jsonl`);
 const replayedBlocks = () =>
-  (large ? readHead : (file: string) => readFileSync(file, 'utf8'))(
-    getSDKSessionFilePath(workspace, sdkSessionId)
-  )
+  (large ? readHead : (file: string) => readFileSync(file, 'utf8'))(transcript())
     .trim()
     .split('\n')
     .map((line) => JSON.parse(line))
@@ -118,8 +115,8 @@ mock.module('@anthropic-ai/claude-agent-sdk', () => ({
         void feed.next().catch(() => {});
         if (first) {
           sdkSessionId = crypto.randomUUID();
-          mkdirSync(getSDKProjectDir(workspace), { recursive: true });
-          const file = getSDKSessionFilePath(workspace, sdkSessionId);
+          mkdirSync(project, { recursive: true });
+          const file = transcript();
           const user = { ...(input.value as object), type: 'user', parentUuid: null };
           writeFileSync(file, JSON.stringify(user) + '\n');
           appendFileSync(
@@ -145,12 +142,12 @@ mock.module('@anthropic-ai/claude-agent-sdk', () => ({
           );
         }
         if (first && large) {
-          pad(getSDKSessionFilePath(workspace, sdkSessionId));
+          pad(transcript());
           setTimeout(watchBlocks, 0);
         }
         if (returnToAnthropic && turn === 1) {
           appendFileSync(
-            getSDKSessionFilePath(workspace, sdkSessionId),
+            transcript(),
             JSON.stringify({
               type: 'assistant',
               uuid: crypto.randomUUID(),
@@ -299,7 +296,7 @@ try {
   ]);
   if (large) {
     evidence.transcriptMB = Math.round(
-      statSync(getSDKSessionFilePath(workspace, sdkSessionId)).size / 1e6
+      statSync(transcript()).size / 1e6
     );
     evidence.longestBlockMs = Math.round(longestBlockMs);
     console.log(

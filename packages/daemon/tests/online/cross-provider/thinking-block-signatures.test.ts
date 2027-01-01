@@ -147,7 +147,7 @@ describe('Thinking Block Signatures', () => {
       const sdkId = await waitForSDKSessionEstablished(daemon, sessionId);
       expect(sdkId).toBeTruthy();
 
-      const filePath = getSDKSessionFilePath(workspacePath, sdkId);
+      const filePath = await getSDKSessionFilePath(workspacePath, sdkId);
       await waitForJSONLFlush(filePath);
       extractThinkingBlockSignatures(filePath, label);
     }
@@ -174,7 +174,7 @@ describe('Thinking Block Signatures', () => {
     const sdkIdBefore = await waitForSDKSessionEstablished(daemon, sessionId);
     expect(sdkIdBefore).toBeTruthy();
 
-    const filePathBefore = getSDKSessionFilePath(workspacePath, sdkIdBefore);
+    const filePathBefore = await getSDKSessionFilePath(workspacePath, sdkIdBefore);
     await waitForJSONLFlush(filePathBefore);
     extractThinkingBlockSignatures(filePathBefore, 'MiniMax BEFORE switch');
 
@@ -228,7 +228,7 @@ describe('Thinking Block Signatures', () => {
     const sdkIdBefore = await waitForSDKSessionEstablished(daemon, sessionId);
     expect(sdkIdBefore).toBeTruthy();
 
-    const filePathBefore = getSDKSessionFilePath(workspacePath, sdkIdBefore);
+    const filePathBefore = await getSDKSessionFilePath(workspacePath, sdkIdBefore);
     await waitForJSONLFlush(filePathBefore);
     extractThinkingBlockSignatures(filePathBefore, 'GLM BEFORE switch');
 

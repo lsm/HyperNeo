@@ -47,7 +47,7 @@ try {
   assert.notEqual(app.server.port, 8399);
   const workspace = join(run, 'shared-workspace');
   mkdirSync(workspace);
-  const dir = getSDKProjectDir(workspace);
+  const dir = await getSDKProjectDir(workspace);
   assert.ok(dir.startsWith(join(run, 'home')), dir);
   mkdirSync(dir, { recursive: true });
   const worker = crypto.randomUUID();

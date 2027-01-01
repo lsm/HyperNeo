@@ -394,8 +394,8 @@ describe('ModelSwitchHandler', () => {
             const decoyPath =
               scenario.path === 'worktree' ? mockSession.workspacePath! : coordinatorPath;
             const sdkId = mockSession.sdkSessionId!;
-            const transcript = getSDKSessionFilePath(workspacePath, sdkId);
-            const decoy = getSDKSessionFilePath(decoyPath, sdkId);
+            const transcript = await getSDKSessionFilePath(workspacePath, sdkId);
+            const decoy = await getSDKSessionFilePath(decoyPath, sdkId);
             const content = `${JSON.stringify({
               type: 'assistant',
               message: {
@@ -458,7 +458,10 @@ describe('ModelSwitchHandler', () => {
       for (const ordering of orderings) {
         it(ordering.name, async () => {
           mockSession.workspacePath = '/test/workspace';
-          const transcript = getSDKSessionFilePath('/test/workspace', mockSession.sdkSessionId!);
+          const transcript = await getSDKSessionFilePath(
+            '/test/workspace',
+            mockSession.sdkSessionId!
+          );
           mkdirSync(dirname(transcript), { recursive: true });
           writeFileSync(
             transcript,

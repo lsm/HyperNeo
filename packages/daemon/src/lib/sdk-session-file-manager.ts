@@ -5,7 +5,7 @@ import {
   unarchiveSession,
 } from '@anthropic-ai/claude-agent-sdk';
 import { generateUUID } from '@hyperneo/shared';
-import { constants, existsSync, realpathSync } from 'node:fs';
+import { constants } from 'node:fs';
 import { homedir } from 'node:os';
 import {
   access,
@@ -34,21 +34,16 @@ function sdkProjectsDir(): string {
   return join(process.env.TEST_SDK_SESSION_DIR || join(homedir(), '.claude'), 'projects');
 }
 
-function projectDir(resolved: string): string {
+export async function getSDKProjectDir(workspacePath: string): Promise<string> {
+  const resolved = await realpath(workspacePath).catch(() => workspacePath);
   return join(sdkProjectsDir(), resolved.replace(/[/.]/g, '-'));
 }
 
-export function getSDKProjectDir(workspacePath: string): string {
-  return projectDir(existsSync(workspacePath) ? realpathSync(workspacePath) : workspacePath);
-}
-
-export function getSDKSessionFilePath(workspacePath: string, sdkSessionId: string): string {
-  return join(getSDKProjectDir(workspacePath), `${sdkSessionId}.jsonl`);
-}
-
-async function transcriptPath(workspace: string, id: string): Promise<string> {
-  const resolved = await realpath(workspace).catch(() => workspace);
-  return join(projectDir(resolved), `${id}.jsonl`);
+export async function getSDKSessionFilePath(
+  workspacePath: string,
+  sdkSessionId: string
+): Promise<string> {
+  return join(await getSDKProjectDir(workspacePath), `${sdkSessionId}.jsonl`);
 }
 
 function accessible(path: string) {
@@ -97,10 +92,10 @@ export async function recoverSDKSessionFile(
   id: string,
   origin?: string
 ): Promise<'current' | 'recovered' | null> {
-  const target = await transcriptPath(workspace, id);
+  const target = await getSDKSessionFilePath(workspace, id);
   if (await accessible(target)) return 'current';
   if (origin && origin !== workspace) {
-    const source = await transcriptPath(origin, id);
+    const source = await getSDKSessionFilePath(origin, id);
     if ((await accessible(source)) && (await copyTranscript(source, target))) return 'recovered';
   }
   const source = await findSDKSessionFileGlobally(id);
@@ -113,7 +108,7 @@ export async function removeToolResultFromSessionFile(
   messageUuid: string
 ): Promise<boolean> {
   if (!sdkSessionId) return false;
-  const sessionFile = await transcriptPath(workspacePath, sdkSessionId);
+  const sessionFile = await getSDKSessionFilePath(workspacePath, sdkSessionId);
   return editTranscript(sessionFile, () => removeToolResult(sessionFile, messageUuid));
 }
 
@@ -227,7 +222,7 @@ export async function sanitizeAssistantUsageInSDKSessionFile(
   workspacePath: string,
   sdkSessionId: string
 ): Promise<SDKSessionUsageSanitizationResult> {
-  const sessionFile = await transcriptPath(workspacePath, sdkSessionId);
+  const sessionFile = await getSDKSessionFilePath(workspacePath, sdkSessionId);
   return editTranscript(sessionFile, () => sanitizeAssistantUsage(sessionFile));
 }
 
@@ -369,7 +364,7 @@ export async function validateSDKSessionFile(
   workspacePath: string,
   sdkSessionId: string
 ): Promise<SDKSessionValidationResult> {
-  const sessionFile = await transcriptPath(workspacePath, sdkSessionId);
+  const sessionFile = await getSDKSessionFilePath(workspacePath, sdkSessionId);
   return (
     (await validateTranscript(sessionFile)) ?? { valid: true, orphanedToolResults: [], errors: [] }
   );
@@ -540,7 +535,7 @@ export async function repairSDKSessionFile(
   kaiSessionId: string,
   db: Database
 ): Promise<SDKSessionRepairResult> {
-  const sessionFile = await transcriptPath(workspacePath, sdkSessionId);
+  const sessionFile = await getSDKSessionFilePath(workspacePath, sdkSessionId);
   return editTranscript(sessionFile, () =>
     repairTranscript(sessionFile, workspacePath, sdkSessionId, kaiSessionId, db)
   );
@@ -702,7 +697,7 @@ export function validateAndRepairSDKSession(
 ): Promise<SDKTranscriptCheck> {
   const request = JSON.stringify([sdkProjectsDir(), workspacePath, sdkSessionId]);
   return shareValidation(request, async () => {
-    const sessionFile = await transcriptPath(workspacePath, sdkSessionId);
+    const sessionFile = await getSDKSessionFilePath(workspacePath, sdkSessionId);
     return shareValidation(sessionFile, () =>
       validateAndRepairSessionFile(sessionFile, workspacePath, sdkSessionId, kaiSessionId, db)
     );
@@ -776,7 +771,7 @@ export async function deleteSDKSessions(
 ): Promise<number> {
   let deleted = 0;
   for (const id of sdkSessionIds) {
-    const filePath = getSDKSessionFilePath(workspacePath, id);
+    const filePath = await getSDKSessionFilePath(workspacePath, id);
     await editTranscript(filePath, async () => {
       if (await ifSessionFound(() => deleteSession(id, { dir: workspacePath }))) deleted++;
       validatedSessionFiles.delete(filePath);
@@ -933,14 +928,14 @@ async function rewriteTranscriptLines(
   return output && { backupPath };
 }
 
-export function rewriteSessionFileForProviderSwitch(
+export async function rewriteSessionFileForProviderSwitch(
   workspacePath: string,
   sdkSessionId: string,
   previousProvider: string,
   targetProvider: string
 ): Promise<ProviderSwitchHistoryResult> {
-  const sessionFile = getSDKSessionFilePath(workspacePath, sdkSessionId);
-  if (previousProvider === targetProvider) return Promise.resolve(historyUnchanged());
+  if (previousProvider === targetProvider) return historyUnchanged();
+  const sessionFile = await getSDKSessionFilePath(workspacePath, sdkSessionId);
   return editTranscript(sessionFile, async () => {
     if (!(await accessible(sessionFile))) return historyUnchanged();
     try {

@@ -29,10 +29,10 @@ describe('validateSDKSessionFile', () => {
   let root: string;
   let file: string;
   const workspace = '/tmp/validate-incremental-ws';
-  beforeEach(() => {
+  beforeEach(async () => {
     root = mkdtempSync(join(tmpdir(), 'sdk-validate-'));
     process.env.TEST_SDK_SESSION_DIR = root;
-    file = getSDKSessionFilePath(workspace, 's1');
+    file = await getSDKSessionFilePath(workspace, 's1');
     mkdirSync(join(file, '..'), { recursive: true });
   });
   afterEach(() => {
@@ -91,7 +91,7 @@ describe('validateSDKSessionFile', () => {
     writeFileSync(file, use('a') + result('a'));
     await validateSDKSessionFile(workspace, 's1');
     for (let i = 0; i < 64; i++) {
-      const other = getSDKSessionFilePath(workspace, `o${i}`);
+      const other = await getSDKSessionFilePath(workspace, `o${i}`);
       writeFileSync(other, use('x'));
       await validateSDKSessionFile(workspace, `o${i}`);
     }
