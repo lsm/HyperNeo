@@ -61,6 +61,7 @@ class WorkerLane {
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private retiring: Promise<void> | null = null;
   private id = 0;
+  private sweepOnly = true;
   private readonly pending = new Map<
     number,
     { resolve: (result: unknown) => void; reject: (error: Error) => void }
@@ -84,11 +85,12 @@ class WorkerLane {
     this.lane = lane;
   }
 
-  send(op: string | null, args?: unknown): Promise<unknown> {
+  send(op: string | null, args?: unknown, sweep = false): Promise<unknown> {
     if (op !== null && this.closed)
       return Promise.reject(new Error(`DB gateway ${this.lane} closed`));
     if (op !== null && this.pending.size >= MAX_PENDING)
       return Promise.reject(new Error(`DB gateway ${this.lane} queue full`));
+    if (!sweep) this.sweepOnly = false;
     this.clearIdleTimer();
     const id = ++this.id;
     return new Promise((resolve, reject) => {
@@ -176,7 +178,8 @@ class WorkerLane {
     this.watchdog = this.pending.size > 0 ? this.armWatchdog() : null;
     if (this.watchdog || this.closed || this.lane === 'maintenance') return;
     this.clearIdleTimer();
-    const delay = this.lane === 'background' ? this.idleTimeoutMs * 2 : this.idleTimeoutMs;
+    let delay = this.idleTimeoutMs;
+    if (this.lane === 'background') delay = this.sweepOnly ? Math.min(delay, 5_000) : delay * 2;
     this.idleTimer = setTimeout(() => this.retire(), delay);
     this.idleTimer.unref?.();
   }
@@ -192,6 +195,7 @@ class WorkerLane {
     if (!worker || this.pending.size > 0 || this.closed) return;
     this.worker = null;
     this.ready = null;
+    this.sweepOnly = true;
     const id = ++this.id;
     this.retiring = new Promise<void>((resolve) => {
       let finished = false;
@@ -235,6 +239,7 @@ class WorkerLane {
     this.worker?.terminate();
     this.worker = null;
     this.ready = null;
+    this.sweepOnly = true;
     if (this.watchdog) clearTimeout(this.watchdog);
     this.watchdog = null;
     for (const waiter of this.pending.values()) waiter.reject(error);
@@ -332,13 +337,16 @@ export class DbGateway {
         return result;
       });
     let lane: Lane = op.mode;
+    let sweep = false;
     if (op.mode === 'read') {
       if (this.bootReaderTimer) lane = 'read';
       else if (MAINTENANCE_READS.has(op.name)) lane = 'maintenance';
-      else if (this.backgroundReads.getStore()?.active || op.background?.(args))
-        lane = 'background';
+      else {
+        sweep = this.backgroundReads.getStore()?.active === true;
+        if (sweep || op.background?.(args)) lane = 'background';
+      }
     }
-    return this.lanes[lane].send(op.name, args).catch((error) => {
+    return this.lanes[lane].send(op.name, args, sweep).catch((error) => {
       if (op.mode === 'write') this.writeFailureVersion += 1;
       throw error;
     }) as Promise<R>;
