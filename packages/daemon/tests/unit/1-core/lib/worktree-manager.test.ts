@@ -28,6 +28,7 @@ vi.mock('../../../../src/lib/read-git', () => ({
 const fsOsMocks = vi.hoisted(() => ({
   existsSync: vi.fn(),
   realpathSync: vi.fn(),
+  realpath: vi.fn(),
   mkdir: vi.fn(),
   rename: vi.fn(),
   writeFile: vi.fn(),
@@ -59,6 +60,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
       if (!fsOsMocks.existsSync.getMockImplementation()) return actual.access(path);
       return fsOsMocks.existsSync(path) ? Promise.resolve() : Promise.reject(new Error('ENOENT'));
     },
+    realpath: passthrough(fsOsMocks.realpath, actual.realpath),
     mkdir: passthrough(fsOsMocks.mkdir, actual.mkdir),
     rename: passthrough(fsOsMocks.rename, actual.rename),
     writeFile: passthrough(fsOsMocks.writeFile, actual.writeFile),
@@ -92,6 +94,7 @@ describe('WorktreeManager', () => {
     });
 
     fsOsMocks.realpathSync.mockImplementation((path: string) => path);
+    fsOsMocks.realpath.mockImplementation(async (path: string) => path);
 
     mkdirSpy.mockResolvedValue(undefined);
     fsOsMocks.rename.mockResolvedValue(undefined);
@@ -106,6 +109,7 @@ describe('WorktreeManager', () => {
   afterEach(() => {
     existsSyncSpy.mockReset();
     fsOsMocks.realpathSync.mockReset();
+    fsOsMocks.realpath.mockReset();
     mkdirSpy.mockReset();
     writeFileSpy.mockReset();
     fsOsMocks.rename.mockReset();
@@ -600,7 +604,7 @@ describe('WorktreeManager', () => {
     it('matches a stored path alias to the worktree listed by Git', async () => {
       existsSyncResults.set('/alias/worktree', true);
       existsSyncResults.set('/test/repo/.git', true);
-      fsOsMocks.realpathSync.mockReturnValue('/test/worktree');
+      fsOsMocks.realpath.mockResolvedValue('/test/worktree');
       mockGitRevparse.mockResolvedValue('.git');
       mockGitRaw.mockResolvedValue('worktree /test/worktree\nHEAD abc123\n');
 
