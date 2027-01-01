@@ -34,19 +34,11 @@ async function persist(prepared: Prepared, db: PreferenceDatabase) {
         db.casSessionToolPreferences(
           snapshot,
           { ...patch, tools: prepared.toolsPatch },
-          prepared.guards,
-          prepared.override
+          prepared.guards
         ),
     }
   );
-  return result.ok
-    ? {
-        value: {
-          ...result,
-          deleted: prepared.override?.enabled === null && prepared.override.before.row !== null,
-        },
-      }
-    : { reason: result };
+  return result.ok ? { value: result } : { reason: result };
 }
 const write = (superpipe({})('write-session-tool-preferences') as PipelineAPI)
   .input(['id', 'request', 'tools', 'db', 'committed'])

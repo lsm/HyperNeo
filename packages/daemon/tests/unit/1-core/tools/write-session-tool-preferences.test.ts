@@ -103,22 +103,6 @@ describe('session tool preference writer', () => {
     expect(current().sdkToolsPreset).toEqual(['Read']);
     expect(notices).toEqual([ID]);
   });
-  it('stores and clears a session override atomically using inherited canonical defaults', async () => {
-    db.prepare(
-      "UPDATE global_settings SET settings=json_set(settings,'$.toolSelectionDefaults',json(?)) WHERE id=1"
-    ).run(JSON.stringify(frozen));
-    expect((await write(ID, { kind: 'mcp', serverId: 'browser', enabled: true })).ok).toBe(true);
-    expect(data.mcpEnablement.getOverride('session', ID, 'browser')?.enabled).toBe(true);
-    expect(current().toolSelection?.choices['mcp:browser']?.selected).toBe(true);
-    const cleared = await write(ID, { kind: 'mcp', serverId: 'browser', enabled: null });
-    expect(cleared.ok).toBe(true);
-    expect(cleared.deleted).toBe(true);
-    expect(data.mcpEnablement.getOverride('session', ID, 'browser')).toBeNull();
-    expect(current().toolSelection?.choices['mcp:browser']?.selected).toBe(false);
-    expect((await write(ID, { kind: 'mcp', serverId: 'browser', enabled: null })).deleted).toBe(
-      false
-    );
-  });
   it('rejects missing, closed and unsupported sessions without a notice or legacy change', async () => {
     expect(await write('missing', { kind: 'skills', disabledSkills: [] }, {})).toEqual({
       ok: false,
@@ -165,17 +149,6 @@ describe('session tool preference writer', () => {
     expect(current()).toEqual(before);
     expect(notices).toEqual([]);
   });
-  it('rolls back legacy tools and canonical state together on an override SQL failure', async () => {
-    const before = current();
-    db.exec(
-      "CREATE TRIGGER writer_failure BEFORE INSERT ON mcp_enablement BEGIN SELECT RAISE(ABORT,'synthetic failure'); END"
-    );
-    await expect(
-      write(ID, { kind: 'mcp', serverId: 'browser', enabled: true }, { disabledSkills: [] })
-    ).rejects.toThrow('synthetic failure');
-    expect(current()).toEqual(before);
-    expect(notices).toEqual([]);
-  });
 });
 
 describe('stored preference source integrity', () => {
@@ -191,98 +164,6 @@ describe('stored preference source integrity', () => {
     expect(current()).toEqual(before);
     expect(data.mcpEnablement.getOverride('session', ID, 'browser')).toBeNull();
     expect(notices).toEqual([]);
-  });
-  it('does not guess inherited defaults when their stored JSON is corrupt', async () => {
-    expect((await write(ID, { kind: 'mcp', serverId: 'browser', enabled: true })).ok).toBe(true);
-    const before = current();
-    notices = [];
-    db.prepare("UPDATE global_settings SET settings='{' WHERE id=1").run();
-    await expect(write(ID, { kind: 'mcp', serverId: 'browser', enabled: null })).rejects.toThrow();
-    expect(current()).toEqual(before);
-    expect(data.mcpEnablement.getOverride('session', ID, 'browser')?.enabled).toBe(true);
-    expect(notices).toEqual([]);
-  });
-  it('uses matching Space defaults and refuses a concurrent default edit', async () => {
-    db.prepare(
-      "INSERT INTO spaces (id,name,slug,workspace_path,status,config,created_at,updated_at) VALUES ('space','Fixture','fixture','/synthetic','active',?,1,1)"
-    ).run(
-      JSON.stringify({
-        toolSelectionDefaults: {
-          ...frozen,
-          choices: { 'mcp:browser': { selected: true, aliases: ['space-default'] } },
-        },
-      })
-    );
-    repo.updateSession(ID, { context: { spaceId: 'space' } });
-    expect((await write(ID, { kind: 'mcp', serverId: 'browser', enabled: true })).ok).toBe(true);
-    expect((await write(ID, { kind: 'mcp', serverId: 'browser', enabled: null })).ok).toBe(true);
-    expect(current().toolSelection?.choices['mcp:browser']).toEqual({
-      selected: true,
-      aliases: ['frozen-alias'],
-    });
-    expect((await write(ID, { kind: 'mcp', serverId: 'browser', enabled: true })).ok).toBe(true);
-    const before = current();
-    notices = [];
-    data.casSessionToolPreferences = async (...args) => {
-      db.prepare(
-        "UPDATE spaces SET config=json_set(config,'$.toolSelectionDefaults.choices.\"mcp:browser\".selected',json('false')) WHERE id='space'"
-      ).run();
-      return repo.casSessionToolPreferences(...args);
-    };
-    expect(await write(ID, { kind: 'mcp', serverId: 'browser', enabled: null })).toEqual({
-      ok: false,
-      reason: 'superseded',
-    });
-    expect(current()).toEqual(before);
-    expect(data.mcpEnablement.getOverride('session', ID, 'browser')?.enabled).toBe(true);
-    expect(notices).toEqual([]);
-  });
-});
-
-describe('inherited template presence', () => {
-  it('does not recompute present-null, false or zero inherited templates', async () => {
-    expect((await write(ID, { kind: 'mcp', serverId: 'browser', enabled: true })).ok).toBe(true);
-    const before = current();
-    notices = [];
-    for (const value of [null, false, 0]) {
-      db.prepare('UPDATE global_settings SET settings=? WHERE id=1').run(
-        JSON.stringify({ toolSelectionDefaults: value })
-      );
-      await expect(write(ID, { kind: 'mcp', serverId: 'browser', enabled: null })).rejects.toThrow(
-        'selection_version_unsupported'
-      );
-      expect(current()).toEqual(before);
-      expect(data.mcpEnablement.getOverride('session', ID, 'browser')?.enabled).toBe(true);
-    }
-    expect(notices).toEqual([]);
-  });
-  it('refuses future inherited versions without a write', async () => {
-    db.prepare('UPDATE global_settings SET settings=? WHERE id=1').run(
-      JSON.stringify({ toolSelectionDefaults: { ...frozen, version: 2 } })
-    );
-    const before = current();
-    expect(await write(ID, { kind: 'mcp', serverId: 'browser', enabled: null })).toEqual({
-      ok: false,
-      reason: 'selection_version_unsupported',
-    });
-    expect(current()).toEqual(before);
-    expect(notices).toEqual([]);
-  });
-  it('uses global defaults when a new matching Space has no canonical template yet', async () => {
-    db.prepare(
-      "INSERT INTO spaces (id,name,slug,workspace_path,status,config,created_at,updated_at) VALUES ('space','Fixture','fixture','/synthetic','active',NULL,1,1)"
-    ).run();
-    repo.updateSession(ID, { context: { spaceId: 'space' } });
-    db.prepare('UPDATE global_settings SET settings=? WHERE id=1').run(
-      JSON.stringify({
-        toolSelectionDefaults: { ...frozen, choices: { 'mcp:browser': { selected: true } } },
-      })
-    );
-    expect((await write(ID, { kind: 'mcp', serverId: 'browser', enabled: null })).ok).toBe(true);
-    expect(current().toolSelection?.choices['mcp:browser']).toEqual({
-      selected: true,
-      aliases: ['frozen-alias'],
-    });
   });
 });
 

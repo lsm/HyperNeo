@@ -12,8 +12,7 @@ import {
 
 export type LegacyToolPreference =
   | { kind: 'choice'; key: SessionToolChoiceKey; selected: boolean }
-  | { kind: 'skills'; disabledSkills: readonly string[] }
-  | { kind: 'mcp'; serverId: string; enabled: boolean | null };
+  | { kind: 'skills'; disabledSkills: readonly string[] };
 type Failure = {
   ok: false;
   reason: 'missing-definition' | 'ambiguous-alias' | 'selection_version_unsupported';
@@ -33,31 +32,10 @@ function translate(
   catalog: SessionToolChoiceInput,
   config: SessionConfig,
   request: LegacyToolPreference,
-  defaults: SessionToolSelection | undefined
+  _defaults: SessionToolSelection | undefined
 ): LegacyToolPreferenceResult {
   if (request.kind === 'choice')
     return { ok: true, changes: [{ key: request.key, selected: request.selected }] };
-  if (request.kind === 'mcp') {
-    if (!catalog.registry.some((server) => server.id === request.serverId))
-      return { ok: false, reason: 'missing-definition' };
-    const inherited =
-      defaults ??
-      projectLegacySessionToolSelection({
-        ...catalog,
-        overrides: catalog.overrides.filter(
-          (override) => override.scopeType !== 'session' || override.scopeId !== catalog.session.id
-        ),
-      });
-    return {
-      ok: true,
-      changes: [
-        {
-          key: `mcp:${request.serverId}`,
-          selected: request.enabled ?? !!inherited.choices[`mcp:${request.serverId}`]?.selected,
-        },
-      ],
-    };
-  }
   const before = new Set(config.tools?.disabledSkills ?? []);
   const after = new Set(request.disabledSkills);
   const changes = new Map<SessionToolChoiceKey, boolean>();

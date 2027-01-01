@@ -1,5 +1,4 @@
 import { parseJson, type SessionConfig, type ToolsConfig } from '@hyperneo/shared';
-import type { SessionToolSelection } from '@hyperneo/shared/types/session-tool-choice';
 import { isOxapHarness } from '@hyperneo/shared/types/oxap-harnesses';
 import type { Database } from '../sqlite-compat.ts';
 import type { ReactiveDatabase } from '../reactive-database.ts';
@@ -10,16 +9,11 @@ import { latestOxapChoices } from '../../lib/oxap/oxap-tool-choices.ts';
 import { SkillRepository } from './skill-repository.ts';
 import { AppMcpServerRepository } from './app-mcp-server-repository.ts';
 import { McpEnablementRepository } from './mcp-enablement-repository.ts';
-import {
-  captureToolPreferenceRow,
-  toolDefaultsStore,
-  type ToolPreferenceSnapshot,
-} from './tool-preference-commit.ts';
+import { captureToolPreferenceRow, type ToolPreferenceSnapshot } from './tool-preference-commit.ts';
 import { pinnedSlotVetoes } from './session-tool-selection-migration.ts';
 import { scopeChainForSession } from '../../lib/mcp/resolve-mcp-servers.ts';
 import {
   translateLegacyToolPreference,
-  selectSessionToolDefaults,
   type LegacyToolPreference,
 } from '../../lib/tools/legacy-tool-preferences.ts';
 
@@ -30,14 +24,6 @@ type CaptureDatabase = {
   appMcpServers: AppMcpServerRepository;
   mcpEnablement: McpEnablementRepository;
 };
-function storedDefaults(raw: unknown): SessionToolSelection | undefined {
-  const value = JSON.parse(String(raw ?? '{}'));
-  if (!value || typeof value !== 'object' || Array.isArray(value))
-    throw new Error('Tool defaults must contain a JSON object');
-  if (Object.hasOwn(value, 'toolSelectionDefaults') && !value.toolSelectionDefaults)
-    throw new Error('selection_version_unsupported');
-  return value.toolSelectionDefaults;
-}
 function capture(
   id: string,
   request: LegacyToolPreference,
@@ -82,39 +68,12 @@ function capture(
       )
     ),
   ];
-  let defaults: SessionToolSelection | undefined;
-  if (request.kind === 'mcp' && request.enabled === null) {
-    const global = captureToolPreferenceRow(raw, { table: 'global_settings', id: 1 });
-    const space = session.context.spaceId
-      ? captureToolPreferenceRow(raw, { table: 'extension_defaults', id: session.context.spaceId })
-      : undefined;
-    guards.push(global, ...(space ? [space] : []));
-    const globalDefaults = storedDefaults(global.row?.settings);
-    const spaceDefaults = storedDefaults(space?.row?.[toolDefaultsStore(space.key)?.column ?? '']);
-    defaults = selectSessionToolDefaults(
-      session,
-      globalDefaults,
-      space && spaceDefaults ? { id: space.key.id, selection: spaceDefaults } : undefined
-    );
-  }
   const toolsPatch =
     request.kind === 'skills'
       ? { ...(tools ?? config.tools), disabledSkills: [...request.disabledSkills] }
       : tools && { ...tools, disabledSkills: config.tools?.disabledSkills };
-  const translated = translateLegacyToolPreference(catalog, config, request, defaults);
+  const translated = translateLegacyToolPreference(catalog, config, request);
   if (!translated.ok) return { reason: translated };
-  const override =
-    request.kind === 'mcp'
-      ? {
-          before: captureToolPreferenceRow(raw, {
-            table: 'mcp_enablement',
-            server_id: request.serverId,
-            scope_type: 'session',
-            scope_id: id,
-          }),
-          enabled: request.enabled,
-        }
-      : undefined;
   return {
     value: {
       snapshot,
@@ -122,7 +81,6 @@ function capture(
       catalog,
       guards,
       changes: translated.changes,
-      override,
       pinned: pinnedSlotVetoes(raw, snapshot.metadata),
     },
   };
