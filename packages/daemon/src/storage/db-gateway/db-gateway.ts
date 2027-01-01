@@ -5,6 +5,7 @@ import {
   hasPendingMessageSearchIndex,
   hasOpenActionCards,
 } from '../repositories/idle-work-reads-worker.ts';
+import { mayHavePendingTurnVectors } from '../turn-vectors.ts';
 import { sdkSideOnlyWrites } from '../sdk-message-body-admission.ts';
 import { startRuntimeWorker } from '../../lib/runtime-worker-url.ts';
 import { forwardSQLiteWorkerLog } from '../sqlite-worker-observability.ts';
@@ -25,6 +26,7 @@ type Lane = DbOp<unknown, unknown>['mode'] | 'background' | 'maintenance';
 
 const MAINTENANCE_READS: ReadonlySet<string> = new Set([
   dueJobQueues.name,
+  mayHavePendingTurnVectors.name,
   hasPendingMessageSearchIndex.name,
   hasOpenActionCards.name,
   connectedDeviceReads.name,

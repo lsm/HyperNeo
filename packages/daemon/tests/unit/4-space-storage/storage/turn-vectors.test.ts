@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { embedPendingTurns } from '../../../../src/lib/drivers/turn-embedding';
+import { embedPendingTurns, runTurnEmbedding } from '../../../../src/lib/drivers/turn-embedding';
+import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { countPendingTurns, readPendingTurns } from '../../../../src/storage/turn-vectors';
 import { installBaseline } from '../../helpers/baseline-schema';
@@ -56,6 +57,42 @@ describe('embedPendingTurns', () => {
       )
       .get();
     expect(row).toEqual({ model: 'test-model', dimensions: 3, bytes: 12 });
+  });
+
+  test('scheduled embedding skips the reader for a covered range and indexes new turns', async () => {
+    installBaseline(db, 'job_queue');
+    db.exec('DELETE FROM message_search_content WHERE id IN (2, 3, 5)');
+    const queue = new JobQueueRepository(db);
+    const scheduledStorage = {
+      ...storage,
+      waitForSdkMessageColumns: async () => {},
+    };
+
+    expect(await runTurnEmbedding(queue, scheduledStorage, embedder)).toEqual({
+      embedded: 2,
+      remaining: 0,
+    });
+    const unavailableForEmptyCheck = {
+      ...scheduledStorage,
+      readPendingTurnsAsync: async () => {
+        throw new Error('A covered range must not open the search reader');
+      },
+      countPendingTurnsAsync: async () => {
+        throw new Error('A covered range has no remaining turns');
+      },
+    };
+    expect(await runTurnEmbedding(queue, unavailableForEmptyCheck, embedder)).toEqual({
+      embedded: 0,
+      remaining: 0,
+    });
+
+    db.prepare(
+      `INSERT INTO message_search_content (kind, message_type, body) VALUES ('message', 'user', ?)`
+    ).run('A new turn is outside the covered range.');
+    expect(await runTurnEmbedding(queue, scheduledStorage, embedder)).toEqual({
+      embedded: 1,
+      remaining: 0,
+    });
   });
 
   test('picks up turns added after the newest vector before older backfill', async () => {

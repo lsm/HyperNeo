@@ -16,6 +16,10 @@ export const DB_OPS: ReadonlyMap<string, () => Promise<DbOp<never, unknown>>> = 
     () =>
       import('../repositories/voice-recording-repository.ts').then((m) => m.voiceRecordingWrites),
   ],
+  [
+    'turn-vector.mayHavePending',
+    () => import('../turn-vectors.ts').then((m) => m.mayHavePendingTurnVectors),
+  ],
   ['turn-vector.save', () => import('../turn-vectors.ts').then((m) => m.turnVectorWrites)],
   [
     'neo.publications.read',

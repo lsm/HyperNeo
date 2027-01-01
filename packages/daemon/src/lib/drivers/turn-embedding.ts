@@ -4,7 +4,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import type { AgentMemoryEmbedder } from '../../storage/repositories/agent-memory-transformers.ts';
 import type { JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
 import type { Database } from '../../storage/index.ts';
-import { turnVectorWrites } from '../../storage/turn-vectors.ts';
+import { mayHavePendingTurnVectors, turnVectorWrites } from '../../storage/turn-vectors.ts';
 
 type TurnVectorStorage = Pick<
   Database,
@@ -58,12 +58,26 @@ export async function embedPendingTurns(
   };
 }
 
+type ScheduledTurnVectorStorage = TurnVectorStorage & Pick<Database, 'waitForSdkMessageColumns'>;
+
+async function embedTurnsWhenPending(
+  db: ScheduledTurnVectorStorage,
+  embedder: AgentMemoryEmbedder
+) {
+  await db.waitForSdkMessageColumns(undefined, false);
+  const pending = await gatewayFor(db.getDatabase()).run(mayHavePendingTurnVectors, {
+    model: embedder.model,
+    dimensions: embedder.dimensions,
+  });
+  return pending ? embedPendingTurns(db, embedder) : { embedded: 0, remaining: 0 };
+}
+
 export const runTurnEmbedding = (superpipe({})('work-turn-embedding') as PipelineAPI)
   .input(['queue', 'db', 'embedder'])
   .pipe(scheduleTurnEmbedding, 'queue')
-  .pipe(embedPendingTurns, ['db', 'embedder'], 'result')
+  .pipe(embedTurnsWhenPending, ['db', 'embedder'], 'result')
   .endAsync('result') as (
   queue: JobQueueRepository,
-  db: TurnVectorStorage,
+  db: ScheduledTurnVectorStorage,
   embedder: AgentMemoryEmbedder
 ) => Promise<{ embedded: number; remaining: number }>;
