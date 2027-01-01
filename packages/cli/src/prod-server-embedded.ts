@@ -208,7 +208,7 @@ export async function startProdServer(config: Config) {
           headers['Cache-Control'] = 'no-cache';
         }
 
-        return new Response(await readFile(asset.filePath), { headers });
+        return new Response(Bun.file(asset.filePath), { headers });
       }
 
       if (indexHtmlContent) {
