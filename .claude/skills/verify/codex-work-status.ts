@@ -37,22 +37,13 @@ writeFileSync(join(run, 'bin/ps'), '#!/bin/sh\n', { mode: 0o700 });
 writeFileSync(join(run, 'bin/open'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
 writeFileSync(
   join(run, 'rollout.jsonl'),
-  [
-    { type: 'event_msg', payload: { type: 'task_started', turn_id: 'turn-1' } },
-    {
-      type: 'response_item',
-      payload: {
-        type: 'function_call_output',
-        output: 'Synthetic tool output: "雪"\n'.repeat(1024),
-      },
-    },
-  ].map((row) => JSON.stringify(row)).join('\n') + '\n'
+  `${JSON.stringify({ type: 'event_msg', payload: { type: 'task_started', turn_id: 'turn-1' } })}\n`
 );
 const largeTurn = process.argv.includes('--large-turn');
 if (largeTurn) {
   const path = join(run, 'rollout.jsonl');
   const file = await open(path, 'w');
-  const row = '{"type":"response_item","payload":{"text":""}}\n';
+  const row = '{"type":"response_item","payload":{"type":"function_call_output","output":""}}\n';
   const block = row.replace('""', '"' + 'x'.repeat(8192 - row.length) + '"').repeat(128);
   for (let i = 0; i < 358; i++) await file.writeFile(block);
   await file.writeFile('{"type":"event_msg","payload":{"type":"task_started","turn_id":"turn-1"}}\n');

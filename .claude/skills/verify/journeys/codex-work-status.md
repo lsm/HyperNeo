@@ -8,8 +8,11 @@ bash .claude/skills/verify/proof-run.sh \
   /absolute/fresh/evidence-directory .claude/skills/verify/codex-work-status.ts
 ```
 
+Pass `--large-turn` after the script path to check the bounded rollout scan
+with large tool outputs. `work.status` must still report the held turn as busy.
+
 A synthetic Codex app-server lists one loaded thread whose rollout has an open
-turn with a large tool result, and holds the observer's first `thread/resume`. Over `operation.invoke`
+turn, and holds the observer's first `thread/resume`. Over `operation.invoke`
 the daemon must:
 
 - refuse `work.status` with `busy` while the resume is held, and list the
