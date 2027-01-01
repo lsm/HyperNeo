@@ -16,7 +16,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { promisify } from 'node:util';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { getDataDir } from '../data-dir.ts';
-import { workerFileIdentity } from '../worker-file-identity.ts';
+import { unverifiedWorkerIdentity, workerFileIdentity } from '../worker-file-identity.ts';
 import { Logger } from '../logger.ts';
 import { gitOutputHasRecordPrefix, type GitReader, gitReader, readGit } from '../read-git.ts';
 import type { SpawnFn } from '../runtime-spawn/index.ts';
@@ -900,6 +900,11 @@ async function readExclusiveCleanup(
   project: string | undefined,
   { archiveLock, confirmRetainedArchive }: CleanupOptions
 ): Promise<{ value: VerifiedCleanupFacts } | { reason: Cleanup }> {
+  if (
+    ('folder' in claim && claim.identity === unverifiedWorkerIdentity) ||
+    ('createdIdentity' in claim && claim.createdIdentity === unverifiedWorkerIdentity)
+  )
+    return { reason: kept(directory, 'Stable volume identity could not be recorded; kept.') };
   const exclusiveRoot = exclusiveWorkerRoot();
   const insideExclusiveRoot =
     !!(await directoryIdentity(exclusiveRoot)) &&

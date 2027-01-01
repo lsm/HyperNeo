@@ -73,13 +73,33 @@ export function workerWorkEnvironment(root: string, job?: string) {
 export const sparseRecord = (root: string) =>
   join(getDataDir(), 'work', 'sparse', workerWorkKey(root));
 
-export async function sparseCheckoutIds(root: string, retry = false) {
+type SparseReadPurpose = 'cleanup' | 'worker' | 'brief';
+const workerSparseProofs = new Map<string, { local: string; stable: string; expiresAt: number }>();
+const workerSparseProofTtlMs = 30_000;
+const workerSparseProofLimit = 128;
+
+export async function sparseCheckoutIds(
+  root: string,
+  retry = false,
+  purpose: SparseReadPurpose = 'cleanup'
+) {
   const pointer = join(root, '.git');
   const entry = await lstat(pointer, { bigint: true });
-  return {
-    stable: await workerFileIdentity(pointer, entry, retry),
-    local: localFileIdentity(entry),
-  };
+  const local = localFileIdentity(entry);
+  const cache = process.platform === 'darwin' && purpose !== 'cleanup' ? workerSparseProofs : null;
+  const previous = cache?.get(root);
+  if (previous?.local === local && previous.expiresAt > performance.now())
+    return { stable: previous.stable, local };
+  const stable = await workerFileIdentity(pointer, entry, retry);
+  if (cache && stable) {
+    cache.delete(root);
+    if (cache.size >= workerSparseProofLimit) {
+      const oldest = cache.keys().next().value;
+      if (oldest !== undefined) cache.delete(oldest);
+    }
+    cache.set(root, { local, stable, expiresAt: performance.now() + workerSparseProofTtlMs });
+  }
+  return { stable, local };
 }
 
 export const pendingSparseRecord = (root: string) => sparseRecord(root) + '.pending';
@@ -93,10 +113,7 @@ export function parseSparseRecord(value: string | undefined) {
     return { identity, workerLocal, exclusions: value.slice(end + 1) };
 }
 
-export async function skippedDirectories(
-  root: string,
-  purpose: 'cleanup' | 'worker' | 'brief' = 'cleanup'
-) {
+export async function skippedDirectories(root: string, purpose: SparseReadPurpose = 'cleanup') {
   const read = (path: string) =>
     readFile(path, 'utf8').catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'ENOENT') throw error;
@@ -105,7 +122,7 @@ export async function skippedDirectories(
   const pending = await read(pendingSparseRecord(root));
   const record = await read(sparseRecord(root));
   if (pending === undefined && record === undefined) return [];
-  const { stable, local } = await sparseCheckoutIds(root);
+  const { stable, local } = await sparseCheckoutIds(root, false, purpose);
   const matchingExclusions = (value: string | undefined) => {
     const entry = parseSparseRecord(value);
     if (
