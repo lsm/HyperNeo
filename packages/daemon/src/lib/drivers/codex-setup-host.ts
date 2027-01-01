@@ -20,6 +20,33 @@ const thread = z.object({
 });
 const remote = z.object({ status: z.enum(['disabled', 'connecting', 'connected', 'errored']) });
 
+async function privateServerRunning(spawn: SpawnFn) {
+  const ps = async (...args: string[]) => {
+    const child = spawn(['/bin/ps', ...args], { stdout: 'pipe', stderr: 'ignore' });
+    const [code, text] = await Promise.all([child.exited, new Response(child.stdout).text()]);
+    return code === 0 ? text : '';
+  };
+  const rows = await ps('-U', String(process.getuid?.()), '-o', 'pid=,ppid=,comm=');
+  const processes = new Map<string, { parent: string; path: string }>();
+  for (const line of rows.split('\n')) {
+    const match = line.match(/^\s*(\d+)\s+(\d+)\s+(.+)$/);
+    if (match) processes.set(match[1], { parent: match[2], path: match[3] });
+  }
+  for (const [pid, { parent, path }] of processes) {
+    const app = path.match(/^(.+\/(?:ChatGPT|Codex)\.app\/Contents\/)Resources\/(?:.*\/)?codex$/);
+    const owner = processes.get(parent)?.path;
+    if (!app || !owner?.startsWith(app[1])) continue;
+    if (!/^(?:MacOS|Frameworks)\//.test(owner.slice(app[1].length))) continue;
+    const command = await ps('-p', pid, '-o', 'args=');
+    if (
+      command.startsWith(`${path} `) &&
+      /^(?:-c\s+\S+\s+)*app-server(?:\s|$)/.test(command.slice(path.length + 1))
+    )
+      return true;
+  }
+  return false;
+}
+
 async function managedIdle(server: CodexAppServer) {
   let cursor: string | null = null;
   do {
@@ -77,6 +104,7 @@ export function createCodexSetupHost(spawn: SpawnFn = spawnProcess, home = homed
   let token: Buffer;
   return {
     ...gate,
+    privateServerRunning: () => privateServerRunning(spawn),
     async startBridge(port?: number, nextToken?: Buffer, onUnreachable?: () => void) {
       token = nextToken ?? (await loadCodexBridgeToken());
       close ??= await startCodexAppServerBridge(port, () => token, onUnreachable);

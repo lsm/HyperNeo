@@ -161,7 +161,8 @@ export function createCodexSetup(
       }
       if (!state.decision) {
         const ready = () => configured(state).catch(() => false);
-        if ((await ready()) || ((await recover()) && (await ready()))) return;
+        const sharedReady = (await ready()) || ((await recover()) && (await ready()));
+        if (sharedReady && !(await host.privateServerRunning())) return;
         if (shutdown.signal.aborted) return;
         return askAgain(state);
       }

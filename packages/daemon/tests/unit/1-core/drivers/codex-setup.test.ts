@@ -22,6 +22,7 @@ async function fixture(
     failStart: (value: boolean) => void;
     loseUpstream: () => void;
     stopManaged: () => void;
+    privateServer: () => void;
   }) => Promise<void>
 ) {
   const data = await mkdtemp('/tmp/hn-setup-');
@@ -32,12 +33,16 @@ async function fixture(
   let fail = false;
   let failStart = false;
   let running = true;
+  let privateServer = false;
   let loseUpstream = () => {};
   const effects: string[] = [];
   const gate = createCodexCutover(async () => true);
   const setup = createCodexSetup(
     {
       ...gate,
+      async privateServerRunning() {
+        return privateServer;
+      },
       async environment() {
         return value;
       },
@@ -103,6 +108,9 @@ async function fixture(
       loseUpstream: () => loseUpstream(),
       stopManaged: () => {
         running = false;
+      },
+      privateServer: () => {
+        privateServer = true;
       },
     });
   } finally {
@@ -348,6 +356,23 @@ test('a lost Codex app-server starts once per outage and failed recovery waits b
     await setup.manual({ undo: true });
     effects.length = 0;
     expect(await setup.recover()).toBe(false);
+    expect(effects).toEqual([]);
+  });
+});
+
+test('login restores the bridge but asks before reopening a private Desktop server', async () => {
+  await fixture('', async ({ setup, read, effects, privateServer }) => {
+    await setup.manual({});
+    privateServer();
+    const open = vi.fn(async () => {});
+    setup.bindQuestion({ open, answer: () => undefined, retire() {} });
+    await setup.login();
+    effects.length = 0;
+    setup.check();
+    setup.firstUse();
+    await vi.waitFor(() => expect(open).toHaveBeenCalled());
+    expect(read()).toMatchObject({ enabled: true, decision: 'asked' });
+    expect(open).toHaveBeenCalledTimes(1);
     expect(effects).toEqual([]);
   });
 });
