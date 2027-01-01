@@ -83,9 +83,7 @@ beforeEach(() => {
   publish = mock(async () => {});
   const bus = { publish } as unknown as InternalEventBus<never>;
   registerAppMcpHandlers(hub, { db: facade, internalEventBus: bus });
-  setupAppMcpHandlers(hub, bus, facade, async () => {
-    throw new Error('session path outside fixture');
-  });
+  setupAppMcpHandlers(hub, facade);
   setupSpaceMcpHandlers(hub, bus, facade, {
     getSpace: async (id: string) => spaces.getSpace(id),
   } as unknown as SpaceManager);
@@ -199,14 +197,9 @@ describe('MCP default RPC writes', () => {
     expect(publish).not.toHaveBeenCalled();
   });
   it.each(['mcp.enablement.setOverride', 'mcp.enablement.clearOverride'])(
-    '%s refuses a Space scope without writing or publishing',
-    async (method) => {
-      await expect(
-        call(method, { scopeType: 'space', scopeId: 'space', serverId: 'browser', enabled: true })
-      ).rejects.toThrow('Unsupported scopeType: space');
-      expect(overrides.listForScope('space', 'space')).toEqual([]);
-      expect(spaceDefaults()).toEqual(selection());
-      expect(publish).not.toHaveBeenCalled();
+    '%s is no longer registered',
+    (method) => {
+      expect(handlers.has(method)).toBe(false);
     }
   );
   it.each(['space.mcp.setEnabled', 'space.mcp.clearOverride'])(

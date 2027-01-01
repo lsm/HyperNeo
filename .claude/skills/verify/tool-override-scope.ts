@@ -50,7 +50,7 @@ try {
   evidence.sessionChoice = true;
 
   for (const method of ['mcp.enablement.setOverride', 'mcp.enablement.clearOverride'])
-    await assert.rejects(hub.request(method, { scopeType: 'space', scopeId: 'any', serverId: server.id, enabled: true }), /Unsupported scopeType: space/);
+    await assert.rejects(hub.request(method, { scopeType: 'space', scopeId: 'any', serverId: server.id, enabled: true }), /No handler/);
   assert.deepEqual(app.db.mcpEnablement.listForScope('space', 'any'), []);
   evidence.spaceScopeRefused = true;
 

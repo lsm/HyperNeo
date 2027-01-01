@@ -342,7 +342,7 @@ export async function setupRPCHandlers(
     invoke,
   });
 
-  setupAppMcpHandlers(deps.messageHub, deps.internalEventBus, deps.db, writeToolPreferences);
+  setupAppMcpHandlers(deps.messageHub, deps.db);
 
   setupExternalEventExtensionHandlers(deps);
 

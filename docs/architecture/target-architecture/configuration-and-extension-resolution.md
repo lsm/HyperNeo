@@ -434,8 +434,6 @@ Target commands:
 | `mcp.registry.update` | Update an application-level MCP server registry entry. |
 | `mcp.registry.delete` | Delete an application-level MCP server registry entry. |
 | `mcp.registry.setEnabled` | Enable or disable an application-level MCP server registry entry. |
-| `mcp.enablement.setOverride` | Set a scoped MCP enablement override. |
-| `mcp.enablement.clearOverride` | Clear a scoped MCP enablement override and inherit the parent value. |
 | `extension.package.install` | Install or register an extension/skill package. |
 | `extension.package.update` | Update extension/skill package metadata or manifest. |
 | `extension.package.delete` | Delete an extension/skill package. |
@@ -486,9 +484,6 @@ Compatibility mappings:
 - `config.mcp.addServer` and `config.mcp.removeServer` were removed in PR #3885 together with the online
   config RPC suite that was their last exerciser; the settings surface manages MCP servers through
   `mcp.registry.*` directly.
-- `mcp.enablement.setOverride` and `mcp.enablement.clearOverride` remain compatibility aliases for
-  session and Space tool enablement overrides; they write scoped config rows and trigger the same
-  effective-preview invalidation as other MCP config changes.
 - The `skills.list` LiveQuery remains the installed-skills read model for Skills settings.
   `skill.list` was removed in PR #3897 (2026-09-09): the dead-surface audit (#3824) found zero web call
   sites — Skills settings and the online skill tests hydrate through the `skills.list` LiveQuery. This

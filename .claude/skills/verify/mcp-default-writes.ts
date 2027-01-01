@@ -68,7 +68,7 @@ try {
   assert.equal(selected(implicit.id,legacy.id),false);
   app.db.appMcpServers.delete(legacy.id);
   evidence.unchangedImportClearPreserved=true;evidence.canonicalMissingKeyRemainsOff=true;
-  for(const method of ['mcp.enablement.setOverride','mcp.enablement.clearOverride'])await assert.rejects(hub.request(method,{scopeType:'space',scopeId:fixtures[0].id,serverId:server.id,enabled:true}),/Unsupported scopeType: space/);
+  for(const method of ['mcp.enablement.setOverride','mcp.enablement.clearOverride'])await assert.rejects(hub.request(method,{scopeType:'space',scopeId:fixtures[0].id,serverId:server.id,enabled:true}),/No handler/);
   assert.equal(app.db.mcpEnablement.getOverride('space',fixtures[0].id,server.id),null);
   evidence.spaceScopeRefused=true;
   for(const method of ['space.mcp.setEnabled','space.mcp.clearOverride'])await assert.rejects(hub.request(method,{spaceId:'missing-proof-space',serverId:server.id,enabled:true}),/Space not found: missing-proof-space/);
