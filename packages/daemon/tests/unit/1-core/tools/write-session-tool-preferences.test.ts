@@ -168,6 +168,17 @@ describe('stored preference source integrity', () => {
 });
 
 describe('disabled-skill request authority', () => {
+  it('preserves omitted disabled skills and applies an explicit empty list', async () => {
+    const before = structuredClone(current().toolSelection);
+    expect((await write(ID, { kind: 'skills' }, { useClaudeCodePreset: false })).ok).toBe(true);
+    expect(current().tools?.disabledSkills).toEqual(['wrapper', 'notes']);
+    expect(current().toolSelection).toEqual(before);
+    expect(
+      (await write(ID, { kind: 'skills', disabledSkills: [] }, { disabledSkills: [] })).ok
+    ).toBe(true);
+    expect(current().tools?.disabledSkills).toEqual([]);
+    expect(current().toolSelection?.choices['skill:notes']?.selected).toBe(true);
+  });
   it('persists the list even without tools and supports a disable/re-enable round trip', async () => {
     const priorTools = {
       disabledSkills: [],

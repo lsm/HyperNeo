@@ -57,6 +57,11 @@ try {
   const originalLookup=app.taskAgentManager.getCachedAgentSessionById.bind(app.taskAgentManager);
   app.taskAgentManager.getCachedAgentSessionById=id=>id===sessionId?duplicate!:originalLookup(id);
   restoreLookup=()=>{app!.taskAgentManager.getCachedAgentSessionById=originalLookup;};
+  const priorSelection=(await reload()).config.toolSelection;
+  assert.deepEqual(await hub.request('session.update',{sessionId,config:{tools:{useClaudeCodePreset:false}}}),{success:true});
+  assert.deepEqual((await reload()).config.tools?.disabledSkills,[wrapper.id,instruction.id]);
+  assert.deepEqual((await reload()).config.toolSelection,priorSelection);
+  evidence.omittedSkillsPreserved=true;
   const tools={disabledSkills:[],useClaudeCodePreset:false};
   const originalCapture=app.db.captureSessionRuntimeSettings.bind(app.db);
   app.db.captureSessionRuntimeSettings=()=>{throw new Error('caller-thread preference capture');};

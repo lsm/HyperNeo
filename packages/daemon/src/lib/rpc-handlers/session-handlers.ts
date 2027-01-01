@@ -401,7 +401,7 @@ export function setupSessionHandlers(
       const tools = updates.config.tools ?? {};
       const result = await deps.writeToolPreferences(
         targetSessionId,
-        { kind: 'skills', disabledSkills: tools.disabledSkills ?? [] },
+        { kind: 'skills', disabledSkills: tools.disabledSkills },
         tools
       );
       if (!result.ok) throw new Error(result.reason);

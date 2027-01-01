@@ -7,6 +7,7 @@ WebSockets and a synthetic in-memory MCP server. All data is synthetic.
 
 Exercise the remaining session.update compatibility path:
 
+- Omit disabledSkills when saving other tools settings; preserve the saved list and choices. Record omittedSkillsPreserved=true.
 - Save instruction/wrapper choices through session.update
   together with an ordinary field and an unchanged canonical-selection echo.
   Read canonical choices, legacy disabled IDs, frozen aliases and native Read
