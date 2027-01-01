@@ -27,10 +27,10 @@ Exercise the remaining session.update compatibility path:
   MCP server with a surviving wrapper must behave the same way. Missing choices
   stay unbound, frozen aliases survive, and neither cache retains the stale list.
   Record deletedDefinitionSaves=true. New unknown disabled IDs still refuse.
-- Hold the first real CAS before worker submission, issue a second override for
-  that session concurrently, and complete an independent-session override before
-  releasing it. Both sibling set requests must fulfill, then both sibling clear
-  requests must fulfill. Read both canonical choices, legacy rows and cached
+- Hold the first real CAS before worker submission, issue a second canonical choice for
+  that session concurrently, and complete an independent-session choice before
+  releasing it. Both sibling selection requests must fulfill for both values.
+  Read both canonical choices and cached
   configs back. This reproduces ToolsModal's parallel save without sleeps. Record
   concurrentSessionOverrides=true and independentSessionNotBlocked=true. The
   existing SQL-failure step followed by a successful save also proves a rejected
