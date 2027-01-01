@@ -28,3 +28,14 @@ TMPDIR=/private/tmp bash .claude/skills/verify/proof-run.sh /absolute/fresh/writ
 Read mode must record MIN/MAX get calls and write mode must record INSERT run
 calls. Each must record exactly one modeled 1200 ms wait on the worker; a missing
 log, zero applied waits or any main-thread execution fails the proof.
+
+To check idle retirement, run this separate probe against a fresh synthetic daemon:
+
+```bash
+bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/vector-reader-idle.ts
+```
+
+Require exit 0 and inspect `evidence/vector-idle-lifecycle.json`. It observes the
+real worker retiring after maintenance-only reads and reopening for the next
+SQLite read. Once a Matter search has used the worker, another maintenance
+read must leave it available inside the normal interactive idle window.
