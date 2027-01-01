@@ -230,6 +230,10 @@ export class Database {
     return this.sessionRepo.getSession(id);
   }
 
+  getSessionMetadata(id: string): Session['metadata'] | null {
+    return this.sessionRepo.getSessionMetadata(id);
+  }
+
   getSessionIncarnation(id: string): number | null {
     return this.sessionRepo.getSessionIncarnation(id);
   }

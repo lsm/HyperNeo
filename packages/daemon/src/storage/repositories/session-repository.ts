@@ -223,6 +223,13 @@ export class SessionRepository {
     return this.rowToSession(row);
   }
 
+  getSessionMetadata(id: string): Session['metadata'] | null {
+    const row = this.db.prepare('SELECT metadata FROM sessions WHERE id = ?').get(id) as
+      | { metadata: string }
+      | undefined;
+    return row ? JSON.parse(row.metadata) : null;
+  }
+
   getSessionIncarnation(id: string): number | null {
     const row = this.db
       .prepare(
@@ -428,13 +435,12 @@ export class SessionRepository {
       values.push(updates.lastActiveAt);
     }
     if (updates.metadata) {
-      const existing = this.getSession(id);
-      const mergedMetadata = existing ? { ...existing.metadata } : {};
+      const mergedMetadata: Record<string, unknown> = { ...this.getSessionMetadata(id) };
       for (const [key, value] of Object.entries(updates.metadata)) {
         if (value === undefined || value === null) {
-          delete mergedMetadata[key as keyof typeof mergedMetadata];
+          delete mergedMetadata[key];
         } else {
-          (mergedMetadata as Record<string, unknown>)[key] = value;
+          mergedMetadata[key] = value;
         }
       }
       fields.push('metadata = ?');
