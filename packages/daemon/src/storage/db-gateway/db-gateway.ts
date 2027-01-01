@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { connectedDeviceReads } from '../repositories/connected-device-read.ts';
 import {
   dueJobQueues,
@@ -231,6 +232,7 @@ class WorkerLane {
 
 export class DbGateway {
   private readonly closing = new AbortController();
+  private readonly backgroundReads = new AsyncLocalStorage<{ active: boolean }>();
   private readonly lanes: Record<Lane, WorkerLane>;
   onChanges: (changes: TableChange[]) => void = () => {};
   sdkBodyWriteMode?: () => boolean;
@@ -267,6 +269,17 @@ export class DbGateway {
     };
   }
 
+  withBackgroundReads<T>(run: () => Promise<T>): Promise<T> {
+    const scope = { active: true };
+    return this.backgroundReads.run(scope, async () => {
+      try {
+        return await run();
+      } finally {
+        scope.active = false;
+      }
+    });
+  }
+
   run<A, R>(op: DbOp<A, R>, args: A): Promise<R> {
     if (
       op.name.startsWith('sdk_messages.') &&
@@ -289,7 +302,8 @@ export class DbGateway {
     let lane: Lane = op.mode;
     if (op.mode === 'read') {
       if (MAINTENANCE_READS.has(op.name)) lane = 'maintenance';
-      else if (op.background?.(args)) lane = 'background';
+      else if (this.backgroundReads.getStore()?.active || op.background?.(args))
+        lane = 'background';
     }
     return this.lanes[lane].send(op.name, args).catch((error) => {
       if (op.mode === 'write') this.writeFailureVersion += 1;

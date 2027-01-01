@@ -194,6 +194,39 @@ describe('DbGateway', () => {
     expect(workers.every(({ stopped }) => stopped)).toBe(true);
   });
 
+  test('sweep reads share the background lane only for the duration of the sweep', async () => {
+    const { gateway, workers } = fixture();
+    const finished = Promise.withResolvers<void>();
+    const lateRead = Promise.withResolvers<number>();
+    const sweep = gateway.withBackgroundReads(async () => {
+      void finished.promise.then(() => gateway.run(countRows, undefined)).then(lateRead.resolve);
+      return gateway.run(countRows, undefined);
+    });
+    const interactive = gateway.call(neoTodoSessionReads, 'inboxStepFacts');
+    await tick();
+
+    const reader = workers.find((worker) => worker.requests[0]?.lane === 'read')!;
+    const sweeper = workers.find((worker) => worker.requests[0]?.lane === 'background')!;
+    expect(workers).toHaveLength(2);
+    expect(reader.requests[0].args).toEqual({ method: 'inboxStepFacts', args: [] });
+    const inbox = { steps: [], cards: [] };
+    reader.emit({ id: reader.requests[0].id, result: inbox });
+    expect(await interactive).toEqual(inbox);
+
+    sweeper.emit({ id: sweeper.requests[0].id, result: 1 });
+    expect(await sweep).toBe(1);
+    finished.resolve();
+    await tick();
+    expect(sweeper.requests).toHaveLength(1);
+    reader.emit({ id: reader.requests[1].id, result: 3 });
+    expect(await lateRead.promise).toBe(3);
+
+    const closed = gateway.close();
+    await tick();
+    for (const worker of workers) worker.emit({ id: worker.requests.at(-1)!.id, result: null });
+    await closed;
+  });
+
   test('a crashed worker rejects what it held and the next call starts a new one', async () => {
     const { gateway, workers } = fixture();
     const held = gateway.run(recordWouldRefuse, { seen, now: 5 });
