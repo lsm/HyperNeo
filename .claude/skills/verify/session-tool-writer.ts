@@ -125,6 +125,10 @@ try {
   await assert.rejects(write(sessionId,{kind:'choice',key:`mcp:${server.id}`,selected:true},{disabledSkills:[wrapper.id]}),/synthetic coordinator failure/);
   raw.exec('DROP TRIGGER coordinator_failure');
   assert.equal(app.db.captureSessionRuntimeSettings(sessionId)!.config,before.config);
+  raw.exec("CREATE TRIGGER coordinator_override_failure BEFORE UPDATE ON mcp_enablement BEGIN SELECT RAISE(ABORT,'synthetic override failure'); END");
+  await assert.rejects(write(sessionId,{kind:'mcp',serverId:server.id,enabled:true},{disabledSkills:[wrapper.id]}),/synthetic override failure/);
+  raw.exec('DROP TRIGGER coordinator_override_failure');
+  assert.equal(app.db.captureSessionRuntimeSettings(sessionId)!.config,before.config);
   assert.equal(app.db.mcpEnablement.getOverride('session',sessionId,server.id)?.enabled,false);
   assert.deepEqual(notices,[sessionId,sessionId,sessionId,sessionId,sessionId]);
   assert.deepEqual((await client.listTools()).tools.map(tool=>tool.name),['navigate']);
