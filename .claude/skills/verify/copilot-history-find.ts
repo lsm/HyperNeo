@@ -1,7 +1,7 @@
 import { observeSlowFile } from './slow-file.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { strict as assert } from 'node:assert';
-import { appendFileSync, existsSync, renameSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, renameSync, mkdirSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -231,6 +231,49 @@ try {
       assert.deepEqual(queueCalls(), before);
       observations.push({ receiptPresent: present, queueCallsUnchanged: true, outcome: reply });
     });
+  } else if (mode.startsWith('slow-archive-') || mode.startsWith('slow-unarchive-')) {
+    const archive = mode.startsWith('slow-archive-');
+    const method = mode.split('-')[2];
+    assert(method === 'stat' || method === 'writeFile' || method === 'utimes' || method === 'rename');
+    const work = await start('history');
+    const terminal = await rpc('work.status', { ref: work.ref, receipt: work.receipt }) as Result<{ status: string }>;
+    assert(terminal.ok && terminal.value.status === 'done', JSON.stringify(terminal));
+    const ref = { adapter: work.ref.adapter, id: work.ref.id };
+    const file = join(run, 'data/copilot-workers', `${ref.id}.json`);
+    const archiveName = 'neo.session.archive';
+    const unarchiveName = 'neo.session.unarchive';
+    if (!archive) {
+      assert.deepEqual(await rpc(archiveName, { ref }), { ok: true, value: { archived: true } });
+    }
+    const fixed = new Date('2024-01-02T03:04:05.000Z');
+    utimesSync(file, fixed, fixed);
+    const { mtimeMs } = statSync(file);
+    const serialized = () => JSON.parse(readFileSync(file, 'utf8'));
+    const before = serialized();
+    assert.equal(before.archived === true, !archive);
+    const name = archive ? archiveName : unarchiveName;
+    const flag = archive ? 'archived' : 'unarchived';
+    const temporary = (target: unknown) =>
+      typeof target === 'string' && target.startsWith(file + '.') && target.endsWith('.tmp');
+    const target = method === 'stat' ? file : method === 'utimes' ?
+      (path: unknown) => path === file || temporary(path) : temporary;
+    const readTimestamp = statSync;
+    await observeSlowFile(run, target, method, async () => {
+      const result = await rpc(name, { ref });
+      assert.deepEqual(result, { ok: true, value: { [flag]: true } });
+      const after = serialized();
+      assert.equal(after.archived === true, archive);
+      const mtimeAfter = readTimestamp(file).mtimeMs;
+      assert.equal(mtimeAfter, mtimeMs);
+      observations.push({ name, flag, mtimeBefore: mtimeMs, mtimeAfter });
+    });
+    assert.equal(statSync(file).mtimeMs, mtimeMs);
+    const after = serialized();
+    delete before.archived;
+    assert.deepEqual(after, { ...before, ...(archive ? { archived: true } : {}) });
+    assert.deepEqual(await rpc(name, { ref }), { ok: true, value: { [flag]: false } });
+    assert.deepEqual(serialized(), after);
+    assert.equal(statSync(file).mtimeMs, mtimeMs);
   } else if (mode === 'slow-receipt') {
     const work = await start('history');
     assert(work.receipt);
