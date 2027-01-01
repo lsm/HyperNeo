@@ -9,11 +9,15 @@ export function runtimeWorkerUrl(
     ? decodeURIComponent(new URL(moduleUrl).pathname)
     : moduleUrl;
   const windowsModule = modulePath.replaceAll('\\', '/').replace(/^\/(?=[A-Za-z]:)/, '');
-  if (/^[A-Za-z]:\/~BUN\/root\//.test(windowsModule)) {
-    return win32.resolve(win32.dirname(windowsModule), compiled);
+  const windowsRoot = /^[A-Za-z]:\/~BUN\/root\//.exec(windowsModule)?.[0];
+  if (windowsRoot) {
+    return win32.resolve(windowsRoot, compiled);
   }
-  const embedded = moduleUrl.includes('/$bunfs/root/');
-  return new URL(embedded ? compiled : source, moduleUrl);
+  const embeddedRoot = '/$bunfs/root/';
+  if (moduleUrl.includes(embeddedRoot)) {
+    return new URL(compiled, new URL(embeddedRoot, moduleUrl));
+  }
+  return new URL(source, moduleUrl);
 }
 
 export function startRuntimeWorker(

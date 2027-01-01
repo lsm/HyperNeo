@@ -12,6 +12,7 @@ test.each([
     'file:///repo/packages/daemon/src/lib/worker.ts',
   ],
   ['file:///$bunfs/root/hyperneo', 'file:///$bunfs/root/daemon/src/lib/worker.ts'],
+  ['file:///$bunfs/root/daemon/src/lib/main.ts', 'file:///$bunfs/root/daemon/src/lib/worker.ts'],
   ['file:///C:/repo/main.ts', 'file:///C:/repo/worker.ts'],
 ])('resolves a worker for source or compiled runtime %s', (moduleUrl, expected) => {
   expect(String(runtimeWorkerUrl('./worker.ts', './daemon/src/lib/worker.ts', moduleUrl))).toBe(
@@ -24,6 +25,8 @@ test.each([
   'B:/~BUN/root/hyperneo.exe',
   'file:///B:/~BUN/root/hyperneo.exe',
   'file:///B:/%7EBUN/root/hyperneo.exe',
+  String.raw`B:\~BUN\root\daemon\src\lib\main.ts`,
+  'file:///B:/%7EBUN/root/daemon/src/lib/main.ts',
 ])('Windows compiled workers use an embedded absolute path for %s', (moduleUrl) => {
   expect(runtimeWorkerUrl('./worker.ts', './daemon/src/lib/worker.ts', moduleUrl)).toBe(
     String.raw`B:\~BUN\root\daemon\src\lib\worker.ts`
