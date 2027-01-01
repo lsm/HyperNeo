@@ -37,7 +37,24 @@ const CHAT_ROWS = `message_type IN ('assistant', 'user')
 const DETAILS_LIMIT = 200;
 const STEP_CACHE_SIZE = 16_384;
 const STEP_CACHE_ENTRY_CHARS = 2_048;
-const transcriptStepCache = new WeakMap<Database, Map<string, Block>>();
+const STEP_CACHE_TOTAL_CHARS = 1_048_576;
+type CachedStep = { message: Block; chars: number };
+type StepCache = { entries: Map<string, CachedStep>; chars: number };
+const transcriptStepCache = new WeakMap<Database, StepCache>();
+
+function cacheTranscriptStep(cache: StepCache, id: string, message: Block): void {
+  const encoded = JSON.stringify(message);
+  const chars = encoded.length;
+  if (chars > STEP_CACHE_ENTRY_CHARS) return;
+  while (cache.entries.size >= STEP_CACHE_SIZE || cache.chars + chars > STEP_CACHE_TOTAL_CHARS) {
+    const oldest = cache.entries.keys().next().value!;
+    cache.chars -= cache.entries.get(oldest)!.chars;
+    cache.entries.delete(oldest);
+  }
+  // Detach small projected strings from the body they were read from.
+  cache.entries.set(id, { message: JSON.parse(encoded), chars });
+  cache.chars += chars;
+}
 
 function* readRows(db: Database, sessionId: string, before?: Cursor): Iterable<PageRow> {
   const start = cursorPosition(before);
@@ -53,7 +70,10 @@ function* readRows(db: Database, sessionId: string, before?: Cursor): Iterable<P
   const body = db.prepare(`SELECT ${BODY} AS content FROM sdk_messages WHERE seq = ?`);
   const result = db.prepare(`SELECT ${RESULT_FACTS} AS content FROM sdk_messages WHERE seq = ?`);
   let cache = transcriptStepCache.get(db);
-  if (!cache) transcriptStepCache.set(db, (cache = new Map()));
+  if (!cache) {
+    cache = { entries: new Map(), chars: 0 };
+    transcriptStepCache.set(db, cache);
+  }
   for (const row of rows) {
     const stepRow = row.kind === 'assistant' || row.toolResultOnly === 1;
     let message: Block | undefined;
@@ -61,15 +81,12 @@ function* readRows(db: Database, sessionId: string, before?: Cursor): Iterable<P
       ...row,
       read: () => {
         if (message) return message;
-        const stored = stepRow ? cache.get(row.id) : undefined;
+        const stored = stepRow ? cache.entries.get(row.id)?.message : undefined;
         if (stored) return (message = stored);
         const record = (row.toolResultOnly ? result : body).get(row.rowid) as { content: string };
         const parsed = parse(record.content);
         message = row.kind === 'assistant' ? projectAssistantSteps(parsed) : parsed;
-        if (stepRow && JSON.stringify(message).length <= STEP_CACHE_ENTRY_CHARS) {
-          if (cache.size === STEP_CACHE_SIZE) cache.delete(cache.keys().next().value!);
-          cache.set(row.id, message);
-        }
+        if (stepRow) cacheTranscriptStep(cache, row.id, message);
         return message;
       },
     };
