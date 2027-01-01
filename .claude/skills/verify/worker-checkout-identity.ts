@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, unlinkSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,12 +12,15 @@ import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repos
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
 import { recordWorkerStarted } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
+import { skippedDirectories } from '../../../packages/daemon/src/lib/work-locations.ts';
 
 const run = resolve(process.argv.at(-1)!);
+const mount = process.argv.length > 3 ? resolve(process.argv[2]!) : undefined;
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 process.env.GIT_ALLOW_PROTOCOL = 'file';
+if (mount) process.env.HYPERNEO_WORKER_ROOT = join(mount, 'workers');
 const source = join(run, 'project');
 const origin = join(run, 'origin.git');
 const git = (cwd: string, ...args: string[]) =>
@@ -79,8 +82,11 @@ const evidence: Record<string, unknown> = {};
 const raw = app.db.getDatabase();
 const record = (ref: WorkRef, checkout: string, todoId?: string) =>
   recordWorkerStarted(raw, ref, { startedBy: 'proof', todoId, machine: hostname(), folder: source, checkout, harness: ref.adapter });
-const start = async (title: string) => {
-  const id = await createDriverSession(app.sessionManager, source, title);
+const start = async (title: string, exclusive = false) => {
+  const id = exclusive
+    ? await createDriverSession(app.sessionManager, source, title, undefined, undefined,
+      undefined, undefined, false, undefined, undefined, undefined, true)
+    : await createDriverSession(app.sessionManager, source, title);
   const tree = app.db.getSession(id)?.worktree;
   assert(tree);
   const ref = { adapter: 'hyperneo', id };
@@ -92,14 +98,41 @@ const archive = async (key: string, ref: WorkRef) => {
   evidence[key] = result;
   return result;
 };
+const image = (name: string) => join(run, name + '.sparseimage');
+const disk = (...args: string[]) => execFileSync('/usr/bin/hdiutil', args, { encoding: 'utf8' });
+const createImage = (name: string) =>
+  disk('create', '-size', '128m', '-type', 'SPARSE', '-fs', 'APFS', '-volname', name, image(name));
+const attach = (name: string, path: string) => disk('attach', '-nobrowse', '-mountpoint', path, image(name));
+const volume = (path: string) => {
+  const plist = execFileSync('/usr/sbin/diskutil', ['info', '-plist', path]);
+  return execFileSync('/usr/bin/plutil', ['-extract', 'VolumeUUID', 'raw', '-'], { input: plist }).toString().trim();
+};
+const blocker = mount && join(mount, '..', 'blocker');
+let attached = false;
+let blockerAttached = false;
 try {
   await app.spaceRuntimeService.ready();
   await app.jobProcessor.stop();
   assert.notEqual(app.server.port, 8399);
 
+  if (mount && blocker) {
+    assert.equal(process.platform, 'darwin');
+    mkdirSync(mount, { recursive: true });
+    mkdirSync(blocker);
+    createImage('original');
+    createImage('blocker');
+    attach('original', mount);
+    attached = true;
+    mkdirSync(join(source, 'assets'));
+    writeFileSync(join(source, 'assets', 'tracked.txt'), 'excluded');
+    git(source, 'add', 'assets');
+    git(source, 'commit', '-qm', 'Publish excluded fixture');
+    git(source, 'push', '-q', 'origin', 'dev');
+    git(source, 'config', 'hyperneo.workerExclude', 'assets/');
+  }
+
   const clean = await start('Clean managed worker');
   assert.equal(git(clean.directory, 'status', '--porcelain', '--ignored'), '');
-  const released = await archive('hyperneo', clean.ref);
 
   const copilot = await rpc<Result<WorkStarted>>('work.start', {
     adapter: 'copilot-cli',
@@ -115,7 +148,45 @@ try {
   assert(detail.ok && detail.value.status === 'done', JSON.stringify(detail));
   unlinkSync(join(copilotCheckout, 'calls.jsonl'));
   assert.equal(git(copilotCheckout, 'status', '--porcelain', '--ignored'), '');
+  let exclusiveRemains = false;
+  if (mount && blocker) {
+    const copy = await start('Copied checkout');
+    const exclusive = await start('Exclusive checkout', true);
+    const pointer = join(copilotCheckout, '.git');
+    const before = lstatSync(pointer, { bigint: true });
+    assert.equal(before.dev, lstatSync(mount, { bigint: true }).dev);
+    const uuid = volume(mount);
+    assert.deepEqual(await skippedDirectories(copilotCheckout), ['assets/']);
+    disk('detach', mount);
+    attached = false;
+    copyFileSync(image('original'), image('copy'));
+    attach('blocker', blocker);
+    blockerAttached = true;
+    attach('copy', mount);
+    attached = true;
+    assert.equal(volume(mount), uuid);
+    const copied = await archive('copied-volume', copy.ref);
+    assert(copied.ok && !copied.value.worktree?.removed && existsSync(copy.directory), JSON.stringify(copied));
+    disk('detach', mount);
+    attached = false;
+    attach('original', mount);
+    attached = true;
+    const after = lstatSync(pointer, { bigint: true });
+    assert.notEqual(after.dev, before.dev);
+    assert.equal(after.ino, before.ino);
+    assert.equal(after.birthtimeNs, before.birthtimeNs);
+    assert.equal(volume(mount), uuid);
+    evidence.remount = { deviceChanged: true, sameInode: true, sameBirthtime: true, sameVolumeUuid: true };
+    evidence.exclusions = await skippedDirectories(copilotCheckout).catch((error: Error) => error.message);
+    const exclusiveReleased = await archive('exclusive', exclusive.ref);
+    exclusiveRemains = !exclusiveReleased.ok || !exclusiveReleased.value.worktree?.removed || existsSync(exclusive.directory);
+  }
+  const released = await archive('hyperneo', clean.ref);
   const copilotReleased = await archive('copilot', copilotRef);
+  if (mount) {
+    assert.deepEqual(evidence.exclusions, ['assets/']);
+    assert.equal(exclusiveRemains, false, JSON.stringify(evidence.exclusive));
+  }
 
   const replacement = await start('Replaced checkout');
   const moved = join(run, 'original-checkout');
@@ -171,9 +242,17 @@ try {
   assert.equal(app.db.getSession(human)?.status, 'active');
   assert.equal(evidence.legacy, 'The worktree is outside its managed root; kept.');
   assert(existsSync(legacy));
-  console.log('PASS: 3 worktrees removed, including 1 after closing its file, 4 worktrees retained, 1 human chat stayed open.');
+  console.log(`PASS: ${mount ? 4 : 3} worktrees removed, including 1 after closing its file, ${mount ? 5 : 4} worktrees retained, 1 human chat stayed open.`);
 } finally {
-  await app.cleanup();
-  mkdirSync(join(run, 'evidence'), { recursive: true });
-  writeFileSync(join(run, 'evidence/worker-checkout-identity.json'), JSON.stringify(evidence, null, 2));
+  try {
+    await app.cleanup();
+  } finally {
+    mkdirSync(join(run, 'evidence'), { recursive: true });
+    writeFileSync(join(run, 'evidence/worker-checkout-identity.json'), JSON.stringify(evidence, null, 2));
+    try {
+      if (attached && mount) disk('detach', mount);
+    } finally {
+      if (blockerAttached && blocker) disk('detach', blocker);
+    }
+  }
 }
