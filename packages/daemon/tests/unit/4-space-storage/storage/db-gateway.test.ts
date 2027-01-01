@@ -1,4 +1,5 @@
 import { describe, expect, spyOn, test } from 'bun:test';
+import { vi } from 'vitest';
 import { Logger } from '../../../../src/lib/logger';
 import {
   bindGateway,
@@ -275,6 +276,39 @@ describe('DbGateway', () => {
     await tick();
     worker.emit({ id: worker.requests.at(-1)!.id, result: null });
     await closed;
+  });
+
+  test('retires a sweep-only reader early while keeping shared readers warm', async () => {
+    const workers: TestWorker[] = [];
+    const gateway = new DbGateway('/synthetic.db', null, undefined, () => {
+      const worker = new TestWorker();
+      worker.onRequest = ({ id, op }) => worker.emit({ id, result: op ? 3 : null });
+      workers.push(worker);
+      return worker as unknown as Worker;
+    });
+    const sweep = () => gateway.withBackgroundReads(() => gateway.run(countRows, undefined));
+    const other = () => gateway.run({ ...countRows, background: () => true }, undefined);
+    vi.useFakeTimers();
+    try {
+      expect(await sweep()).toBe(3);
+      await vi.advanceTimersByTimeAsync(5_001);
+      expect(workers[0].stopped).toBe(true);
+
+      expect(await other()).toBe(3);
+      expect(await sweep()).toBe(3);
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(workers).toHaveLength(2);
+      expect(workers[1].stopped).toBe(false);
+      await vi.advanceTimersByTimeAsync(2);
+      expect(workers[1].stopped).toBe(true);
+
+      expect(await sweep()).toBe(3);
+      await vi.advanceTimersByTimeAsync(5_001);
+      expect(workers[2].stopped).toBe(true);
+    } finally {
+      vi.useRealTimers();
+      await gateway.close();
+    }
   });
 
   test('sweep reads share the background lane only for the duration of the sweep', async () => {
