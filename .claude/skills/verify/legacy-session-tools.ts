@@ -9,6 +9,7 @@ import { Server } from '../../../packages/daemon/node_modules/@modelcontextproto
 import { InMemoryTransport } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/inMemory.js';
 import { ListToolsRequestSchema } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/types.js';
 
+import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { AgentSession } from '../../../packages/daemon/src/lib/agent/agent-session.ts';
 
 const run=resolve(process.argv[2]);
@@ -35,7 +36,7 @@ try {
   app=await createDaemonApp({config:{...getConfig({host:'127.0.0.1',port:0,dbPath:join(run,'data/daemon.db'),workspaceRoot:join(run,'workspace')}),disableWorktrees:true,disableGoalProcessing:true},verbose:false});
   assert.notEqual(app.server.port,8399);
   const hub=new MessageHub({defaultSessionId:'global'});
-  transport=new WebSocketClientTransport({url:`ws://127.0.0.1:${app.server.port}/ws`,autoReconnect:false});
+  transport=new WebSocketClientTransport({url:`ws://127.0.0.1:${app.server.port}/ws`,autoReconnect:false,createSocket:url=>createLocalSocket(url,join(run,'data/local-rpc.credential'))});
   hub.registerTransport(transport);
   await transport.initialize();
   const registry=await hub.request<{servers:{id:string}[]}>('mcp.registry.list',{});
@@ -130,7 +131,8 @@ try {
   evidence.deletedDefinitionSaves=true;
   const {server:siblingServer}=await hub.request<{server:{id:string}}>('mcp.registry.create',{name:'sibling-server',sourceType:'stdio',command:'not-executed',enabled:false});
   const {sessionId:independentSession}=await hub.request<{sessionId:string}>('session.create',{workspacePath:join(run,'workspace'),config:{model:'haiku',provider:'anthropic',thinkingLevel:'off',queryMode:'manual'}});
-  for(const method of ['mcp.enablement.setOverride','mcp.enablement.clearOverride']) {
+  for(const selected of [true,false]) {
+    const choose=(id:string,serverId:string)=>hub.request<{ok:boolean}>('operation.invoke',{name:'session.tools.setChoice',input:{sessionId:id,key:`mcp:${serverId}`,selected}}).then(result=>{assert(result.ok);return result;});
     const commit=app.db.casSessionToolPreferences.bind(app.db);
     let release!:()=>void;
     let captured!:()=>void;
@@ -143,19 +145,17 @@ try {
     };
     const requests:Promise<unknown>[]=[];
     try {
-      requests.push(hub.request(method,{scopeType:'session',scopeId:sessionId,serverId:server.id,enabled:true}));
+      requests.push(choose(sessionId,server.id));
       await Promise.race([ready,requests[0].then(()=>{throw new Error('expected held commit');})]);
-      requests.push(hub.request(method,{scopeType:'session',scopeId:sessionId,serverId:siblingServer.id,enabled:true}));
-      await hub.request('mcp.enablement.setOverride',{scopeType:'session',scopeId:independentSession,serverId:server.id,enabled:true});
+      requests.push(choose(sessionId,siblingServer.id));
+      await choose(independentSession,server.id);
       release();
       const results=await Promise.allSettled(requests);
-      evidence[`${method}ConcurrentResults`]=results;
+      evidence[`choice${selected}ConcurrentResults`]=results;
       assert.deepEqual(results.map(result=>result.status),['fulfilled','fulfilled']);
       session=await reload();
       for(const id of [server.id,siblingServer.id]){
-        assert.equal(session.config.toolSelection!.choices[`mcp:${id}`]?.selected,method==='mcp.enablement.setOverride');
-        const override=app.db.mcpEnablement.getOverride('session',sessionId,id);
-        assert.equal(override?.enabled??null,method==='mcp.enablement.setOverride'?true:null);
+        assert.equal(session.config.toolSelection!.choices[`mcp:${id}`]?.selected,selected);
       }
       assert.deepEqual(duplicate.getSessionData().config.toolSelection,session.config.toolSelection);
       assert.deepEqual(duplicate.getSessionData().config.mcpServers,runtimeMcp);
@@ -187,7 +187,7 @@ try {
 }
 const restarted=await createDaemonApp({config:{...getConfig({host:'127.0.0.1',port:0,dbPath:join(run,'data/daemon.db'),workspaceRoot:join(run,'workspace')}),disableWorktrees:true,disableGoalProcessing:true},verbose:false});
 const hub2=new MessageHub({defaultSessionId:'global'});
-const connection=new WebSocketClientTransport({url:`ws://127.0.0.1:${restarted.server.port}/ws`,autoReconnect:false});
+const connection=new WebSocketClientTransport({url:`ws://127.0.0.1:${restarted.server.port}/ws`,autoReconnect:false,createSocket:url=>createLocalSocket(url,join(run,'data/local-rpc.credential'))});
 hub2.registerTransport(connection);
 try {
   assert.notEqual(restarted.server.port,8399);
