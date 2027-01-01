@@ -1,7 +1,7 @@
 import { observeSlowFile } from './slow-file.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { strict as assert } from 'node:assert';
-import { appendFileSync, existsSync, renameSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, renameSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -65,8 +65,8 @@ function rpc(name: string, input: unknown): Promise<unknown> {
     ws!.send(JSON.stringify({ id, type: 'REQ', sessionId: 'global', method: 'operation.invoke', data: { name, input }, timestamp: new Date().toISOString(), version: '1.0.0' }));
   });
 }
-const start = async (message: string) => {
-  const reply = await rpc('work.start', { adapter: 'copilot-cli', place: { machine: hostname(), folder: join(run, 'workspace'), name: 'Synthetic project' }, title: 'Synthetic Copilot work', model: 'synthetic-effort-model', effort: 'medium', message }) as Result<WorkStarted>;
+const start = async (message: string, folder = join(run, 'workspace')) => {
+  const reply = await rpc('work.start', { adapter: 'copilot-cli', place: { machine: hostname(), folder, name: 'Synthetic project' }, title: 'Synthetic Copilot work', model: 'synthetic-effort-model', effort: 'medium', message }) as Result<WorkStarted>;
   assert(reply.ok, JSON.stringify(reply)); return reply.value;
 };
 const calls = () => readFileSync(join(run, 'workspace/calls.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
@@ -159,6 +159,35 @@ try {
       clearInterval(timer);
       mock.restore();
     }
+  } else if (mode === 'slow-start-realpath' || mode === 'slow-start-stat') {
+    const directory = join(run, 'workspace');
+    const alias = join(run, 'workspace-alias');
+    symlinkSync(directory, alias);
+    const method = mode === 'slow-start-realpath' ? 'realpath' : 'stat';
+    const invalidFolder = join(run, 'file');
+    writeFileSync(invalidFolder, 'Synthetic file');
+    const refused = await rpc('work.start', {
+      adapter: 'copilot-cli',
+      place: { machine: hostname(), folder: invalidFolder, name: 'Synthetic file' },
+      title: 'Invalid execution folder',
+      model: 'synthetic-effort-model',
+      effort: 'medium',
+      message: 'Never delivered',
+    }) as Result<WorkStarted>;
+    assert(!refused.ok && refused.reason === 'invalid_place', JSON.stringify(refused));
+    assert(!existsSync(join(directory, 'calls.jsonl')), 'File rejection must precede CLI startup');
+
+    await observeSlowFile(run, method === 'realpath' ? alias : directory, method, async () => {
+      const started = await start('history', alias);
+      assert.equal(started.execution?.directory, directory);
+      assert.equal(calls().filter(call => call.method === 'session.send').length, 1);
+      const status = await rpc('work.status', {
+        ref: started.ref, receipt: started.receipt,
+      }) as Result<{ status?: string; lastReply?: string }>;
+      assert(status.ok && status.value.status === 'done', JSON.stringify(status));
+      assert.equal(status.value.lastReply, 'HISTORY_REPLY');
+      observations.push({ method, canonicalExecution: true, refusedFile: true, status: status.value.status });
+    });
   } else if (mode === 'slow-receipt') {
     const work = await start('history');
     assert(work.receipt);
