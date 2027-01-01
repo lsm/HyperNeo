@@ -329,7 +329,9 @@ try {
     const open = async (id: string, kind = 'payment') => {
       addFixtureTodo(id);
       const summary = kind === 'payment' ? 'Pay Example Store USD 14 for a book' : 'Delete the draft';
-      const click = { ...action, kind, summary, call: { tool: 'click', args: {
+      const click = { ...action, kind, summary,
+        ...(kind === 'payment' && { payment: { amount: '14', currency: 'USD', method: 'Card', payee: 'Example Store' } }),
+        call: { tool: 'click', args: {
         ...windowIdentity, element_token: action.call.args.element_token, ui_tree_revision: args.ui_tree_revision,
       } } };
       const reported = await report(click, 'en', id);

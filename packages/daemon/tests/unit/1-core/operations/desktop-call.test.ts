@@ -1146,6 +1146,7 @@ test('only a matching payment gets the latest button approval for this todo', as
         JSON.stringify({
           kind: more.kind ?? 'payment',
           app: 'org.example.app',
+          payment: { amount: '42.00', currency: 'USD', method: 'Card', payee: 'Shop' },
           snapshot: { window: 'Checkout', payment },
         }),
         ++at
