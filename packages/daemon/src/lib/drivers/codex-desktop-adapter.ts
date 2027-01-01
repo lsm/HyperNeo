@@ -775,7 +775,7 @@ async function readCodexFollowUpAccess(
   readRecorded = () => readRecordedCodexAccess(detail)
 ): Promise<CodexFollowUpAccess | null> {
   if (prepared) return null;
-  if (!sandboxEnabled && detail.thread.folder && workerSandboxMarked(detail.thread.folder))
+  if (!sandboxEnabled && detail.thread.folder && (await workerSandboxMarked(detail.thread.folder)))
     return CODEX_FULL_ACCESS;
   const recorded = await readRecorded();
   return (
