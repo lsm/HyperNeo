@@ -12,9 +12,11 @@ The helper creates two small disposable APFS images and one HFS+ image. It mount
 image so that the original receives a different device number on reattach.
 It checks that the volume UUID, inode and birth time survive. A byte-for-byte
 copy has the same volume UUID and must be kept when archived through the
-daemon. An old device-number-only checkout or exclusion record is also kept. The worker
-brief can still read exclusions from a matching legacy record. The HFS+ sparse
-worker starts with its exclusions in the brief and its checkout is kept at archive.
+daemon. Legacy checkout and output receipts lack a stable volume binding, so
+cleanup keeps the checkouts and both output directories. The worker brief can
+still read exclusions from a matching legacy record. On HFS+, the sparse worker
+starts with its exclusions in the brief and the exclusive worker reserves its
+folder. Archiving both workers keeps their checkouts.
 
 Require exit code zero and check `worker-checkout-identity.json`. The daemon
 must release the original HyperNeo, exclusive and sparse Copilot checkouts

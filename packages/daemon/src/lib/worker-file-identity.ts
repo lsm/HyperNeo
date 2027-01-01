@@ -38,7 +38,6 @@ const internalSerials = new Map<string, string>();
 let nvmeRead: Promise<NVMe> | undefined;
 
 async function nvmeSerial(media: string, internal: boolean) {
-  // A removable drive can be replaced by another drive with the same BSD disk name.
   const cached = internal ? internalSerials.get(media) : undefined;
   if (cached) return cached;
   nvmeRead ??= exec('/usr/sbin/system_profiler', ['SPNVMeDataType', '-json'], limits)

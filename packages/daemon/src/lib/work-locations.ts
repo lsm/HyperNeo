@@ -97,7 +97,6 @@ export async function skippedDirectories(
   const record = await read(sparseRecord(root));
   if (pending === undefined && record === undefined) return [];
   const { stable, local } = await sparseCheckoutIds(root);
-  // A boot-local match can describe exclusions to a worker, but cannot authorize cleanup.
   const prefixOf = (value: string | undefined) => {
     const end = value?.indexOf('\n') ?? -1;
     if (end < 0) return;

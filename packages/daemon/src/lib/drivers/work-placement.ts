@@ -768,10 +768,10 @@ async function directoryIdentity(path: string) {
 
 export async function exclusiveCheckoutIdentity(path: string, retry = false) {
   const stat = await lstat(path, { bigint: true }).catch(missingEntry);
-  if (stat?.isDirectory())
-    return process.platform === 'darwin'
-      ? workerFileIdentity(path, stat, retry)
-      : `${stat.dev}:${stat.ino}`;
+  if (!stat?.isDirectory()) return null;
+  return process.platform === 'darwin'
+    ? workerFileIdentity(path, stat, retry)
+    : `${stat.dev}:${stat.ino}`;
 }
 
 export async function createdCheckoutIdentity(directory: string, retry = false) {

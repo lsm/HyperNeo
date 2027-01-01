@@ -416,11 +416,9 @@ export class SessionLifecycle {
       if (exclusiveWorkspace && worktreeMetadata) {
         const folder = await realpath(worktreeMetadata.worktreePath);
         const identity = await exclusiveCheckoutIdentity(folder, true);
-        if (!identity)
-          throw new ExclusiveWorkspaceCreationRejected(
-            'Could not verify the exclusive checkout identity.'
-          );
-        options.exclusiveWorkspace = { folder, identity };
+        if (identity === null)
+          throw new ExclusiveWorkspaceCreationRejected('Exclusive checkout is missing.');
+        options.exclusiveWorkspace = { folder, identity: identity ?? unverifiedWorkerIdentity };
       }
       await this.db.createSession(session, options);
     } catch (error) {
