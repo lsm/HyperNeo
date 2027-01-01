@@ -3,7 +3,7 @@ import { lstat, mkdir, realpath, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { getDataDir, workerRoot } from '../data-dir.ts';
 import { outputOwner, workerWorkLocations } from '../work-locations.ts';
-import { workerFileIdentity } from '../worker-file-identity.ts';
+import { unverifiedWorkerIdentity, workerFileIdentity } from '../worker-file-identity.ts';
 
 export const registry = () => join(getDataDir(), 'work', 'output-owners');
 export const receipt = (path: string) =>
@@ -13,8 +13,7 @@ export const outputs = (folder: string, job?: string) => {
   return [builds, scratch];
 };
 
-export async function identity(
-  folder: string,
+async function outputDirectory(
   path: string,
   resolvePath: (path: string) => Promise<string> = realpath
 ) {
@@ -27,7 +26,17 @@ export async function identity(
     join(await resolvePath(workerRoot()), 'work', basename(dirname(path)), basename(path))
   )
     return null;
-  return [folder, ...(await workerFileIdentity(path, entry)).split(':')].join('\n');
+  return entry;
+}
+
+export async function identity(
+  folder: string,
+  path: string,
+  resolvePath: (path: string) => Promise<string> = realpath
+) {
+  const entry = await outputDirectory(path, resolvePath);
+  const binding = entry && (await workerFileIdentity(path, entry));
+  return binding && [folder, ...binding.split(':')].join('\n');
 }
 
 export const prepareWorkerOutputs = (superpipe({})('work.outputs.prepare') as PipelineAPI)
@@ -49,7 +58,7 @@ export const prepareWorkerOutputs = (superpipe({})('work.outputs.prepare') as Pi
           if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
           if (job && scratch) {
             const owner = process.getuid
-              ? await identity(outputOwner(folder, job), path)
+              ? await outputDirectory(path)
               : (await lstat(path)).isDirectory();
             if (!owner) throw new Error('Job scratch resolves outside the worker directory');
           }
@@ -57,11 +66,13 @@ export const prepareWorkerOutputs = (superpipe({})('work.outputs.prepare') as Pi
         }
         createdScratch ||= scratch;
         if (!process.getuid) continue;
-        const owner = await identity(outputOwner(folder, job), path);
-        if (!owner) {
+        const entry = await outputDirectory(path);
+        if (!entry) {
           if (job && scratch) throw new Error('Job scratch resolves outside the worker directory');
           continue;
         }
+        const binding = (await workerFileIdentity(path, entry, true)) ?? unverifiedWorkerIdentity;
+        const owner = [outputOwner(folder, job), ...binding.split(':')].join('\n');
         await mkdir(registry(), { recursive: true, mode: 0o700 });
         await unlink(receipt(path)).catch((error: NodeJS.ErrnoException) => {
           if (error.code !== 'ENOENT') throw error;

@@ -1914,7 +1914,7 @@ export async function startCodexThread(
           ? { model_reasoning_effort: configuration.value.effort }
           : {}),
       };
-      const skipped = await skippedDirectories(workFolder.cwd);
+      const skipped = await skippedDirectories(workFolder.cwd, 'worker');
       exposedWorkFolder = true;
       const started = await server.call('thread/start', {
         projectId,

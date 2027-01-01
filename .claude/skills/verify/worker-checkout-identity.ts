@@ -291,10 +291,19 @@ try {
     attached = true;
     const unsupported = await startCopilot('Sparse worker without an APFS binding');
     evidence.unsupportedStart = unsupported;
-    if (unsupported.ok && unsupported.value.checkout) {
-      unlinkSync(join(unsupported.value.checkout, 'calls.jsonl'));
+    if (unsupported.ok) {
+      assert(unsupported.value.checkout);
+      const settled = await rpc<Result<WorkDetail>>('work.status', {
+        ref: unsupported.value.ref, receipt: unsupported.value.receipt,
+      });
+      assert(settled.ok && settled.value.status === 'done', JSON.stringify(settled));
+      const trace = join(unsupported.value.checkout, 'calls.jsonl');
+      assert.match(readFileSync(trace, 'utf8'), /Skipped assets\/ at checkout/);
+      unlinkSync(trace);
       const result = await archive('unsupported-identity', unsupported.value.ref);
-      assert(result.ok && !result.value.worktree?.removed && existsSync(unsupported.value.checkout));
+      assert(result.ok && result.value.worktree?.removed === false &&
+        result.value.worktree.reason?.includes('Exclusive ownership') &&
+        existsSync(unsupported.value.checkout), JSON.stringify(result));
     }
     assert.deepEqual(
       [evidence.legacyExclusionsForWorker, unsupported.ok],

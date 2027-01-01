@@ -24,7 +24,7 @@ import {
   parseSkippedDirectories,
   pendingSparseRecord,
   skippedDirectories,
-  sparseCheckoutId,
+  sparseCheckoutIds,
   sparseRecord,
   workerWorkKey,
 } from '../work-locations.ts';
@@ -107,7 +107,9 @@ async function populateWorkerCheckout(worktree: string, paths: string[], existin
   const checkout = existing ?? worktree;
   const file = sparseRecord(worktree);
   await mkdir(dirname(file), { recursive: true });
-  const identity = await sparseCheckoutId(checkout);
+  const { stable, local } = await sparseCheckoutIds(checkout, true);
+  const identity = stable ?? (existing ? undefined : local);
+  if (!identity) throw new Error('Could not verify the worker checkout for narrowing.');
   const previous = existing ? await skippedDirectories(worktree) : [];
   if (existing) {
     const pending = pendingSparseRecord(worktree);
@@ -167,7 +169,7 @@ async function recordWorkerExclusions(
       previous.length ? `${identity}\n${previous.join(',')}` : undefined
     );
   } catch (error) {
-    if (!previous.length && (await sparseCheckoutId(existing)) === identity) {
+    if (!previous.length && (await sparseCheckoutIds(existing)).stable === identity) {
       await readGit(existing, ['sparse-checkout', 'set', '--no-cone', '/*'], { timeoutMs: null });
       const own = (await readGit(existing, ['rev-parse', '--absolute-git-dir'])).trim();
       const info = join(own, 'info');
@@ -764,15 +766,15 @@ async function directoryIdentity(path: string) {
   if (stat?.isDirectory()) return `${stat.dev}:${stat.ino}`;
 }
 
-export async function exclusiveCheckoutIdentity(path: string) {
+export async function exclusiveCheckoutIdentity(path: string, retry = false) {
   const stat = await lstat(path, { bigint: true }).catch(missingEntry);
   if (stat?.isDirectory())
     return process.platform === 'darwin'
-      ? workerFileIdentity(path, stat)
+      ? workerFileIdentity(path, stat, retry)
       : `${stat.dev}:${stat.ino}`;
 }
 
-export async function createdCheckoutIdentity(directory: string): Promise<string | undefined> {
+export async function createdCheckoutIdentity(directory: string, retry = false) {
   try {
     const canonical = await realpath(directory);
     const own = (await cleanupGit(canonical).raw(['rev-parse', '--absolute-git-dir'])).trim();
@@ -780,16 +782,14 @@ export async function createdCheckoutIdentity(directory: string): Promise<string
     const [root, pointer, admin] = await Promise.all(
       [directory, gitFile, own].map((path) => lstat(path, { bigint: true }))
     );
-    if (root.isDirectory() && pointer.isFile() && admin.isDirectory())
-      return JSON.stringify([
-        canonical,
-        own,
-        ...(await Promise.all([
-          workerFileIdentity(directory, root),
-          workerFileIdentity(gitFile, pointer),
-          workerFileIdentity(own, admin),
-        ])),
+    if (root.isDirectory() && pointer.isFile() && admin.isDirectory()) {
+      const entries = await Promise.all([
+        workerFileIdentity(directory, root, retry),
+        workerFileIdentity(gitFile, pointer, retry),
+        workerFileIdentity(own, admin, retry),
       ]);
+      if (entries.every(Boolean)) return JSON.stringify([canonical, own, ...entries]);
+    }
   } catch (error) {
     log.warn('Could not verify worker checkout identity', error);
   }

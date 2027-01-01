@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import type { BigIntStats } from 'node:fs';
 import { lstat, stat } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
 const limits = { timeout: 5_000, maxBuffer: 1024 * 1024 };
+export const unverifiedWorkerIdentity = 'unverified';
 
 async function readPlist<T>(command: string, args: string[]): Promise<T> {
   const { stdout } = await exec(command, args, limits);
@@ -20,6 +21,8 @@ type Disk = {
   VolumeUUID?: string;
   FilesystemType?: string;
   BusProtocol?: string;
+  Internal?: boolean;
+  RemovableMediaOrExternalDevice?: boolean;
   APFSPhysicalStores?: { APFSPhysicalStore?: string }[];
 };
 
@@ -30,6 +33,26 @@ type DiskImages = {
 type NVMe = {
   SPNVMeDataType?: { _items?: { bsd_name?: string; device_serial?: string }[] }[];
 };
+
+const internalSerials = new Map<string, string>();
+let nvmeRead: Promise<NVMe> | undefined;
+
+async function nvmeSerial(media: string, internal: boolean) {
+  // A removable drive can be replaced by another drive with the same BSD disk name.
+  const cached = internal ? internalSerials.get(media) : undefined;
+  if (cached) return cached;
+  nvmeRead ??= exec('/usr/sbin/system_profiler', ['SPNVMeDataType', '-json'], limits)
+    .then(({ stdout }) => JSON.parse(stdout) as NVMe)
+    .finally(() => {
+      nvmeRead = undefined;
+    });
+  const { SPNVMeDataType } = await nvmeRead;
+  const devices = SPNVMeDataType?.flatMap((group) => group._items ?? []);
+  const matches = devices?.filter((drive) => drive.bsd_name === media);
+  const serial = matches?.length === 1 ? matches[0]?.device_serial?.trim() : undefined;
+  if (internal && serial) internalSerials.set(media, serial);
+  return serial;
+}
 
 const sameEntry = (first: BigIntStats, second: BigIntStats) =>
   first.dev === second.dev && first.ino === second.ino && first.birthtimeNs === second.birthtimeNs;
@@ -62,12 +85,10 @@ async function apfsBinding(
     const media =
       stores?.length === 1 && stores[0]?.APFSPhysicalStore?.match(/^(disk\d+)s\d+$/)?.[1];
     if (!media) return;
-    const { SPNVMeDataType } = JSON.parse(
-      (await exec('/usr/sbin/system_profiler', ['SPNVMeDataType', '-json'], limits)).stdout
-    ) as NVMe;
-    const devices = SPNVMeDataType?.flatMap((group) => group._items ?? []);
-    const matches = devices?.filter((drive) => drive.bsd_name === media);
-    backing = matches?.length === 1 ? matches[0]?.device_serial?.trim() : undefined;
+    backing = await nvmeSerial(
+      media,
+      disk.Internal === true && disk.RemovableMediaOrExternalDevice === false
+    );
   }
   if (backing && sameEntry(entry, await lstat(path, { bigint: true })))
     return createHash('sha256')
@@ -75,12 +96,13 @@ async function apfsBinding(
       .digest('hex');
 }
 
-export async function workerFileIdentity(path: string, entry: BigIntStats): Promise<string> {
-  const stamp = `${entry.ino}:${entry.birthtimeNs}`;
-  if (process.platform !== 'darwin') return `${entry.dev}:${stamp}`;
-  const volume =
-    entry.birthtimeNs > 0n
-      ? await apfsBinding(path, entry, true).catch(() => undefined)
-      : undefined;
-  return volume ? `apfs:${volume}:${stamp}` : `unverified:${randomUUID()}`;
+export const localFileIdentity = (entry: BigIntStats) =>
+  `${entry.dev}:${entry.ino}:${entry.birthtimeNs}`;
+
+export async function workerFileIdentity(path: string, entry: BigIntStats, retry = false) {
+  if (process.platform !== 'darwin') return localFileIdentity(entry);
+  if (entry.birthtimeNs <= 0n) return;
+  const read = () => apfsBinding(path, entry, true).catch(() => undefined);
+  const volume = (await read()) ?? (retry ? await read() : undefined);
+  if (volume) return `apfs:${volume}:${entry.ino}:${entry.birthtimeNs}`;
 }

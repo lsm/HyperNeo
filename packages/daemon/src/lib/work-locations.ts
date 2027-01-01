@@ -3,7 +3,7 @@ import { lstat, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readGit } from './read-git.ts';
 import { getDataDir, workerRoot } from './data-dir.ts';
-import { workerFileIdentity } from './worker-file-identity.ts';
+import { localFileIdentity, workerFileIdentity } from './worker-file-identity.ts';
 
 interface WorkerWorkLocations {
   worktrees: string;
@@ -73,36 +73,51 @@ export function workerWorkEnvironment(root: string, job?: string) {
 export const sparseRecord = (root: string) =>
   join(getDataDir(), 'work', 'sparse', workerWorkKey(root));
 
-export async function sparseCheckoutId(root: string) {
+export async function sparseCheckoutIds(root: string, retry = false) {
   const pointer = join(root, '.git');
-  return workerFileIdentity(pointer, await lstat(pointer, { bigint: true }));
+  const entry = await lstat(pointer, { bigint: true });
+  return {
+    stable: await workerFileIdentity(pointer, entry, retry),
+    local: localFileIdentity(entry),
+  };
 }
 
 export const pendingSparseRecord = (root: string) => sparseRecord(root) + '.pending';
 
-export async function skippedDirectories(root: string, forBrief = false) {
+export async function skippedDirectories(
+  root: string,
+  purpose: 'cleanup' | 'worker' | 'brief' = 'cleanup'
+) {
   const read = (path: string) =>
     readFile(path, 'utf8').catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'ENOENT') throw error;
+      return undefined;
     });
   const pending = await read(pendingSparseRecord(root));
   const record = await read(sparseRecord(root));
   if (pending === undefined && record === undefined) return [];
-  const prefix = `${await sparseCheckoutId(root)}\n`;
-  if (pending?.startsWith(prefix)) {
+  const { stable, local } = await sparseCheckoutIds(root);
+  // A boot-local match can describe exclusions to a worker, but cannot authorize cleanup.
+  const prefixOf = (value: string | undefined) => {
+    const end = value?.indexOf('\n') ?? -1;
+    if (end < 0) return;
+    const id = value?.slice(0, end);
+    if (id === stable || (purpose !== 'cleanup' && id === local)) return end + 1;
+  };
+  const pendingPrefix = prefixOf(pending);
+  if (pending !== undefined && pendingPrefix) {
     const own = (await readGit(root, ['rev-parse', '--absolute-git-dir'])).trim();
     const patterns = await read(join(own, 'info', 'sparse-checkout'));
     if (patterns !== undefined) {
-      const paths = parseSkippedDirectories(pending.slice(prefix.length));
+      const paths = parseSkippedDirectories(pending.slice(pendingPrefix));
       if (patterns === ['/*', ...paths.map((path) => `!/${path}`), ''].join('\n')) return paths;
     }
   }
-  if (record === undefined) return [];
-  if (!record.startsWith(prefix)) {
-    if (forBrief) return [];
-    throw new Error('Worker checkout identity changed.');
-  }
-  return parseSkippedDirectories(record.slice(prefix.length));
+  const prefix = prefixOf(record);
+  if (record !== undefined && prefix) return parseSkippedDirectories(record.slice(prefix));
+  if (purpose === 'brief' || (record === undefined && (pendingPrefix || purpose === 'worker')))
+    return [];
+  throw new Error('Worker checkout identity changed.');
 }
 
 export function parseSkippedDirectories(value: string) {
