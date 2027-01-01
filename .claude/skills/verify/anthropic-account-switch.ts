@@ -52,7 +52,7 @@ mock.module('@anthropic-ai/claude-agent-sdk', () => ({
         started.push({ account, resume: options.resume, sessionId });
         const feed = prompt[Symbol.asyncIterator]();
         let next = feed.next();
-        const file = getSDKSessionFilePath(options.cwd, sessionId);
+        const file = await getSDKSessionFilePath(options.cwd, sessionId);
         mkdirSync(resolve(file, '..'), { recursive: true });
         while (true) {
           const input = await Promise.race([next, held.promise]);

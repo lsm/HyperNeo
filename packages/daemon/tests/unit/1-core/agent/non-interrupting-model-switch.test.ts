@@ -155,7 +155,10 @@ describe('non-interrupting model switch admission', () => {
     const previous = process.env.TEST_SDK_SESSION_DIR;
     process.env.TEST_SDK_SESSION_DIR = root;
     try {
-      const path = getSDKSessionFilePath(ctx.session.workspacePath ?? process.cwd(), 'saved-sdk');
+      const path = await getSDKSessionFilePath(
+        ctx.session.workspacePath ?? process.cwd(),
+        'saved-sdk'
+      );
       const entry = {
         type: 'assistant',
         message: {

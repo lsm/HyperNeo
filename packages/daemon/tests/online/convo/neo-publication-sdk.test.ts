@@ -392,7 +392,7 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
       seedTurn.close();
     }
     expect(sdkSessionId).not.toBe('');
-    expect(existsSync(getSDKSessionFilePath(oldCwd, sdkSessionId))).toBe(true);
+    expect(existsSync(await getSDKSessionFilePath(oldCwd, sdkSessionId))).toBe(true);
     const { Database } = await import('../../../src/storage/database.ts');
     const { createReactiveDatabase } = await import('../../../src/storage/reactive-database.ts');
     const { NeoRepository } = await import('../../../src/storage/repositories/neo-repository.ts');
@@ -832,7 +832,7 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
               sdkSessionId: daemon.db.getSession(root)?.sdkSessionId,
               sdkOriginPath: daemon.db.getSession(root)?.sdkOriginPath,
             },
-            transcriptAtNewCwd: existsSync(getSDKSessionFilePath(newCwd, sdkSessionId)),
+            transcriptAtNewCwd: existsSync(await getSDKSessionFilePath(newCwd, sdkSessionId)),
             sent,
             calls,
             receipts,
@@ -891,7 +891,7 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
     expect(daemon.db.getSession(root)?.sdkSessionId).toBe(sdkSessionId);
     expect(daemon.db.getSession(root)?.workspacePath).toBe(movedCwd);
     expect(daemon.db.getSession(root)?.sdkOriginPath).toBe(movedCwd);
-    expect(existsSync(getSDKSessionFilePath(movedCwd, sdkSessionId))).toBe(true);
+    expect(existsSync(await getSDKSessionFilePath(movedCwd, sdkSessionId))).toBe(true);
     expect(existsSync(newCwd)).toBe(false);
     expect(sent[0].system).toContain(expectedPrompt);
     expect(sent[0].system).not.toContain('On a scheduled goal wake, use its goalId');

@@ -90,7 +90,7 @@ mock.module('@anthropic-ai/claude-agent-sdk', () => ({
 const { createDaemonApp } = await import('../../../packages/daemon/src/app.ts');
 const { getConfig } = await import('../../../packages/daemon/src/config.ts');
 const { getSDKSessionFilePath } = await import('../../../packages/daemon/src/lib/sdk-session-file-manager.ts');
-const transcript = getSDKSessionFilePath(workspacePath, sdkSessionId);
+const transcript = await getSDKSessionFilePath(workspacePath, sdkSessionId);
 fs.mkdirSync(dirname(transcript), { recursive: true });
 const history = JSON.stringify({ type: 'user', uuid: 'u1', message: { role: 'user', content: 'resume' } }) + '\n';
 fs.writeFileSync(transcript, history);

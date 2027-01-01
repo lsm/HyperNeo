@@ -58,9 +58,9 @@ mock.module('@anthropic-ai/claude-agent-sdk', () => ({
           if (model.includes('haiku') && !resetAt) resetAt = Date.now() + 4000;
           const limited = model.includes('haiku') && Date.now() < resetAt;
           const sdkSessionId = crypto.randomUUID();
-          mkdirSync(getSDKProjectDir(join(run, 'workspace')), { recursive: true });
+          mkdirSync(await getSDKProjectDir(join(run, 'workspace')), { recursive: true });
           writeFileSync(
-            getSDKSessionFilePath(join(run, 'workspace'), sdkSessionId),
+            await getSDKSessionFilePath(join(run, 'workspace'), sdkSessionId),
             JSON.stringify({ ...(input.value as object), type: 'user', parentUuid: null }) + '\n'
           );
           yield {

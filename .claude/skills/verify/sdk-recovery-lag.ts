@@ -139,7 +139,7 @@ try {
   assert.equal(read.session.id, sessionId);
   assert.equal((await resume).success, true);
   const resumeMs = performance.now() - start;
-  const target = getSDKSessionFilePath(workspacePath, sdkSessionId);
+  const target = await getSDKSessionFilePath(workspacePath, sdkSessionId);
   assert.notEqual(dirname(target), dirname(source));
   assert.equal(fs.readFileSync(target, 'utf8'), text);
   assert.equal(fs.readFileSync(source, 'utf8'), text);

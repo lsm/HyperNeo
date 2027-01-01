@@ -63,12 +63,12 @@ describe('SDK Session File Manager', () => {
 
   describe('getSDKSessionFilePath', () => {
     test('should construct correct path with workspace encoding', async () => {
-      const path = getSDKSessionFilePath('/Users/test/project', 'session-123');
+      const path = await getSDKSessionFilePath('/Users/test/project', 'session-123');
       expect(path).toContain('projects/-Users-test-project/session-123.jsonl');
     });
 
     test('should handle dots and slashes in workspace path', async () => {
-      const path = getSDKSessionFilePath('/Users/test/.hidden/project', 'session-123');
+      const path = await getSDKSessionFilePath('/Users/test/.hidden/project', 'session-123');
       expect(path).toContain('projects/-Users-test--hidden-project');
     });
   });
@@ -1357,7 +1357,7 @@ describe('SDK Session File Manager', () => {
     const workspaceB = '/tmp/migrate-workspace-b';
 
     test('should copy session file from source workspace to target workspace', async () => {
-      const fileA = getSDKSessionFilePath(workspaceA, sessionId);
+      const fileA = await getSDKSessionFilePath(workspaceA, sessionId);
       mkdirSync(join(fileA, '..'), { recursive: true });
       writeFileSync(fileA, JSON.stringify({ type: 'user' }) + '\n', 'utf-8');
 
@@ -1365,7 +1365,7 @@ describe('SDK Session File Manager', () => {
 
       expect(result).toBe('recovered');
 
-      const fileB = getSDKSessionFilePath(workspaceB, sessionId);
+      const fileB = await getSDKSessionFilePath(workspaceB, sessionId);
       expect(existsSync(fileB)).toBe(true);
 
       expect(existsSync(fileA)).toBe(true);
@@ -1380,7 +1380,7 @@ describe('SDK Session File Manager', () => {
     });
 
     test('should return true without copying when source and target resolve to same path', async () => {
-      const fileA = getSDKSessionFilePath(workspaceA, sessionId);
+      const fileA = await getSDKSessionFilePath(workspaceA, sessionId);
       mkdirSync(join(fileA, '..'), { recursive: true });
       writeFileSync(fileA, '{}', 'utf-8');
 
@@ -1389,8 +1389,8 @@ describe('SDK Session File Manager', () => {
     });
 
     test('concurrent recoveries publish one complete transcript and clean up staging files', async () => {
-      const source = getSDKSessionFilePath(workspaceA, sessionId);
-      const target = getSDKSessionFilePath(workspaceB, sessionId);
+      const source = await getSDKSessionFilePath(workspaceA, sessionId);
+      const target = await getSDKSessionFilePath(workspaceB, sessionId);
       mkdirSync(join(source, '..'), { recursive: true });
       const content = '{}\n'.repeat(10000);
       writeFileSync(source, content);
@@ -1404,8 +1404,8 @@ describe('SDK Session File Manager', () => {
     });
 
     test('should return true without error when target file already exists', async () => {
-      const fileA = getSDKSessionFilePath(workspaceA, sessionId);
-      const fileB = getSDKSessionFilePath(workspaceB, sessionId);
+      const fileA = await getSDKSessionFilePath(workspaceA, sessionId);
+      const fileB = await getSDKSessionFilePath(workspaceB, sessionId);
       mkdirSync(join(fileA, '..'), { recursive: true });
       mkdirSync(join(fileB, '..'), { recursive: true });
       writeFileSync(fileA, '{"type":"old"}', 'utf-8');
