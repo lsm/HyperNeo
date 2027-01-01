@@ -125,7 +125,7 @@ describe('session tool preference writer', () => {
       reason: 'session_not_found',
     });
     db.prepare("UPDATE sessions SET status='archived' WHERE id=?").run(ID);
-    expect(await write(ID, { kind: 'mcp', serverId: 'browser', enabled: true })).toEqual({
+    expect(await write(ID, { kind: 'choice', key: 'mcp:browser', selected: true })).toEqual({
       ok: false,
       reason: 'session_closed',
     });
@@ -145,7 +145,7 @@ describe('session tool preference writer', () => {
       data.mcpEnablement.setOverride('session', ID, 'browser', false);
       return repo.casSessionToolPreferences(...args);
     };
-    expect(await write(ID, { kind: 'mcp', serverId: 'browser', enabled: true })).toEqual({
+    expect(await write(ID, { kind: 'choice', key: 'mcp:browser', selected: true })).toEqual({
       ok: false,
       reason: 'superseded',
     });
@@ -184,7 +184,7 @@ describe('stored preference source integrity', () => {
       ID
     );
     const before = current();
-    expect(await write(ID, { kind: 'mcp', serverId: 'browser', enabled: true })).toEqual({
+    expect(await write(ID, { kind: 'choice', key: 'mcp:browser', selected: true })).toEqual({
       ok: false,
       reason: 'selection_version_unsupported',
     });
