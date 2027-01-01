@@ -13,6 +13,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { open, rename, lstat, readFile, readdir, realpath, rmdir, unlink } from 'node:fs/promises';
 import { basename, dirname, join, relative, sep } from 'node:path';
 import { identity, registry, receipt, outputs } from './output-ownership.ts';
+import { unverifiedWorkerIdentity } from '../worker-file-identity.ts';
 import type { Database } from '../../storage/database.ts';
 import {
   workCleanupReads,
@@ -509,6 +510,10 @@ export const releaseWorkerOutputs = (superpipe({})('work.outputs.release') as Pi
               release = tryOutputRemoval();
               if (!release) continue;
               if (await claimMatches()) await unlink(claim);
+              continue;
+            }
+            if (owner === `${key}\n${unverifiedWorkerIdentity}`) {
+              observation.reason = 'volume_binding_unverified';
               continue;
             }
             if (sweep) {

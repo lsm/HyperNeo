@@ -500,7 +500,7 @@ export class QueryOptionsBuilder {
     if (!workerSandbox && cwd && owner) await prepareWorkerOutputs(cwd, owner);
     this.outputJob = workerSandbox?.job ?? owner;
     this.skipped = session.worktree
-      ? await skippedDirectories(session.worktree.worktreePath, true)
+      ? await skippedDirectories(session.worktree.worktreePath, 'brief')
       : [];
     await this.ctx.settingsManager.prepareSDKOptions();
 

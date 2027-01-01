@@ -286,7 +286,7 @@ export async function openCopilotWorker(config: CopilotWorkerConfig) {
         content: workerWorkLocationsBrief(
           config.cwd,
           config.todoId,
-          await skippedDirectories(config.cwd)
+          await skippedDirectories(config.cwd, 'worker')
         ),
       },
       workingDirectory: config.cwd,

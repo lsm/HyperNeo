@@ -1,3 +1,4 @@
+import { unverifiedWorkerIdentity } from '../worker-file-identity.ts';
 import {
   prepareWorkerFolder,
   cleanupOwnedWorktree,
@@ -221,7 +222,11 @@ export function createCopilotAdapter(
         id,
         directory: cwd,
         ...(cwd !== directory
-          ? { checkout: cwd, checkoutIdentity: await createdCheckoutIdentity(cwd) }
+          ? {
+              checkout: cwd,
+              checkoutIdentity:
+                (await createdCheckoutIdentity(cwd, true)) ?? unverifiedWorkerIdentity,
+            }
           : {}),
       },
     };

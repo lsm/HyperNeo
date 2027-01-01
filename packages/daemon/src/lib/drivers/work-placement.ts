@@ -16,14 +16,16 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { promisify } from 'node:util';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { getDataDir } from '../data-dir.ts';
+import { unverifiedWorkerIdentity, workerFileIdentity } from '../worker-file-identity.ts';
 import { Logger } from '../logger.ts';
 import { gitOutputHasRecordPrefix, type GitReader, gitReader, readGit } from '../read-git.ts';
 import type { SpawnFn } from '../runtime-spawn/index.ts';
 import {
   parseSkippedDirectories,
+  parseSparseRecord,
   pendingSparseRecord,
   skippedDirectories,
-  sparseCheckoutId,
+  sparseCheckoutIds,
   sparseRecord,
   workerWorkKey,
 } from '../work-locations.ts';
@@ -106,22 +108,30 @@ async function populateWorkerCheckout(worktree: string, paths: string[], existin
   const checkout = existing ?? worktree;
   const file = sparseRecord(worktree);
   await mkdir(dirname(file), { recursive: true });
-  const identity = await sparseCheckoutId(checkout);
-  const previous = existing ? await skippedDirectories(worktree) : [];
+  const { stable, local } = await sparseCheckoutIds(checkout, true);
+  const identity = stable ?? (existing ? undefined : local);
+  if (!identity) throw new Error('Could not verify the worker checkout for narrowing.');
+  const header = stable && stable !== local ? `${stable}\t${local}` : identity;
+  const exclusions = paths.join(',');
+  const contents = `${header}\n${exclusions}`;
+  let published: string | undefined;
   if (existing) {
     const pending = pendingSparseRecord(worktree);
-    const contents = `${identity}\n${paths.join(',')}`;
-    if (previous.length) {
-      const applied = `${identity}\n${previous.join(',')}`;
-      const saved = await readFile(file, 'utf8').catch(absentPath);
-      if (saved !== applied) {
-        if (saved !== undefined && !saved.startsWith(`${identity}\n`))
-          throw new Error('Worker record changed.');
-        if ((await readFile(pending, 'utf8')) !== applied)
+    const previous = (await skippedDirectories(worktree)).join(',');
+    if (previous) {
+      published = await readFile(file, 'utf8').catch(absentPath);
+      const saved = parseSparseRecord(published);
+      if (published !== undefined && saved?.identity !== identity)
+        throw new Error('Worker record changed.');
+      if (saved?.exclusions !== previous) {
+        const interrupted = await readFile(pending, 'utf8');
+        const applied = parseSparseRecord(interrupted);
+        if (applied?.identity !== identity || applied.exclusions !== previous)
           throw new Error('Pending exclusions changed.');
-        await publishExclusions(file, pending, saved);
+        await publishExclusions(file, pending, published);
+        published = interrupted;
       }
-      if (applied === contents) return null;
+      if (previous === exclusions) return null;
     }
     const temporary = pending + '.' + crypto.randomUUID();
     try {
@@ -144,7 +154,7 @@ async function populateWorkerCheckout(worktree: string, paths: string[], existin
     existing ? { timeoutMs: null } : undefined
   );
   if (!existing) await readGit(checkout, ['read-tree', '-mu', 'HEAD'], { timeoutMs: null });
-  return { identity, previous };
+  return { identity, contents, published };
 }
 
 async function recordWorkerExclusions(
@@ -154,19 +164,14 @@ async function recordWorkerExclusions(
   existing: string | null
 ) {
   if (!update) return;
-  const { identity, previous } = update;
+  const { identity, contents, published } = update;
   const record = sparseRecord(worktree);
-  const contents = `${identity}\n${paths.join(',')}`;
   if (!existing) return writeFile(record, contents, { flag: 'wx' });
   const pending = pendingSparseRecord(worktree);
   try {
-    await publishExclusions(
-      record,
-      pending,
-      previous.length ? `${identity}\n${previous.join(',')}` : undefined
-    );
+    await publishExclusions(record, pending, published);
   } catch (error) {
-    if (!previous.length && (await sparseCheckoutId(existing)) === identity) {
+    if (published === undefined && (await sparseCheckoutIds(existing)).stable === identity) {
       await readGit(existing, ['sparse-checkout', 'set', '--no-cone', '/*'], { timeoutMs: null });
       const own = (await readGit(existing, ['rev-parse', '--absolute-git-dir'])).trim();
       const info = join(own, 'info');
@@ -763,19 +768,30 @@ async function directoryIdentity(path: string) {
   if (stat?.isDirectory()) return `${stat.dev}:${stat.ino}`;
 }
 
-export async function createdCheckoutIdentity(directory: string): Promise<string | undefined> {
+export async function exclusiveCheckoutIdentity(path: string, retry = false) {
+  const stat = await lstat(path, { bigint: true }).catch(missingEntry);
+  if (!stat?.isDirectory()) return null;
+  return process.platform === 'darwin'
+    ? workerFileIdentity(path, stat, retry)
+    : `${stat.dev}:${stat.ino}`;
+}
+
+export async function createdCheckoutIdentity(directory: string, retry = false) {
   try {
     const canonical = await realpath(directory);
     const own = (await cleanupGit(canonical).raw(['rev-parse', '--absolute-git-dir'])).trim();
+    const gitFile = join(canonical, '.git');
     const [root, pointer, admin] = await Promise.all(
-      [directory, join(canonical, '.git'), own].map((path) => lstat(path, { bigint: true }))
+      [directory, gitFile, own].map((path) => lstat(path, { bigint: true }))
     );
-    if (root.isDirectory() && pointer.isFile() && admin.isDirectory())
-      return JSON.stringify([
-        canonical,
-        own,
-        ...[root, pointer, admin].map((stat) => `${stat.dev}:${stat.ino}:${stat.birthtimeNs}`),
+    if (root.isDirectory() && pointer.isFile() && admin.isDirectory()) {
+      const entries = await Promise.all([
+        workerFileIdentity(directory, root, retry),
+        workerFileIdentity(gitFile, pointer, retry),
+        workerFileIdentity(own, admin, retry),
       ]);
+      if (entries.every(Boolean)) return JSON.stringify([canonical, own, ...entries]);
+    }
   } catch (error) {
     log.warn('Could not verify worker checkout identity', error);
   }
@@ -794,7 +810,9 @@ export async function narrowIdleWorker(
   const canonical = await realpath(directory);
   const branchRef = `refs/heads/${branch}`;
   if (
-    (claim && (claim.folder !== canonical || claim.identity !== identity)) ||
+    (claim &&
+      (claim.folder !== canonical ||
+        claim.identity !== (await exclusiveCheckoutIdentity(directory)))) ||
     cleanupLeases.has(canonical)
   )
     return;
@@ -882,6 +900,11 @@ async function readExclusiveCleanup(
   project: string | undefined,
   { archiveLock, confirmRetainedArchive }: CleanupOptions
 ): Promise<{ value: VerifiedCleanupFacts } | { reason: Cleanup }> {
+  if (
+    ('folder' in claim && claim.identity === unverifiedWorkerIdentity) ||
+    ('createdIdentity' in claim && claim.createdIdentity === unverifiedWorkerIdentity)
+  )
+    return { reason: kept(directory, 'Stable volume identity could not be recorded; kept.') };
   const exclusiveRoot = exclusiveWorkerRoot();
   const insideExclusiveRoot =
     !!(await directoryIdentity(exclusiveRoot)) &&
@@ -889,7 +912,7 @@ async function readExclusiveCleanup(
   const desktop = 'checkout' in claim;
   const created = 'createdIdentity' in claim;
   const verifyPublished = desktop || created;
-  const identity = 'folder' in claim ? claim.identity : await directoryIdentity(directory);
+  const identity = await directoryIdentity(directory);
   const adminParent = join(common, 'worktrees');
   const adminIdentity = await directoryIdentity(own);
   const checkoutLink = join(canonical, '.git');
@@ -903,6 +926,7 @@ async function readExclusiveCleanup(
     (await lstat(checkoutLink)).isFile() &&
     (await lstat(adminLink)).isFile() &&
     (await realpath((await readFile(adminLink, 'utf8')).trim())) === checkoutLink &&
+    (!('folder' in claim) || (await exclusiveCheckoutIdentity(directory)) === claim.identity) &&
     (!created || (await createdCheckoutIdentity(directory)) === claim.createdIdentity);
   if (
     (desktop

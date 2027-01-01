@@ -1,12 +1,14 @@
 import { releaseWorkerOutputs } from '../work-cleanup/outputs.ts';
 import { canonicalThinkingLevel, storedThinking } from '../thinking-level-write.ts';
 import { join } from 'node:path';
-import { lstat, realpath } from 'node:fs/promises';
+import { realpath } from 'node:fs/promises';
+import { unverifiedWorkerIdentity } from '../worker-file-identity.ts';
 import { workerRoot } from '../data-dir.ts';
 import { OperationMcpHttpServer } from '../operations/operation-http-server.ts';
 import {
   cleanupOwnedWorktree,
   createdCheckoutIdentity,
+  exclusiveCheckoutIdentity,
   type WorktreeProtection,
   worktreeUnverified,
 } from '../drivers/work-placement.ts';
@@ -324,7 +326,8 @@ export class SessionLifecycle {
 
     const workerCheckoutIdentity =
       params.recordWorkerCheckout && worktreeMetadata && !exclusiveWorkspace
-        ? await createdCheckoutIdentity(worktreeMetadata.worktreePath)
+        ? ((await createdCheckoutIdentity(worktreeMetadata.worktreePath, true)) ??
+          unverifiedWorkerIdentity)
         : undefined;
     const session: Session = {
       id: sessionId,
@@ -412,8 +415,10 @@ export class SessionLifecycle {
       };
       if (exclusiveWorkspace && worktreeMetadata) {
         const folder = await realpath(worktreeMetadata.worktreePath);
-        const { dev, ino } = await lstat(folder, { bigint: true });
-        options.exclusiveWorkspace = { folder, identity: `${dev}:${ino}` };
+        const identity = await exclusiveCheckoutIdentity(folder, true);
+        if (identity === null)
+          throw new ExclusiveWorkspaceCreationRejected('Exclusive checkout is missing.');
+        options.exclusiveWorkspace = { folder, identity: identity ?? unverifiedWorkerIdentity };
       }
       await this.db.createSession(session, options);
     } catch (error) {
