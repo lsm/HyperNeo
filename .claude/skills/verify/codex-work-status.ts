@@ -37,7 +37,16 @@ writeFileSync(join(run, 'bin/ps'), '#!/bin/sh\n', { mode: 0o700 });
 writeFileSync(join(run, 'bin/open'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
 writeFileSync(
   join(run, 'rollout.jsonl'),
-  `${JSON.stringify({ type: 'event_msg', payload: { type: 'task_started', turn_id: 'turn-1' } })}\n`
+  [
+    { type: 'event_msg', payload: { type: 'task_started', turn_id: 'turn-1' } },
+    {
+      type: 'response_item',
+      payload: {
+        type: 'function_call_output',
+        output: 'Synthetic tool output: "雪"\n'.repeat(1024),
+      },
+    },
+  ].map((row) => JSON.stringify(row)).join('\n') + '\n'
 );
 const largeTurn = process.argv.includes('--large-turn');
 if (largeTurn) {

@@ -9,7 +9,7 @@ bash .claude/skills/verify/proof-run.sh \
 ```
 
 A synthetic Codex app-server lists one loaded thread whose rollout has an open
-turn, and holds the observer's first `thread/resume`. Over `operation.invoke`
+turn with a large tool result, and holds the observer's first `thread/resume`. Over `operation.invoke`
 the daemon must:
 
 - refuse `work.status` with `busy` while the resume is held, and list the

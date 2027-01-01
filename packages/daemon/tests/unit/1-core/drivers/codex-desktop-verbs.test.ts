@@ -171,7 +171,7 @@ test('reads Codex input receipts through tool output and identifies an incomplet
   const receipt = { executionId: 't1', inputId: 'msg_1' };
   const output = line('response_item', {
     type: 'function_call_output',
-    output: 'Synthetic output',
+    output: 'Synthetic output: "雪"\n'.repeat(1024),
   });
   const input = [
     line('event_msg', { type: 'task_started', turn_id: 'turn-a' }),
@@ -198,6 +198,16 @@ test('reads Codex input receipts through tool output and identifies an incomplet
   );
   expect(await readCodexTurn(detail, undefined, receipt)).toMatchObject({
     rollout: { state: 'open', turnId: 'turn-a' },
+    inputEvidence: { state: 'unavailable' },
+  });
+
+  writeFileSync(
+    path,
+    [...input, output.replace('Synthetic output', '\\q'), saidAt('fixed')].join('\n')
+  );
+  expect(await readCodexTurn(detail, undefined, receipt)).toMatchObject({
+    rollout: { state: 'open', turnId: 'turn-a' },
+    reply: 'fixed',
     inputEvidence: { state: 'unavailable' },
   });
 });

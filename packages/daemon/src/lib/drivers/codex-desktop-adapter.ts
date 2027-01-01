@@ -20,7 +20,13 @@ import {
   workerWorkLocationsBrief,
 } from '../work-locations.ts';
 import { codexHeartbeatQuiet } from './codex-heartbeat.ts';
-import { codexUserInput, INJECTED_INPUT, messageText, parseLine } from './codex-rollout-lines.ts';
+import {
+  codexUserInput,
+  compactCodexStatusLine,
+  INJECTED_INPUT,
+  messageText,
+  parseLine,
+} from './codex-rollout-lines.ts';
 import { lockCodexSessionName } from './codex-session-name-lock.ts';
 import { readCodexTurnFacts } from './codex-turn-reader.ts';
 import { type WorkExecutionPreparer, workStartPreparation } from './start-preparation.ts';
@@ -813,23 +819,6 @@ async function readRolloutTurn(
   return turnId ? { state: 'open', turnId } : { state: 'closed' };
 }
 
-function compactCodexStatusLine(line: string): string {
-  if (!line.includes('"function_call_output"') && !line.includes('"custom_tool_call_output"'))
-    return line;
-  const entry = parseLine(line);
-  const kind = entry?.payload?.type;
-  if (
-    entry?.type !== 'response_item' ||
-    (kind !== 'function_call_output' && kind !== 'custom_tool_call_output')
-  )
-    return line;
-  return JSON.stringify({
-    type: entry.type,
-    timestamp: entry.timestamp,
-    payload: { type: kind },
-  });
-}
-
 const MAX_CODEX_TURN_READS = 2;
 let activeCodexTurnReads = 0;
 const waitingCodexTurnReads: (() => void)[] = [];
@@ -843,9 +832,12 @@ export async function readCodexTurn(
   else await new Promise<void>((resolve) => waitingCodexTurnReads.push(resolve));
   let inputEvidence: CodexInputEvidence | undefined = receipt && { receipt, state: 'unavailable' };
   try {
-    const tail = await readTailLines(detail.thread.rolloutPath, ROLLOUT_TAIL_BYTES);
-    const lines = tail.lines.map(compactCodexStatusLine);
-    const { truncated } = tail;
+    const { lines, truncated } = await readTailLines(
+      detail.thread.rolloutPath,
+      ROLLOUT_TAIL_BYTES,
+      0,
+      compactCodexStatusLine
+    );
     if (receipt) inputEvidence = codexInputEvidence(lines, receipt, detail.thread.id);
     let startedAt: number | undefined;
     const turnEnds = lines.flatMap((line, index) => {

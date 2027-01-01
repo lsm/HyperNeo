@@ -99,11 +99,12 @@ export async function readOlderTranscriptInput<Entry extends { timestamp?: unkno
 export async function readTailLines(
   path: string,
   bytes: number,
-  since = 0
+  since = 0,
+  project?: (line: Buffer) => string
 ): Promise<{ lines: string[]; truncated: boolean }> {
   const handle = await open(path, 'r');
   try {
-    return await readOpenTailLines(handle, bytes, since);
+    return await readOpenTailLines(handle, bytes, since, project);
   } finally {
     await handle.close();
   }
@@ -112,12 +113,31 @@ export async function readTailLines(
 export async function readOpenTailLines(
   handle: FileHandle,
   bytes: number,
-  since = 0
+  since = 0,
+  project?: (line: Buffer) => string
 ): Promise<{ lines: string[]; truncated: boolean }> {
   const { size } = await handle.stat();
   const start = Math.min(size, Math.max(since, size - bytes));
   const buffer = Buffer.alloc(size - start);
   await handle.read(buffer, 0, buffer.length, start);
+  if (project) {
+    const lines: string[] = [];
+    let from = 0;
+    if (start > since) {
+      from = buffer.indexOf(10) + 1;
+      if (!from) return { lines, truncated: true };
+    }
+    for (
+      let newline = buffer.indexOf(10, from);
+      newline !== -1;
+      newline = buffer.indexOf(10, from)
+    ) {
+      lines.push(project(buffer.subarray(from, newline)));
+      from = newline + 1;
+    }
+    lines.push(project(buffer.subarray(from)));
+    return { lines, truncated: start > since };
+  }
   const lines = buffer.toString('utf8').split('\n');
   return { lines: start > since ? lines.slice(1) : lines, truncated: start > since };
 }
