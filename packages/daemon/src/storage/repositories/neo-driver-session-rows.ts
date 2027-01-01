@@ -1,5 +1,10 @@
 import type { NeoWorkDriverReceipt } from '@hyperneo/shared/types/neo-snapshot';
-import { WorkDeliverySchema, type WorkRef, type WorkStatus } from '../../lib/drivers/types.ts';
+import {
+  WorkDeliverySchema,
+  WorkRefSchema,
+  type WorkRef,
+  type WorkStatus,
+} from '../../lib/drivers/types.ts';
 import {
   NeoDriverTargetSchema,
   neoTargetForStorage,
@@ -20,10 +25,18 @@ function storedInputEvidence(
       delivery?: unknown;
     } | null;
     if (stored?.ref !== ref) return {};
-    const receipt = WorkDeliverySchema.shape.receipt.safeParse(stored?.receipt);
+    const explicit = WorkDeliverySchema.shape.receipt.safeParse(stored?.receipt);
     const delivery = WorkDeliverySchema.safeParse(stored?.delivery);
+    const clientId = delivery.data?.clientMessageId;
+    const worker =
+      !explicit.data && clientId ? WorkRefSchema.safeParse(JSON.parse(ref)).data : null;
+    const receipt =
+      explicit.data ??
+      (worker?.adapter === 'codex-desktop' && clientId
+        ? { executionId: worker.id, inputId: clientId }
+        : undefined);
     return {
-      ...(receipt.success && receipt.data ? { receipt: receipt.data } : {}),
+      ...(receipt ? { receipt } : {}),
       ...(delivery.success ? { delivery: delivery.data } : {}),
     };
   } catch {

@@ -21,6 +21,7 @@ import {
 } from '../work-locations.ts';
 import { codexHeartbeatQuiet } from './codex-heartbeat.ts';
 import {
+  codexClientInput,
   codexUserInput,
   compactCodexStatusLine,
   INJECTED_INPUT,
@@ -985,6 +986,54 @@ export async function readCodexStartReceipt(
   return null;
 }
 
+function codexClientEvidence(
+  lines: readonly string[],
+  receipt: CodexReceipt,
+  unavailable: CodexInputEvidence
+): CodexInputEvidence {
+  const start = lines.findIndex(
+    (line) => codexClientInput(parseLine(line))?.id === receipt.inputId
+  );
+  if (start < 0) return unavailable;
+  const input = codexClientInput(parseLine(lines[start]));
+  if (!input?.turnId) return unavailable;
+  const first = exchangeEntry(
+    input.at,
+    'user',
+    messageText({ type: 'message', role: 'user', content: input.content }, 'user') ?? '',
+    -Infinity
+  );
+  if (!first) return unavailable;
+  for (const line of lines.slice(start + 1)) {
+    if (!line.trim()) continue;
+    const entry = parseLine(line);
+    if (!entry) return unavailable;
+    if (entry.type !== 'event_msg') continue;
+    const payload = entry.payload;
+    if (payload?.type === 'task_started') return unavailable;
+    if (payload?.turn_id !== input.turnId) continue;
+    if (payload.type === 'turn_aborted') return unavailable;
+    if (payload.type !== 'task_complete') continue;
+    if (payload.error) return unavailable;
+    const reply = exchangeEntry(
+      workEntryTime(entry.timestamp),
+      'agent',
+      typeof payload.last_agent_message === 'string' ? payload.last_agent_message : '',
+      -Infinity
+    );
+    return {
+      state: 'observed',
+      receipt,
+      exchange: reply ? [first, reply] : [first],
+      exchangeCut: false,
+      transcriptState: 'completed',
+      replyAvailability: 'complete',
+      ...(reply ? { replyAt: reply.at, replyReport: `Agent: ${reply.text}` } : {}),
+    };
+  }
+  return { state: 'pending', receipt, transcriptState: 'accepted' };
+}
+
 export function codexInputEvidence(
   lines: readonly string[],
   receipt: CodexReceipt,
@@ -993,7 +1042,8 @@ export function codexInputEvidence(
   const unavailable: CodexInputEvidence = { receipt, state: 'unavailable' };
   if (receipt.executionId !== threadId) return unavailable;
   const start = lines.findIndex((line) => codexUserInput(parseLine(line))?.id === receipt.inputId);
-  const input = start < 0 ? null : codexUserInput(parseLine(lines[start]));
+  if (start < 0) return codexClientEvidence(lines, receipt, unavailable);
+  const input = codexUserInput(parseLine(lines[start]));
   const first = input ? exchangeEntry(input.at, 'user', input.text, -Infinity) : null;
   if (!first) return unavailable;
   const replies: WorkExchangeEntry[] = [];

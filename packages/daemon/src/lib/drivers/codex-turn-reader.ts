@@ -1,7 +1,7 @@
 import { open } from 'node:fs/promises';
 import { z } from 'zod';
 import { readTurnUrls } from '../../storage/hyperneo-turn-facts-read.ts';
-import { codexUserInput, parseLine } from './codex-rollout-lines.ts';
+import { codexClientInput, codexUserInput, parseLine } from './codex-rollout-lines.ts';
 import type { WorkTurnFact } from './types.ts';
 import { workEntryTime } from './work-messages.ts';
 
@@ -165,13 +165,9 @@ export function foldCodexTurnLine(
   if (entry.type === 'event_msg' && payload.type === 'turn_aborted')
     return { turn: null, fact: turnFact(turn, 'aborted', turn.lastAt, turn.complete, lineEnd) };
   if (entry.type === 'event_msg' && payload.type === 'item_completed') {
-    const item = payload.item as { type?: unknown; client_id?: unknown } | undefined;
-    const clientId = item?.type === 'UserMessage' ? item.client_id : undefined;
+    const input = codexClientInput(entry);
     return {
-      turn:
-        typeof clientId === 'string' && clientId
-          ? { ...turn, inputs: [...turn.inputs, clientId] }
-          : turn,
+      turn: input ? { ...turn, inputs: [...turn.inputs, input.id] } : turn,
     };
   }
   if (entry.type !== 'response_item') return { turn };
