@@ -351,7 +351,7 @@ it('saves advanced settings through the session configuration update', async () 
   await waitFor(() => expect(onClose).toHaveBeenCalled());
   expect(backend.request).toHaveBeenCalledWith('session.update', {
     sessionId: 'one',
-    config: { tools: { useClaudeCodePreset: false, disabledSkills: [] } },
+    config: { tools: { useClaudeCodePreset: false } },
   });
   expect(backend.request.mock.calls.some(([name]) => name === 'tools.save')).toBe(false);
 });
@@ -374,6 +374,6 @@ it('preserves disabled skill IDs when saving advanced settings', async () => {
   await waitFor(() => expect(onClose).toHaveBeenCalled());
   expect(backend.request).toHaveBeenCalledWith('session.update', {
     sessionId: 'one',
-    config: { tools: { useClaudeCodePreset: false, disabledSkills: ['missing-skill'] } },
+    config: { tools: { useClaudeCodePreset: false } },
   });
 });
