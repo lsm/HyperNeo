@@ -66,7 +66,10 @@ try {
     const disabledSkills = name === 'session-veto' ? [skill.id] : [];
     const { sessionId } = await hub.request<{ sessionId: string }>('session.create', { workspacePath: join(run, 'workspace'), title: name, config: { model: 'haiku', provider: 'anthropic', thinkingLevel: 'off', tools: { disabledSkills } } });
     const overrides: McpEnablementOverride[] = name === 'session-server-off' ? [{ scopeType: 'session', scopeId: sessionId, serverId: server.id, enabled: false }] : [];
-    for (const override of overrides) await hub.request('mcp.enablement.setOverride', override);
+    if (overrides.length) {
+      const result = await hub.request<{ok: boolean}>('operation.invoke', { name: 'session.tools.setChoice', input: { sessionId, key: `mcp:${server.id}`, selected: false } });
+      assert(result.ok, 'canonical session choice must be saved');
+    }
     const input = { session: { id: sessionId }, skills: [skill], registry: [server], overrides, disabledSkillIds: disabledSkills };
     const legacySnapshot = projectLegacySessionToolSelection(input);
     const snapshot = (await hub.request<{session: Session}>('session.get', {sessionId})).session.config.toolSelection;
