@@ -167,24 +167,27 @@ describe('DbGateway', () => {
       gateway.call(neoTodoSessionReads, 'finishedWorkers', 0),
       gateway.call(neoTodoSessionReads, 'neoStepFacts'),
       gateway.call(neoTodoSessionReads, 'queueFacts'),
-      gateway.run(neoWakeReads, { conversationId: 'conversation', limit: 50 }),
       gateway.call(neoNamedFolderReads, 'named', crypto.randomUUID(), 'neo', '/synthetic'),
     ];
     const card = gateway.call(neoTodoReads, 'getQuestion', 'card');
     const trusted = gateway.call(workStartedSessionReads, 'trustedWorker', worker);
+    const wakes = gateway.run(neoWakeReads, { conversationId: 'conversation', limit: 50 });
     await tick();
     const reader = workers.find((w) => w.requests[0]?.lane === 'read')!;
     const sweeper = workers.find((w) => w.requests[0]?.lane === 'background')!;
     expect(workers).toHaveLength(2);
     expect(sweeper.requests).toHaveLength(background.length);
-    expect(reader.requests.map(({ args }) => (args as { method: string }).method)).toEqual([
-      'getQuestion',
-      'trustedWorker',
+    expect(reader.requests.map(({ op }) => op)).toEqual([
+      neoTodoReads.name,
+      workStartedSessionReads.name,
+      neoWakeReads.name,
     ]);
     reader.emit({ id: reader.requests[0].id, result: { askId: 'matter' } });
     expect((await card)?.askId).toBe('matter');
     reader.emit({ id: reader.requests[1].id, result: true });
     expect(await trusted).toBe(true);
+    reader.emit({ id: reader.requests[2].id, result: [] });
+    expect(await wakes).toEqual([]);
     for (const { id } of sweeper.requests) sweeper.emit({ id, result: null });
     await Promise.all(background);
     const closed = gateway.close();

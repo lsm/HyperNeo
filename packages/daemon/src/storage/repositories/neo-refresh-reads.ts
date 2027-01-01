@@ -99,7 +99,6 @@ export const neoWorkingReads = defineDbOp({
 export const neoWakeReads = defineDbOp({
   name: 'neo.wakeReads',
   mode: 'read',
-  background: () => true,
   run: (db: Database, { conversationId, limit }: { conversationId: string; limit: number }) =>
     new NeoConversationWakeRepository(db).latest(conversationId, limit),
 });
