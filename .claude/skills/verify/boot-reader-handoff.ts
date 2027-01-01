@@ -8,6 +8,7 @@ import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/loca
 import type { DbGatewayRequest } from '../../../packages/daemon/src/storage/db-gateway/db-gateway.ts';
 
 const run = process.argv.at(-1)!;
+const headless = process.argv.includes('--headless');
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
@@ -55,10 +56,11 @@ const bounded = <T>(promise: Promise<T>, label: string, ms = 5000) =>
 try {
   assert.notEqual(app.server.port, 8399);
   assert((await fetch(`http://127.0.0.1:${app.server.port}/`)).ok);
+  if (headless) await new Promise((resolve) => setTimeout(resolve, 20_000));
   pending = app.db.gateway.call(codingTurnPrReads, 'mentions', [target]);
   const held = await bounded(paused.promise, 'Pause a real boot read');
   release = held.release;
-  assert.equal(held.lane, 'read');
+  assert.equal(held.lane, headless ? 'background' : 'read');
 
   socket = createLocalSocket(
     `ws://127.0.0.1:${app.server.port}/ws`,
@@ -91,7 +93,13 @@ try {
   release = undefined;
   resume();
   await bounded(pending, 'Drain the original boot read');
-  const evidence = { finishedBeforeOriginalReadReleased: true, listMs, sessions: result.sessions.length };
+  const evidence = {
+    headless,
+    heldReaderLane: held.lane,
+    finishedBeforeOriginalReadReleased: true,
+    listMs,
+    sessions: result.sessions.length,
+  };
   writeFileSync(join(output, 'boot-reader-handoff.json'), JSON.stringify(evidence, null, 2));
   console.log(JSON.stringify(evidence));
 } finally {
