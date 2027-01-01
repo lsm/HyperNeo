@@ -107,6 +107,7 @@ todo](journeys/desktop-end-todos.md).
 
 For Codex opening turn ownership, check [start delivery keys](journeys/codex-start-turn-id.md).
 For Codex starts on slow storage, check [session naming responsiveness](journeys/codex-session-name-responsiveness.md).
+For Codex Desktop project lookup on slow storage, check [project reuse and creation](journeys/codex-project-lookup-lag.md).
 
 For Codex Desktop sends, check [per-thread ordering and app-server traffic](journeys/codex-send-observer-traffic.md).
 

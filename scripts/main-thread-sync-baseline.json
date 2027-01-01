@@ -52,9 +52,6 @@
   "packages/daemon/src/lib/drivers/codex-app-server.ts": {
     "io": 2
   },
-  "packages/daemon/src/lib/drivers/codex-desktop-project.ts": {
-    "io": 1
-  },
   "packages/daemon/src/lib/drivers/codex-setup-host.ts": {
     "io": 1
   },
