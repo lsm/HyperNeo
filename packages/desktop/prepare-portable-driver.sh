@@ -3,7 +3,7 @@ set -euo pipefail
 
 # hyperneo-cua-driver-v0.84.1-11 publishes only the Darwin binary.
 commit=ffb0de03c8a06c0fdbc19a4cd23165895f2a0f96
-source_sha256=1997e339bbb4d4e68aafb2b53e399e4cdc096d1a99eca9fe1ff8d6edb1233c28
+source_sha256=2954d0436c4d23dbe477e66b823d612c1f256f5f9ddef7dcc56b28165fb435ab
 target="${1:?expected a desktop release target}"
 output="${2:?expected a staging directory}"
 case "$target" in
