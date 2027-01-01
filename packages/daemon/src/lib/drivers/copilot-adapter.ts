@@ -530,10 +530,10 @@ export function createCopilotAdapter(
     withdrawn,
     ...(!withdrawn ? { reason: 'not_queued' as const } : {}),
   });
-  const admitWithdraw = (record: Record, inputId: string): Gate<Record> => {
+  const admitWithdraw = async (record: Record, inputId: string): Promise<Gate<Record>> => {
     if (
       !Object.hasOwn(record.snapshot.inputs, inputId) &&
-      !fs.existsSync(inputPath(record.work.ref.id, inputId))
+      !(await fileExists(inputPath(record.work.ref.id, inputId)))
     )
       return { reason: reject('not_found', 'Not a queued input of this owned session.') };
     if (['done', 'failed', 'stopped'].includes(record.snapshot.status)) return { value: record };
