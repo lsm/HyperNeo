@@ -97,9 +97,6 @@
   "packages/daemon/src/lib/live-query/registry.ts": {
     "db": 2
   },
-  "packages/daemon/src/lib/neo/front-session.ts": {
-    "io": 1
-  },
   "packages/daemon/src/lib/neo/message-status.ts": {
     "db": 4
   },
@@ -195,9 +192,6 @@
   },
   "packages/daemon/src/lib/neo/project-mirror.ts": {
     "db": 4
-  },
-  "packages/daemon/src/lib/neo/read-access.ts": {
-    "io": 1
   },
   "packages/daemon/src/lib/neo/request-todo.ts": {
     "db": 2

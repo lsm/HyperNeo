@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs';
+import { mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -8,7 +8,7 @@ export async function neoReadAccess(
   readToken: () => Promise<string | null> = () => Promise.resolve(null)
 ) {
   const temp = join(tmpdir(), 'hyperneo-neo', sessionId.replaceAll(':', '-'));
-  mkdirSync(join(temp, 'gh'), { recursive: true });
+  await mkdir(join(temp, 'gh'), { recursive: true });
   const token =
     (await readToken().catch(() => null)) ||
     (process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN ?? null);
