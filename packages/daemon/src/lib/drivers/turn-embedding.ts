@@ -59,14 +59,15 @@ export async function embedPendingTurns(
   };
 }
 
-type ScheduledTurnVectorStorage = TurnVectorStorage & Pick<Database, 'waitForSdkMessageColumns'>;
+type ScheduledTurnVectorStorage = TurnVectorStorage &
+  Pick<Database, 'gateway' | 'waitForSdkMessageColumns'>;
 
 async function embedTurnsWhenPending(
   db: ScheduledTurnVectorStorage,
   embedder: AgentMemoryEmbedder
 ) {
   await db.waitForSdkMessageColumns(undefined, false);
-  const pending = await gatewayFor(db.getDatabase()).run(mayHavePendingTurnVectors, {
+  const pending = await db.gateway.run(mayHavePendingTurnVectors, {
     model: embedder.model,
     dimensions: embedder.dimensions,
   });

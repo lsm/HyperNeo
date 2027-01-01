@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { embedPendingTurns, runTurnEmbedding } from '../../../../src/lib/drivers/turn-embedding';
+import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { countPendingTurns, readPendingTurns } from '../../../../src/storage/turn-vectors';
@@ -66,6 +67,7 @@ describe('embedPendingTurns', () => {
       const queue = new JobQueueRepository(db);
       const scheduledStorage = {
         ...storage,
+        gateway: gatewayFor(db),
         waitForSdkMessageColumns: async () => {},
       };
 
