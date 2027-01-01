@@ -32,15 +32,9 @@ import { BUILD_METADATA } from './build-metadata.ts';
 import { getDataDir } from './data-dir.ts';
 import { readDesktopAppHealth } from './desktop/app-build.ts';
 import { readPersistedProcessingState } from './agent/processing-state-manager.ts';
-import { getBuiltInCommandNames } from './built-in-commands.ts';
+import { visibleSlashCommandNames } from './built-in-commands.ts';
 
 const startTime = Date.now();
-
-function archivedSessionCommands(session: Session): string[] {
-  if (session.config.toolProfile === 'desktop') return [];
-  const stored = session.availableCommands;
-  return Array.isArray(stored) && stored.length > 0 ? stored : getBuiltInCommandNames();
-}
 
 export class StateProjectionService {
   private channelVersions = new Map<string, number>();
@@ -399,7 +393,7 @@ export class StateProjectionService {
       readPersistedProcessingState(sessionData.processingState, this.logger);
     const commands = agentSession
       ? await agentSession.getSlashCommands()
-      : archivedSessionCommands(sessionData);
+      : visibleSlashCommandNames(sessionData.config.toolProfile, sessionData.availableCommands);
 
     const error = this.errorCache.get(sessionId) || null;
 

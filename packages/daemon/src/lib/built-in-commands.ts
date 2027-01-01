@@ -1,4 +1,5 @@
 import { MERGE_SESSION_COMMAND_PROMPT } from '@hyperneo/prompts';
+import type { Session } from '@hyperneo/shared';
 export interface BuiltInCommand {
   name: string;
   description: string;
@@ -16,6 +17,14 @@ const BUILT_IN_COMMANDS: BuiltInCommand[] = [
 
 export function getBuiltInCommandNames(): string[] {
   return BUILT_IN_COMMANDS.map((cmd) => cmd.name);
+}
+
+export function visibleSlashCommandNames(
+  toolProfile: Session['config']['toolProfile'],
+  commands?: string[]
+): string[] {
+  if (toolProfile === 'desktop') return [];
+  return Array.isArray(commands) && commands.length > 0 ? commands : getBuiltInCommandNames();
 }
 
 export function expandBuiltInCommand(content: string): string | null {
