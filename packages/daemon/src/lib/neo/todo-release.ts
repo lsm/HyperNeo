@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { SESSION_REUSE_VALUES } from './session-reuse.ts';
 import { remoteDaemons } from '../remote-daemons/registry.ts';
 import { remoteSessionLifecycleTimeout } from '../drivers/work-operations.ts';
-import { existsSync } from 'node:fs';
+import { fileExists } from '../drivers/file-presence.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import {
   archiveInputRefusal,
@@ -316,7 +316,7 @@ async function readWorkerReleaseStatus(
   return {
     value: {
       ref,
-      folder: directory && existsSync(directory) ? directory : undefined,
+      folder: directory && (await fileExists(directory)) ? directory : undefined,
       archived: status?.ok === true && status.value.archived === true,
     },
   };
