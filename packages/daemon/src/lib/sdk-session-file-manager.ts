@@ -5,7 +5,7 @@ import {
   unarchiveSession,
 } from '@anthropic-ai/claude-agent-sdk';
 import { generateUUID } from '@hyperneo/shared';
-import { constants, existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { constants, existsSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import {
   access,
@@ -13,10 +13,12 @@ import {
   link,
   mkdir,
   open,
+  readFile,
   readdir,
   realpath,
   rename,
   unlink,
+  writeFile,
   type FileHandle,
 } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -111,15 +113,15 @@ export async function removeToolResultFromSessionFile(
   messageUuid: string
 ): Promise<boolean> {
   if (!sdkSessionId) return false;
-  const sessionFile = getSDKSessionFilePath(workspacePath, sdkSessionId);
+  const sessionFile = await transcriptPath(workspacePath, sdkSessionId);
   return editTranscript(sessionFile, () => removeToolResult(sessionFile, messageUuid));
 }
 
-function removeToolResult(sessionFile: string, messageUuid: string): boolean {
+async function removeToolResult(sessionFile: string, messageUuid: string): Promise<boolean> {
   try {
-    if (!existsSync(sessionFile)) return false;
+    if (!(await accessible(sessionFile))) return false;
 
-    const content = readFileSync(sessionFile, 'utf-8');
+    const content = await readFile(sessionFile, 'utf-8');
     const lines = content.split('\n').filter((line) => line.trim());
 
     let modified = false;
@@ -163,7 +165,7 @@ function removeToolResult(sessionFile: string, messageUuid: string): boolean {
       return false;
     }
 
-    rewriteSessionFile(sessionFile, `${updatedLines.join('\n')}\n`);
+    await rewriteSessionFile(sessionFile, `${updatedLines.join('\n')}\n`);
 
     return true;
   } catch {
@@ -221,15 +223,17 @@ function isFiniteTokenCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0;
 }
 
-export function sanitizeAssistantUsageInSDKSessionFile(
+export async function sanitizeAssistantUsageInSDKSessionFile(
   workspacePath: string,
   sdkSessionId: string
 ): Promise<SDKSessionUsageSanitizationResult> {
-  const sessionFile = getSDKSessionFilePath(workspacePath, sdkSessionId);
+  const sessionFile = await transcriptPath(workspacePath, sdkSessionId);
   return editTranscript(sessionFile, () => sanitizeAssistantUsage(sessionFile));
 }
 
-function sanitizeAssistantUsage(sessionFile: string): SDKSessionUsageSanitizationResult {
+async function sanitizeAssistantUsage(
+  sessionFile: string
+): Promise<SDKSessionUsageSanitizationResult> {
   const result: SDKSessionUsageSanitizationResult = {
     success: true,
     filePath: sessionFile,
@@ -237,13 +241,13 @@ function sanitizeAssistantUsage(sessionFile: string): SDKSessionUsageSanitizatio
     errors: [],
   };
 
-  if (!existsSync(sessionFile)) {
+  if (!(await accessible(sessionFile))) {
     result.filePath = null;
     return result;
   }
 
   try {
-    const content = readFileSync(sessionFile, 'utf-8');
+    const content = await readFile(sessionFile, 'utf-8');
     const lines = content.split('\n');
     let changed = false;
 
@@ -288,7 +292,7 @@ function sanitizeAssistantUsage(sessionFile: string): SDKSessionUsageSanitizatio
     }
 
     if (changed) {
-      rewriteSessionFile(sessionFile, lines.join('\n'));
+      await rewriteSessionFile(sessionFile, lines.join('\n'));
     }
   } catch (error) {
     result.success = false;
@@ -330,8 +334,8 @@ function editTranscript<T>(path: string, edit: () => T | Promise<T>): Promise<T>
   return run;
 }
 
-function rewriteSessionFile(path: string, content: string): void {
-  writeFileSync(path, content, 'utf-8');
+async function rewriteSessionFile(path: string, content: string): Promise<void> {
+  await writeFile(path, content, 'utf-8');
   invalidateTranscript(path);
 }
 
@@ -530,13 +534,13 @@ function survivingParentUuid(
   return undefined;
 }
 
-export function repairSDKSessionFile(
+export async function repairSDKSessionFile(
   workspacePath: string,
   sdkSessionId: string,
   kaiSessionId: string,
   db: Database
 ): Promise<SDKSessionRepairResult> {
-  const sessionFile = getSDKSessionFilePath(workspacePath, sdkSessionId);
+  const sessionFile = await transcriptPath(workspacePath, sdkSessionId);
   return editTranscript(sessionFile, () =>
     repairTranscript(sessionFile, workspacePath, sdkSessionId, kaiSessionId, db)
   );
@@ -568,7 +572,7 @@ async function repairTranscript(
       result.errors.push(...validation.errors);
     }
 
-    const content = readFileSync(sessionFile, 'utf-8');
+    const content = await readFile(sessionFile, 'utf-8');
     const lines = content.split('\n').filter((line) => line.trim());
 
     const insertions: Array<{ lineIndex: number; message: string }> = [];
@@ -673,7 +677,7 @@ async function repairTranscript(
       lines.splice(insertion.lineIndex, 0, insertion.message);
     }
 
-    rewriteSessionFile(sessionFile, `${lines.join('\n')}\n`);
+    await rewriteSessionFile(sessionFile, `${lines.join('\n')}\n`);
 
     result.success = true;
   } catch (error) {
