@@ -198,13 +198,13 @@ describe('work verb operations', () => {
       const url = `ws://127.0.0.1:${address.port}`;
       if (phase === 'before-connect')
         await new Promise<void>((resolve) => server.close(() => resolve()));
-      const daemons = new RemoteDaemonRegistry({ connectTimeoutMs: 100 });
+      const daemons = new RemoteDaemonRegistry();
       await daemons.attach('laptop', url);
       try {
         const result = await call(
           'work.send',
           { ref: { adapter: 'codex-desktop', id: 'worker', daemon: 'laptop' }, message: 'answer' },
-          (daemon, name, input) => daemons.invoke(daemon, name, input, { timeoutMs: 100 }),
+          daemons.invoke,
           { source: 'rpc' },
           []
         );
