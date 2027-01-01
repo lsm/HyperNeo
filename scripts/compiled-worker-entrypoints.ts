@@ -15,7 +15,9 @@ export const COMPILED_WORKER_ENTRYPOINTS = [
 ];
 
 const splittingArgs = (target?: string) =>
-  target === 'bun-darwin-arm64' ? ['--splitting', '--format=esm', '--bytecode'] : [];
+  target === 'bun-darwin-arm64'
+    ? ['--splitting', '--format=esm', '--aot', '--aot-allow-code-from-disk']
+    : [];
 
 export const compileArgs = (target: string) => [
   'build',
