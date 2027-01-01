@@ -1,5 +1,7 @@
 use tauri::{plugin, AppHandle, Runtime, Url};
 
+const CLAUDE_APP_MISSING: &str = "claude_app_missing";
+
 fn is_session_url(url: &Url) -> bool {
     if !url.username().is_empty() || url.password().is_some() {
         return false;
@@ -31,8 +33,22 @@ async fn open<R: Runtime>(app: AppHandle<R>, url: String) -> Result<(), String> 
 
     #[cfg(target_os = "macos")]
     {
+        use objc2_app_kit::NSWorkspace;
+        use objc2_foundation::NSString;
+
+        const CLAUDE_BUNDLE_ID: &str = "com.anthropic.claudefordesktop";
         let _ = app;
-        let status = tokio::process::Command::new("/usr/bin/open")
+        let mut command = tokio::process::Command::new("/usr/bin/open");
+        if url.scheme() == "claude" {
+            if NSWorkspace::sharedWorkspace()
+                .URLForApplicationWithBundleIdentifier(&NSString::from_str(CLAUDE_BUNDLE_ID))
+                .is_none()
+            {
+                return Err(CLAUDE_APP_MISSING.into());
+            }
+            command.args(["-b", CLAUDE_BUNDLE_ID]);
+        }
+        let status = command
             .arg(url.as_str())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
@@ -48,9 +64,33 @@ async fn open<R: Runtime>(app: AppHandle<R>, url: String) -> Result<(), String> 
     #[cfg(not(target_os = "macos"))]
     {
         use tauri_plugin_shell::ShellExt;
+
+        #[cfg(target_os = "linux")]
+        if url.scheme() == "claude" {
+            use gio::prelude::AppInfoExt;
+
+            let handler =
+                gio::AppInfo::default_for_uri_scheme("claude").ok_or(CLAUDE_APP_MISSING)?;
+            return handler
+                .launch_uris(&[url.as_str()], gio::AppLaunchContext::NONE)
+                .map_err(|error| error.to_string());
+        }
+
         #[allow(deprecated)]
         let result = app.shell().open(url.as_str(), None);
-        result.map_err(|error| error.to_string())
+        result.map_err(|error| {
+            #[cfg(windows)]
+            if url.scheme() == "claude" {
+                use tauri_plugin_shell::Error;
+                use windows_sys::Win32::Foundation::ERROR_NO_ASSOCIATION;
+
+                if matches!(&error, Error::Io(io) if io.raw_os_error() == Some(ERROR_NO_ASSOCIATION as i32))
+                {
+                    return CLAUDE_APP_MISSING.into();
+                }
+            }
+            error.to_string()
+        })
     }
 }
 
