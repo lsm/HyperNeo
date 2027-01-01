@@ -331,7 +331,7 @@ async function live() {
 
   const refused: Record<string, unknown> = {};
   for (const [name, input] of [
-    ['neo.question.ask', { todoId: 'c4', text: 'Which host?', kind: 'reply' }],
+    ['neo.question.ask', { todoId: 'c4', text: 'Which host?', kind: 'choice', options: ['Use the current host'] }],
     ['neo.todo.add', { matterId: 'c4', todos: [] }],
     ['work.send', { ref: { adapter: 'hyperneo', id: workerOf.get('c4') }, text: 'Go on.' }],
     ['message.send', { to: workerOf.get('c4'), text: 'Go on.' }],

@@ -159,7 +159,7 @@ try {
   const handled = { todoId: 'retry', outcome: 'handled', sentence: 'I sent the worker back.' };
   const asHelper = await door(helperId);
   for (const [name, input] of [
-    ['neo.question.ask', { todoId: 'retry', text: 'Which host?', kind: 'reply' }],
+    ['neo.question.ask', { todoId: 'retry', text: 'Which host?', kind: 'choice', options: ['Use the current host'] }],
     ['neo.todo.remove', { todoId: 'retry', reason: 'Obsolete' }],
     ['neo.matter.outcome', { matterId: 'login', outcome: 'Done' }],
   ] as const) {

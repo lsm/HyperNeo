@@ -122,7 +122,7 @@ for (const phase of ['initial', 'reopen']) {
       const failed = store.addTodo('failed', ask.id, { title: 'Failed work', doneWhen: 'Build observed', instruction: null, check: null, named: null }, 1);
       store.updateTodo(failed, { state: 'blocked', blockedBy: 'failure', blockedReason: 'check_failed: build exited 7' }, 2);
       store.updateTodo(closed, { state: 'removed', reason: 'Not observed' }, 2);
-      const question = await call('neo.question.ask', { askId: ask.id, todoId: closed.id, text: 'What next?', kind: 'reply', replaces: workerQuestion.question.id, retireWhen: { pack: 'core', kind: 'evidence', params: { path: join(run, 'not-created') } } });
+      const question = await call('neo.question.ask', { askId: ask.id, todoId: closed.id, text: 'What next?', kind: 'choice', options: ['Reopen the work'], replaces: workerQuestion.question.id, retireWhen: { pack: 'core', kind: 'evidence', params: { path: join(run, 'not-created') } } });
       assert(question.records[0].startsWith('todo_closed:')); assert.equal(question.question.todoId ?? null, null);
       const beforeTodos = store.listTodos(ask.id), beforeQuestions = store.listQuestions(ask.id);
       const refusedDone = await call('neo.matter.settle', { matterId: ask.id, status: 'done', outcome: 'Too soon' }, false);

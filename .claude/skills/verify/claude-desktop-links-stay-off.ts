@@ -85,7 +85,7 @@ try {
   const [published, asked] = await Promise.all([
     publish(),
     invoke('neo.question.ask', {
-      askId: 'source-ask', kind: 'reply', text: 'What should the worker do?', sourceSession: card,
+      askId: 'source-ask', kind: 'choice', options: ['Continue the review'], text: 'What should the worker do?', sourceSession: card,
       retireWhen: { pack: 'core', kind: 'evidence', params: { path: join(run, 'not-created') } },
     }),
   ]);

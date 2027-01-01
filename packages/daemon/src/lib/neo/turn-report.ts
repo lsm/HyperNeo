@@ -121,7 +121,7 @@ export const deliverNeoTurnReport = (superpipe({})('neo.deliver-turn-report') as
         live?.waitingFor ? `Waiting for: ${live.waitingFor}` : '',
         message || 'worker ended its turn with no reply',
         !statusOnly && !turn.notice && parseNeoWorkerBlocker(turn.message)?.kind === 'needs-human'
-          ? 'If you can answer this, reply to the worker and continue the todo; if only the human can decide, use neo.question.ask with kind relay for a worker question waiting on this todo, otherwise ask them with neo.question.ask (a choice with one option to confirm or several to choose, or a reply) linked to this todo.'
+          ? 'If you can answer this, reply to the worker and continue the todo; if only the human can decide, use neo.question.ask with kind relay for a worker question waiting on this todo, otherwise use neo.question.ask with a choice linked to this todo. For a genuinely open-ended question, send the question through neo.publication.publish and link a separate choice card offering a concrete next step, such as “Help me decide”, to this todo. Retire the card once the human supplies the answer in chat.'
           : '',
       ]
         .filter(Boolean)

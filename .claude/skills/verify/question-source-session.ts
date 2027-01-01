@@ -54,7 +54,7 @@ if (phase === 'seed') {
   assert(source.ok, JSON.stringify(source));
   const expected = { ...ref, name: 'Review worker', label: 'HyperNeo · Review worker', provider: 'glm', link: '/session/source-worker' };
   assert.deepEqual(source.question.sourceSession, expected);
-  const ordinary = saved?.ordinary ?? await rpc('neo.question.ask', { askId: 'ordinary-ask', retireWhen: openUntilAnswered, kind: 'reply', text: 'Which repository should hold the general follow-up?' });
+  const ordinary = saved?.ordinary ?? await rpc('neo.question.ask', { askId: 'ordinary-ask', retireWhen: openUntilAnswered, kind: 'choice', options: ['Use the current repository'], text: 'Which repository should hold the general follow-up?' });
   assert(ordinary.ok, JSON.stringify(ordinary));
   assert(!ordinary.question.sourceSession);
   const linkless = await rpc('neo.question.get', { questionId: 'linkless-source' });
@@ -67,7 +67,7 @@ if (phase === 'seed') {
   assert.deepEqual(entry.questions.find((q: { id: string }) => q.id === source.question.id).sourceSession, expected);
   const ordinaryEntry = snapshot.todoAsks.find((entry: { ask: { id: string } }) => entry.ask.id === 'ordinary-ask');
   assert(!ordinaryEntry.questions.find((q: { id: string }) => q.id === ordinary.question.id).sourceSession);
-  const refused = await rpc('neo.question.ask', { askId: 'source-ask', retireWhen: openUntilAnswered, kind: 'reply', text: 'Unavailable source', sourceSession: { ...ref, id: 'does-not-exist' }, replaces: source.question.id });
+  const refused = await rpc('neo.question.ask', { askId: 'source-ask', retireWhen: openUntilAnswered, kind: 'choice', options: ['Review the draft'], text: 'Unavailable source', sourceSession: { ...ref, id: 'does-not-exist' }, replaces: source.question.id });
   assert.equal(refused.ok, false);
   assert.match(refused.reason, /source_session_unavailable/);
   if (phase === 'capture') assert.equal(got.question.state, 'open');

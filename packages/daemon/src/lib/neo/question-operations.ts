@@ -557,8 +557,8 @@ const Asked = {
   ),
 };
 
-const AskKinds = z.discriminatedUnion('kind', [
-  z.object({
+const Ask = z
+  .object({
     ...Asked,
     kind: z.literal('choice'),
     options: z.array(Text).min(1).max(6),
@@ -581,18 +581,14 @@ const AskKinds = z.discriminatedUnion('kind', [
       'The exact text of the option you recommend; the card tags it without selecting it.'
     ),
     multiple: z.boolean().default(false),
-  }),
-  z.object({ ...Asked, kind: z.literal('reply') }),
-]);
-const Ask = AskKinds.refine(
-  (input) => input.askId || input.input || (input.buttonOnly && input.retireWhen),
-  {
+  })
+  .refine((input) => input.askId || input.input || (input.buttonOnly && input.retireWhen), {
     message: 'Pass input for a human request, or askId for follow-up work.',
-  }
-).refine((input) => ('todoId' in input && input.todoId) || input.retireWhen, {
-  message: 'retireWhen is required without a linked todo; supply {pack, kind, params}.',
-  path: ['retireWhen'],
-});
+  })
+  .refine((input) => input.todoId || input.retireWhen, {
+    message: 'retireWhen is required without a linked todo; supply {pack, kind, params}.',
+    path: ['retireWhen'],
+  });
 const RelayAsk = z
   .strictObject({
     kind: z.literal('relay'),
@@ -614,7 +610,9 @@ function questionNeedsMatter(input: z.infer<typeof Ask>) {
     input.archive ||
     input.sourceSession ||
     input.sourcePlan != null ||
-    (input.kind === 'choice' && (input.todos || input.signoff || input.designScope))
+    input.todos ||
+    input.signoff ||
+    input.designScope
   );
 }
 
@@ -908,7 +906,6 @@ function planStandaloneCard(input: z.infer<typeof Ask>, caller: OperationCaller)
   if (caller.source !== 'mcp' || caller.role !== 'neo' || !caller.sessionId)
     return fail('standalone_owner_required: only a Neo session can open this card.');
   if (
-    input.kind !== 'choice' ||
     !input.buttonOnly ||
     input.signoff ||
     input.designScope ||
@@ -954,18 +951,16 @@ export function planNeoQuestion(
 ): Gate<QuestionPlan> {
   if (input.focused && !sourceSession)
     return fail('source_session_unavailable: focused discussion needs one readable session.');
-  const requestedTodoId = 'todoId' in input ? input.todoId : undefined;
+  const requestedTodoId = input.todoId;
   const todoId =
     requestedTodoId &&
     todo?.id === requestedTodoId &&
     todo.askId === ask?.id &&
-    (input.kind === 'choice' && input.designScope
-      ? todo.state !== 'removed'
-      : !['done', 'removed'].includes(todo.state))
+    (input.designScope ? todo.state !== 'removed' : !['done', 'removed'].includes(todo.state))
       ? requestedTodoId
       : undefined;
-  const signoff = input.kind === 'choice' && input.signoff === true;
-  const designScope = input.kind === 'choice' && input.designScope === true;
+  const signoff = input.signoff === true;
+  const designScope = input.designScope === true;
   if (designScope) {
     if (!todoId || !todo?.plan) return fail('plan_required: designScope needs a plan todoId.');
     if (todo.deliveryScope === 'design') return fail('already_design: the plan is design-only.');
@@ -983,10 +978,9 @@ export function planNeoQuestion(
         'design_scope_kind: a designScope card decides only the scope; leave out signoff, buttonOnly (it is button-only already), archive, replaces, retireWhen, multiple, details and recommended.'
       );
   }
-  if (input.buttonOnly && (signoff || input.kind === 'reply'))
+  if (input.buttonOnly && signoff)
     return fail('button_only_kind: buttonOnly needs a choice card without plan sign-off.');
-  if (input.kind === 'choice' && input.todos && !signoff)
-    return fail('signoff_required: pass todos only for plan sign-off.');
+  if (input.todos && !signoff) return fail('signoff_required: pass todos only for plan sign-off.');
   if (signoff) {
     if (!todoId || !planFacts?.plan || !todo)
       return fail('plan_required: sign-off requires a current plan.');
@@ -1069,30 +1063,28 @@ export function planNeoQuestion(
 }
 
 function planQuestionDraft(input: z.infer<typeof Ask>): Gate<NeoQuestionDraft> {
-  if (input.kind === 'choice') {
-    const unknown = [...Object.keys(input.details ?? {}), input.recommended ?? []]
-      .flat()
-      .filter((option) => !input.options.includes(option));
-    if (unknown.length)
-      return fail(
-        `option_unknown: details and recommended must name an option exactly; not options: ${unknown.join(', ')}.`
-      );
-  }
+  const unknown = [...Object.keys(input.details ?? {}), input.recommended ?? []]
+    .flat()
+    .filter((option) => !input.options.includes(option));
+  if (unknown.length)
+    return fail(
+      `option_unknown: details and recommended must name an option exactly; not options: ${unknown.join(', ')}.`
+    );
   return {
     value: {
       ...(input.buttonOnly ? { cause: NEO_CARD_BUTTON_ONLY } : {}),
       ...(input.retireWhen ? { retireWhen: input.retireWhen } : {}),
       text: input.text,
       ...(input.artifacts ? { artifacts: input.artifacts } : {}),
-      ...('document' in input && input.document ? { document: input.document } : {}),
+      ...(input.document ? { document: input.document } : {}),
       ...(input.replyTo ? { replyTo: input.replyTo } : {}),
       kind: input.kind,
-      options: input.kind === 'choice' ? input.options : null,
-      ...(input.kind === 'choice' && input.details && Object.keys(input.details).length
+      options: input.options,
+      ...(input.details && Object.keys(input.details).length
         ? { optionDetails: input.details }
         : {}),
-      ...(input.kind === 'choice' && input.recommended ? { recommended: input.recommended } : {}),
-      multiple: input.kind === 'choice' && input.multiple,
+      ...(input.recommended ? { recommended: input.recommended } : {}),
+      multiple: input.multiple,
       noLabel: null,
       yesLabel: null,
       ...(input.archive ? { archive: input.archive } : {}),
@@ -1105,7 +1097,7 @@ export function requireArchiveProposal(
   sources: readonly (NeoQuestionSource | null)[]
 ): { reason: Rejection } | null {
   if (!input.archive) return null;
-  if (input.kind !== 'choice' || input.multiple || input.options.length !== 1)
+  if (input.multiple || input.options.length !== 1)
     return fail('archive_kind: only a one-option choice archives sessions.');
   const remote = input.archive.refs.filter((ref) => ref.daemon);
   if (remote.length)
@@ -1117,7 +1109,7 @@ export function requireArchiveProposal(
     return fail(
       `source_session_unavailable: cannot read ${unreadable.map((ref) => `${ref.adapter}:${ref.id}`).join(', ')}; leave it off the card.`
     );
-  const shown = `${input.text}\n${('document' in input && input.document) || ''}`
+  const shown = `${input.text}\n${input.document || ''}`
     .split('\n')
     .map((line) => line.replace(/^\s*(?:[-*+]|\d+[.)])?\s*/, '').trim());
   const wanted = new Map<string, number>();
@@ -1262,7 +1254,7 @@ export function createNeoQuestionOperations(
       kind: 'open',
       proposal: input,
       todos:
-        matterId && input.kind === 'choice' && !input.intent
+        matterId && !input.intent
           ? store
               .listTodos(matterId)
               .filter((todo) => todo.state !== 'done' && todo.state !== 'removed')
@@ -1489,8 +1481,7 @@ export function createNeoQuestionOperations(
             ? await waitingSource(todo.id)
             : null;
         const installed = policies();
-        const facts =
-          input.kind === 'choice' && input.signoff && todo ? store.planFacts(todo) : undefined;
+        const facts = input.signoff && todo ? store.planFacts(todo) : undefined;
         const plan = planNeoQuestion(
           current.value,
           owned ? store.listQuestions(owned.id) : [],

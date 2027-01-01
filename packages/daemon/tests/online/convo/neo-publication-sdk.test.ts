@@ -127,7 +127,8 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
       input: {
         retireWhen: pendingTodoCheck,
         askId: 'fictional-garden',
-        kind: 'reply',
+        kind: 'choice',
+        options: ['Choose the rose', 'Choose the tulip'],
         text: 'Which synthetic flower?',
         replyTo,
       },

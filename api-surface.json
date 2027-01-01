@@ -51546,637 +51546,346 @@
             "type": "object"
           },
           {
-            "oneOf": [
-              {
+            "properties": {
+              "archive": {
+                "description": "Sessions this one-option card asks the human to archive. Show every title in text; pressing the option archives them.",
                 "properties": {
-                  "archive": {
-                    "description": "Sessions this one-option card asks the human to archive. Show every title in text; pressing the option archives them.",
-                    "properties": {
-                      "refs": {
-                        "items": {
-                          "properties": {
-                            "adapter": {
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "daemon": {
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "id": {
-                              "minLength": 1,
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "adapter",
-                            "id"
-                          ],
-                          "type": "object"
-                        },
-                        "maxItems": 50,
-                        "minItems": 1,
-                        "type": "array"
-                      }
-                    },
-                    "required": [
-                      "refs"
-                    ],
-                    "type": "object"
-                  },
-                  "artifacts": {
+                  "refs": {
                     "items": {
-                      "anyOf": [
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "artifactId": {
-                              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$",
-                              "type": "string"
-                            },
-                            "byteLength": {
-                              "maximum": 9007199254740991,
-                              "minimum": 0,
-                              "type": "integer"
-                            },
-                            "daemonId": {
-                              "format": "uuid",
-                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                              "type": "string"
-                            },
-                            "kind": {
-                              "enum": [
-                                "markdown",
-                                "html",
-                                "image",
-                                "json",
-                                "log",
-                                "text",
-                                "video"
-                              ],
-                              "type": "string"
-                            },
-                            "title": {
-                              "maxLength": 200,
-                              "minLength": 1,
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "daemonId",
-                            "artifactId",
-                            "title",
-                            "kind",
-                            "byteLength"
-                          ],
-                          "type": "object"
-                        },
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "artifactId": {
-                              "pattern": "^[a-f0-9]{64}$",
-                              "type": "string"
-                            },
-                            "byteLength": {
-                              "maximum": 9007199254740991,
-                              "minimum": 0,
-                              "type": "integer"
-                            },
-                            "daemonId": {
-                              "format": "uuid",
-                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                              "type": "string"
-                            },
-                            "name": {
-                              "maxLength": 128,
-                              "minLength": 1,
-                              "pattern": "^[\\w][\\w .-]*$",
-                              "type": "string"
-                            },
-                            "sessionId": {
-                              "maxLength": 200,
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "sha256": {
-                              "pattern": "^[a-f0-9]{64}$",
-                              "type": "string"
-                            },
-                            "type": {
-                              "const": "handoff",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "artifactId",
-                            "daemonId",
-                            "sessionId",
-                            "name",
-                            "byteLength",
-                            "sha256",
-                            "type"
-                          ],
-                          "type": "object"
-                        }
-                      ]
-                    },
-                    "maxItems": 16,
-                    "readOnly": true,
-                    "type": "array"
-                  },
-                  "askId": {
-                    "description": "For a human request, pass input. When a plain human message continues an open matter you own, also pass its askId. For a request from another session, pass the ask on its `<session-message>` tag.",
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "buttonOnly": {
-                    "const": true,
-                    "description": "Require a button answer on a choice card.",
-                    "type": "boolean"
-                  },
-                  "designScope": {
-                    "const": true,
-                    "description": "Ask the human whether sign-off for the plan todoId covers only its design. The daemon supplies the card text and option. The matter still requires implementation.",
-                    "type": "boolean"
-                  },
-                  "details": {
-                    "additionalProperties": {
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "description": "One short line shown under an option, keyed by that option's exact text.",
-                    "propertyNames": {
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "type": "object"
-                  },
-                  "document": {
-                    "description": "Full detail shown apart from the short card text.",
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "focused": {
-                    "type": "boolean"
-                  },
-                  "goal": {
-                    "anyOf": [
-                      {
-                        "maxLength": 2000,
-                        "minLength": 1,
-                        "type": "string"
-                      },
-                      {
-                        "const": false,
-                        "type": "boolean"
-                      }
-                    ],
-                    "description": "Required when this call opens a new matter; leave it out otherwise. A string makes the matter a goal: it is listed in the Goals view with that line as its done-when and stays open after its steps finish until that standard is met. Write it in the human's words. false makes an ordinary matter. This is the matter's goal, not a todo's doneWhen."
-                  },
-                  "input": {
-                    "description": "The id on the `<human-message>` tag this question serves. A question on an unbound message stands alone unless the draft needs a matter.",
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "intent": {
-                    "additionalProperties": false,
-                    "description": "The pack and kind of the approval this card asks for.",
-                    "properties": {
-                      "kind": {
-                        "minLength": 1,
-                        "type": "string"
-                      },
-                      "pack": {
-                        "minLength": 1,
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "pack",
-                      "kind"
-                    ],
-                    "type": "object"
-                  },
-                  "kind": {
-                    "const": "choice",
-                    "type": "string"
-                  },
-                  "multiple": {
-                    "default": false,
-                    "type": "boolean"
-                  },
-                  "nonApprovalPurpose": {
-                    "description": "What this choice checks without granting approval, such as release timing. Phone QA requires screenshot evidence.",
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "options": {
-                    "items": {
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "maxItems": 6,
-                    "minItems": 1,
-                    "type": "array"
-                  },
-                  "recommended": {
-                    "description": "The exact text of the option you recommend; the card tags it without selecting it.",
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "replaces": {
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "replyTo": {
-                    "items": {
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                      "type": "string"
-                    },
-                    "maxItems": 100,
-                    "type": "array"
-                  },
-                  "retireWhen": {
-                    "description": "Pack check that retires this card when satisfied. Defaults to the linked todo check; required without a linked todo check.",
-                    "properties": {
-                      "kind": {
-                        "minLength": 1,
-                        "type": "string"
-                      },
-                      "pack": {
-                        "minLength": 1,
-                        "type": "string"
-                      },
-                      "params": {
-                        "additionalProperties": {},
-                        "default": {},
-                        "propertyNames": {
+                      "properties": {
+                        "adapter": {
+                          "minLength": 1,
                           "type": "string"
                         },
-                        "type": "object"
-                      }
-                    },
-                    "required": [
-                      "pack",
-                      "kind"
-                    ],
-                    "type": "object"
-                  },
-                  "signoff": {
-                    "const": true,
-                    "description": "Ask the human to sign off on a plan.",
-                    "type": "boolean"
-                  },
-                  "sourcePlan": {
-                    "anyOf": [
-                      {
-                        "maxLength": 300,
-                        "minLength": 1,
-                        "type": "string"
+                        "daemon": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
                       },
-                      {
-                        "type": "null"
-                      }
-                    ],
-                    "description": "For a draft that opens a matter, give the source plan link or null. A non-null source plan needs a matter. Leave it out for an existing matter or an ordinary standalone question."
-                  },
-                  "sourceSession": {
-                    "properties": {
-                      "adapter": {
-                        "minLength": 1,
-                        "type": "string"
-                      },
-                      "daemon": {
-                        "minLength": 1,
-                        "type": "string"
-                      },
-                      "id": {
-                        "minLength": 1,
-                        "type": "string"
-                      }
+                      "required": [
+                        "adapter",
+                        "id"
+                      ],
+                      "type": "object"
                     },
-                    "required": [
-                      "adapter",
-                      "id"
-                    ],
-                    "type": "object"
-                  },
-                  "text": {
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "todoId": {
-                    "description": "The todo this card belongs to.",
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "todos": {
-                    "description": "Exact live step IDs for a plan sign-off.",
-                    "items": {
-                      "minLength": 1,
-                      "type": "string"
-                    },
+                    "maxItems": 50,
                     "minItems": 1,
                     "type": "array"
                   }
                 },
                 "required": [
-                  "text",
-                  "kind",
-                  "options"
+                  "refs"
                 ],
                 "type": "object"
               },
-              {
-                "properties": {
-                  "archive": {
-                    "description": "Sessions this one-option card asks the human to archive. Show every title in text; pressing the option archives them.",
-                    "properties": {
-                      "refs": {
-                        "items": {
-                          "properties": {
-                            "adapter": {
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "daemon": {
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "id": {
-                              "minLength": 1,
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "adapter",
-                            "id"
-                          ],
-                          "type": "object"
-                        },
-                        "maxItems": 50,
-                        "minItems": 1,
-                        "type": "array"
-                      }
-                    },
-                    "required": [
-                      "refs"
-                    ],
-                    "type": "object"
-                  },
-                  "artifacts": {
-                    "items": {
-                      "anyOf": [
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "artifactId": {
-                              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$",
-                              "type": "string"
-                            },
-                            "byteLength": {
-                              "maximum": 9007199254740991,
-                              "minimum": 0,
-                              "type": "integer"
-                            },
-                            "daemonId": {
-                              "format": "uuid",
-                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                              "type": "string"
-                            },
-                            "kind": {
-                              "enum": [
-                                "markdown",
-                                "html",
-                                "image",
-                                "json",
-                                "log",
-                                "text",
-                                "video"
-                              ],
-                              "type": "string"
-                            },
-                            "title": {
-                              "maxLength": 200,
-                              "minLength": 1,
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "daemonId",
-                            "artifactId",
-                            "title",
-                            "kind",
-                            "byteLength"
-                          ],
-                          "type": "object"
-                        },
-                        {
-                          "additionalProperties": false,
-                          "properties": {
-                            "artifactId": {
-                              "pattern": "^[a-f0-9]{64}$",
-                              "type": "string"
-                            },
-                            "byteLength": {
-                              "maximum": 9007199254740991,
-                              "minimum": 0,
-                              "type": "integer"
-                            },
-                            "daemonId": {
-                              "format": "uuid",
-                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                              "type": "string"
-                            },
-                            "name": {
-                              "maxLength": 128,
-                              "minLength": 1,
-                              "pattern": "^[\\w][\\w .-]*$",
-                              "type": "string"
-                            },
-                            "sessionId": {
-                              "maxLength": 200,
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "sha256": {
-                              "pattern": "^[a-f0-9]{64}$",
-                              "type": "string"
-                            },
-                            "type": {
-                              "const": "handoff",
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "artifactId",
-                            "daemonId",
-                            "sessionId",
-                            "name",
-                            "byteLength",
-                            "sha256",
-                            "type"
-                          ],
-                          "type": "object"
-                        }
-                      ]
-                    },
-                    "maxItems": 16,
-                    "readOnly": true,
-                    "type": "array"
-                  },
-                  "askId": {
-                    "description": "For a human request, pass input. When a plain human message continues an open matter you own, also pass its askId. For a request from another session, pass the ask on its `<session-message>` tag.",
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "buttonOnly": {
-                    "const": true,
-                    "description": "Require a button answer on a choice card.",
-                    "type": "boolean"
-                  },
-                  "document": {
-                    "description": "Full detail shown apart from the short card text.",
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "focused": {
-                    "type": "boolean"
-                  },
-                  "goal": {
-                    "anyOf": [
-                      {
-                        "maxLength": 2000,
-                        "minLength": 1,
-                        "type": "string"
-                      },
-                      {
-                        "const": false,
-                        "type": "boolean"
-                      }
-                    ],
-                    "description": "Required when this call opens a new matter; leave it out otherwise. A string makes the matter a goal: it is listed in the Goals view with that line as its done-when and stays open after its steps finish until that standard is met. Write it in the human's words. false makes an ordinary matter. This is the matter's goal, not a todo's doneWhen."
-                  },
-                  "input": {
-                    "description": "The id on the `<human-message>` tag this question serves. A question on an unbound message stands alone unless the draft needs a matter.",
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "intent": {
-                    "additionalProperties": false,
-                    "description": "The pack and kind of the approval this card asks for.",
-                    "properties": {
-                      "kind": {
-                        "minLength": 1,
-                        "type": "string"
-                      },
-                      "pack": {
-                        "minLength": 1,
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "pack",
-                      "kind"
-                    ],
-                    "type": "object"
-                  },
-                  "kind": {
-                    "const": "reply",
-                    "type": "string"
-                  },
-                  "replaces": {
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "replyTo": {
-                    "items": {
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                      "type": "string"
-                    },
-                    "maxItems": 100,
-                    "type": "array"
-                  },
-                  "retireWhen": {
-                    "description": "Pack check that retires this card when satisfied. Defaults to the linked todo check; required without a linked todo check.",
-                    "properties": {
-                      "kind": {
-                        "minLength": 1,
-                        "type": "string"
-                      },
-                      "pack": {
-                        "minLength": 1,
-                        "type": "string"
-                      },
-                      "params": {
-                        "additionalProperties": {},
-                        "default": {},
-                        "propertyNames": {
+              "artifacts": {
+                "items": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "artifactId": {
+                          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$",
                           "type": "string"
                         },
-                        "type": "object"
-                      }
+                        "byteLength": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "daemonId": {
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                          "type": "string"
+                        },
+                        "kind": {
+                          "enum": [
+                            "markdown",
+                            "html",
+                            "image",
+                            "json",
+                            "log",
+                            "text",
+                            "video"
+                          ],
+                          "type": "string"
+                        },
+                        "title": {
+                          "maxLength": 200,
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "daemonId",
+                        "artifactId",
+                        "title",
+                        "kind",
+                        "byteLength"
+                      ],
+                      "type": "object"
                     },
-                    "required": [
-                      "pack",
-                      "kind"
-                    ],
-                    "type": "object"
-                  },
-                  "sourcePlan": {
-                    "anyOf": [
-                      {
-                        "maxLength": 300,
-                        "minLength": 1,
-                        "type": "string"
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "artifactId": {
+                          "pattern": "^[a-f0-9]{64}$",
+                          "type": "string"
+                        },
+                        "byteLength": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "daemonId": {
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                          "type": "string"
+                        },
+                        "name": {
+                          "maxLength": 128,
+                          "minLength": 1,
+                          "pattern": "^[\\w][\\w .-]*$",
+                          "type": "string"
+                        },
+                        "sessionId": {
+                          "maxLength": 200,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "sha256": {
+                          "pattern": "^[a-f0-9]{64}$",
+                          "type": "string"
+                        },
+                        "type": {
+                          "const": "handoff",
+                          "type": "string"
+                        }
                       },
-                      {
-                        "type": "null"
-                      }
-                    ],
-                    "description": "For a draft that opens a matter, give the source plan link or null. A non-null source plan needs a matter. Leave it out for an existing matter or an ordinary standalone question."
-                  },
-                  "sourceSession": {
-                    "properties": {
-                      "adapter": {
-                        "minLength": 1,
-                        "type": "string"
-                      },
-                      "daemon": {
-                        "minLength": 1,
-                        "type": "string"
-                      },
-                      "id": {
-                        "minLength": 1,
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "adapter",
-                      "id"
-                    ],
-                    "type": "object"
-                  },
-                  "text": {
+                      "required": [
+                        "artifactId",
+                        "daemonId",
+                        "sessionId",
+                        "name",
+                        "byteLength",
+                        "sha256",
+                        "type"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                },
+                "maxItems": 16,
+                "readOnly": true,
+                "type": "array"
+              },
+              "askId": {
+                "description": "For a human request, pass input. When a plain human message continues an open matter you own, also pass its askId. For a request from another session, pass the ask on its `<session-message>` tag.",
+                "minLength": 1,
+                "type": "string"
+              },
+              "buttonOnly": {
+                "const": true,
+                "description": "Require a button answer on a choice card.",
+                "type": "boolean"
+              },
+              "designScope": {
+                "const": true,
+                "description": "Ask the human whether sign-off for the plan todoId covers only its design. The daemon supplies the card text and option. The matter still requires implementation.",
+                "type": "boolean"
+              },
+              "details": {
+                "additionalProperties": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "description": "One short line shown under an option, keyed by that option's exact text.",
+                "propertyNames": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "document": {
+                "description": "Full detail shown apart from the short card text.",
+                "minLength": 1,
+                "type": "string"
+              },
+              "focused": {
+                "type": "boolean"
+              },
+              "goal": {
+                "anyOf": [
+                  {
+                    "maxLength": 2000,
                     "minLength": 1,
                     "type": "string"
                   },
-                  "todoId": {
-                    "description": "The todo this card belongs to.",
+                  {
+                    "const": false,
+                    "type": "boolean"
+                  }
+                ],
+                "description": "Required when this call opens a new matter; leave it out otherwise. A string makes the matter a goal: it is listed in the Goals view with that line as its done-when and stays open after its steps finish until that standard is met. Write it in the human's words. false makes an ordinary matter. This is the matter's goal, not a todo's doneWhen."
+              },
+              "input": {
+                "description": "The id on the `<human-message>` tag this question serves. A question on an unbound message stands alone unless the draft needs a matter.",
+                "minLength": 1,
+                "type": "string"
+              },
+              "intent": {
+                "additionalProperties": false,
+                "description": "The pack and kind of the approval this card asks for.",
+                "properties": {
+                  "kind": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "pack": {
                     "minLength": 1,
                     "type": "string"
                   }
                 },
                 "required": [
-                  "text",
+                  "pack",
                   "kind"
                 ],
                 "type": "object"
+              },
+              "kind": {
+                "const": "choice",
+                "type": "string"
+              },
+              "multiple": {
+                "default": false,
+                "type": "boolean"
+              },
+              "nonApprovalPurpose": {
+                "description": "What this choice checks without granting approval, such as release timing. Phone QA requires screenshot evidence.",
+                "minLength": 1,
+                "type": "string"
+              },
+              "options": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 6,
+                "minItems": 1,
+                "type": "array"
+              },
+              "recommended": {
+                "description": "The exact text of the option you recommend; the card tags it without selecting it.",
+                "minLength": 1,
+                "type": "string"
+              },
+              "replaces": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "replyTo": {
+                "items": {
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "type": "array"
+              },
+              "retireWhen": {
+                "description": "Pack check that retires this card when satisfied. Defaults to the linked todo check; required without a linked todo check.",
+                "properties": {
+                  "kind": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "pack": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "params": {
+                    "additionalProperties": {},
+                    "default": {},
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "pack",
+                  "kind"
+                ],
+                "type": "object"
+              },
+              "signoff": {
+                "const": true,
+                "description": "Ask the human to sign off on a plan.",
+                "type": "boolean"
+              },
+              "sourcePlan": {
+                "anyOf": [
+                  {
+                    "maxLength": 300,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "For a draft that opens a matter, give the source plan link or null. A non-null source plan needs a matter. Leave it out for an existing matter or an ordinary standalone question."
+              },
+              "sourceSession": {
+                "properties": {
+                  "adapter": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "daemon": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "id": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "adapter",
+                  "id"
+                ],
+                "type": "object"
+              },
+              "text": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "todoId": {
+                "description": "The todo this card belongs to.",
+                "minLength": 1,
+                "type": "string"
+              },
+              "todos": {
+                "description": "Exact live step IDs for a plan sign-off.",
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
               }
-            ]
+            },
+            "required": [
+              "text",
+              "kind",
+              "options"
+            ],
+            "type": "object"
           }
         ]
       },

@@ -41,7 +41,7 @@ try {
   });
   const mcp = createOperationMcpHandler(() => registry, () => ({ sessionId, role: 'neo' }));
   const reply = await mcp({ name: 'neo.question.ask', input: {
-    askId, kind: 'reply', text: 'What should the worker do?',
+    askId, kind: 'choice', options: ['Continue the review'], text: 'What should the worker do?',
     sourceSession: { ...input.ref, daemon: 'worker-owner' },
     retireWhen: { pack: 'core', kind: 'evidence', params: { path: join(run, 'not-created') } },
   } });

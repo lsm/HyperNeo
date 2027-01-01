@@ -38,7 +38,7 @@ try {
   app.sessionManager.setOperationRegistryProvider(() => registry);
   const handler = createOperationMcpHandler(() => registry, () => ({ sessionId: 'synthetic-neo', role: 'neo' }));
   const ask = async (askId: string) => {
-    const result = await handler({ name: 'neo.question.ask', input: { askId, kind: 'reply', text: 'Worker recommendation', sourceSession: ref } });
+    const result = await handler({ name: 'neo.question.ask', input: { askId, kind: 'choice', options: ['Accept the recommendation'], text: 'Worker recommendation', sourceSession: ref } });
     assert(!result.isError, JSON.stringify(result));
     return JSON.parse(result.content[0].text);
   };

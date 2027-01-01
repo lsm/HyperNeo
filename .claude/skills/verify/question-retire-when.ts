@@ -168,7 +168,7 @@ try {
     };
     put('Verdict: FAIL\n', stale);
     const opened = await rpc('neo.question.ask', {
-      askId: 'ask', kind: 'reply', text: 'What should we do if the current run fails?',
+      askId: 'ask', kind: 'choice', options: ['Retry the run'], text: 'What should we do if the current run fails?',
       retireWhen: { ...check, params: { path, requiredLine, modifiedAfter: cutoff.toISOString() } },
     });
     assert(opened.ok && opened.question, JSON.stringify(opened));
@@ -705,7 +705,7 @@ exit 1
     assert.deepEqual(gate(), gateBefore);
     console.log('PASS: the Chinese legacy card supports recovery and refuses a headless answer. Typed approval requires a head, and exact-head creation requires intent. Ordinary headless and linked choices accept answers; Web shows Cancel on both cards and both retire without answers, untracked recovery reports the next step, two foreign scopes corrected, legacy, ambiguous and stale consent refused, and a later stale card retired by the sweep. Only the current exact-head answer was recorded. The merge gate still requires human sign-off.');
   } else {
-  const invalid = await rpc('neo.question.ask', { askId: 'ask', kind: 'reply', text: 'Missing retirement condition' });
+  const invalid = await rpc('neo.question.ask', { askId: 'ask', kind: 'choice', options: ['Continue'], text: 'Missing retirement condition' });
   assert.notEqual(invalid.ok, true);
   assert.match(JSON.stringify(invalid), /retireWhen is required without a linked todo/);
   for (const retireWhen of [
@@ -713,12 +713,12 @@ exit 1
     { pack: 'core', kind: 'evience', params: { path: join(run, 'facts.txt') } },
     { pack: 'core', kind: 'evidence', params: { path: 'relative-facts' } },
   ]) {
-    const refused = await rpc('neo.question.ask', { askId: 'ask', kind: 'reply', text: 'Invalid predicate', retireWhen });
+    const refused = await rpc('neo.question.ask', { askId: 'ask', kind: 'choice', options: ['Continue'], text: 'Invalid predicate', retireWhen });
     assert.equal(refused.ok, false);
     assert.match(refused.reason!, /^check_(required|refused|unsupported):/);
   }
   assert.equal(store.listQuestions('ask').length, 0);
-  const warned = await rpc('neo.question.ask', { askId: 'ask', kind: 'reply', text: 'Which pull request should we check?', retireWhen: { pack: 'coding', kind: 'pr_merged', params: {} } });
+  const warned = await rpc('neo.question.ask', { askId: 'ask', kind: 'choice', options: ['Use the current pull request'], text: 'Which pull request should we check?', retireWhen: { pack: 'coding', kind: 'pr_merged', params: {} } });
   assert(warned.ok && warned.question);
   assert(warned.records?.some(record => record.startsWith('pr_merged_needs_urls:')));
   assert.equal(warned.question.todoId, undefined);
@@ -726,13 +726,13 @@ exit 1
   assert.equal(cleanedWarning.ok, true);
   receipts.push({ warned, cleanedWarning });
   const uncheckedTodo = store.addTodo('legacy-unchecked', 'ask', { title: 'Legacy unchecked work', doneWhen: 'Old condition', check: null, instruction: null, named: null }, at + 2);
-  const unchecked = await rpc('neo.question.ask', { askId: 'ask', todoId: uncheckedTodo.id, kind: 'reply', text: 'Legacy linked card' });
+  const unchecked = await rpc('neo.question.ask', { askId: 'ask', todoId: uncheckedTodo.id, kind: 'choice', options: ['Continue'], text: 'Legacy linked card' });
   assert.equal(unchecked.ok, false);
   assert.match(unchecked.reason!, /retire_when_required/);
-  const staleLink = await rpc('neo.question.ask', { askId: 'ask', todoId: previous.id, kind: 'reply', text: 'Old worker question' });
+  const staleLink = await rpc('neo.question.ask', { askId: 'ask', todoId: previous.id, kind: 'choice', options: ['Continue'], text: 'Old worker question' });
   assert.equal(staleLink.ok, false);
   assert.match(staleLink.reason!, /retire_when_required/);
-  const created = await rpc('neo.question.ask', { askId: 'ask', todoId: previous.id, kind: 'reply', text: 'When will the prerequisite be available?', retireWhen: check });
+  const created = await rpc('neo.question.ask', { askId: 'ask', todoId: previous.id, kind: 'choice', options: ['Resume the work'], text: 'When will the prerequisite be available?', retireWhen: check });
   assert(created.ok && created.question, JSON.stringify(created));
   assert(!created.question.todoId);
   assert.deepEqual(created.question.retireWhen, check);
@@ -788,7 +788,7 @@ exit 1
   assert.equal(held(created.question.id).length, 1);
   assert.equal((notice.payload.neoAttention as { level: number }).level, 4);
 
-  const retry = await rpc('neo.question.ask', { askId: 'ask', kind: 'reply', text: 'Is the prerequisite ready now?', retireWhen: check });
+  const retry = await rpc('neo.question.ask', { askId: 'ask', kind: 'choice', options: ['Resume the work'], text: 'Is the prerequisite ready now?', retireWhen: check });
   assert(retry.ok && retry.question);
   db.exec("CREATE TRIGGER fail_notice BEFORE INSERT ON job_queue WHEN NEW.queue = 'neo_notes' AND json_extract(NEW.payload, '$.neoAttention.kind') = 'question.retired' BEGIN SELECT RAISE(ABORT, 'notice enqueue failed'); END");
   await service.sweepPacks();

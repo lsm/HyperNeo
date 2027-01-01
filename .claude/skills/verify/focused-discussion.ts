@@ -120,7 +120,7 @@ try {
     await new Promise((done) => setTimeout(done, 100));
   } while (Date.now() < deadline);
   assert.equal(status.value?.lastReply, report);
-  const question = await call('neo.question.ask', { askId: opened.matter.id, kind: 'reply', text: '**Prepared for discussion**\n\n- Three positioning options and trade-offs.\n- Questions to choose the direction.\n\nOpen the session to discuss directly.', sourceSession: { adapter: worker.adapter, id: worker.id } });
+  const question = await call('neo.question.ask', { askId: opened.matter.id, kind: 'choice', options: ['Discuss in the session', 'Continue here'], text: '**Prepared for discussion**\n\n- Three positioning options and trade-offs.\n- Questions to choose the direction.\n\nOpen the session to discuss directly.', sourceSession: { adapter: worker.adapter, id: worker.id } });
   assert(question.ok, JSON.stringify(question));
   const final = await call('neo.snapshot');
   const card = final.todoAsks.find((entry: { ask: { id: string } }) => entry.ask.id === opened.matter.id);

@@ -68,7 +68,8 @@ test('20707c94: an unlinked stale facts card retires and releases the todo it bl
       operation.inputSchema.parse({
         askId: 'ask',
         todoId: worker.id,
-        kind: 'reply',
+        kind: 'choice',
+        options: ['Confirm'],
         text: 'qlark has no review bot and no CI?',
         retireWhen: check,
       }),
@@ -155,7 +156,13 @@ function fixture(path = ':memory:') {
   ).find((op) => op.name === 'neo.question.ask')!;
   const ask = async (input: Record<string, unknown>) =>
     operation.execute(
-      operation.inputSchema.parse({ askId: 'ask', kind: 'reply', text: 'Still needed?', ...input }),
+      operation.inputSchema.parse({
+        askId: 'ask',
+        kind: 'choice',
+        options: ['Continue'],
+        text: 'Still needed?',
+        ...input,
+      }),
       { source: 'mcp', sessionId: 'neo', role: 'neo' }
     ) as Promise<{
       ok: boolean;
@@ -270,7 +277,8 @@ test('the schema explains that unlinked cards need retireWhen', async () => {
   try {
     const parsed = f.operation.inputSchema.safeParse({
       askId: 'ask',
-      kind: 'reply',
+      kind: 'choice',
+      options: ['Continue'],
       text: 'Need input',
     });
     expect(parsed.success).toBe(false);

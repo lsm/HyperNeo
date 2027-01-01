@@ -202,7 +202,7 @@ try {
   assert.equal(stale.reason, 'card_stale');
   assert.match(stale.detail, /replaces: amended/);
   const replacement = await invoke('neo.question.ask', {
-    askId: 'amended-ask', kind: 'reply', text: 'Sign the design: notice at 70%?', replaces: 'amended',
+    askId: 'amended-ask', kind: 'choice', options: ['Sign the design'], text: 'Sign the design: notice at 70%?', replaces: 'amended',
     retireWhen: { pack: 'core', kind: 'evidence', params: { path: join(run, 'not-created') } },
   });
   observed.replacement = replacement;

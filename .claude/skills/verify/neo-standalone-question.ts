@@ -70,7 +70,7 @@ try {
   const input = await human('Check the draft before sending it.');
   const check = { pack: 'core', kind: 'evidence', params: { path: join(run, 'finished.md') } };
   const matterOnly = await call('neo.question.ask', {
-    kind: 'reply', input, text: 'Which draft should we check?',
+    kind: 'choice', options: ['Short draft', 'Full draft'], input, text: 'Which draft should we check?',
     retireWhen: { pack: 'core', kind: 'human_confirmed', params: { questionId: crypto.randomUUID() } },
   });
   evidence.matterOnlyCheck = matterOnly;
