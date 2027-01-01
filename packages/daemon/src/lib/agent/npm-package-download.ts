@@ -313,9 +313,7 @@ export async function extractFileFromTarGz(
             found = true;
           },
         });
-        while (!(await chunks.next()).done) {
-          // Consume the gzip footer even when the tar reader stops at the archive terminator.
-        }
+        for await (const remaining of input) void remaining;
       }
     );
     if (!found) throw new Error(`File "${targetFileName}" not found in tarball`);
