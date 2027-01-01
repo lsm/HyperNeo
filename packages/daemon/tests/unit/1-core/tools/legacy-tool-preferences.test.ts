@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import type { AppSkill, SessionConfig } from '@hyperneo/shared';
 import type { SessionToolSelection } from '@hyperneo/shared/types/session-tool-choice';
 import {
-  translateLegacyToolPreference,
   projectLegacyToolDefaultUpdate,
   selectSessionToolDefaults,
 } from '../../../../src/lib/tools/legacy-tool-preferences.ts';
@@ -51,74 +50,6 @@ const config = (disabledSkills: string[] = []): SessionConfig => ({
   tools: { disabledSkills },
   toolSelection: selection(),
 });
-function translated(
-  request: Parameters<typeof translateLegacyToolPreference>[2],
-  input = catalog(),
-  settings = config(),
-  defaults?: SessionToolSelection
-) {
-  const result = translateLegacyToolPreference(input, settings, request, defaults);
-  if (!result.ok) throw new Error(result.reason);
-  return result.changes;
-}
-
-describe('legacy tool preference translation', () => {
-  it('translates only changed skill IDs and folds wrappers despite old global off', () => {
-    const input = catalog();
-    input.skills = input.skills.map((entry) => ({ ...entry, enabled: false }));
-    expect(
-      translated({ kind: 'skills', disabledSkills: [] }, input, config(['notes', 'wrapper']))
-    ).toEqual([
-      { key: 'skill:notes', selected: true },
-      { key: 'mcp:browser', selected: true },
-    ]);
-    expect(translated({ kind: 'skills', disabledSkills: ['notes'] }, input)).toEqual([
-      { key: 'skill:notes', selected: false },
-    ]);
-    expect(translated({ kind: 'skills', disabledSkills: [] }, input)).toEqual([]);
-  });
-  it('refuses an edited unknown skill', () => {
-    expect(
-      translateLegacyToolPreference(catalog(), config(), {
-        kind: 'skills',
-        disabledSkills: ['gone'],
-      })
-    ).toEqual({ ok: false, reason: 'missing-definition' });
-  });
-  it('clears deleted disabled IDs while preserving valid edits and refusing new unknown IDs', () => {
-    expect(
-      translated({ kind: 'skills', disabledSkills: [] }, catalog(), config(['gone', 'notes']))
-    ).toEqual([{ key: 'skill:notes', selected: true }]);
-    expect(translated({ kind: 'skills', disabledSkills: [] }, catalog(), config(['gone']))).toEqual(
-      []
-    );
-  });
-  it('clears a wrapper veto after its server is deleted without binding the missing server', () => {
-    const input = catalog({ registry: [] });
-    expect(translated({ kind: 'skills', disabledSkills: [] }, input, config(['wrapper']))).toEqual(
-      []
-    );
-    expect(
-      translateLegacyToolPreference(input, config(), {
-        kind: 'skills',
-        disabledSkills: ['wrapper'],
-      })
-    ).toEqual({ ok: false, reason: 'missing-definition' });
-  });
-  it('coalesces matching wrapper changes and refuses contradictory changes to one row', () => {
-    const input = catalog({ skills: [skill('one', true), skill('two', true)] });
-    expect(translated({ kind: 'skills', disabledSkills: ['one', 'two'] }, input)).toEqual([
-      { key: 'mcp:browser', selected: false },
-    ]);
-    expect(
-      translateLegacyToolPreference(input, config(['one']), {
-        kind: 'skills',
-        disabledSkills: ['two'],
-      })
-    ).toEqual({ ok: false, reason: 'ambiguous-alias' });
-  });
-});
-
 describe('legacy default edits', () => {
   it('updates changed defaults while preserving aliases and unrelated explicit offs', () => {
     const before = catalog();
@@ -196,15 +127,19 @@ function database() {
   };
   return { repo, deps, commits: () => commits };
 }
-describe('atomic legacy choice batches', () => {
+describe('atomic choice batches', () => {
   it('saves multiple choices with one CAS retaining aliases and other settings', async () => {
     const { repo, deps, commits } = database();
-    const changes = translated(
-      { kind: 'skills', disabledSkills: [] },
-      catalog(),
-      config(['notes', 'wrapper'])
+    const result = await changeSessionToolChoice(
+      {
+        sessionId: 'fixture',
+        changes: [
+          { key: 'skill:notes', selected: true },
+          { key: 'mcp:browser', selected: true },
+        ],
+      },
+      deps
     );
-    const result = await changeSessionToolChoice({ sessionId: 'fixture', changes }, deps);
     expect(result.ok).toBe(true);
     expect(commits()).toBe(1);
     expect(repo.getSession('fixture')!.config.toolSelection?.choices).toEqual({

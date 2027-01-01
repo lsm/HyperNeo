@@ -75,11 +75,11 @@ describe('session tool preference writer on an OXAP chat', () => {
     repo.createSession({ ...createTestSession(OXAP), config });
     const before = repo.getSession(OXAP)!.config;
     for (const request of [
-      { kind: 'skills', disabledSkills: [] },
+      { kind: 'settings', tools: {} },
       { kind: 'choice', key: 'mcp:browser', selected: true },
       { kind: 'choice', key: 'mcp:browser', selected: false },
     ] as const) {
-      expect(await write(OXAP, request, { disabledSkills: [] })).toEqual({
+      expect(await write(OXAP, request)).toEqual({
         ok: false,
         reason: 'harness_unsupported',
       });
@@ -91,20 +91,19 @@ describe('session tool preference writer on an OXAP chat', () => {
 });
 
 describe('session tool preference writer', () => {
-  it('stores a multi-skill save with canonical choices and preserves aliases/native settings', async () => {
-    const tools = { disabledSkills: [], useClaudeCodePreset: false };
-    const result = await write(ID, { kind: 'skills', disabledSkills: [] }, tools);
+  it('saves non-choice settings while preserving saved choices, aliases and disabled IDs', async () => {
+    const result = await write(ID, { kind: 'settings', tools: { useClaudeCodePreset: false } });
     expect(result.ok).toBe(true);
-    expect(current().tools).toEqual(tools);
-    expect(current().toolSelection?.choices).toEqual({
-      'mcp:browser': { selected: true, aliases: ['frozen-alias'] },
-      'skill:notes': { selected: true, aliases: [] },
+    expect(current().tools).toEqual({
+      disabledSkills: ['wrapper', 'notes'],
+      useClaudeCodePreset: false,
     });
+    expect(current().toolSelection).toEqual(frozen);
     expect(current().sdkToolsPreset).toEqual(['Read']);
     expect(notices).toEqual([ID]);
   });
   it('rejects missing, closed and unsupported sessions without a notice or legacy change', async () => {
-    expect(await write('missing', { kind: 'skills', disabledSkills: [] }, {})).toEqual({
+    expect(await write('missing', { kind: 'settings', tools: {} })).toEqual({
       ok: false,
       reason: 'session_not_found',
     });
@@ -116,7 +115,7 @@ describe('session tool preference writer', () => {
     db.prepare(
       "UPDATE sessions SET status='active',config=json_set(config,'$.toolSelection.version',2) WHERE id=?"
     ).run(ID);
-    expect(await write(ID, { kind: 'skills', disabledSkills: [] }, {})).toEqual({
+    expect(await write(ID, { kind: 'settings', tools: {} })).toEqual({
       ok: false,
       reason: 'selection_version_unsupported',
     });
@@ -143,9 +142,10 @@ describe('session tool preference writer', () => {
       db.prepare("UPDATE app_mcp_servers SET command='new-command' WHERE id='browser'").run();
       return repo.casSessionToolPreferences(...args);
     };
-    expect(await write(ID, { kind: 'skills', disabledSkills: [] }, { disabledSkills: [] })).toEqual(
-      { ok: false, reason: 'superseded' }
-    );
+    expect(await write(ID, { kind: 'choice', key: 'mcp:browser', selected: true })).toEqual({
+      ok: false,
+      reason: 'superseded',
+    });
     expect(current()).toEqual(before);
     expect(notices).toEqual([]);
   });
@@ -167,67 +167,30 @@ describe('stored preference source integrity', () => {
   });
 });
 
-describe('disabled-skill request authority', () => {
-  it('preserves omitted disabled skills and applies an explicit empty list', async () => {
-    const before = structuredClone(current().toolSelection);
-    expect((await write(ID, { kind: 'skills' }, { useClaudeCodePreset: false })).ok).toBe(true);
-    expect(current().tools?.disabledSkills).toEqual(['wrapper', 'notes']);
-    expect(current().toolSelection).toEqual(before);
+describe('retired disabled-skill writes', () => {
+  it('ignores explicit disabled IDs when saving settings after definitions are deleted', async () => {
+    db.prepare("DELETE FROM skills WHERE id='notes'").run();
+    db.prepare("DELETE FROM app_mcp_servers WHERE id='browser'").run();
+
     expect(
-      (await write(ID, { kind: 'skills', disabledSkills: [] }, { disabledSkills: [] })).ok
-    ).toBe(true);
-    expect(current().tools?.disabledSkills).toEqual([]);
-    expect(current().toolSelection?.choices['skill:notes']?.selected).toBe(true);
-  });
-  it('persists the list even without tools and supports a disable/re-enable round trip', async () => {
-    const priorTools = {
-      disabledSkills: [],
-      useClaudeCodePreset: false,
+      await write(ID, {
+        kind: 'settings',
+        tools: { disabledSkills: [], loadSettingSources: false },
+      })
+    ).toMatchObject({ ok: true, changed: false });
+    expect(current().tools).toEqual({
+      disabledSkills: ['wrapper', 'notes'],
       loadSettingSources: false,
-    };
-    db.prepare('UPDATE sessions SET config=? WHERE id=?').run(
-      JSON.stringify({ ...current(), tools: priorTools }),
-      ID
-    );
-    expect((await write(ID, { kind: 'skills', disabledSkills: ['notes'] })).ok).toBe(true);
-    expect(current().tools).toEqual({ ...priorTools, disabledSkills: ['notes'] });
-    expect(current().toolSelection?.choices['skill:notes']?.selected).toBe(false);
-    expect((await write(ID, { kind: 'skills', disabledSkills: [] })).ok).toBe(true);
-    expect(current().tools).toEqual(priorTools);
-    expect(current().toolSelection?.choices['skill:notes']?.selected).toBe(true);
-    expect(current().sdkToolsPreset).toEqual(['Read']);
-  });
-  it('uses request IDs when supplied tools has a conflicting list', async () => {
-    expect(
-      (
-        await write(
-          ID,
-          { kind: 'skills', disabledSkills: ['notes'] },
-          { disabledSkills: ['wrapper'], useClaudeCodePreset: false }
-        )
-      ).ok
-    ).toBe(true);
-    expect(current().tools).toEqual({ disabledSkills: ['notes'], useClaudeCodePreset: false });
-    expect(current().toolSelection?.choices['mcp:browser']?.selected).toBe(true);
-    expect(current().toolSelection?.choices['skill:notes']?.selected).toBe(false);
-    expect(
-      (await write(ID, { kind: 'skills', disabledSkills: [] }, { disabledSkills: ['notes'] })).ok
-    ).toBe(true);
-    expect(current().tools?.disabledSkills).toEqual([]);
-    expect(current().toolSelection?.choices['skill:notes']?.selected).toBe(true);
-  });
-  it('leaves skill vetoes unchanged on a choice request even if optional settings supplies another list', async () => {
-    const before = current().tools?.disabledSkills;
-    expect(
-      (
-        await write(
-          ID,
-          { kind: 'choice', key: 'mcp:browser', selected: true },
-          { disabledSkills: [], useClaudeCodePreset: false }
-        )
-      ).ok
-    ).toBe(true);
-    expect(current().tools).toEqual({ disabledSkills: before, useClaudeCodePreset: false });
-    expect(current().toolSelection?.choices['skill:notes']?.selected).toBe(false);
+    });
+    expect(current().toolSelection).toEqual(frozen);
+
+    for (const key of ['skill:notes', 'mcp:browser'] as const) {
+      expect(await write(ID, { kind: 'choice', key, selected: true })).toEqual({
+        ok: false,
+        reason: 'missing-definition',
+      });
+    }
+    expect(current().toolSelection).toEqual(frozen);
+    expect(notices).toEqual([ID]);
   });
 });

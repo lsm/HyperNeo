@@ -1,3 +1,4 @@
+import '../../../packages/daemon/tests/unit/helpers/register-space-schema.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -42,13 +43,14 @@ try {
   const {skill:wrapper}=await hub.request<{skill:{id:string}}>('skill.create',{params:{name:'fixture-wrapper',displayName:'Fixture wrapper',description:'Fixture only',sourceType:'mcp_server',config:{type:'mcp_server',appMcpServerId:server.id},enabled:false,validationStatus:'valid'}});
   const {skill:instruction}=await hub.request<{skill:{id:string}}>('skill.create',{params:{name:'fixture-instruction',displayName:'Fixture instruction',description:'Fixture only',sourceType:'builtin',config:{type:'builtin',commandName:'fixture-instruction'},enabled:false,validationStatus:'valid'}});
   const {sessionId}=await hub.request<{sessionId:string}>('session.create',{workspacePath:join(run,'workspace'),config:{model:'haiku',provider:'anthropic',thinkingLevel:'off',queryMode:'manual',sdkToolsPreset:['Read']}});
+  await app.jobProcessor.stop();
   const raw=app.db.getDatabase();
   const seeded:SessionToolSelection={version:1,choices:{[`mcp:${server.id}`]:{selected:false,aliases:['frozen-fixture']},[`skill:${instruction.id}`]:{selected:false}}};
-  await hub.request('session.update',{sessionId,config:{tools:{disabledSkills:[wrapper.id,instruction.id]}}});
-  assert.equal(await app.db.casSessionRuntimeSettings(app.db.captureSessionRuntimeSettings(sessionId)!,{toolSelection:seeded}),'won');
+  const disabledSkills=[wrapper.id,instruction.id];
+  assert.equal(await app.db.casSessionRuntimeSettings(app.db.captureSessionRuntimeSettings(sessionId)!,{toolSelection:seeded,tools:{disabledSkills}}),'won');
   const notices:string[]=[];
   const write=createSessionToolPreferenceWriter(app.db,async id=>{notices.push(id);});
-  const tools={disabledSkills:[],useClaudeCodePreset:false};
+  const tools={disabledSkills,useClaudeCodePreset:false};
   const mainTransaction=raw.transaction;
   const mainPrepare=raw.prepare;
   let mainSqlAttempts=0;
@@ -62,7 +64,7 @@ try {
   raw.prepare=(...args)=>{checkMainSql();return Reflect.apply(mainPrepare,raw,args);};
   let saved:Awaited<ReturnType<typeof write>>;
   try {
-    saved=await write(sessionId,{kind:'skills',disabledSkills:[]},tools);
+    saved=await write(sessionId,{kind:'settings',tools:{useClaudeCodePreset:false}});
   } finally {
     raw.transaction=mainTransaction;
     raw.prepare=mainPrepare;
@@ -70,8 +72,7 @@ try {
   assert.equal(mainSqlAttempts,0);
   evidence.captureAndCommitOffMain=true;
   assert(saved.ok);
-  assert.equal(saved.selection.choices[`mcp:${server.id}`]?.selected,true);
-  assert.equal(saved.selection.choices[`skill:${instruction.id}`]?.selected,true);
+  assert.deepEqual(saved.selection,seeded);
   assert.deepEqual(saved.selection.choices[`mcp:${server.id}`]?.aliases,['frozen-fixture']);
   await app.sessionManager.interruptInMemorySession(sessionId);
   const reload=async()=>(await hub.request<{session:Session}>('session.get',{sessionId})).session;
@@ -79,19 +80,19 @@ try {
   assert.deepEqual(session.config.toolSelection,saved.selection);
   assert.deepEqual(session.config.tools,tools);
   assert.deepEqual(session.config.sdkToolsPreset,['Read']);
-  const disabled=await write(sessionId,{kind:'skills',disabledSkills:[instruction.id]});
+  const disabled=await write(sessionId,{kind:'choice',key:`skill:${instruction.id}`,selected:false});
   assert(disabled.ok);
   await app.sessionManager.interruptInMemorySession(sessionId);
   session=await reload();
-  assert.deepEqual(session.config.tools,{...tools,disabledSkills:[instruction.id]});
+  assert.deepEqual(session.config.tools,tools);
   assert.equal(session.config.toolSelection!.choices[`skill:${instruction.id}`]?.selected,false);
-  const enabled=await write(sessionId,{kind:'skills',disabledSkills:[]});
+  const enabled=await write(sessionId,{kind:'choice',key:`skill:${instruction.id}`,selected:true});
   assert(enabled.ok);
   await app.sessionManager.interruptInMemorySession(sessionId);
   session=await reload();
   assert.deepEqual(session.config.tools,tools);
   assert.equal(session.config.toolSelection!.choices[`skill:${instruction.id}`]?.selected,true);
-  evidence.requestOnlyDisableEnableRoundTrip=true;
+  evidence.canonicalSkillRoundTrip=true;
   assert((await write(sessionId,{kind:'choice',key:`mcp:${server.id}`,selected:true})).ok);
   const selected=await write(sessionId,{kind:'choice',key:`mcp:${server.id}`,selected:false});
   assert(selected.ok);
@@ -115,7 +116,7 @@ try {
   assert.equal(app.db.mcpEnablement.getOverride('session',sessionId,server.id)?.enabled,false);
   const before=app.db.captureSessionRuntimeSettings(sessionId)!;
   raw.exec("CREATE TRIGGER coordinator_failure BEFORE UPDATE ON sessions BEGIN SELECT RAISE(ABORT,'synthetic coordinator failure'); END");
-  await assert.rejects(write(sessionId,{kind:'choice',key:`mcp:${server.id}`,selected:true},{disabledSkills:[wrapper.id]}),/synthetic coordinator failure/);
+  await assert.rejects(write(sessionId,{kind:'choice',key:`mcp:${server.id}`,selected:true}),/synthetic coordinator failure/);
   raw.exec('DROP TRIGGER coordinator_failure');
   assert.equal(app.db.captureSessionRuntimeSettings(sessionId)!.config,before.config);
   assert.equal(app.db.captureSessionRuntimeSettings(sessionId)!.config,before.config);
@@ -154,7 +155,7 @@ try {
   assert(entries.some(entry=>entry.server.id===evidence.serverId && !entry.enabled && entry.source==='session'));
   evidence.restartRetainedCanonicalAndLegacy=true;
   evidence.pass=true;
-  console.log('PASS coordinator Build: skills and choice saves, real-worker race and SQL rollback, cold RPC readback/restart; direct coordinator proof; SDK consumer remains unwired');
+  console.log('PASS: coordinator settings and choice saves, real-worker race, SQL rollback, cold RPC readback and restart');
 } finally {
   await connection.close();
   await restarted.cleanup();

@@ -10,6 +10,7 @@ import { Client } from '../../../packages/daemon/node_modules/@modelcontextproto
 import { Server } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/server/index.js';
 import { InMemoryTransport } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/inMemory.js';
 import { ListToolsRequestSchema } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/types.js';
+import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 
 const run = resolve(process.argv.slice(2).find(argument => !argument.startsWith('--'))!);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -42,7 +43,7 @@ mock.module('@anthropic-ai/claude-agent-sdk', () => ({ ...sdk, query: ({ prompt,
   const allNames = Object.keys(options.mcpServers ?? {});
   const aliases = Object.entries(options.mcpServers ?? {}).filter(([, config]) => config.type !== 'sdk').map(([name]) => name);
   const plugins = (options.plugins ?? []).map(plugin => basename(plugin.path));
-  const discovery = typeof prompt === 'string' && options.maxTurns === 0;
+  const discovery = options.maxTurns === 0;
   if (discovery) discoveryProbes.created++;
   else queries.push({ aliases, allNames, plugins, tools: options.tools, finish });
   queryOrigins.push(new Error('Synthetic query created').stack ?? '');
@@ -82,7 +83,7 @@ try {
   app = await createDaemonApp({ config: { ...getConfig({ host: '127.0.0.1', port: 0, dbPath: join(run, 'data/daemon.db'), workspaceRoot: join(run, 'workspace') }), disableWorktrees: true, disableGoalProcessing: true }, verbose: false });
   assert.notEqual(app.server.port, 8399);
   const hub = new MessageHub({ defaultSessionId: 'global' });
-  transport = new WebSocketClientTransport({ url: `ws://127.0.0.1:${app.server.port}/ws`, autoReconnect: false });
+  transport = new WebSocketClientTransport({ url: `ws://127.0.0.1:${app.server.port}/ws`, autoReconnect: false, createSocket: createLocalSocket });
   hub.registerTransport(transport); await transport.initialize();
   await hub.request('providers.create', { params: { providerId: 'anthropic', displayName: 'Synthetic only', kind: 'built_in', authType: 'api_key', isEnabled: true, isDefault: true, sortOrder: 0 }, credentials: { apiKey: 'synthetic-never-sent' } });
   const initial = await hub.request<{ servers: AppMcpServer[] }>('mcp.registry.list', {});
@@ -128,7 +129,7 @@ try {
       evidence.taskFixture = {spaceId:space.id,taskId:task.id,sessionId,dispatchStopped:true};
     }
     const { Hono } = await import(Bun.resolveSync('hono', resolve(import.meta.dir, '../../../packages/cli')));
-    const { serveStatic } = await import(Bun.resolveSync('hono/bun', resolve(import.meta.dir, '../../../packages/cli')));
+    const { serveStatic } = await import(Bun.resolveSync('@hono/bun', resolve(import.meta.dir, '../../../packages/cli')));
     const { createWebSocketHandlers } = await import('../../../packages/daemon/src/routes/setup-websocket.ts');
     const dist = resolve(import.meta.dir, '../../../packages/web/dist');
     const web = new Hono();
@@ -140,11 +141,19 @@ try {
       if (refused) return refused;
       if (new URL(request.url).pathname === '/ws') {
         const device = await owned.authenticateUpgrade(request, server.requestIP(request)?.address ?? null);
+        if (!device) return new Response('Device pairing required', { status: 401 });
         if (server.upgrade(request, { data: { connectionSessionId: 'global', device } })) return;
         return new Response('Upgrade failed', { status: 500 });
       }
       return web.fetch(request);
     }, websocket: createWebSocketHandlers(owned.transport, owned.sessionManager) });
+    const pairing = await hub.request<{ ok: boolean; code: string }>('operation.invoke', {
+      name: 'device.pair.create', input: { kind: 'human', name: 'Synthetic Tools browser' },
+    });
+    assert(pairing.ok);
+    writeFileSync(join(run, 'browser-pair.json'), JSON.stringify({
+      url: `http://127.0.0.1:${app.server.port}/pair`, code: pairing.code,
+    }), { mode: 0o600 });
     console.log(`PANEL: http://127.0.0.1:${preview.port}${panelPath} PID=${process.pid}`);
     await new Promise<void>(done => process.once('SIGUSR1', done));
     evidence.panel = { applications, interrupts, discoveryProbes, interruptOrigins, queryOrigins, workerQueryCount: queries.length, session: (await hub.request<{session: Session}>('session.get', {sessionId})).session.config.toolSelection, inventory: await hub.request('session.getToolInventory', {sessionId}) };

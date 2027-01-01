@@ -1,10 +1,11 @@
+import '../../../packages/daemon/tests/unit/helpers/register-space-schema.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { Session } from '../../../packages/shared/src/mod.ts';
 import { prepareInitialSessionToolSelection, projectSessionToolInputs } from '../../../packages/daemon/src/lib/tools/session-tool-inputs.ts';
 import { changeSessionToolChoice, type SessionToolChoiceChangeDependencies } from '../../../packages/daemon/src/lib/tools/change-session-tool-choice.ts';
-import { translateLegacyToolPreference, projectLegacyToolDefaultUpdate } from '../../../packages/daemon/src/lib/tools/legacy-tool-preferences.ts';
+import { projectLegacyToolDefaultUpdate } from '../../../packages/daemon/src/lib/tools/legacy-tool-preferences.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { pinnedSlotVetoes } from '../../../packages/daemon/src/storage/repositories/session-tool-selection-migration.ts';
 import { Client } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js';
@@ -37,6 +38,7 @@ try {
   transport=new WebSocketClientTransport({url:`ws://127.0.0.1:${app.server.port}/ws`,autoReconnect:false,createSocket:url=>createLocalSocket(url,join(run,'data/local-rpc.credential'))});
   hub.registerTransport(transport);
   await transport.initialize();
+  await app.jobProcessor.stop();
   const registry=await hub.request<{servers:{id:string}[]}>('mcp.registry.list',{});
   for(const server of registry.servers) await hub.request('mcp.registry.setEnabled',{id:server.id,enabled:false});
   const {server}=await hub.request<{server:{id:string}}>('mcp.registry.create',{name:'fixture-registry',sourceType:'stdio',command:'not-executed',enabled:false,env:{FIXTURE_ONLY:'synthetic'}});
@@ -44,12 +46,14 @@ try {
   const {skill:instruction}=await hub.request<{skill:{id:string}}>('skill.create',{params:{name:'fixture-instruction',displayName:'Fixture instruction',description:'Fixture only',sourceType:'builtin',config:{type:'builtin',commandName:'fixture-instruction'},enabled:false,validationStatus:'valid'}});
   const {sessionId}=await hub.request<{sessionId:string}>('session.create',{workspacePath:join(run,'workspace'),config:{model:'haiku',provider:'anthropic',thinkingLevel:'off',queryMode:'manual',sdkToolsPreset:['Read']}});
   const source={session:{id:sessionId},skills:app.db.skills.findAll(),registry:app.db.appMcpServers.list(),overrides:app.db.mcpEnablement.listAll()};
-  await hub.request('session.update',{sessionId,config:{tools:{disabledSkills:[wrapper.id,instruction.id]}}});
+  const initial=app.db.captureSessionRuntimeSettings(sessionId)!;
+  assert.equal(await app.db.casSessionRuntimeSettings(initial,{tools:{disabledSkills:[wrapper.id,instruction.id]}}),'won');
   const captured=app.db.captureSessionRuntimeSettings(sessionId)!;
   const config=JSON.parse(captured.config) as Session['config'];
-  const translated=translateLegacyToolPreference(source,config,{kind:'skills',disabledSkills:[]});
-  assert(translated.ok);
-  assert.equal(translated.changes.length,2);
+  const changes=[
+    {key:`skill:${instruction.id}`,selected:true},
+    {key:`mcp:${server.id}`,selected:true},
+  ] as const;
   let commits=0;
   const deps:SessionToolChoiceChangeDependencies={
     capture:()=>captured,
@@ -57,11 +61,11 @@ try {
     pinnedSlotVetoes:snapshot=>pinnedSlotVetoes(app!.db.getDatabase(),snapshot.metadata),
     commit:async(snapshot,patch)=>{commits++;return app!.db.casSessionRuntimeSettings(snapshot,patch);},
   };
-  const denied=await changeSessionToolChoice({sessionId,changes:translated.changes},{...deps,catalog:()=>({...source,denied:[`mcp:${server.id}`]})});
+  const denied=await changeSessionToolChoice({sessionId,changes},{...deps,catalog:()=>({...source,denied:[`mcp:${server.id}`]})});
   assert.deepEqual(denied,{ok:false,reason:'policy-denied'});
   assert.equal(commits,0);
   assert.equal(app.db.captureSessionRuntimeSettings(sessionId)!.config,captured.config);
-  const accepted=await changeSessionToolChoice({sessionId,changes:translated.changes},deps);
+  const accepted=await changeSessionToolChoice({sessionId,changes},deps);
   assert(accepted.ok);
   assert.equal(commits,1);
   assert.equal(accepted.selection.choices[`mcp:${server.id}`]?.selected,true);
@@ -92,7 +96,6 @@ try {
   assert.deepEqual(projected.catalogServers.map(entry=>entry.alias),accepted.selection.choices[`mcp:${server.id}`]?.aliases);
   assert.deepEqual((await client.listTools()).tools.map(tool=>tool.name),['navigate']);
   assert.equal((await hub.request<{state:string}>('session.getToolInventory',{sessionId})).state,'not_running');
-  evidence.translated=translated;
   evidence.accepted=accepted.selection;
   evidence.reloaded=reloaded.config.toolSelection;
   evidence.nextDefaults=nextDefaults.selection;
@@ -100,7 +103,7 @@ try {
   evidence.policyRefusedWholeBatch=true;
   evidence.staleBatchRefused=true;
   evidence.pass=true;
-  console.log('PASS compatibility Build: multi-choice CAS, policy/stale refusal, RPC reload, default-only changes, native preset retained; no active consumer');
+  console.log('PASS default projection: multi-choice CAS, policy/stale refusal, RPC reload, default-only changes, native preset retained; no active consumer');
 } finally {
   await transport?.close();
   await app?.cleanup();

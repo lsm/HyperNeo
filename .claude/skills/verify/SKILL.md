@@ -435,6 +435,8 @@ VERIFY_PORT=9311 bun .claude/skills/verify/rpc.ts rpc:providers.create \
 
 ## Attended fixture browser pairing
 
+For the retired session skill setter, run the [Tools panel journey](journeys/tools-retired-skill-setter.md).
+
 For the message-copy and Mermaid hit-area fixtures and their sibling journeys,
 READY includes a fresh
 `pairCode` and `pairBase`. Import `pairMessageCopyBrowser` alongside the journey's

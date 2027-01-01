@@ -5,26 +5,23 @@ Use shared isolated in-process setup in SKILL.md with
 registration or GUI is required. The helper owns a fresh daemon DB, two boots,
 its WebSockets and an in-memory MCP fixture. No executable or SDK query starts.
 
-This is a Build slice: invoke the coordinator inside the isolated daemon and
-observe persisted state through the existing RPC read doors. The legacy-session-tools journey covers the separately wired RPC setters and
-cached-session synchronization; this helper invokes the coordinator directly. Unload only the
-owned test session before cold readback. No SDK/UI flip before 6d.5.
+Invoke the coordinator directly and observe stored state through RPC readers.
+The [session tools journey](legacy-session-tools.md) covers the wired RPC doors
+and cache synchronization. Unload only the owned session before cold readback.
 
 Pass requires:
 
-- Seed disabled synthetic definitions and a manual session, then save legacy
-  disabled IDs and a canonical off fixture. Invoke the coordinator to remove both
-  vetoes; canonical choices and legacy tools persist together. Frozen MCP aliases
-  and the native Read preset survive cold session.get readback.
+- Seed a manual session with disabled IDs and saved off choices. Save advanced
+  settings and confirm the IDs, choices, frozen alias and native Read preset
+  survive cold session.get readback.
 - Reject any main-connection prepare or transaction called by the preference
   coordinator or its reader during that save. Unrelated daemon startup SQL may
   continue. Require captureAndCommitOffMain=true: the file-backed daemon uses the
   registered reader operation and the existing atomic writer commit.
-- Disable and re-enable the instruction with skills requests that omit optional
-  tools. Cold RPC reads must show both the canonical choice and matching legacy
-  disabled IDs changing, while advanced settings are preserved. Record
-  requestOnlyDisableEnableRoundTrip=true.
-- Set and clear the canonical choice, retaining the frozen alias and unrelated
+- Disable and re-enable the instruction with canonical choices. Cold RPC reads
+  must show the choice changing and preserve advanced settings and legacy IDs.
+  Record canonicalSkillRoundTrip=true.
+- Toggle the canonical MCP choice, retaining the frozen alias and unrelated
   instruction choice.
 - Hold a canonical choice commit after capture, edit the stored override directly and release: refuse the stale write without a success notification.
 - Inject a session SQL failure during a canonical choice, and verify neither canonical state nor legacy tools changes.
@@ -40,12 +37,10 @@ finally; the held commit is released even if the concurrent RPC fixture fails.
 The coordinator captures session/catalog/override/default facts in one reader-worker
 transaction supplied by the existing gateway, then passes complete source guards
 to the atomic worker commit. It awaits capture before planning or committing.
-It reuses the legacy adapter and choice-change pipeline. Skills request IDs are
-also the authoritative legacy disabled list; optional settings cannot replace it.
-MCP requests retain captured skill vetoes even if optional settings differs. Corrupt stored defaults
-throw without writes; present-null session selection and unsupported versions never
-fall back to current catalog preferences. The RPC wiring owns caller authorization, cache updates and event publication
-through the committed callback.
+It uses the choice-change pipeline and preserves saved disabled IDs across settings
+writes. Present-null session selection and unsupported versions never fall back to
+current catalog preferences. The RPC wiring owns authorization, cache updates
+and event publication.
 
 Run write-session-tool-preferences.test.ts, legacy-tool-preferences.test.ts,
 change-session-tool-choice.test.ts and tool-preference-commit.test.ts. Fixtures also
