@@ -77,6 +77,20 @@ try {
   let result = app.jobQueue.getJob(job.id)!;
   for (let i = 0; !['completed', 'dead'].includes(result.status) && i < 1000; i++) { await Bun.sleep(20); result = app.jobQueue.getJob(job.id)!; }
   const jobMs = performance.now() - started;
+  if (!writer) {
+    const rangeReads = readFileSync(join(run, 'evidence/range-reads.jsonl'), 'utf8');
+    const covered = app.jobQueue.enqueue({ queue: 'work.turns.embed', payload: { scope: 'turns' } });
+    let repeated = app.jobQueue.getJob(covered.id)!;
+    for (let i = 0; !['completed', 'dead'].includes(repeated.status) && i < 1000; i++) {
+      await Bun.sleep(20);
+      repeated = app.jobQueue.getJob(covered.id)!;
+    }
+    evidence.coveredRetry = repeated;
+    assert.equal(repeated.status, 'completed');
+    assert.deepEqual(repeated.result, { embedded: 0, remaining: 0 });
+    assert.equal(readFileSync(join(run, 'evidence/range-reads.jsonl'), 'utf8'), rangeReads,
+      'Short and non-chat rows outside the covered range must not cause SDK reader SQL');
+  }
   await app.jobProcessor.stop();
   await Bun.sleep(30);
   clearInterval(timer); timer = undefined;
