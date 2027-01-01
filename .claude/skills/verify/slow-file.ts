@@ -6,19 +6,20 @@ import { join } from 'node:path';
 
 export async function observeSlowFile<T>(
   run: string,
-  path: string,
-  method: 'open' | 'readFile' | 'writeFile' | 'lstat' | 'access' | 'stat' | 'mkdir' | 'realpath',
+  path: string | ((file: unknown) => boolean),
+  method: 'open' | 'readFile' | 'writeFile' | 'lstat' | 'access' | 'stat' | 'mkdir' | 'realpath' | 'rename' | 'utimes',
   action: () => Promise<T>
 ) {
   const syncMethod = method === 'access' ? 'existsSync' : `${method}Sync` as const;
   const sync = fs[syncMethod];
   const async = fsp[method];
+  const matches = typeof path === 'function' ? path : (file: unknown) => file === path;
   let syncCalls = 0;
   let asyncCalls = 0;
   mock.module('node:fs', () => ({
     ...fs,
     [syncMethod](file: unknown, ...args: unknown[]) {
-      if (file === path) {
+      if (matches(file)) {
         syncCalls++;
         Bun.sleepSync(1200);
       }
@@ -28,7 +29,7 @@ export async function observeSlowFile<T>(
   mock.module('node:fs/promises', () => ({
     ...fsp,
     async [method](file: unknown, ...args: unknown[]) {
-      if (file === path) {
+      if (matches(file)) {
         asyncCalls++;
         await Bun.sleep(1200);
       }
