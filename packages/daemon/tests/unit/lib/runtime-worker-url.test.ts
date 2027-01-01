@@ -12,10 +12,7 @@ test.each([
     'file:///repo/packages/daemon/src/lib/worker.ts',
   ],
   ['file:///$bunfs/root/hyperneo', 'file:///$bunfs/root/daemon/src/lib/worker.ts'],
-  [
-    'file:///$bunfs/root/daemon/src/lib/main.ts',
-    'file:///$bunfs/root/daemon/src/lib/worker.ts',
-  ],
+  ['file:///$bunfs/root/daemon/src/lib/main.ts', 'file:///$bunfs/root/daemon/src/lib/worker.ts'],
   ['file:///C:/repo/main.ts', 'file:///C:/repo/worker.ts'],
 ])('resolves a worker for source or compiled runtime %s', (moduleUrl, expected) => {
   expect(String(runtimeWorkerUrl('./worker.ts', './daemon/src/lib/worker.ts', moduleUrl))).toBe(
