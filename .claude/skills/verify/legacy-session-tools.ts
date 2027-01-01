@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { Session } from '../../../packages/shared/src/mod.ts';
 import type { SessionToolSelection } from '../../../packages/shared/src/types/session-tool-choice.ts';
-import { commitToolDefaultUpdate, captureToolPreferenceRow } from '../../../packages/daemon/src/storage/repositories/tool-preference-commit.ts';
 import { Client } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js';
 import { Server } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/server/index.js';
 import { InMemoryTransport } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/inMemory.js';
@@ -90,18 +89,11 @@ try {
   assert.equal(app.db.captureSessionRuntimeSettings(sessionId)!.config,beforeFailure.config);
   assert.deepEqual((await reload()).config.toolSelection,session.config.toolSelection);
   assert.deepEqual(duplicate.getSessionData().config.toolSelection,session.config.toolSelection);
-  await hub.request('mcp.enablement.setOverride',{scopeType:'session',scopeId:sessionId,serverId:server.id,enabled:true});
-  session=await reload();
-  assert.equal(session.config.toolSelection!.choices[`mcp:${server.id}`]?.selected,true);
-  const target=captureToolPreferenceRow(raw,{table:'global_settings',id:1});
-  const defaults:SessionToolSelection={version:1,choices:{[`mcp:${server.id}`]:{selected:false}}};
-  assert.equal(commitToolDefaultUpdate(raw,target,[],defaults,()=>true),'won');
-  const cleared=await hub.request<{deleted:boolean}>('mcp.enablement.clearOverride',{scopeType:'session',scopeId:sessionId,serverId:server.id});
-  assert.equal(cleared.deleted,true);
+  const choice=await hub.request<{ok:boolean}>('operation.invoke',{name:'session.tools.setChoice',input:{sessionId,key:`mcp:${server.id}`,selected:false}});
+  assert(choice.ok);
   session=await reload();
   assert.deepEqual(session.config.toolSelection!.choices[`mcp:${server.id}`],{selected:false,aliases:['frozen-fixture']});
   assert.deepEqual(duplicate.getSessionData().config.toolSelection,session.config.toolSelection);
-  assert.equal(app.db.mcpEnablement.getOverride('session',sessionId,server.id),null);
   assert(!app.sessionManager.getCachedSession(sessionId)?.queryObject);
   assert(!duplicate.queryObject);
   assert.equal((await hub.request<{state:string}>('session.getToolInventory',{sessionId})).state,'not_running');
@@ -175,7 +167,6 @@ try {
   evidence.bothCacheOwnersSynchronized=true;
   evidence.runtimeMcpPreserved=true;
   evidence.failedWriteKeptCachesAndStorage=true;
-  evidence.overrideClearInheritedDefault=true;
 } finally {
   restoreLookup();
   await duplicate?.cleanup();
@@ -197,7 +188,7 @@ try {
   assert.deepEqual(session.config.tools,evidence.tools);
   evidence.restartRetainedPreferences=true;
   evidence.pass=true;
-  console.log('PASS legacy RPC wiring: session.update/override set-clear, both cache owners, failed-write preservation and restart; no SDK/UI consumer flip');
+  console.log('PASS legacy RPC wiring: session.update/canonical choice, both cache owners, failed-write preservation and restart; no SDK/UI consumer flip');
 } finally {
   await connection.close();
   await restarted.cleanup();

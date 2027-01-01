@@ -20,9 +20,8 @@ Exercise the remaining session.update compatibility path:
   runtime-only MCP definition.
 - Inject a synthetic SQL failure. The RPC reports failure, persisted preferences
   and both caches stay unchanged.
-- Set and clear the session MCP override through its existing RPC. Clearing
-  inherits canonical global defaults, retaining the frozen alias. Inspect the
-  matching legacy override absence and both actor configs.
+- Set a canonical session MCP choice and check its frozen alias and both actor
+  configs. The session-tool-writer journey covers inherited clear.
 - Disable then delete synthetic instruction skills. session.update must remove the stale disabled ID and still save valid settings. A removed
   MCP server with a surviving wrapper must behave the same way. Missing choices
   stay unbound, frozen aliases survive, and neither cache retains the stale list.
@@ -39,7 +38,7 @@ Exercise the remaining session.update compatibility path:
   Inventory remains not_running; the synthetic MCP server lists navigate.
 
 Pass: evidence/legacy-session-tools.json has pass=true, all save/cache/worker/
-rollback/clear/restart checks true, legacyRpcWired=true, and sdkConsumerWired,
+rollback/restart checks true, legacyRpcWired=true, and sdkConsumerWired,
 sdkApplyVerified and queryStarted false. This is Session update compatibility wiring, not
 SDK attachment or a Use here UI proof. All resources close in finally.
 
