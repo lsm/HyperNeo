@@ -212,7 +212,16 @@ describe('DbGateway', () => {
     const sweeper = workers.find((worker) => worker.requests[0]?.lane === 'background')!;
     expect(workers).toHaveLength(2);
     expect(reader.requests[0].args).toEqual({ method: 'inboxStepFacts', args: [] });
-    const inbox = { steps: [], cards: [] };
+    const inbox = {
+      candidates: [],
+      running: [],
+      unapproved: [],
+      followUpAsks: [],
+      finishedAsks: [],
+      steps: [],
+      cards: [],
+      goals: [],
+    };
     reader.emit({ id: reader.requests[0].id, result: inbox });
     expect(await interactive).toEqual(inbox);
 
