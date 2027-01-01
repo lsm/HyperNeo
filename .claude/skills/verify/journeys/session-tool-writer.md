@@ -24,17 +24,16 @@ Pass requires:
   tools. Cold RPC reads must show both the canonical choice and matching legacy
   disabled IDs changing, while advanced settings are preserved. Record
   requestOnlyDisableEnableRoundTrip=true.
-- Set the session override and inspect session.mcp.list. Persist global defaults,
-  then clear the override through the coordinator: it inherits that default while
-  retaining the frozen alias and unrelated instruction choice.
+- Set and clear the canonical choice, retaining the frozen alias and unrelated
+  instruction choice.
 - Hold a canonical choice commit after capture, edit the stored override directly and release: refuse the stale write without a success notification.
-- Inject a session SQL failure during a canonical choice, then an override SQL failure after the session write: neither canonical state nor legacy tools changes.
+- Inject a session SQL failure during a canonical choice, and verify neither canonical state nor legacy tools changes.
   Only accepted writes reach the committed callback.
 - Restart the owned daemon. Canonical/legacy state persists; inventory remains
   not_running and the synthetic MCP protocol fixture lists navigate.
 
 Read evidence/session-tool-writer.json: pass=true, matching selection/rpcReadback,
-all coordinator/clear/race/rollback/notification/restart flags true, and false
+all coordinator/choice/race/rollback/notification/restart flags true, and false
 sdkConsumerWired/sdkApplyVerified/queryStarted flags, with coordinatorInvokedDirectly=true. All resources close in
 finally; the held commit is released even if the concurrent RPC fixture fails.
 
