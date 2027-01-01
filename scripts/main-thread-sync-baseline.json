@@ -59,7 +59,7 @@
     "io": 1
   },
   "packages/daemon/src/lib/drivers/copilot-adapter.ts": {
-    "io": 5
+    "io": 4
   },
   "packages/daemon/src/lib/drivers/copilot-thread.ts": {
     "io": 3

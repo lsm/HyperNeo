@@ -131,6 +131,7 @@ For Copilot discovery on slow storage, check [worker ownership reads](journeys/c
 For listing owned Copilot work on slow storage, check [worker records](journeys/copilot-worker-records.md).
 
 For resuming owned Copilot work on slow storage, check [receipt restoration](journeys/copilot-resume-inputs.md).
+For withdrawing Copilot input on slow storage, check [receipt lookup](journeys/copilot-withdraw-receipt-lag.md).
 
 For work listing, status and turn history on slow storage, check [driver file reads](journeys/work-driver-slow-storage.md).
 
