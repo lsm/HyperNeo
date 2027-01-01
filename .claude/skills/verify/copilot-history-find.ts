@@ -1,7 +1,7 @@
 import { observeSlowFile } from './slow-file.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { strict as assert } from 'node:assert';
-import { appendFileSync, existsSync, renameSync, mkdirSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, renameSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -187,6 +187,30 @@ try {
       assert(status.ok && status.value.status === 'done', JSON.stringify(status));
       assert.equal(status.value.lastReply, 'HISTORY_REPLY');
       observations.push({ method, canonicalExecution: true, refusedFile: true, status: status.value.status });
+    });
+  } else if (mode.startsWith('slow-start-record-')) {
+    const method = mode.slice('slow-start-record-'.length);
+    assert(method === 'mkdir' || method === 'writeFile' || method === 'rename');
+    const directory = join(run, 'data/copilot-workers');
+    const temporary = (target: unknown) =>
+      typeof target === 'string' && target.startsWith(directory + '/') &&
+      /^[0-9a-f-]{36}\.json(?:\.[0-9a-f-]{36})?\.tmp$/.test(target.slice(directory.length + 1));
+    await observeSlowFile(run, method === 'mkdir' ? directory : temporary, method, async () => {
+      const work = await start('history');
+      assert(work.receipt);
+      const file = join(directory, `${work.ref.id}.json`);
+      const record = JSON.parse(readFileSync(file, 'utf8'));
+      assert.deepEqual(record.work.receipt, work.receipt);
+      assert.equal(record.work.ref.id, work.ref.id);
+      assert.equal(statSync(file).mode & 0o777, 0o600);
+      assert.equal(calls().filter(call => call.method === 'session.send').length, 1);
+      assert(!readdirSync(directory).some(name => name.endsWith('.tmp')));
+      const terminal = await rpc('work.status', {
+        ref: work.ref, receipt: work.receipt,
+      }) as Result<{ status: string; lastReply?: string }>;
+      assert(terminal.ok && terminal.value.status === 'done', JSON.stringify(terminal));
+      assert.equal(terminal.value.lastReply, 'HISTORY_REPLY');
+      observations.push({ method, receiptSaved: true, inputs: 1, status: terminal.value.status });
     });
   } else if (mode === 'slow-withdraw-present' || mode === 'slow-withdraw-missing') {
     const work = await start('history');
