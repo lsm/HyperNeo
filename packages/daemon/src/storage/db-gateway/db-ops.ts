@@ -18,7 +18,7 @@ export const DB_OPS: ReadonlyMap<string, () => Promise<DbOp<never, unknown>>> = 
   ],
   [
     'turn-vector.mayHavePending',
-    () => import('../turn-vectors.ts').then((m) => m.mayHavePendingTurnVectors),
+    () => import('../turn-vector-maintenance-worker.ts').then((m) => m.mayHavePendingTurnVectors),
   ],
   ['turn-vector.save', () => import('../turn-vectors.ts').then((m) => m.turnVectorWrites)],
   [

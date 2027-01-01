@@ -5,7 +5,7 @@ import {
   hasPendingMessageSearchIndex,
   hasOpenActionCards,
 } from '../repositories/idle-work-reads-worker.ts';
-import { mayHavePendingTurnVectors } from '../turn-vectors.ts';
+import { mayHavePendingTurnVectors } from '../turn-vector-maintenance-worker.ts';
 import { sdkSideOnlyWrites } from '../sdk-message-body-admission.ts';
 import { startRuntimeWorker } from '../../lib/runtime-worker-url.ts';
 import { forwardSQLiteWorkerLog } from '../sqlite-worker-observability.ts';
