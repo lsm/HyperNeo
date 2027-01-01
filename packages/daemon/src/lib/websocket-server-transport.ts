@@ -25,6 +25,7 @@ export interface WebSocketServerTransportOptions {
   staleTimeout?: number;
   staleCheckInterval?: number;
   readInactiveDevices?: InactiveDeviceReader;
+  admitClient?: () => void;
 }
 
 export class WebSocketServerTransport implements IMessageTransport {
@@ -48,6 +49,7 @@ export class WebSocketServerTransport implements IMessageTransport {
   private readonly staleCheckInterval: number;
   private staleCheckTimer: ReturnType<typeof setInterval> | null = null;
   private readonly readInactiveDevices?: InactiveDeviceReader;
+  private readonly admitClient?: () => void;
   private observeDevices: ((connected: boolean) => void) | null = null;
 
   constructor(options: WebSocketServerTransportOptions) {
@@ -58,6 +60,7 @@ export class WebSocketServerTransport implements IMessageTransport {
     this.staleTimeout = options.staleTimeout || 120000;
     this.staleCheckInterval = options.staleCheckInterval || 30000;
     this.readInactiveDevices = options.readInactiveDevices;
+    this.admitClient = options.admitClient;
   }
 
   async initialize(): Promise<void> {
@@ -168,6 +171,7 @@ export class WebSocketServerTransport implements IMessageTransport {
   }
 
   registerClient(ws: RuntimeSocket, connectionSessionId: string): string {
+    this.admitClient?.();
     const clientId = generateUUID();
     const pending: { data: string; info: FrameInfo }[] = [];
     let queuedBytes = 0;

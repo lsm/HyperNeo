@@ -65,7 +65,7 @@ class WorkerLane {
   >();
 
   constructor(
-    private readonly lane: Lane,
+    private lane: Lane,
     private readonly dbPath: string,
     private readonly createWorker: () => Worker,
     private readonly replyTimeoutMs: number,
@@ -73,6 +73,14 @@ class WorkerLane {
     private readonly replay: (changes: TableChange[]) => void,
     private readonly queryObservability?: SQLiteQueryObservabilityOptions
   ) {}
+
+  get hasPendingRequests(): boolean {
+    return this.pending.size > 0;
+  }
+
+  relabelReader(lane: 'read' | 'background') {
+    this.lane = lane;
+  }
 
   send(op: string | null, args?: unknown): Promise<unknown> {
     if (op !== null && this.closed)
@@ -239,6 +247,26 @@ export class DbGateway {
   onChanges: (changes: TableChange[]) => void = () => {};
   sdkBodyWriteMode?: () => boolean;
   writeFailureVersion = 0;
+  private bootReaderTimer?: ReturnType<typeof setTimeout>;
+
+  useSharedBootReader() {
+    if (this.bootReaderTimer) return;
+    this.bootReaderTimer = setTimeout(() => this.splitBootReader(), this.idleTimeoutMs);
+    this.bootReaderTimer.unref?.();
+  }
+
+  splitBootReader() {
+    if (!this.bootReaderTimer) return;
+    clearTimeout(this.bootReaderTimer);
+    this.bootReaderTimer = undefined;
+    const { read, background } = this.lanes;
+    if (read.hasPendingRequests) {
+      read.relabelReader('background');
+      background.relabelReader('read');
+      this.lanes.background = read;
+      this.lanes.read = background;
+    }
+  }
 
   constructor(
     dbPath: string,
@@ -251,7 +279,7 @@ export class DbGateway {
         extensionWorkerEnv
       ),
     replyTimeoutMs = REPLY_TIMEOUT_MS,
-    idleTimeoutMs = IDLE_TIMEOUT_MS
+    private readonly idleTimeoutMs = IDLE_TIMEOUT_MS
   ) {
     const lane = (name: Lane) =>
       new WorkerLane(
@@ -303,7 +331,8 @@ export class DbGateway {
       });
     let lane: Lane = op.mode;
     if (op.mode === 'read') {
-      if (MAINTENANCE_READS.has(op.name)) lane = 'maintenance';
+      if (this.bootReaderTimer) lane = 'read';
+      else if (MAINTENANCE_READS.has(op.name)) lane = 'maintenance';
       else if (this.backgroundReads.getStore()?.active || op.background?.(args))
         lane = 'background';
     }
@@ -326,6 +355,8 @@ export class DbGateway {
   }
 
   close(): Promise<void> {
+    clearTimeout(this.bootReaderTimer);
+    this.bootReaderTimer = undefined;
     this.closing.abort();
     return Promise.all(Object.values(this.lanes).map((lane) => lane.close())).then(() => {});
   }

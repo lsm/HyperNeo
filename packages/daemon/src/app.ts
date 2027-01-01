@@ -51,7 +51,11 @@ import {
 import { createRelayHttp } from './lib/relay/relay-routes.ts';
 import { createAskMarkdownHandler } from './lib/neo/ask-markdown.ts';
 import { createRequestGuard } from './lib/pairing/origin-host.ts';
-import { createUpgradeAuthenticator, type UpgradeIdentity } from './lib/pairing/upgrade-auth.ts';
+import {
+  createUpgradeAuthenticator,
+  readDeviceCredential,
+  type UpgradeIdentity,
+} from './lib/pairing/upgrade-auth.ts';
 import { startPairingExpiry } from './lib/pairing/pairing-expiry.ts';
 import { ensureLocalCredential } from './lib/pairing/local-credential.ts';
 import { createMessageImageHandler } from './lib/rpc-handlers/message-image-route.ts';
@@ -534,12 +538,10 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
 
     const extensionModules = await loadExtensionModules();
     for (const { schema } of extensionModules) registerSchemaExtension(schema);
-    const db = new Database(
-      config.dbPath,
-      config.sqlQueryObservability
-        ? { queryObservability: config.sqlQueryObservability }
-        : undefined
-    );
+    const db = new Database(config.dbPath, {
+      shareBootReader: true,
+      queryObservability: config.sqlQueryObservability,
+    });
     const reactiveDb = createReactiveDatabase(db);
     startupTimer.start('database + auth initialize');
     await db.initialize(reactiveDb);
@@ -740,6 +742,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       name: 'websocket-server',
       debug: config.nodeEnv === 'development',
       router,
+      admitClient: () => db.gateway.splitBootReader(),
       readInactiveDevices: (ids) => db.gateway.call(connectedDeviceReads, 'inactive', ids),
     });
 
@@ -1352,8 +1355,15 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       now: Date.now,
     });
     const guardAgent = createAgentReadGuard(() => db.gateway);
-    const guardRequest = async (req: Request) =>
-      guardOrigin(req) ?? answerInstanceProbe(req) ?? (await guardAgent(req));
+    const guardRequest = async (req: Request) => {
+      const refusal = guardOrigin(req) ?? answerInstanceProbe(req);
+      if (refusal) return refusal;
+      if (
+        !(new URL(req.url).pathname === '/' && req.method === 'GET' && !readDeviceCredential(req))
+      )
+        db.gateway.splitBootReader();
+      return guardAgent(req);
+    };
     const attachments = createAttachmentUpload(
       stagedAttachmentDirectory(config.dbPath),
       authenticateUpgrade
@@ -1767,7 +1777,10 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         ? null
         : await startSessionDoor(
             () => sessionManager.getOperationRegistry(),
-            authenticateUpgrade,
+            (request, address) => {
+              db.gateway.splitBootReader();
+              return authenticateUpgrade(request, address);
+            },
             undefined,
             () => readClaudeDesktopRecords(CLAUDE_DESKTOP_SESSIONS, sessionDoorDesktopCache)
           ).catch((error: unknown) => {
