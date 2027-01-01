@@ -204,12 +204,12 @@ try {
       assert.equal(record.work.ref.id, work.ref.id);
       assert.equal(statSync(file).mode & 0o777, 0o600);
       assert.equal(calls().filter(call => call.method === 'session.send').length, 1);
-      assert(!readdirSync(directory).some(name => name.endsWith('.tmp')));
       const terminal = await rpc('work.status', {
         ref: work.ref, receipt: work.receipt,
       }) as Result<{ status: string; lastReply?: string }>;
       assert(terminal.ok && terminal.value.status === 'done', JSON.stringify(terminal));
       assert.equal(terminal.value.lastReply, 'HISTORY_REPLY');
+      assert(!readdirSync(directory).some(name => name.endsWith('.tmp')));
       observations.push({ method, receiptSaved: true, inputs: 1, status: terminal.value.status });
     });
   } else if (mode === 'slow-withdraw-present' || mode === 'slow-withdraw-missing') {

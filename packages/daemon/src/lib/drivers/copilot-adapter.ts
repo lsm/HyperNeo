@@ -26,7 +26,7 @@ import {
   CopilotModelUnavailableError,
   CopilotPermissionModeError,
 } from './copilot-worker.ts';
-import { openCopilotThread, inputPathFor, write } from './copilot-thread.ts';
+import { openCopilotThread, inputPathFor } from './copilot-thread.ts';
 import { selectLocalStartFolder, type StartFolderDeps } from './start-folder.ts';
 import { workStartPreparation } from './start-preparation.ts';
 import { workStartConfiguration } from './start-configuration.ts';
@@ -120,14 +120,22 @@ export function createCopilotAdapter(
       }
     );
   };
-  const recordSaved = (record: Record) => {
+  const save = async (record: Record, mtime?: Date) => {
+    const file = path(record.work.ref.id);
+    const temporary = mtime ? `${file}.${crypto.randomUUID()}.tmp` : `${file}.tmp`;
+    const json = JSON.stringify(record);
+    if (!mtime) await mkdir(deps.directory, { recursive: true, mode: 0o700 });
+    try {
+      await writeFile(temporary, json, { mode: 0o600 });
+      if (mtime) await utimes(temporary, mtime, mtime);
+      await renameFile(temporary, file);
+    } catch (error) {
+      await rm(temporary, { force: true }).catch(() => {});
+      throw error;
+    }
     const owner = live.get(record.work.ref.id);
     if (owner) owner.record = record;
     if (owner || record.work.receipt) void publish(record);
-  };
-  const save = (record: Record) => {
-    write(path(record.work.ref.id), record);
-    recordSaved(record);
   };
   const inputPath = (id: string, input: string) => inputPathFor(deps.directory, id, input);
   const open = async (record: Record, resume = false) => {
@@ -188,19 +196,20 @@ export function createCopilotAdapter(
     }
   };
   const unavailable = () => reject('unreachable', 'No live Copilot owner; do not replay.');
-  const guard = <T>(effect: () => Promise<W.Result<T>>, id?: string) => {
+  const transact = <T>(effect: () => Promise<T>, id?: string) => {
     const previous = id ? transactions.get(id) : undefined;
-    const pending = (previous ?? recovered)
-      .then(effect)
-      .catch((error: unknown) => reject('unreachable', errorMessage(error)));
+    const pending = (previous ?? recovered).then(effect);
     if (id) {
-      transactions.set(id, pending);
-      void pending.then(() => {
-        if (transactions.get(id) === pending) transactions.delete(id);
+      const settled = pending.catch(() => {});
+      transactions.set(id, settled);
+      void settled.then(() => {
+        if (transactions.get(id) === settled) transactions.delete(id);
       });
     }
     return pending;
   };
+  const guard = <T>(effect: () => Promise<W.Result<T>>, id?: string) =>
+    transact(effect, id).catch((error: unknown) => reject('unreachable', errorMessage(error)));
   const admit = (request: W.StartRequest): Gate<W.StartRequest> => {
     if (closed) return { reason: reject('unreachable', 'Copilot owner is shutting down.') };
     if (!request.model)
@@ -267,31 +276,40 @@ export function createCopilotAdapter(
       directory: location.directory,
       checkoutIdentity: location.checkoutIdentity,
     };
-    let worker: Worker | undefined;
+    let worker: LiveWorker | undefined;
+    let receipt: Receipt;
+    let snapshot: Snapshot | undefined;
     try {
-      save(record);
-      worker = await open(record);
-      record.work.receipt = await worker.submit(request.message);
-      record.snapshot = await worker.snapshot();
-      if (record.snapshot.status === 'unreachable')
-        throw new Error('Copilot disconnected after accepting input.');
-      record.work.status = record.snapshot.status;
-      save(record);
-      void worker.terminal.then(() => guard(() => status(record.work.ref), location.id));
+      await transact(() => save(record), location.id);
+      const owner = await open(record);
+      worker = owner;
+      receipt = await owner.submit(request.message);
+      const started = await transact(async () => {
+        snapshot = await owner.snapshot();
+        if (snapshot.status === 'unreachable')
+          throw new Error('Copilot disconnected after accepting input.');
+        const work = { ...owner.record.work, receipt, status: snapshot.status };
+        await save({ ...owner.record, work, snapshot });
+        return work;
+      }, location.id);
+      void owner.terminal.then(() => guard(() => status(record.work.ref), location.id));
       return {
         ok: true,
-        value: { ...record.work, ...(location.checkout ? { checkout: location.checkout } : {}) },
+        value: { ...started, ...(location.checkout ? { checkout: location.checkout } : {}) },
       };
     } catch (error) {
       const failures = [error];
-      record.snapshot.status = 'unreachable';
-      try {
-        save(record);
-      } catch (failure) {
-        failures.push(failure);
-      }
-      await worker?.close().catch((failure) => failures.push(failure));
-      live.delete(location.id);
+      await transact(async () => {
+        const current = worker?.record ?? record;
+        const failed: Record = {
+          ...current,
+          work: { ...current.work, receipt },
+          snapshot: { ...(snapshot ?? current.snapshot), status: 'unreachable' },
+        };
+        await save(failed).catch((failure) => failures.push(failure));
+        await worker?.close().catch((failure) => failures.push(failure));
+        live.delete(location.id);
+      }, location.id);
       if (error instanceof CopilotModelUnavailableError && error.cause === undefined)
         return reject('unsupported_model', error.message);
       if (error instanceof CopilotEffortUnavailableError && error.cause === undefined)
@@ -325,7 +343,7 @@ export function createCopilotAdapter(
     const owned = !closed && !launching.has(record.work.ref.id) && live.get(record.work.ref.id);
     if (owned) {
       record.snapshot = await owned.snapshot();
-      save(record);
+      await save(record);
       if (['done', 'failed', 'stopped', 'unreachable'].includes(record.snapshot.status)) {
         live.delete(record.work.ref.id);
         await owned.close();
@@ -437,7 +455,7 @@ export function createCopilotAdapter(
     try {
       owned ??= await open(record, true);
       record.pendingSubmission = true;
-      save(record);
+      await save(record);
       submitAttempted = true;
       const receipt = await owned.submit(message, mode);
       record.snapshot = await owned.snapshot();
@@ -445,7 +463,7 @@ export function createCopilotAdapter(
       delete record.pendingSubmission;
       record.latestReceipt = receipt;
       record.work.lastActivityAt = Date.now();
-      save(record);
+      await save(record);
       if (resumed) void owned.terminal.then(() => guard(() => status(record.work.ref), id));
       const observed = record.snapshot.inputs[receipt.inputId]?.state === 'observed';
       return {
@@ -461,7 +479,7 @@ export function createCopilotAdapter(
       try {
         if (record.pendingSubmission) {
           record.snapshot.status = 'unreachable';
-          save(record);
+          await save(record);
         }
       } finally {
         await owned?.close();
@@ -512,7 +530,7 @@ export function createCopilotAdapter(
       owned ??= await open(record, true);
       await owned.rename(title);
       record.work.title = title;
-      save(record);
+      await save(record);
       return { ok: true, value: { renamed: true, title } };
     } finally {
       if (resumed) {
@@ -553,7 +571,7 @@ export function createCopilotAdapter(
     const withdrawn = await owned.withdraw(inputId);
     record.snapshot = await owned.snapshot();
     if (withdrawn && record.latestReceipt?.inputId === inputId) delete record.latestReceipt;
-    save(record);
+    await save(record);
     return { ok: true, value: withdrawal(inputId, withdrawn) };
   };
   const withdraw = (superpipe({})('copilot-withdraw') as PipelineAPI)
@@ -598,7 +616,7 @@ export function createCopilotAdapter(
         } finally {
           live.delete(id);
           try {
-            save(record);
+            await save(record);
           } finally {
             await owned.close();
           }
@@ -652,16 +670,7 @@ export function createCopilotAdapter(
     const updated: Record = { ...record };
     if (archived) updated.archived = true;
     else delete updated.archived;
-    const temporary = `${file}.${crypto.randomUUID()}.tmp`;
-    try {
-      await writeFile(temporary, JSON.stringify(updated), { mode: 0o600 });
-      await utimes(temporary, mtime, mtime);
-      await renameFile(temporary, file);
-    } catch (error) {
-      await rm(temporary, { force: true }).catch(() => {});
-      throw error;
-    }
-    recordSaved(updated);
+    await save(updated, mtime);
   };
   const applyArchive = async (
     record: Record,

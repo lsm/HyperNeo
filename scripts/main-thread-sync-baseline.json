@@ -55,9 +55,6 @@
   "packages/daemon/src/lib/drivers/codex-state-source.ts": {
     "io": 1
   },
-  "packages/daemon/src/lib/drivers/copilot-thread.ts": {
-    "io": 3
-  },
   "packages/daemon/src/lib/drivers/desktop-app-connection.ts": {
     "io": 3
   },
