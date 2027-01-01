@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -22,7 +23,7 @@ function deps(directories: string[] = [], adapters: WorkAdapter[] = []): FindWor
     namedFolder: {
       machine: 'laptop',
       homeDir: '/Users/me',
-      isDirectory: (folder) => directories.includes(folder),
+      isDirectory: async (folder) => directories.includes(folder),
     },
   };
 }
@@ -65,18 +66,20 @@ describe('expandFindFolder', () => {
 });
 
 describe('readNamedFolder', () => {
-  test('names an existing absolute directory', () => {
-    expect(
+  test('names an existing absolute directory', async () => {
+    await expect(
       readNamedFolder({ ...base, folder: '/Users/me/repo' }, deps(['/Users/me/repo']))
-    ).toEqual({ folder: '/Users/me/repo' });
+    ).resolves.toEqual({ folder: '/Users/me/repo' });
   });
 
-  test('names nothing for a missing, relative or id lookup folder', () => {
-    expect(readNamedFolder({ ...base, folder: '/Users/me/gone' }, deps())).toEqual({});
-    expect(readNamedFolder({ ...base, folder: 'repo' }, deps(['repo']))).toEqual({});
-    expect(
+  test('names nothing for a missing, relative or id lookup folder', async () => {
+    await expect(readNamedFolder({ ...base, folder: '/Users/me/gone' }, deps())).resolves.toEqual(
+      {}
+    );
+    await expect(readNamedFolder({ ...base, folder: 'repo' }, deps(['repo']))).resolves.toEqual({});
+    await expect(
       readNamedFolder({ ...base, folder: '/Users/me/repo', id: 'x' }, deps(['/Users/me/repo']))
-    ).toEqual({});
+    ).resolves.toEqual({});
   });
 });
 
@@ -141,7 +144,10 @@ describe('work.find with a named folder', () => {
           machine: 'laptop',
           homeDir: home,
           isDirectory: (folder) =>
-            statSync(folder, { throwIfNoEntry: false })?.isDirectory() === true,
+            stat(folder).then(
+              (entry) => entry.isDirectory(),
+              () => false
+            ),
         },
       }),
     ]);

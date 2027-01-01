@@ -41,8 +41,8 @@ describe('ensureNeoProject', () => {
         return { path } as never;
       },
     };
-    expect(ensureNeoProject(history, () => '/data/Neo')).toBe('/data/Neo');
-    ensureNeoProject(history, () => '/data/Neo');
+    expect(ensureNeoProject(history, '/data/Neo')).toBe('/data/Neo');
+    ensureNeoProject(history, '/data/Neo');
     expect([...rows]).toEqual([['/data/Neo', 1]]);
   });
 });

@@ -96,7 +96,7 @@ export interface RemoteDaemons {
 export interface NamedFolderDeps {
   machine: string;
   homeDir: string;
-  isDirectory(folder: string): boolean;
+  isDirectory(folder: string): Promise<boolean>;
 }
 
 export interface FindWorkDeps {
@@ -162,10 +162,13 @@ export function expandFindFolder(input: FindInput, deps: FindWorkDeps): FindInpu
     : input;
 }
 
-export function readNamedFolder(input: FindInput, deps: FindWorkDeps): { folder?: string } {
+export async function readNamedFolder(
+  input: FindInput,
+  deps: FindWorkDeps
+): Promise<{ folder?: string }> {
   const { folder } = input;
   if (input.id || !folder || !isAbsolute(folder) || !deps.namedFolder) return {};
-  return deps.namedFolder.isDirectory(folder) ? { folder } : {};
+  return (await deps.namedFolder.isDirectory(folder)) ? { folder } : {};
 }
 
 export function addNamedPlace(

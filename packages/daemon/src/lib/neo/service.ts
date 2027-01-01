@@ -1815,7 +1815,7 @@ export class NeoService {
       await this.sessions.createSession({
         sessionId: binding.sessionId,
         title: 'Neo',
-        workspacePath: neoFolder(),
+        workspacePath: await neoFolder(),
         detectGit: false,
         config: {
           ...neoPromptTools(this.packBriefs(), this.standingRules(), this.packPreferences()),

@@ -110,6 +110,9 @@ For Codex starts on slow storage, check [session naming responsiveness](journeys
 For Codex Desktop sends, check [per-thread ordering and app-server traffic](journeys/codex-send-observer-traffic.md).
 
 For concurrent Codex status reads, check [project roots per batch](journeys/codex-batch-roots.md).
+
+For Claude Desktop presence, named folders and the Neo fallback folder, follow
+[work listing on slow storage](journeys/work-find-folder-lag.md).
 For long Codex turns, check [transcript read volume](journeys/codex-large-turn.md).
 
 For multi-day block counts, check [the lag event archive](journeys/lag-event-archive.md).
