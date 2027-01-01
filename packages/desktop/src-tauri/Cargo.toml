@@ -35,7 +35,10 @@ base64 = "=0.23.1"
 
 [target.'cfg(windows)'.dependencies]
 getrandom = { version = "=0.4.3", features = ["std"] }
-windows-sys = { version = "=0.61.2", features = ["Win32_System_Pipes", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_System_Pipes", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gio = "=0.22.11"
 
 [target.'cfg(unix)'.dependencies]
 libc = "=0.2.191"

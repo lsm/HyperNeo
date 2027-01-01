@@ -16,6 +16,11 @@ accepts the launch, refuses the launch, or reports that Claude Desktop is
 missing. Only the missing-app case hands the checked HTTPS link to the native
 opener. Expect one tab per context, six recorded clicks and exit 0.
 
+On Windows, the native opener reports a missing app when the OS returns
+`ERROR_NO_ASSOCIATION`. On Linux, it reports a missing app when GIO finds no
+registered Claude URI handler. With either condition, repeat a card click on
+that platform and check that it opens the checked URL in the default browser.
+
 With a macOS Tauri build from the same head, exercise the actual native bridge:
 
 ```sh

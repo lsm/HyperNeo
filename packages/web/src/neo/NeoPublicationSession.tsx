@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import { connectionManager } from '../lib/connection-manager.ts';
 import { t } from '../lib/i18n/index.ts';
 import { invokeOperation } from '../lib/operations.ts';
+import { hasNativeSessionLinkOpener } from '../lib/runtime-capabilities.ts';
 import { NeoSessionOpen } from './NeoCardParts.tsx';
 import {
   openCheckedClaudeSession,
@@ -128,7 +129,7 @@ export function NeoPublicationSession({
           onOpen(source.link, source.label);
           return;
         }
-        setFollowing(true);
+        if (!desktop || !local || hasNativeSessionLinkOpener()) setFollowing(true);
         setRefusal(null);
         if (desktop) {
           void (async () => {
