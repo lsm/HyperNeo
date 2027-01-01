@@ -33,6 +33,7 @@ await new Promise<void>((done) => reservation.close(() => done()));
 
 let active = false;
 let remote = false;
+let privateServer = false;
 let environment = '';
 let busyReads = 0;
 let queued = 0;
@@ -59,7 +60,16 @@ await once(server, 'listening');
 const spawn: SpawnFn = ([command, verb, key, value]) => {
   let code = 0;
   let output = '';
-  if (command === '/bin/launchctl') {
+  if (command === '/bin/ps') {
+    const app = '/Applications/ChatGPT.app/Contents';
+    const cli = `${app}/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex`;
+    output = [
+      `10 1 ${app}/MacOS/ChatGPT`,
+      `11 10 ${app}/Frameworks/Codex Helper.app/Contents/MacOS/Codex Helper`,
+      `12 1 ${cli}`,
+      ...(privateServer ? [`13 11 ${cli}`] : []),
+    ].join('\n');
+  } else if (command === '/bin/launchctl') {
     if (verb === 'print') code = 1;
     else if (verb === 'getenv') output = environment ? `${environment}\n` : '';
     else if (verb === 'setenv' || verb === 'unsetenv') {
@@ -67,8 +77,10 @@ const spawn: SpawnFn = ([command, verb, key, value]) => {
       effects.push(verb);
     } else throw new Error('Unexpected launchctl action');
   } else if (command === '/usr/bin/osascript') effects.push('quit');
-  else if (command === '/usr/bin/open') effects.push('open');
-  else {
+  else if (command === '/usr/bin/open') {
+    privateServer = false;
+    effects.push('open');
+  } else {
     assert.equal(verb, 'app-server');
     assert.equal(key, 'daemon');
     if (value === 'enable-remote-control') remote = true;
@@ -131,6 +143,7 @@ try {
     CREATE TABLE project_roots (project_id TEXT, path TEXT);`);
   db.prepare('INSERT INTO threads VALUES (?, ?, ?, ?, ?, ?, 0, 1, ?)').run('fixture', 'Fixture', '', '', home, 'desktop', rollout);
   db.close();
+  await rpc('work.find', { adapters: ['codex-desktop'], localOnly: true });
   assert.equal((await send()).ok, true);
   const pending = await oneCard();
   assert.equal('askId' in pending, false);
@@ -166,6 +179,22 @@ try {
   assert.equal(effects.filter((effect) => effect === 'open').length, 1);
   assert.equal(effects.filter((effect) => effect === 'enable-remote-control').length, 1);
   assert.deepEqual(await cards(), []);
+
+  await stop();
+  privateServer = true;
+  environment = '';
+  effects.length = 0;
+  await boot();
+  const repair = await until(async () => (await cards())[0], 'Codex setup card for a private server');
+  assert.equal((await cards()).length, 1);
+  assert(!effects.includes('quit') && !effects.includes('open'));
+  assert.equal((await rpc('neo.question.answer', { questionId: repair.id, answer: ['Set up Codex'] })).ok, true);
+  await until(async () => !privateServer && read()?.decision === undefined ? true : undefined, 'approved repair');
+  assert.equal(effects.filter((effect) => effect === 'open').length, 1);
+  await stop();
+  await boot();
+  assert.deepEqual(await cards(), []);
+  console.log(JSON.stringify({ privateServerCards: 1, approvedReopens: 1, repeatCards: 0 }));
 
   assert.equal((await cli('--no-remote-control')).ok, true);
   remote = false;
