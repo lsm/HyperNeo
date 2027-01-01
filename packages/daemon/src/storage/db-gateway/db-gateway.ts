@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { neoTodoSweepPresence } from '../repositories/neo-todo-sweep-presence.ts';
 import { connectedDeviceReads } from '../repositories/connected-device-read.ts';
 import {
   dueJobQueues,
@@ -30,6 +31,7 @@ const MAINTENANCE_READS: ReadonlySet<string> = new Set([
   hasPendingMessageSearchIndex.name,
   hasOpenActionCards.name,
   connectedDeviceReads.name,
+  neoTodoSweepPresence.name,
 ]);
 
 export type DbGatewayRequest = {

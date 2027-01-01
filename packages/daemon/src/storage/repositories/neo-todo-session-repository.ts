@@ -36,6 +36,7 @@ import {
   unclaimTodoWorker,
 } from './work-started-sessions-worker.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
+import { neoTodoSweepPresence, workerReleaseMissing } from './neo-todo-sweep-presence.ts';
 import type { NeoAsk, NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { workerIdentity } from '@hyperneo/shared/types/worker-identity';
 import type { WorkRef, WorkStatus, WorkTurnQuestion } from '../../lib/drivers/types.ts';
@@ -144,6 +145,14 @@ const bindStartedTodo = (superpipe({})('work.start.bind-todo') as PipelineAPI)
 ) => void;
 
 export class NeoTodoSessionRepository extends NeoDriverSessionRows {
+  hasQueueWork(): Promise<boolean> {
+    return gatewayFor(this.db).run(neoTodoSweepPresence, 'queue');
+  }
+
+  mayHaveWorkersToRelease(): Promise<boolean> {
+    return gatewayFor(this.db).run(neoTodoSweepPresence, 'release');
+  }
+
   read<K extends (typeof neoTodoSessionReads.methods)[number]>(
     method: K,
     ...args: Parameters<NeoTodoSessionRepository[K]>
@@ -1088,12 +1097,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
              FROM candidates s JOIN neo_todos t ON t.id = s.todo_id
              LEFT JOIN pack_facts pending ON pending.todo_id = s.todo_id AND pending.pack = 'core'
                AND pending.key = 'release_pending' || COALESCE(s.releaseScope, '')
-            WHERE NOT EXISTS (SELECT 1 FROM pack_facts f
-              WHERE f.todo_id = s.todo_id AND f.pack = 'core'
-                AND f.key = 'released' || COALESCE(s.releaseScope, '')
-                AND (json_extract(s.ref, '$.daemon') IS NULL OR json_extract(f.value_json, '$.kept') IS NOT 'remote_worker')
-                AND (json_extract(s.ref, '$.adapter') IS NOT 'claude-desktop'
-                  OR json_extract(f.value_json, '$.kept') IS NOT 'manual_archive'))
+            WHERE ${workerReleaseMissing("COALESCE(s.releaseScope, '')")}
             ORDER BY t.created_at, t.rowid, s.releaseScope`
       )
       .all(since, JSON.stringify(LIVE_TODO_STATES)) as {
