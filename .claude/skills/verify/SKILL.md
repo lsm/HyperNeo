@@ -66,6 +66,7 @@ For a proposal retry with child matters, check [todo order](journeys/proposal-fa
 For the goal a new matter is opened with, check [the matter goal](journeys/neo-matter-goal.md).
 
 For desktop call responsiveness, check [audit write contention](journeys/desktop-audit-lock.md).
+For stops on slow storage, check [durable Desktop stop markers](journeys/desktop-stop-marker-lag.md).
 
 For desktop action placement, check [worker report validation](journeys/worker-report-action.md).
 

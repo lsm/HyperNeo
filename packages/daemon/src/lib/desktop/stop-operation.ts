@@ -1,5 +1,5 @@
-import { closeSync, constants, fsyncSync, lstatSync, mkdirSync, openSync } from 'node:fs';
-import { lstat, open } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { lstat, mkdir, open } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
@@ -42,45 +42,59 @@ function pidGone(pid: number): boolean {
     return (error as NodeJS.ErrnoException).code === 'ESRCH';
   }
 }
-function syncDirectory(path: string) {
-  const fd = openSync(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+async function syncDirectory(path: string) {
+  const file = await open(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
   try {
-    fsyncSync(fd);
+    await file.sync();
   } finally {
-    closeSync(fd);
+    await file.close();
   }
 }
-function latch(dataDir: string, worker: string): string {
+async function latch(dataDir: string, worker: string): Promise<string> {
   const desktop = join(dataDir, 'desktop');
   const directory = join(desktop, 'workers', worker);
   for (const path of [desktop, dirname(directory), directory]) {
     try {
-      mkdirSync(path, { mode: 0o700 });
-      syncDirectory(dirname(path));
+      await mkdir(path, { mode: 0o700 });
+      await syncDirectory(dirname(path));
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
     }
-    const stat = lstatSync(path);
+    const stat = await lstat(path);
     if (!stat.isDirectory() || stat.uid !== process.getuid?.() || (stat.mode & 0o777) !== 0o700)
       throw new Error('Invalid desktop record directory.');
   }
   try {
-    const fd = openSync(
+    const file = await open(
       join(directory, 'stopped'),
       constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL,
       0o600
     );
     try {
-      fsyncSync(fd);
+      await file.sync();
     } finally {
-      closeSync(fd);
+      await file.close();
     }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
   }
-  syncDirectory(directory);
+  await syncDirectory(directory);
   return directory;
 }
+
+const stopMarkers = new Map<string, Promise<string>>();
+async function persistStopMarker(dataDir: string, worker: string): Promise<string> {
+  const pending = Promise.resolve(stopMarkers.get(dataDir))
+    .catch(() => {})
+    .then(() => latch(dataDir, worker));
+  stopMarkers.set(dataDir, pending);
+  try {
+    return await pending;
+  } finally {
+    if (stopMarkers.get(dataDir) === pending) stopMarkers.delete(dataDir);
+  }
+}
+
 async function recorded(directory: string): Promise<Driver> {
   const file = await open(
     join(directory, 'driver.json'),
@@ -127,7 +141,7 @@ async function stopDriver(worker: string, options: Options) {
       const reply = JSON.parse(line ?? 'null');
       return reply?.ok === true && reply.result?.state === 'stopped' ? STOPPED : UNCONFIRMED;
     }
-    const directory = latch(dataDir, worker);
+    const directory = await persistStopMarker(dataDir, worker);
     await askApp(dataDir, worker);
     const driver = await recorded(directory);
     const readIdentity = options.readIdentity ?? readProcessIdentity;
