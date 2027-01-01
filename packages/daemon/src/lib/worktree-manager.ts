@@ -1,4 +1,4 @@
-import { mkdir } from 'node:fs/promises';
+import { mkdir, realpath } from 'node:fs/promises';
 import { dirname, join, normalize } from 'node:path';
 import { existsSync, realpathSync } from 'node:fs';
 import type {
@@ -352,11 +352,11 @@ export class WorktreeManager {
   async verifyWorktree(worktree: WorktreeMetadata): Promise<boolean> {
     const { worktreePath, mainRepoPath } = worktree;
 
-    if (!existsSync(worktreePath)) {
+    if (!(await fileExists(worktreePath))) {
       return false;
     }
 
-    const canonicalPath = realpathSync(worktreePath);
+    const canonicalPath = await realpath(worktreePath);
     const worktrees = await this.listWorktrees(mainRepoPath);
     return worktrees.some((w) => w.path === canonicalPath);
   }

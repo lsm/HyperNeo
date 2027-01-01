@@ -161,6 +161,7 @@ For deletion during a provider switch, check [SDK transcript edit order](journey
 For query startup during a provider switch, check [SDK resume after a rewrite](journeys/sdk-resume-after-rewrite.md).
 
 For work-start paths on slow storage, check [branch browsing and checkout creation](journeys/work-start-path-lag.md).
+For worktree lookup on slow storage, check [reopening a chat](journeys/worktree-restore-lag.md).
 
 For mailbox retries, check [P2 handoff batching](journeys/neo-attention-mailbox-handoffs.md).
 For mailbox entries without a message UUID, check [fallback identity](journeys/mailbox-fallback-identity.md).

@@ -266,7 +266,7 @@
     "io": 1
   },
   "packages/daemon/src/lib/worktree-manager.ts": {
-    "io": 5
+    "io": 3
   },
   "packages/daemon/src/storage/backup-copy.ts": {
     "io": 10
