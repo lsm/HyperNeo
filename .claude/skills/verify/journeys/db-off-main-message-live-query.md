@@ -56,3 +56,14 @@ That client wiring has CI contracts; no browser/GUI verification is claimed.
 Failed helper runs that bypassed the reactive facade or compared a pre-status
 reference after a timestamp-changing consumed write are retained as helper
 failures, not successful production delta proofs.
+
+For logical transcript cache pressure, visit and reopen 72 synthetic histories
+with more than 18,000 stored assistant steps through the real WebSocket feed:
+
+```bash
+bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/logical-transcript-cache-pressure.ts
+```
+
+Require exit 0 and matching visible transcript hashes on every revisit.
+Use the same fixture and workload on each standalone build for residency and
+latency comparisons. Record physical memory during visits and after idle.

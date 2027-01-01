@@ -150,6 +150,35 @@ describe('readSessionTranscript', () => {
     expect(latest.hasMore).toBe(false);
   });
 
+  test('reopening an earlier conversation preserves its turn after browsing large tool history', () => {
+    put('original-prompt', 'user', text('Check the original result'));
+    put('original-call', 'assistant', [tool(1)]);
+    put('original-error', 'user', result(1, true));
+    put('original-end', 'result');
+    const original = readSessionTranscript(db, 's', {});
+    expect(original.rows.at(-1)).toMatchObject({
+      turn: { current: { name: 'Read', summary: '1.txt', status: 'failed' } },
+    });
+
+    db.transaction(() => {
+      const session = 'busy';
+      put('busy-prompt', 'user', text('Browse stored tool steps'), { session });
+      for (let index = 0; index < 750; index++) {
+        const blocks = [0, 1, 2].map((offset) => ({
+          ...tool(index * 3 + offset),
+          input: { file_path: `synthetic-${index}-${offset}`.padEnd(480, 'x') },
+        }));
+        put(`busy-${index}`, 'assistant', blocks, { session });
+      }
+      put('busy-end', 'result', undefined, { session });
+    })();
+
+    expect(readSessionTranscript(db, 'busy', {}).rows.at(-1)).toMatchObject({
+      turn: { tools: 2250 },
+    });
+    expect(readSessionTranscript(db, 's', {})).toEqual(original);
+  });
+
   test('pages expanded steps without crossing the next turn', () => {
     put('start', 'user', 'Start');
     for (let i = 0; i <= 200; i++) put(`call-${i}`, 'assistant', [tool(i)]);
