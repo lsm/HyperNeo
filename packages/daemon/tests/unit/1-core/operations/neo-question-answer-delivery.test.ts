@@ -153,6 +153,34 @@ test('cancelling a held action tells the worker once without answering or sendin
   }
 });
 
+test('a late payment approval reaches the worker without a saved input outcome', async () => {
+  const f = await deliveryFixture(false);
+  try {
+    const action = {
+      kind: 'payment',
+      app: 'example.app',
+      summary: 'Pay Example Store USD 14 for a book',
+      call: { tool: 'click', args: {} },
+    };
+    f.db
+      .prepare('UPDATE neo_questions SET action_json = ? WHERE id = ?')
+      .run(JSON.stringify(action), f.question.id);
+    const card = f.store.getQuestion(f.question.id)!;
+    f.store.answerQuestion(card, [card.options![0]], 'button', card.createdAt + 86400000);
+    await f.flush(card.id);
+    await f.flush();
+    const [message] = f.inputs.values();
+    expect(message).toContain(action.summary);
+    expect(message).toContain('amount, currency and payee');
+    expect(message).toContain('no charge has been made');
+    expect(message).toContain('ask again');
+    expect(message).not.toContain('declined');
+    expect(f.store.questionAnswers.list(card.id)[0].state).toBe('accepted');
+  } finally {
+    f.db.close();
+  }
+});
+
 test('a sweep delivers a finished desktop outcome once and waits during dispatch', async () => {
   const f = await deliveryFixture();
   try {

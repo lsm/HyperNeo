@@ -85,6 +85,7 @@ click journey](journeys/worker-approved-click-revision.md). If every guard read
 advances the revision, [check the native guard](journeys/desktop-approved-click.md).
 For an approved step, delete or account card whose page changes elsewhere, [check the
 shared comparison](journeys/desktop-approved-card.md).
+For a delayed payment decision, check [payment approval delivery](journeys/payment-wait.md).
 For an approved payment whose page changes before the press, check [the host's
 payment facts](journeys/desktop-payment-facts.md).
 For input that carries a window revision, check [a fresh revision](journeys/desktop-fresh-revision.md).

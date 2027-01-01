@@ -277,7 +277,7 @@ describe('paymentMethod', () => {
 });
 
 describe('an open payment card', () => {
-  test('is closed when a field value changes', async () => {
+  test('detects a changed field when comparing snapshots', async () => {
     const read = await readWorkerActionSnapshot(action(stated), scope);
     if (typeof read === 'string' || !('token' in read)) throw new Error(String(read));
     const open = { ...action(stated), snapshot: read.snapshot };
@@ -336,7 +336,7 @@ describe('prepareWorkerAction', () => {
 });
 
 describe('checkActionCard', () => {
-  test('keeps a payment card without page facts while other text changes, until the form does', async () => {
+  test('keeps the payment question across page changes and the click deadline', async () => {
     host.facts = undefined;
     const read = await readWorkerActionSnapshot(action(), scope);
     if (typeof read === 'string' || !('token' in read)) throw new Error(String(read));
@@ -360,7 +360,8 @@ describe('checkActionCard', () => {
     const prepared = await prepareWorkerAction(open, 'card', now + 600000, async () => scope);
     expect(prepared).toHaveProperty('perform');
     host.recipient = 'Bob';
-    expect(await checkActionCard(card, now, store, async () => scope)).toBe('retire');
+    expect(await checkActionCard(card, now, store, async () => scope)).toBe('keep');
+    expect(await checkActionCard(card, now + 600000, store, async () => scope)).toBe('keep');
   });
 });
 

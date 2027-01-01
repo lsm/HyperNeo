@@ -278,8 +278,10 @@ export type NeoQuestionDraft = Pick<
 
 export const ACTION_CARD_LIFETIME_MS = 10 * 60_000;
 const ACTION_CARD_EXPIRED = `approval expired after ${ACTION_CARD_LIFETIME_MS / 60_000} minutes`;
-export const actionCardExpired = ({ createdAt }: Pick<NeoQuestion, 'createdAt'>, now: number) =>
-  now >= createdAt + ACTION_CARD_LIFETIME_MS;
+export const actionCardExpired = (
+  { createdAt, action }: Pick<NeoQuestion, 'createdAt' | 'action'>,
+  now: number
+) => action?.kind !== 'payment' && now >= createdAt + ACTION_CARD_LIFETIME_MS;
 
 const QUESTION_SELECT = `SELECT id, matter_id AS askId, session_id AS sessionId, input_message_id AS inputMessageId, todo_id AS todoId, text, kind, options, option_details_json AS optionDetailsJson, recommended, multiple, no_label AS noLabel,
   yes_label AS yesLabel, todos, state, answer, answered_by AS answeredBy,

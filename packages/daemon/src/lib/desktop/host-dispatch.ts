@@ -95,7 +95,6 @@ export function dispatchDesktopCall(
     expectedChangeCount?: number;
     destination?: string;
     taskGrant?: Record<string, string[]>;
-    workerPays?: boolean;
     deadline?: number;
     dispatchByMs?: number;
     turn?: DesktopTurn;

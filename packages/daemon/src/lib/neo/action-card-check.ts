@@ -14,6 +14,7 @@ type Store = Pick<NeoMatterRepository, 'inTransaction' | 'getQuestion' | 'retire
 const CHANGED = new Set(['target_changed', 'context_changed', 'target_unverified']);
 
 export function planCardCheck(card: NeoQuestion, now: number): Plan {
+  if (card.action?.kind === 'payment') return 'keep';
   if (actionCardExpired(card, now)) return 'retire';
   const { action, sourceSession, todoId, heldAt } = card;
   const stored = action?.snapshot;

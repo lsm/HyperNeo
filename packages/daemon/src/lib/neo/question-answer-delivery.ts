@@ -44,6 +44,7 @@ function workerAnswerNote(question: NeoQuestion, note: string): string {
   if (question.answeredBy !== 'button') return note;
   if (question.action) {
     const outcome = question.action.outcome;
+    if (question.action.kind === 'payment' && !outcome) return note;
     const status = outcome && outcome !== 'pending' ? Object.keys(outcome)[0] : 'declined';
     return `${note} Action outcome: ${status}. Verify the effect before continuing. Do not repeat the input.`;
   }
@@ -74,6 +75,7 @@ const unappliedArchiveCards = (cards: AnswerDeliveryReads['cards']) =>
 
 function actionReady(card: NeoQuestion | null) {
   if (!card?.action || card.answeredBy !== 'button') return false;
+  if (card.action.kind === 'payment' && !card.action.outcome) return true;
   if ([card.answer].flat()[0] !== card.options?.[0]) return true;
   return !!card.action.outcome && card.action.outcome !== 'pending';
 }
@@ -276,7 +278,7 @@ export function createNeoQuestionAnswerDelivery(
     store.markCardActionsApplied(card.id, Date.now());
   };
   const applyWorker = (card: NeoQuestion) => {
-    if (!applyWorkerAction) return;
+    if (!applyWorkerAction || actionReady(card)) return;
     const applying = applyingWorkerCards.get(card.id);
     if (applying) return applying;
     const pending = applyWorkerAction(card)

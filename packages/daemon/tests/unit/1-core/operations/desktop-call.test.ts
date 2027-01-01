@@ -83,7 +83,7 @@ beforeEach(async () => {
   db.exec(`CREATE TABLE neo_matters(id TEXT, status TEXT, desktop_apps TEXT, session_id TEXT);
     CREATE TABLE neo_todos(id TEXT, matter_id TEXT, title TEXT, state TEXT, approved_at INTEGER, named TEXT, desktop_apps TEXT DEFAULT '[{"bundleId":"org.example.app","name":"app"}]');
     CREATE TABLE neo_todo_sessions(todo_id TEXT, ref TEXT);
-    CREATE TABLE neo_questions(matter_id TEXT, todo_id TEXT, state TEXT, options TEXT, answer TEXT, answered_by TEXT, action_json TEXT, created_at INTEGER);
+    CREATE TABLE neo_questions(id TEXT DEFAULT 'card', matter_id TEXT, todo_id TEXT, state TEXT, options TEXT, answer TEXT, answered_by TEXT, action_json TEXT, created_at INTEGER);
     CREATE TABLE mcp_audit_log(id TEXT PRIMARY KEY, timestamp INTEGER NOT NULL, agent_name TEXT, session_id TEXT, tool_name TEXT NOT NULL, params_summary TEXT, space_id TEXT, task_id TEXT, workflow_run_id TEXT);
     INSERT INTO neo_matters(id, status, desktop_apps) VALUES('ask','open','[{"bundleId":"org.example.app","name":"app","seen":"all"}]');
     INSERT INTO neo_todos(id, matter_id, title, state, approved_at, named) VALUES('todo','ask','Synthetic action','doing',1,'{"desktopControl":true}');
@@ -1098,9 +1098,39 @@ test('a whole-task matter sends its browser sites as the task grant only to a ho
   expect(requests[4]).not.toHaveProperty('taskGrant');
 });
 
-test('the host stops holding payments once the human approved one for this todo', async () => {
+test('only a matching payment gets the latest button approval for this todo', async () => {
   const pay = (value: string) =>
     saveNeoPackPreference(db, 'delegation', { kind: 'global', key: '' }, 'payment', value, 1);
+  const payment = {
+    address: 'https://shop.example/pay',
+    button: ['AXButton', 'pay'],
+    amount: ['42.00', 'usd'],
+    numbers: [],
+    payee: ['shop'],
+    method: [],
+    choices: [],
+  };
+  const args = { ...input.args, element_token: 's00000005:1', ui_tree_revision: 5 };
+  const page = {
+    ...input.args,
+    window_title: 'Checkout',
+    window_bounds: { x: 0, y: 0 },
+    screenshot_scale: 2,
+    ui_tree_revision: 6,
+    located: 1,
+    observations: [],
+    elements: [
+      {
+        role: 'AXButton',
+        label: 'Pay',
+        walk_order: 1,
+        element_token: 's00000006:1',
+        frame: { x: 10, y: 50, w: 80, h: 20 },
+      },
+    ],
+    payment_facts: payment,
+  };
+  body = { structuredContent: page };
   let at = 0;
   const card = (state: string, answer: string | null, more: Record<string, string> = {}) =>
     db
@@ -1113,14 +1143,21 @@ test('the host stops holding payments once the human approved one for this todo'
         state,
         answer && JSON.stringify([answer]),
         more.by ?? 'button',
-        JSON.stringify({ kind: more.kind ?? 'payment' }),
+        JSON.stringify({
+          kind: more.kind ?? 'payment',
+          app: 'org.example.app',
+          payment: { amount: '42.00', currency: 'USD', method: 'Card', payee: 'Shop' },
+          snapshot: { window: 'Checkout', payment },
+        }),
         ++at
       );
+  const press = () => call(caller, { tool: 'click', args, effect: 'payment' });
   const workerPays = async () => {
-    await call();
-    return requests.at(-1)?.workerPays === true;
+    const before = requests.length;
+    await press();
+    return requests.slice(before).some((request) => request.approvedCard === 'card');
   };
-  features = ['workerPays'];
+  features = ['paymentRead', 'paymentFacts', 'commitmentGate'];
   pay('confirmed');
   expect(await workerPays()).toBe(false);
   card('answered', 'Approve', { todo: 'other' });
@@ -1131,7 +1168,28 @@ test('the host stops holding payments once the human approved one for this todo'
   expect(await workerPays()).toBe(false);
   card('answered', 'Approve');
   expect(await workerPays()).toBe(true);
-  expect(await workerPays()).toBe(true);
+  expect(requests.at(-1)).toMatchObject({
+    tool: 'click',
+    cardKind: 'payment',
+    paymentFacts: payment,
+    arguments: { element_token: 's00000006:1', ui_tree_revision: 6 },
+  });
+  for (const change of [
+    { amount: ['45.00', 'usd'] },
+    { amount: ['42.00', 'cad'] },
+    { payee: ['other'] },
+  ]) {
+    body = { structuredContent: { ...page, payment_facts: { ...payment, ...change } } };
+    const before = requests.length;
+    expect(await press()).toMatchObject({
+      value: { dispatched: false, reason: 'action_needs_card' },
+    });
+    expect(requests.slice(before).map((r) => r.tool)).toEqual(['get_window_state']);
+  }
+  body = { structuredContent: page };
+  await call(caller, { tool: 'click', args, effect: 'continue' });
+  expect(requests.at(-1)).not.toHaveProperty('workerPays');
+  expect(requests.at(-1)).not.toHaveProperty('approvedCard');
   card('retired', null);
   expect(await workerPays()).toBe(false);
   card('answered', 'Approve');
@@ -1141,7 +1199,7 @@ test('the host stops holding payments once the human approved one for this todo'
   pay('confirmed');
   features = [];
   expect(await workerPays()).toBe(false);
-  features = ['workerPays'];
+  features = ['paymentRead', 'paymentFacts', 'commitmentGate'];
   card('answered', "Don't approve");
   expect(await workerPays()).toBe(false);
 });
