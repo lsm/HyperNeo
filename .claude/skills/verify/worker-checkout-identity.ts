@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
-import type { Result, WorkArchived, WorkDetail, WorkRef, WorkStarted } from '../../../packages/daemon/src/lib/drivers/types.ts';
+import type { Result, WorkArchived, WorkDelivery, WorkDetail, WorkRef, WorkStarted } from '../../../packages/daemon/src/lib/drivers/types.ts';
 import { createDriverSession } from '../../../packages/daemon/src/lib/rpc-handlers/family-operations/drivers.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
@@ -38,7 +38,7 @@ git(source, 'push', '-qu', 'origin', 'dev');
 
 const fixture = fileURLToPath(new URL('../../../packages/daemon/tests/fixtures/copilot-sdk.ts', import.meta.url));
 const cli = join(run, 'bin/copilot');
-writeFileSync(cli, `#!/usr/bin/env bun\nprocess.argv.push('--production-version'); await import(${JSON.stringify(fixture)});\n`, { mode: 0o700 });
+writeFileSync(cli, `#!/usr/bin/env bun\nprocess.argv.push('--production-version', '--durable-inputs'); await import(${JSON.stringify(fixture)});\n`, { mode: 0o700 });
 writeFileSync(join(run, 'bin/gh'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
 process.env.COPILOT_CLI_PATH = cli;
 writeFileSync(join(run, 'home/copilot-list.json'), '[]');
@@ -155,9 +155,29 @@ try {
   const detail = await rpc<Result<WorkDetail>>('work.status', { ref: copilotRef, receipt });
   assert(detail.ok && detail.value.status === 'done', JSON.stringify(detail));
   unlinkSync(join(copilotCheckout, 'calls.jsonl'));
-  assert.equal(git(copilotCheckout, 'status', '--porcelain', '--ignored'), '');
   let exclusiveRemains = false;
   if (mount && blocker) {
+    renameSync(image('original'), image('unavailable'));
+    try {
+      await assert.rejects(skippedDirectories(copilotCheckout), /Worker checkout identity changed/);
+      evidence.cleanupRefusedWithoutBinding = true;
+      const resumed = await rpc<Result<WorkDelivery>>('work.send', {
+        ref: copilotRef, message: 'settled',
+      });
+      evidence.resumedWithoutBinding = resumed;
+      assert(resumed.ok && resumed.value.receipt, JSON.stringify(resumed));
+      const settled = await rpc<Result<WorkDetail>>('work.status', {
+        ref: copilotRef, receipt: resumed.value.receipt,
+      });
+      assert(settled.ok && settled.value.status === 'done', JSON.stringify(settled));
+      const trace = join(copilotCheckout, 'calls.jsonl');
+      assert.match(readFileSync(trace, 'utf8'), /Skipped assets\/ at checkout/);
+      unlinkSync(trace);
+    } finally {
+      renameSync(image('unavailable'), image('original'));
+    }
+    unlinkSync(join(copilotCheckout, copilotRef.id + '.fixture.json'));
+    assert.equal(git(copilotCheckout, 'status', '--porcelain', '--ignored'), '');
     const copy = await start('Copied checkout');
     const exclusive = await start('Exclusive checkout', true);
     const old = await start('Legacy checkout record');
@@ -232,6 +252,7 @@ try {
     const exclusiveReleased = await archive('exclusive', exclusive.ref);
     exclusiveRemains = !exclusiveReleased.ok || !exclusiveReleased.value.worktree?.removed || existsSync(exclusive.directory);
   }
+  if (!mount) unlinkSync(join(copilotCheckout, copilotRef.id + '.fixture.json'));
   const released = await archive('hyperneo', clean.ref);
   const copilotReleased = await archive('copilot', copilotRef);
   evidence.outputs = { buildRemoved: !existsSync(output), scratchRemoved: !existsSync(temp) };
@@ -317,6 +338,7 @@ try {
       const trace = join(unsupported.value.checkout, 'calls.jsonl');
       assert.match(readFileSync(trace, 'utf8'), /Skipped assets\/ at checkout/);
       unlinkSync(trace);
+      unlinkSync(join(unsupported.value.checkout, unsupported.value.ref.id + '.fixture.json'));
       const result = await archive('unsupported-identity', unsupported.value.ref);
       assert(result.ok && result.value.worktree?.removed === false &&
         result.value.worktree.reason?.includes('Exclusive ownership') &&
