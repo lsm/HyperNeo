@@ -65,7 +65,7 @@ try {
   assert.equal(app.db.captureSessionRuntimeSettings(sessionId)!.config,failing.config);
   assert.deepEqual(captureToolPreferenceRow(raw,key),capturedOverride);
   const stale=app.db.captureSessionRuntimeSettings(sessionId)!;
-  await hub.request('mcp.enablement.setOverride',{scopeType:'session',scopeId:sessionId,serverId:server.id,enabled:false});
+  app.db.mcpEnablement.setOverride('session',sessionId,server.id,false);
   assert.equal(await app.db.casSessionToolPreferences(stale,{toolSelection:off},[],{before:capturedOverride,enabled:true}),'superseded');
   assert.equal(captureToolPreferenceRow(raw,key).row?.enabled,0);
   assert.deepEqual(app.db.getSession(sessionId)!.config.toolSelection,selection);
