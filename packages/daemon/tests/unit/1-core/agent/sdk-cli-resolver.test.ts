@@ -1,6 +1,7 @@
 import { describe, expect, it, beforeEach, afterEach, spyOn } from 'bun:test';
 import { vi } from 'vitest';
 import type * as fs from 'node:fs';
+import { Readable, Writable } from 'node:stream';
 import * as zlib from 'node:zlib';
 import { createHash } from 'node:crypto';
 import {
@@ -28,8 +29,9 @@ const mocks = vi.hoisted(() => ({
   execSync: vi.fn(),
   execFileSync: vi.fn(),
   execFile: vi.fn(),
-  readFile: vi.fn(),
-  writeFile: vi.fn(),
+  createReadStream: vi.fn(),
+  createWriteStream: vi.fn(),
+  rename: vi.fn(),
 }));
 
 function passthrough<Args extends unknown[], R>(
@@ -51,6 +53,8 @@ vi.mock('node:fs', async (importOriginal) => {
     mkdirSync: passthrough(mocks.mkdirSync, actual.mkdirSync),
     writeFileSync: passthrough(mocks.writeFileSync, actual.writeFileSync),
     readFileSync: passthrough(mocks.readFileSync, actual.readFileSync),
+    createReadStream: passthrough(mocks.createReadStream, actual.createReadStream),
+    createWriteStream: passthrough(mocks.createWriteStream, actual.createWriteStream),
   };
 });
 
@@ -59,8 +63,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   return {
     ...actual,
     mkdtemp: async (prefix: string) => `${prefix}fixture`,
-    readFile: passthrough(mocks.readFile, actual.readFile),
-    writeFile: passthrough(mocks.writeFile, actual.writeFile),
+    rename: passthrough(mocks.rename, actual.rename),
   };
 });
 
@@ -87,8 +90,9 @@ function resetModuleMocks(): void {
     mocks.execSync,
     mocks.execFileSync,
     mocks.execFile,
-    mocks.readFile,
-    mocks.writeFile,
+    mocks.createReadStream,
+    mocks.createWriteStream,
+    mocks.rename,
   ]) {
     mockFn.mockReset();
   }
@@ -114,9 +118,22 @@ function curlMock(run: (file: string, args?: string[]) => unknown): void {
   );
 }
 
-function readMock(read: (path: fs.PathLike) => unknown): void {
+function readMock(read: (path: fs.PathLike) => Buffer | string): void {
   mocks.readFileSync.mockImplementation(read);
-  mocks.readFile.mockImplementation(async (path: fs.PathLike) => read(path));
+  mocks.createReadStream.mockImplementation((path: fs.PathLike) => Readable.from([read(path)]));
+}
+
+function mockExtractedFile(onChunk: (chunk: Buffer) => void = () => {}): void {
+  mocks.createWriteStream.mockImplementation(
+    () =>
+      new Writable({
+        write(chunk: Buffer, _encoding, done) {
+          onChunk(chunk);
+          done();
+        },
+      })
+  );
+  mocks.rename.mockResolvedValue(undefined);
 }
 
 const isBun = typeof (globalThis as { Bun?: unknown }).Bun !== 'undefined';
@@ -296,7 +313,7 @@ describe('sdk-cli-resolver', () => {
       mocks.renameSync.mockImplementation(() => {});
       mocks.mkdirSync.mockImplementation(() => undefined as unknown as string);
       mocks.writeFileSync.mockImplementation(() => {});
-      mocks.writeFile.mockImplementation(async () => {});
+      mockExtractedFile();
     });
 
     afterEach(() => {
@@ -373,10 +390,11 @@ describe('sdk-cli-resolver', () => {
         throw new Error(`unexpected execFileSync: ${file}`);
       });
 
-      const result = (await warmupSDKCliBinary()).path;
+      const result = await warmupSDKCliBinary();
 
       expect(registryFetched).toBe(true);
-      expect(result).toBeUndefined();
+      expect(result.path).toBeUndefined();
+      expect(result.error).toContain('integrity mismatch');
     });
 
     it('extracts binary with pure-JS tar parser when integrity matches', async () => {
@@ -387,7 +405,7 @@ describe('sdk-cli-resolver', () => {
       const tarData = createTarGzWithFile(`package/${binaryName}`, binaryContent);
       const expectedIntegrity = `sha512-${createHash('sha512').update(tarData).digest('base64')}`;
 
-      let extractedContent: Buffer | undefined;
+      const extractedContent: Buffer[] = [];
       mocks.existsSync.mockImplementation((path: fs.PathLike) => {
         const p = String(path);
         if (p.includes('node_modules')) return false;
@@ -402,12 +420,7 @@ describe('sdk-cli-resolver', () => {
         return originalReadFileSync(p);
       });
 
-      mocks.writeFile.mockImplementation(async (path: fs.PathLike, data: unknown) => {
-        const p = String(path);
-        if (p.endsWith(binaryName) && !p.includes('.hyperneo')) {
-          extractedContent = Buffer.isBuffer(data) ? data : Buffer.from(data as Uint8Array);
-        }
-      });
+      mockExtractedFile((chunk) => extractedContent.push(chunk));
 
       curlMock((file: string, args?: string[]) => {
         if (file === 'curl') {
@@ -429,6 +442,7 @@ describe('sdk-cli-resolver', () => {
 
       expect(result).toBeDefined();
       expect(result!).toContain('.hyperneo/sdk');
+      expect(Buffer.concat(extractedContent)).toEqual(binaryContent);
     });
 
     it('fails when binary is missing from tarball', async () => {
@@ -540,7 +554,7 @@ describe('warmupSDKCliBinary', () => {
     mocks.renameSync.mockImplementation(() => {});
     mocks.mkdirSync.mockImplementation(() => undefined as unknown as string);
     mocks.writeFileSync.mockImplementation(() => {});
-    mocks.writeFile.mockImplementation(async () => {});
+    mockExtractedFile();
     // oxlint-disable-next-line no-console
     logSpy = spyOn(console, 'log').mockImplementation(() => {});
   });
@@ -665,11 +679,9 @@ describe('warmupSDKCliBinary', () => {
       if (p.endsWith('.tgz.partial')) return true;
       return originalExistsSync(p);
     });
-    mocks.readFileSync.mockImplementation((path: fs.PathLike) =>
+    readMock((path: fs.PathLike) =>
       String(path).endsWith('.tgz.partial') ? tarData : mocks.actualFs.readFileSync(path)
     );
-    mocks.readFile.mockImplementation(async () => tarData);
-    mocks.writeFile.mockImplementation(async () => {});
     mocks.execFileSync.mockImplementation((_file: string, args: string[]) => {
       const until = Date.now() + 200;
       while (Date.now() < until);

@@ -14,6 +14,9 @@ function header({ path, body, mode = 0o644, prefix = '' }: TarFile): Buffer {
   block.write(`${Buffer.byteLength(body).toString(8).padStart(11, '0')}\0`, 124);
   block.write('0', 156);
   block.write(prefix, 345);
+  block.fill(0x20, 148, 156);
+  const checksum = block.reduce((sum, byte) => sum + byte, 0);
+  block.write(`${checksum.toString(8).padStart(6, '0')}\0 `, 148);
   return block;
 }
 
