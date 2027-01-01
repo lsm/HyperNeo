@@ -110,6 +110,7 @@ For Codex starts on slow storage, check [session naming responsiveness](journeys
 For Codex Desktop project lookup on slow storage, check [project reuse and creation](journeys/codex-project-lookup-lag.md).
 
 For Codex Desktop sends, check [per-thread ordering and app-server traffic](journeys/codex-send-observer-traffic.md).
+For Codex follow-ups on slow storage, check [worker sandbox marker reads](journeys/codex-sandbox-marker-lag.md).
 
 For concurrent Codex status reads, check [project roots per batch](journeys/codex-batch-roots.md).
 

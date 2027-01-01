@@ -1,6 +1,6 @@
 import { prepareWorkerOutputs } from '../work-cleanup/output-ownership.ts';
 import { outsideCleanupScope, scopedCleanupPath } from '../work-cleanup/path-scope.ts';
-import { constants, existsSync } from 'node:fs';
+import { constants } from 'node:fs';
 import {
   chmod,
   copyFile,
@@ -24,6 +24,7 @@ import {
   workerWorkLocations,
 } from '../work-locations.ts';
 import type { CodexAppServer } from './codex-app-server.ts';
+import { fileExists } from './file-presence.ts';
 
 let readWorkerSandbox = (): WorkerSandboxMode => 'off';
 
@@ -270,11 +271,11 @@ export async function excludeWorkerConfig(root: string, pattern: string) {
 }
 
 export function workerSandboxMarked(root: string) {
-  return existsSync(join(root, '.git/hyperneo-worker-sandbox'));
+  return fileExists(join(root, '.git/hyperneo-worker-sandbox'));
 }
 
 export async function resumeWorkerSandbox(root: string, job?: string) {
-  if (!workerSandboxMarked(root)) return null;
+  if (!(await workerSandboxMarked(root))) return null;
   await prepareWorkerSandbox(root, job);
   await persistCodexWorkerProfile(root, job);
   return codexWorkerSandbox(root, job);
