@@ -1,9 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 
-tag=hyperneo-cua-driver-v0.84.1-10
-commit=2c008b43257d8ac52d7824c1b1af1c5b679474a0
-name=hyperneo-cua-driver-0.84.1-10-darwin-universal
+tag=hyperneo-cua-driver-v0.84.1-11
+commit=ffb0de03c8a06c0fdbc19a4cd23165895f2a0f96
+name=hyperneo-cua-driver-0.84.1-11-darwin-universal
 requirement='identifier "io.hyperneo.app" and anchor apple generic and certificate leaf[subject.OU] = "P5R65T296V" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists'
 output="$(mkdir -p "${1:?Usage: build-cua-driver.sh <output-dir>}" && cd "$1" && pwd)"
 
