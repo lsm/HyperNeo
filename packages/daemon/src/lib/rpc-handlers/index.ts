@@ -585,7 +585,7 @@ export async function setupRPCHandlers(
   if (process.env.NODE_ENV !== 'test') {
     const rootFolder = ensureNeoProject(
       deps.db.workspaceHistory,
-      () => storedRootFolder ?? neoFolder()
+      storedRootFolder ?? (await neoFolder())
     );
     void fileNeoSessions(deps.db, neoService.repo, rootFolder)
       .catch((error) => log.warn('Neo sessions not filed', error))

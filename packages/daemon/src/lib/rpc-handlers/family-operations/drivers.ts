@@ -95,8 +95,8 @@ import {
   retargetWorkDeliveryInput,
 } from '../../../storage/repositories/work-turn-todo-worker.ts';
 import { readDriverOutcome } from '../../neo/driver-work.ts';
-import { existsSync, statSync } from 'node:fs';
-import { mkdir, realpath } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, realpath, stat } from 'node:fs/promises';
 import { createCodexStateSource } from '../../drivers/codex-state-source.ts';
 import { createFilePresence, fileExists } from '../../drivers/file-presence.ts';
 import { homedir, hostname, totalmem, userInfo } from 'node:os';
@@ -514,7 +514,7 @@ function claudeCodeAdapters(
 ): WorkAdapter[] {
   const cache: ClaudeRecordCache = new Map();
   const desktopRecords = async () =>
-    existsSync(CLAUDE_DESKTOP_SESSIONS)
+    (await fileExists(CLAUDE_DESKTOP_SESSIONS))
       ? readClaudeDesktopRecords(CLAUDE_DESKTOP_SESSIONS, cache)
       : [];
   return [
@@ -1356,13 +1356,11 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     namedFolder: {
       machine,
       homeDir: homedir(),
-      isDirectory: (folder: string) => {
-        try {
-          return statSync(folder).isDirectory();
-        } catch {
-          return false;
-        }
-      },
+      isDirectory: (folder: string) =>
+        stat(folder).then(
+          (entry) => entry.isDirectory(),
+          () => false
+        ),
     },
     ownPlaces: (caller: OperationCaller) => {
       const repo = new NeoRepository(db());

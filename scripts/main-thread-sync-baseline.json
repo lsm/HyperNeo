@@ -112,9 +112,6 @@
   "packages/daemon/src/lib/live-query/registry.ts": {
     "db": 2
   },
-  "packages/daemon/src/lib/neo/folder.ts": {
-    "io": 1
-  },
   "packages/daemon/src/lib/neo/front-session.ts": {
     "io": 1
   },
@@ -248,7 +245,7 @@
     "io": 3
   },
   "packages/daemon/src/lib/rpc-handlers/family-operations/drivers.ts": {
-    "io": 3
+    "io": 1
   },
   "packages/daemon/src/lib/rpc-handlers/live-query-handlers.ts": {
     "db": 6

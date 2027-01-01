@@ -1,4 +1,3 @@
-import { mkdirSync } from 'node:fs';
 import { mkdir, rename, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -126,17 +125,16 @@ export async function moveNeoFolder(deps: NeoFolderMoveDeps): Promise<void> {
   await moveNeoFolderDisk(oldFolder, newFolder, plan, deps.db, sessionId, deps.warn);
 }
 
-export function neoFolder(): string {
+export async function neoFolder(): Promise<string> {
   const folder = neoFolderPath();
-  mkdirSync(folder, { recursive: true });
+  await mkdir(folder, { recursive: true });
   return folder;
 }
 
 export function ensureNeoProject(
   history: Pick<WorkspaceHistoryRepository, 'get' | 'upsert'>,
-  folder: () => string = neoFolder
+  path: string
 ): string {
-  const path = folder();
   if (!history.get(path)) history.upsert(path);
   return path;
 }
