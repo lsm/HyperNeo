@@ -1,6 +1,6 @@
 import type { NeoDesktopApp } from '@hyperneo/shared/types/neo-ask';
 import { defineDbOp } from '../../storage/db-gateway/db-op.ts';
-import { readTodoActionApproved } from '../../storage/repositories/neo-answered-card-read.ts';
+import { readApprovedTodoAction } from '../../storage/repositories/neo-answered-card-read.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
 import { getNeoPackPreference } from '../neo/preferences.ts';
 import { desktopTaskGrant } from './app-scope.ts';
@@ -78,14 +78,14 @@ export const desktopTodosRead = defineDbOp<
   run: (db, { worker, includeActive }) => readDesktopTodos(db, worker, includeActive),
 });
 
-export const workerPaysRead = defineDbOp<string, { workerPays: boolean }>({
+export const workerPaysRead = defineDbOp<string, ReturnType<typeof readApprovedTodoAction>>({
   name: 'desktop.workerPaysRead',
   mode: 'read',
-  run: (db, todo) => ({
-    workerPays:
-      getNeoPackPreference(db, 'delegation', { kind: 'global', key: '' }, 'payment')?.value ===
-        'confirmed' && readTodoActionApproved(db, todo, 'payment'),
-  }),
+  run: (db, todo) =>
+    getNeoPackPreference(db, 'delegation', { kind: 'global', key: '' }, 'payment')?.value ===
+    'confirmed'
+      ? readApprovedTodoAction(db, todo, 'payment')
+      : null,
 });
 
 export const liveDesktopTodos = (

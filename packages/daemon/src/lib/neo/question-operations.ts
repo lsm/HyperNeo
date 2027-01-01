@@ -1192,7 +1192,7 @@ export function neoQuestionAnsweredNote(question: NeoQuestion, matterId?: string
   ) {
     const summary = question.action.summary;
     return [question.answer].flat()[0] === question.options?.[0]
-      ? `The human approved "${summary}". No input was sent. Read the current page and match the amount, currency and payee to the card. Confirm no charge has been made. If anything differs, stop and ask again with report. If already charged or uncertain, do not pay. Otherwise use the current control once.`
+      ? `The human approved "${summary}". No input was sent. Read the current page and match the amount, currency and payee to the card. Confirm no charge has been made. If anything differs, stop and ask again. Use ask_permission for action_needs_card. If already charged or uncertain, do not pay. Otherwise use the current control once.`
       : `The human declined "${summary}". Do not pay.`;
   }
   if (question.action)

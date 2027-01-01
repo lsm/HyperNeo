@@ -1,5 +1,9 @@
 import type { NeoAnsweredCard } from '@hyperneo/shared/types/neo-answered-card';
-import type { NeoQuestion, NeoQuestionAnswer } from '@hyperneo/shared/types/neo-ask';
+import type {
+  NeoQuestion,
+  NeoQuestionAction,
+  NeoQuestionAnswer,
+} from '@hyperneo/shared/types/neo-ask';
 import type { Database } from '../sqlite-compat.ts';
 import { NEO_ANSWERED_CARDS_LIMIT } from '../../lib/neo/answered-cards.ts';
 
@@ -79,18 +83,20 @@ export function readNeoConversationQuestion(db: Database, root: string, id: stri
     : null;
 }
 
-export function readTodoActionApproved(db: Database, todoId: string, kind: string) {
+export function readApprovedTodoAction(db: Database, todoId: string, kind: string) {
   const latest = db
     .prepare(
-      `SELECT state = 'answered' AND answered_by = 'button'
+      `SELECT id, action_json, state = 'answered' AND answered_by = 'button'
           AND json_extract(answer, '$[0]') = json_extract(options, '$[0]') AS approved
         FROM neo_questions
         WHERE matter_id = (SELECT matter_id FROM neo_todos WHERE id = ?1) AND todo_id = ?1
           AND json_extract(action_json, '$.kind') = ?2
         ORDER BY created_at DESC, rowid DESC LIMIT 1`
     )
-    .get(todoId, kind) as { approved: number | null } | undefined;
-  return latest?.approved === 1;
+    .get(todoId, kind) as { id: string; action_json: string; approved: number | null } | undefined;
+  return latest?.approved === 1
+    ? { id: latest.id, action: JSON.parse(latest.action_json) as NeoQuestionAction }
+    : null;
 }
 
 export function readNeoReviewActivity(

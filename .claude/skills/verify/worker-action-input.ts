@@ -69,6 +69,7 @@ let hostDisconnect = false;
 let currentRecipient = recipient;
 let currentTarget = row.label;
 let currentDraft = draft;
+let paymentFacts: Record<string, unknown> | undefined;
 let currentPath = '/inbox';
 let currentBundle = chrome;
 let duplicateTarget = false;
@@ -143,7 +144,7 @@ const host = createServer((socket) => {
       return;
     }
     if (read.action === 'build') {
-      socket.end(JSON.stringify({ ok: true, result: { version: '0.68.0', commit: 'a'.repeat(40), driverVersion } }) + '\n');
+      socket.end(JSON.stringify({ ok: true, result: { version: '0.68.0', commit: 'a'.repeat(40), driverVersion, ...(paymentFacts && { features: ['paymentRead','paymentFacts','commitmentGate'] }) } }) + '\n');
       return;
     }
     requests.push(read);
@@ -160,7 +161,7 @@ const host = createServer((socket) => {
       ...(reason === 'desktop_queued' && { occupied: 1 }),
       decision: reason ? 'refused' : 'allowed', reason, dispatched: refusal?.dispatched ?? !reason,
       structuredContent: read.tool === 'get_window_state'
-        ? snapshotReply(read.arguments.locate !== undefined)
+        ? { ...snapshotReply(read.arguments.locate !== undefined), payment_facts: paymentFacts }
         : { effect: 'confirmed' },
     } }) + '\n';
     if (read.tool === 'get_window_state' && windowReplyDelay)
@@ -339,6 +340,8 @@ try {
       assert(relay.kind === 'completed');
       return (relay.value as { question: { id: string } }).question.id;
     };
+    const approved = {address:'https://mail.example/inbox',button:['AXButton','pay'],amount:['14','usd'],numbers:[],payee:['example store'],method:[],choices:[]};
+    paymentFacts = approved;
     const payment = await open('pay');
     const decline = await open('decline');
     const control = await open('control', 'delete');
@@ -381,6 +384,26 @@ try {
     assert.equal(mail.length, 2);
     assert.match(JSON.stringify(mail), /amount, currency and payee/);
     assert.match(JSON.stringify(mail), /declined/);
+    db.prepare("UPDATE neo_todos SET state = 'done' WHERE id <> 'pay'").run();
+    const press = async () => {
+      const reply = await invokeOperation(app.sessionManager.getOperationRegistry(), 'desktop.call',
+        {tool:'click',effect:'payment',args:{...windowIdentity,element_token:currentToken,ui_tree_revision:revision}},
+        {source:'mcp',sessionId:worker,role:'direct_task_worker'});
+      assert(reply.kind === 'completed', JSON.stringify(reply));
+      return reply.value as {dispatched:boolean;reason:string|null};
+    };
+    for (const change of [{amount:['15','usd']},{amount:['14','cad']},{payee:['other']}]) {
+      paymentFacts = {...approved,...change};
+      const result = await press();
+      assert.equal(result.reason,'action_needs_card',JSON.stringify(result));
+      assert.equal(result.dispatched,false);
+    }
+    assert.equal(requests.filter(r=>r.approvedCard).length,0);
+    paymentFacts = {...approved,address:'https://mail.example/other'};
+    const result = await press();
+    assert.equal(result.dispatched,true,JSON.stringify(result));
+    assert.deepEqual(requests.filter(r=>r.approvedCard).map(r=>r.approvedCard),[payment]);
+    console.log('PASS payment changes refused=3 matching worker clicks=1');
     console.log('PASS expired delete=1 open payments=2 approved=1 declined=1 worker inputs=2 saved clicks=0');
   }
   if (proveCard || proveDispatch) {

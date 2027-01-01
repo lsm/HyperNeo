@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+import { readWorkerActionSnapshot, type WorkerActionScope } from './worker-action.ts';
 import type { Session } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { withBrowserHelpers } from '@hyperneo/shared/types/neo-desktop-apps';
@@ -35,6 +37,7 @@ const Refusal = z.object({
   ok: z.literal(false),
   decision: z.literal('refused'),
   reason: z.string(),
+  bundle_id: z.string().optional(),
   dispatched: z.literal(false),
   clipboard: z.literal('unverifiable').optional(),
 });
@@ -141,37 +144,102 @@ export function createDesktopCallOperation(
       'outcome',
       'liveRows'
     )
-    .pipe((binding: Binding) => gateway.run(workerPaysRead, binding.todo), 'outcome', 'payment')
     .pipe(
-      (
+      async (
         input: z.infer<typeof Input>,
         binding: Binding,
         caller: OperationCaller,
-        rows: DesktopTodoRow[],
-        liveRows: DesktopTodoRow[],
-        payment: { workerPays: boolean }
-      ) =>
-        dispatchAuditedDesktopCall(
-          options.dataDir ?? getDataDir(),
-          {
-            ...binding,
-            onQueued: options.onQueued,
-            todos: liveDesktopTodos(liveRows, options.getSession),
-            taskGrant: desktopRowTaskGrant(rows.find((row) => row.id === binding.todo)),
-            tool: input.tool,
-            arguments: input.args,
-            effect: input.effect,
-            ...payment,
-            turn: caller.desktopTurn ?? undefined,
-          },
-          (entry) =>
+        liveRows: DesktopTodoRow[]
+      ) => {
+        const scope: WorkerActionScope = {
+          dataDir: options.dataDir ?? getDataDir(),
+          todo: liveRows.find((row) => row.id === binding.todo),
+          workDir: binding.workDir,
+          liveTodos: liveDesktopTodos(liveRows, options.getSession),
+          humanPays: false,
+          onQueued: options.onQueued,
+          recordAudit: (entry) =>
             gateway.run(desktopCallAuditWrite, {
               ...entry,
               agentName: caller.agentName,
               spaceId: caller.spaceId,
-            })
-        ),
-      ['input', 'outcome', 'caller', 'rows', 'liveRows', 'payment'],
+            }),
+        };
+        const request = {
+          ...binding,
+          onQueued: options.onQueued,
+          todos: scope.liveTodos,
+          taskGrant: desktopRowTaskGrant(scope.todo),
+          tool: input.tool,
+          arguments: input.args,
+          effect: input.effect,
+          turn: caller.desktopTurn ?? undefined,
+        };
+        const card =
+          input.effect === 'payment' ? await gateway.run(workerPaysRead, binding.todo) : null;
+        if (!card) return { value: { scope, request } };
+        const { snapshot } = card.action;
+        const approved = snapshot && 'window' in snapshot ? snapshot.payment : undefined;
+        if (
+          !approved?.amount ||
+          (!approved.address && !approved.payee.length) ||
+          !['click', 'press_key'].includes(input.tool) ||
+          input.args.repeatable ||
+          input.args.action !== undefined ||
+          input.args.x !== undefined ||
+          input.args.y !== undefined ||
+          (input.args.button && input.args.button !== 'left') ||
+          (input.tool === 'press_key' && (input.args.key !== 'Return' || input.args.modifiers)) ||
+          typeof input.args.element_token !== 'string'
+        )
+          return refuse('payment_not_verified');
+        const read = await readWorkerActionSnapshot({ ...card.action, call: input }, scope);
+        if (typeof read === 'string') return refuse(read);
+        if (!('token' in read)) return refuse('payment_not_verified');
+        const shown = read.snapshot.payment;
+        if (!shown?.amount) return refuse('payment_not_verified');
+        if (
+          !isDeepStrictEqual(
+            { ...approved, button: shown.button, address: shown.address },
+            shown
+          ) ||
+          URL.parse(approved.address ?? '')?.origin !== URL.parse(shown.address ?? '')?.origin
+        )
+          return { reason: { ...refuse('action_needs_card').reason, bundle_id: card.action.app } };
+        if ((await gateway.run(workerPaysRead, binding.todo))?.id !== card.id)
+          return refuse('payment_changed');
+        return {
+          value: {
+            scope,
+            request: {
+              ...request,
+              apps: read.plan.apps,
+              arguments: {
+                ...input.args,
+                session: read.session,
+                element_token: read.token,
+                ui_tree_revision: read.revision,
+              },
+              approvedCard: card.id,
+              cardKind: 'payment',
+              cardCompare: 'view',
+              paymentFacts: shown,
+            },
+          },
+        };
+      },
+      ['input', 'outcome', 'caller', 'liveRows'],
+      'result:outcome'
+    )
+    .pipe(
+      ({
+        scope,
+        request,
+      }: {
+        scope: WorkerActionScope;
+        request: Parameters<typeof dispatchAuditedDesktopCall>[1];
+      }) => dispatchAuditedDesktopCall(scope.dataDir, request, scope.recordAudit),
+      'outcome',
       'reply'
     )
     .pipe(

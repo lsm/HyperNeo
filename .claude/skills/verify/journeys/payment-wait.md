@@ -15,3 +15,8 @@ worker messages and zero saved clicks. Before the fix the sweep retires the paym
 Check the approval message asks the worker to compare the current amount,
 currency and payee and verify the purchase remains unpaid. A mismatch requires
 a new question. A prior or uncertain charge must stop payment.
+
+Change amount, currency and payee separately and try the current payment button
+through desktop.call. Expect three action_needs_card refusals and zero presses.
+Restore the approved facts at another path on the same site. Expect one worker
+press with the approved card attached for the host to verify.

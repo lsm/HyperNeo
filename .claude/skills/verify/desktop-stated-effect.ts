@@ -72,8 +72,11 @@ async function click(
   const result = JSON.parse((reply.content as { text: string }[])[0].text);
   assert.equal(result.dispatched, !card, `${label} (${role}): ${JSON.stringify(result)}`);
   if (card) {
-    assert.equal(result.reason, 'action_needs_card', label);
-    assert.equal(result.commitment.card, card, label);
+    if (card === 'unverified') assert.equal(result.reason, 'payment_not_verified', label);
+    else {
+      assert.equal(result.reason, 'action_needs_card', label);
+      assert.equal(result.commitment.card, card, label);
+    }
   }
   console.log(`${label} (${role}): ${card ? `needs ${card} approval` : 'sent'}`);
   if (!card) sent++;
@@ -94,9 +97,9 @@ const ordinary = async () => {
   await click('Cancel order', 'delete');
   await click('Continue', undefined);
 };
-const paying = async (card?: string) => {
+const paying = async (card: string, missingFacts = false) => {
   await click('Pay', 'continue', card);
-  await click('Continue', 'payment', card);
+  await click('Continue', 'payment', missingFacts ? 'unverified' : card);
   await click('I agree to pay $42.00', 'continue', card, 'AXCheckBox');
   await click('I consent to transfer funds', 'continue', card, 'AXCheckBox');
   await click('Confirm', 'continue', card, 'AXButton', ['New total:', '$991.25']);
@@ -114,7 +117,7 @@ const answer = (id: string, choice: string, at: number) =>
     .run(id, JSON.stringify([choice]), at, at);
 answer('yes', 'Approve', 2);
 await ordinary();
-await paying();
+await paying('payment', true);
 answer('no', 'Decline', 3);
 await paying('payment');
 console.log(`sent=${sent} refused=${refused}`);

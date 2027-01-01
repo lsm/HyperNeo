@@ -8629,6 +8629,9 @@
           {
             "additionalProperties": false,
             "properties": {
+              "bundle_id": {
+                "type": "string"
+              },
               "clipboard": {
                 "const": "unverifiable",
                 "type": "string"
