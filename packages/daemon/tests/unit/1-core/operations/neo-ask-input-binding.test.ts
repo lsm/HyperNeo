@@ -73,7 +73,8 @@ function setup() {
     (await askOp.execute(
       askOp.inputSchema.parse({
         retireWhen: pendingTodoCheck,
-        kind: 'reply',
+        kind: 'choice',
+        options: ['Choose the first button'],
         text: 'Which button?',
         goal: false,
         ...input,

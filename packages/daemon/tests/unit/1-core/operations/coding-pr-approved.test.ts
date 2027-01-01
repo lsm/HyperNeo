@@ -49,7 +49,8 @@ test('a question can wait for a PR approval without a linked todo', async () => 
     const receipt = (await f.operation.execute(
       f.operation.inputSchema.parse({
         askId: 'ask',
-        kind: 'reply',
+        kind: 'choice',
+        options: ['Confirm'],
         text: 'There is no review app?',
         retireWhen: check,
       }),
@@ -264,7 +265,8 @@ test.each([
     const result = await f.operation.execute(
       f.operation.inputSchema.parse({
         askId: 'ask',
-        kind: 'reply',
+        kind: 'choice',
+        options: ['Approve'],
         text: 'Approval?',
         retireWhen: { ...check, params },
       }),

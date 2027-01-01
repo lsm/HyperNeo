@@ -84,7 +84,7 @@ try {
   const added = await rpc('neo.todo.add', { plan: false, after: [], askId: 'todo', title: 'Approval arrives', instruction: 'Observe the synthetic PR approval.', check });
   assert(added.ok && added.todo, JSON.stringify(added));
   assert.deepEqual(added.todo.check, check);
-  const ask = async (askId: string) => { const result = await rpc('neo.question.ask', { askId, kind: 'reply', text: 'Can you confirm the review requirement?', retireWhen: check }); assert(result.ok && result.question, JSON.stringify(result)); assert.equal(result.question.todoId, undefined); return result.question; };
+  const ask = async (askId: string) => { const result = await rpc('neo.question.ask', { askId, kind: 'choice', options: ['Confirm the review requirement'], text: 'Can you confirm the review requirement?', retireWhen: check }); assert(result.ok && result.question, JSON.stringify(result)); assert.equal(result.question.todoId, undefined); return result.question; };
   const waiting = store.addTodo('waiting', 'question', { title: 'Continue after facts change', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'not-yet.txt') } }, doneWhen: 'Observed', instruction: null, named: null }, Date.now());
   const card = await ask('question');
   assert.deepEqual(card.todos, [waiting.id]);

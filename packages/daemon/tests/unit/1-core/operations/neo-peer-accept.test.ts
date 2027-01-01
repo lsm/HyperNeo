@@ -168,7 +168,8 @@ test('the human input checks of peers, cards and publications leave the main con
   ).toMatchObject({ accepted: false, reason: 'unknown_reply_target' });
   expect(
     await call('neo.question.ask', {
-      kind: 'reply',
+      kind: 'choice',
+      options: ['Use the saved address'],
       text: 'Which address should Contact B use?',
       input,
       sourcePlan: null,

@@ -356,7 +356,8 @@ describe('neo.question operations', () => {
       const ask = (artifact: typeof reference, replaces?: string) =>
         h.call('neo.question.ask', {
           askId: 'ask',
-          kind: 'reply',
+          kind: 'choice',
+          options: ['Continue'],
           text: 'Review this report?',
           artifacts: [artifact],
           ...(replaces ? { replaces } : {}),
@@ -390,7 +391,12 @@ describe('neo.question operations', () => {
   test('accepts a second and a third card on one todo and still replaces on request', async () => {
     const h = setup();
     try {
-      const first = await h.asked({ kind: 'reply', text: 'Which environment?', todoId: h.fix.id });
+      const first = await h.asked({
+        kind: 'choice',
+        options: ['Staging', 'Production'],
+        text: 'Which environment?',
+        todoId: h.fix.id,
+      });
       const distinct = {
         askId: 'ask',
         kind: 'choice',
@@ -426,8 +432,19 @@ describe('neo.question operations', () => {
     const h = setup();
     try {
       const cards = [];
-      for (const text of ['Which environment?', 'Which database?', 'Which region?'])
-        cards.push(await h.asked({ kind: 'reply', text, todoId: h.fix.id }));
+      for (const text of [
+        'Use staging for the service?',
+        'Use staging for the database?',
+        'Use staging for the region?',
+      ])
+        cards.push(
+          await h.asked({
+            kind: 'choice',
+            options: ['Staging', 'Production'],
+            text,
+            todoId: h.fix.id,
+          })
+        );
       const wait = () =>
         neoTodoWaitReason(
           h.store.getTodo(h.fix.id)!,
@@ -449,7 +466,13 @@ describe('neo.question operations', () => {
     try {
       const results = await Promise.all(
         ['Which environment?', 'Which database?'].map((text) =>
-          h.call('neo.question.ask', { askId: 'ask', kind: 'reply', text, todoId: h.fix.id })
+          h.call('neo.question.ask', {
+            askId: 'ask',
+            kind: 'choice',
+            options: ['Staging', 'Production'],
+            text,
+            todoId: h.fix.id,
+          })
         )
       );
       expect(results.filter((result) => result.ok)).toHaveLength(2);
@@ -462,7 +485,12 @@ describe('neo.question operations', () => {
   test('the human holds a card and takes it back, each repeatable', async () => {
     const h = setup();
     try {
-      const card = await h.asked({ kind: 'reply', text: 'Which environment?', todoId: h.fix.id });
+      const card = await h.asked({
+        kind: 'choice',
+        options: ['Staging', 'Production'],
+        text: 'Which environment?',
+        todoId: h.fix.id,
+      });
       const hold = (held: boolean) =>
         h.call(
           'neo.question.hold',
@@ -494,7 +522,12 @@ describe('neo.question operations', () => {
   test('a held card stays held and keeps its todo waiting until answered', async () => {
     const h = setup();
     try {
-      const card = await h.asked({ kind: 'reply', text: 'Which environment?', todoId: h.fix.id });
+      const card = await h.asked({
+        kind: 'choice',
+        options: ['Staging', 'Production'],
+        text: 'Which environment?',
+        todoId: h.fix.id,
+      });
       await h.call(
         'neo.question.hold',
         { questionId: card.id, held: true, requestId: crypto.randomUUID() },
@@ -529,7 +562,12 @@ describe('neo.question operations', () => {
   test('a delayed hold replayed after the take-back changes nothing', async () => {
     const h = setup();
     try {
-      const card = await h.asked({ kind: 'reply', text: 'Which environment?', todoId: h.fix.id });
+      const card = await h.asked({
+        kind: 'choice',
+        options: ['Staging', 'Production'],
+        text: 'Which environment?',
+        todoId: h.fix.id,
+      });
       const hold = (held: boolean, requestId: string) =>
         h.call('neo.question.hold', { questionId: card.id, held, requestId }, human);
       const first = crypto.randomUUID();
@@ -546,7 +584,12 @@ describe('neo.question operations', () => {
   test('a hold that lands after the retire read still keeps the card', async () => {
     const h = setup();
     try {
-      const card = await h.asked({ kind: 'reply', text: 'Which environment?', todoId: h.fix.id });
+      const card = await h.asked({
+        kind: 'choice',
+        options: ['Staging', 'Production'],
+        text: 'Which environment?',
+        todoId: h.fix.id,
+      });
       const read = h.store.getQuestion.bind(h.store);
       h.store.getQuestion = (id) => {
         const before = read(id);
@@ -566,7 +609,12 @@ describe('neo.question operations', () => {
   test('Neo cannot retire or replace a card the human holds', async () => {
     const h = setup();
     try {
-      const card = await h.asked({ kind: 'reply', text: 'Which environment?', todoId: h.fix.id });
+      const card = await h.asked({
+        kind: 'choice',
+        options: ['Staging', 'Production'],
+        text: 'Which environment?',
+        todoId: h.fix.id,
+      });
       await h.call(
         'neo.question.hold',
         { questionId: card.id, held: true, requestId: crypto.randomUUID() },
@@ -578,7 +626,8 @@ describe('neo.question operations', () => {
       expect(
         await h.call('neo.question.ask', {
           askId: 'ask',
-          kind: 'reply',
+          kind: 'choice',
+          options: ['Continue'],
           text: 'Which region?',
           todoId: h.fix.id,
           replaces: card.id,
@@ -592,57 +641,59 @@ describe('neo.question operations', () => {
     }
   });
 
-  test.each(['reply', 'choice'] as const)(
-    'refuses a %s question if its ask settles during source lookup',
-    async (kind) => {
-      let entered!: () => void;
-      let release!: (value: NonNullable<NeoQuestion['sourceSession']>) => void;
-      const reading = new Promise<void>((resolve) => {
-        entered = resolve;
+  test('refuses a choice if its ask settles during source lookup', async () => {
+    let entered!: () => void;
+    let release!: (value: NonNullable<NeoQuestion['sourceSession']>) => void;
+    const reading = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const source = new Promise<NonNullable<NeoQuestion['sourceSession']>>((resolve) => {
+      release = resolve;
+    });
+    const f = setup(undefined, async () => {
+      entered();
+      return source;
+    });
+    try {
+      const pending = f.call('neo.question.ask', {
+        askId: 'ask',
+        kind: 'choice',
+        text: 'Worker recommendation',
+        options: ['First', 'Second'],
+        sourceSession: { adapter: 'codex-desktop', id: 'worker' },
+        focused: true,
       });
-      const source = new Promise<NonNullable<NeoQuestion['sourceSession']>>((resolve) => {
-        release = resolve;
+      await reading;
+      f.store.settleMatter(f.store.getMatter('ask')!, 'dropped', 'No longer needed', 2);
+      release({
+        adapter: 'codex-desktop',
+        id: 'worker',
+        name: 'Worker',
+        label: 'Codex · Worker',
+        provider: 'Codex',
+        link: 'codex://threads/worker',
       });
-      const f = setup(undefined, async () => {
-        entered();
-        return source;
-      });
-      try {
-        const pending = f.call('neo.question.ask', {
-          askId: 'ask',
-          kind,
-          text: 'Worker recommendation',
-          options: ['First', 'Second'],
-          sourceSession: { adapter: 'codex-desktop', id: 'worker' },
-          focused: true,
-        });
-        await reading;
-        f.store.settleMatter(f.store.getMatter('ask')!, 'dropped', 'No longer needed', 2);
-        release({
-          adapter: 'codex-desktop',
-          id: 'worker',
-          name: 'Worker',
-          label: 'Codex · Worker',
-          provider: 'Codex',
-          link: 'codex://threads/worker',
-        });
-        expect(await pending).toEqual({ ok: false, reason: 'ask_settled: this ask is dropped.' });
-        expect(f.store.listQuestions('ask').filter((q) => q.state === 'open')).toEqual([]);
-        expect(f.store.getMatter('ask')).not.toHaveProperty('focusedSession');
-      } finally {
-        f.db.close();
-      }
+      expect(await pending).toEqual({ ok: false, reason: 'ask_settled: this ask is dropped.' });
+      expect(f.store.listQuestions('ask').filter((q) => q.state === 'open')).toEqual([]);
+      expect(f.store.getMatter('ask')).not.toHaveProperty('focusedSession');
+    } finally {
+      f.db.close();
     }
-  );
+  });
 
   test('refuses an unreadable source without opening or replacing a question', async () => {
     const { asked, call, store } = setup();
-    const original = await asked({ kind: 'reply', text: 'Keep this question?' });
+    const original = await asked({
+      kind: 'choice',
+      options: ['Continue'],
+      text: 'Keep this question?',
+    });
     const before = store.listQuestions('ask');
     expect(before.map((question) => question.id)).toEqual([original.id]);
     const refused = await call('neo.question.ask', {
       askId: 'ask',
-      kind: 'reply',
+      kind: 'choice',
+      options: ['Continue'],
       text: 'New worker output?',
       replaces: original.id,
       sourceSession: { adapter: 'codex-desktop', id: 'missing' },
@@ -657,10 +708,16 @@ describe('neo.question operations', () => {
   test('keeps the explicitly focused session on the ask after card retirement', async () => {
     const { asked, call, store } = setup();
     const sourceSession = { adapter: 'codex-desktop', id: 'discussion' };
-    const ordinary = await asked({ kind: 'reply', text: 'Ordinary report?', sourceSession });
+    const ordinary = await asked({
+      kind: 'choice',
+      options: ['Continue'],
+      text: 'Ordinary report?',
+      sourceSession,
+    });
     expect(store.getMatter('ask')).not.toHaveProperty('focusedSession');
     const ready = await asked({
-      kind: 'reply',
+      kind: 'choice',
+      options: ['Continue'],
       text: 'Prepared discussion?',
       sourceSession,
       focused: true,
@@ -671,7 +728,8 @@ describe('neo.question operations', () => {
     await call('neo.question.retire', { questionId: ready.id, reason: 'Discuss directly' });
     await call('neo.question.retire', { questionId: ordinary.id, reason: 'Superseded' });
     await asked({
-      kind: 'reply',
+      kind: 'choice',
+      options: ['Continue'],
       text: 'Unrelated worker?',
       sourceSession: { ...sourceSession, id: 'other' },
     });
@@ -686,7 +744,8 @@ describe('neo.question operations', () => {
       expect(
         await call('neo.question.ask', {
           askId: 'ask',
-          kind: 'reply',
+          kind: 'choice',
+          options: ['Continue'],
           text: 'Ready?',
           focused: true,
           sourceSession,
@@ -725,7 +784,8 @@ describe('neo.question operations', () => {
       ])
     );
     const ordinary = await asked({
-      kind: 'reply',
+      kind: 'choice',
+      options: ['Continue'],
       text: 'No single worker produced this question?',
     });
     expect(ordinary).not.toHaveProperty('sourceSession');
@@ -733,7 +793,12 @@ describe('neo.question operations', () => {
 
   test('keeps the full detail in document while the card text stays short', async () => {
     const { asked } = setup();
-    const card = await asked({ kind: 'reply', text: 'Which one?', document: 'Long detail' });
+    const card = await asked({
+      kind: 'choice',
+      options: ['Continue'],
+      text: 'Which one?',
+      document: 'Long detail',
+    });
     expect(card).toMatchObject({ text: 'Which one?', document: 'Long detail' });
   });
 
@@ -758,7 +823,8 @@ describe('neo.question operations', () => {
       expect(
         await call('neo.question.ask', {
           askId: 'ask',
-          kind: 'reply',
+          kind: 'choice',
+          options: ['Continue'],
           text: 'Review?',
           artifacts: [changed],
         })
@@ -769,7 +835,8 @@ describe('neo.question operations', () => {
     }
     expect(store.listQuestions('ask')).toHaveLength(0);
     const question = await asked({
-      kind: 'reply',
+      kind: 'choice',
+      options: ['Continue'],
       text: 'Please review the attached report.?',
       artifacts: [artifact],
     });
@@ -783,7 +850,8 @@ describe('neo.question operations', () => {
         'neo.question.ask',
         {
           askId: 'ask',
-          kind: 'reply',
+          kind: 'choice',
+          options: ['Continue'],
           text: 'Foreign caller?',
           artifacts: [artifact],
         },
@@ -793,7 +861,7 @@ describe('neo.question operations', () => {
   });
 
   test('confirm, choice and reply questions take only their own answers', async () => {
-    const { asked, call, told, deliver } = setup();
+    const { asked, call, told, deliver, seeded } = setup();
     const confirm = await asked({
       kind: 'choice',
       text: 'Use HyperNeo dev-1 instead?',
@@ -821,7 +889,7 @@ describe('neo.question operations', () => {
     });
     const none = await call('neo.question.answer', { questionId: many.id, answer: [] }, human);
     expect(none.ok && none.question.answer).toEqual([]);
-    const reply = await asked({ kind: 'reply', text: 'What should it say?' });
+    const reply = seeded('What should it say?');
     await call('neo.question.answer', { questionId: reply.id, answer: 'Say hi' }, human);
     await deliver();
     expect(told).toEqual([
@@ -874,8 +942,8 @@ describe('neo.question operations', () => {
   });
 
   test('only the human answers', async () => {
-    const { call, asked } = setup();
-    const reply = await asked({ kind: 'reply', text: 'Which?' });
+    const { call, seeded } = setup();
+    const reply = seeded('Which?');
     expect(await call('neo.question.answer', { questionId: reply.id, answer: 'x' })).toEqual({
       ok: false,
       reason: 'This action needs the user.',
@@ -942,10 +1010,10 @@ describe("Neo's start question", () => {
 
 describe('NeoAskTodoRepository.retireQuestions', () => {
   test('retires only the open questions of the ask', async () => {
-    const { store, asked, call } = setup();
-    const done = await asked({ kind: 'reply', text: 'Done?' });
+    const { store, asked, call, seeded } = setup();
+    const done = seeded('Done?');
     await call('neo.question.answer', { questionId: done.id, answer: 'yes' }, human);
-    const open = await asked({ kind: 'reply', text: 'Open?' });
+    const open = await asked({ kind: 'choice', options: ['Continue'], text: 'Open?' });
     store.retireQuestions('ask', 3);
     expect(store.listQuestions('ask').map((q) => [q.id, q.state])).toEqual([
       [done.id, 'answered'],
@@ -1074,14 +1142,16 @@ describe('neo.question.retire and replaces', () => {
     }
   });
 
-  test.each(['reply', 'signoff'])('refuses buttonOnly on a %s card', async (kind) => {
+  test('refuses buttonOnly on a sign-off card', async () => {
     const { db, call } = setup();
     try {
       expect(
         await call('neo.question.ask', {
           askId: 'ask',
           text: 'Apply?',
-          ...(kind === 'reply' ? { kind } : { kind: 'choice', signoff: true, options: ['Apply'] }),
+          kind: 'choice',
+          signoff: true,
+          options: ['Apply'],
           buttonOnly: true,
         })
       ).toMatchObject({ ok: false, reason: expect.stringContaining('button_only_kind:') });
@@ -1113,7 +1183,8 @@ describe('neo.question.retire and replaces', () => {
         expect(
           await call('neo.question.ask', {
             askId: 'ask',
-            kind: 'reply',
+            kind: 'choice',
+            options: ['Continue'],
             text: 'Replace?',
             replaces: card.id,
           })
@@ -1135,7 +1206,12 @@ describe('neo.question.retire and replaces', () => {
   );
   test('Neo can retire a regular card using the human’s words', async () => {
     const { store, call, asked, fix: todo } = setup();
-    const card = await asked({ kind: 'reply', text: 'Approve the merge?', todoId: todo.id });
+    const card = await asked({
+      kind: 'choice',
+      options: ['Continue'],
+      text: 'Approve the merge?',
+      todoId: todo.id,
+    });
     expect(store.getTodo(todo.id)?.blockedBy).toBe('waiting');
     expect(
       await call('neo.question.retire', {
@@ -1154,7 +1230,12 @@ describe('neo.question.retire and replaces', () => {
       { doneWhen: 'Replied', check: null, instruction: null, named: null, title: 'Reply' },
       1
     );
-    const card = await asked({ kind: 'reply', text: 'Split it?', todoId: reply.id });
+    const card = await asked({
+      kind: 'choice',
+      options: ['Continue'],
+      text: 'Split it?',
+      todoId: reply.id,
+    });
     expect(await call('neo.question.retire', { questionId: card.id, reason: 'moot' })).toEqual({
       ok: false,
       reason: expect.stringContaining('todo_waiting'),
@@ -1167,7 +1248,11 @@ describe('neo.question.retire and replaces', () => {
 
   test('Neo retires a moot open question with its reason, and the ask stops waiting', async () => {
     const { store, call, asked } = setup();
-    const moot = await asked({ kind: 'reply', text: 'Allow a placeholder key?' });
+    const moot = await asked({
+      kind: 'choice',
+      options: ['Continue'],
+      text: 'Allow a placeholder key?',
+    });
     expect(store.listQuestions('ask').filter((q) => q.state === 'open')).toHaveLength(1);
     const retired = await call('neo.question.retire', {
       questionId: moot.id,
@@ -1194,7 +1279,11 @@ describe('neo.question.retire and replaces', () => {
 
   test('asking with replaces retires the old question as replaced and opens the new one', async () => {
     const { store, call, asked } = setup();
-    const old = await asked({ kind: 'reply', text: 'Allow a placeholder key?' });
+    const old = await asked({
+      kind: 'choice',
+      options: ['Continue'],
+      text: 'Allow a placeholder key?',
+    });
     const next = await asked({
       kind: 'choice',
       text: 'Use the dev proxy instead?',
@@ -1215,7 +1304,8 @@ describe('neo.question.retire and replaces', () => {
     store.retireQuestion(next, 'next case', null, 4);
     const again = await call('neo.question.ask', {
       askId: 'ask',
-      kind: 'reply',
+      kind: 'choice',
+      options: ['Continue'],
       text: 'Again?',
       replaces: old.id,
     });
@@ -1239,15 +1329,21 @@ describe('neo.question.retire and replaces', () => {
       createdAt: 1,
     });
     const elsewhere = (
-      await call('neo.question.ask', { askId: 'other', kind: 'reply', text: 'Elsewhere?' })
+      await call('neo.question.ask', {
+        askId: 'other',
+        kind: 'choice',
+        options: ['Continue'],
+        text: 'Elsewhere?',
+      })
     ).ok
       ? store.listQuestions('other')[0]
       : null;
-    await asked({ kind: 'reply', text: 'Here?' });
+    await asked({ kind: 'choice', options: ['Continue'], text: 'Here?' });
     expect(
       await call('neo.question.ask', {
         askId: 'ask',
-        kind: 'reply',
+        kind: 'choice',
+        options: ['Continue'],
         text: 'Swap?',
         replaces: elsewhere!.id,
       })
@@ -1258,7 +1354,8 @@ describe('neo.question.retire and replaces', () => {
     expect(
       await call('neo.question.ask', {
         askId: 'ask',
-        kind: 'reply',
+        kind: 'choice',
+        options: ['Continue'],
         text: 'Swap?',
         replaces: 'nope',
       })
@@ -1279,14 +1376,16 @@ describe('question reference gates warn or omit instead of refusing', () => {
       const stale = '33333333-3333-4333-8333-333333333333';
       const mixed = await call('neo.question.ask', {
         askId: 'ask',
-        kind: 'reply',
+        kind: 'choice',
+        options: ['Continue'],
         text: 'Which one?',
         replyTo: [valid, stale],
       });
       expect(mixed).toMatchObject({ ok: true, question: { state: 'open', replyTo: [valid] } });
       const onlyStale = await call('neo.question.ask', {
         askId: 'ask',
-        kind: 'reply',
+        kind: 'choice',
+        options: ['Continue'],
         text: 'Only stale?',
         replyTo: [stale],
         replaces: mixed.ok ? mixed.question.id : undefined,
@@ -1299,12 +1398,13 @@ describe('question reference gates warn or omit instead of refusing', () => {
   });
 
   test('asking with replaces naming an answered question opens the new one and leaves the answer', async () => {
-    const { store, call, asked } = setup();
-    const old = await asked({ kind: 'reply', text: 'Pick a port?' });
+    const { store, call, seeded } = setup();
+    const old = seeded('Pick a port?');
     await call('neo.question.answer', { questionId: old.id, answer: '9311' }, human);
     const next = await call('neo.question.ask', {
       askId: 'ask',
-      kind: 'reply',
+      kind: 'choice',
+      options: ['Continue'],
       text: 'Pick a port for the rerun?',
       replaces: old.id,
     });
@@ -1345,7 +1445,12 @@ describe('todo-owned question cards', () => {
   test('retains a linked card when done and retires it when removed', async () => {
     const h = setup();
     try {
-      const bound = await h.asked({ kind: 'reply', text: 'Which rows?', todoId: h.fix.id });
+      const bound = await h.asked({
+        kind: 'choice',
+        options: ['Staging', 'Production'],
+        text: 'Which rows?',
+        todoId: h.fix.id,
+      });
       const other = h.seeded('Which style?', h.rows.id);
       const general = h.seeded('Anything else?');
       expect(bound).toMatchObject({ todoId: h.fix.id });
@@ -1364,7 +1469,12 @@ describe('todo-owned question cards', () => {
   test('recompute retires missing-todo cards and preserves done-todo cards without a new state write', async () => {
     const h = setup();
     try {
-      const gone = await h.asked({ kind: 'reply', text: 'Gone?', todoId: h.fix.id });
+      const gone = await h.asked({
+        kind: 'choice',
+        options: ['Staging', 'Production'],
+        text: 'Gone?',
+        todoId: h.fix.id,
+      });
       const done = h.seeded('Done?', h.rows.id);
       h.db.prepare('DELETE FROM neo_todos WHERE id = ?').run(h.fix.id);
       h.db.prepare("UPDATE neo_todos SET state = 'done' WHERE id = ?").run(h.rows.id);
@@ -1398,7 +1508,8 @@ describe('todo-owned question cards', () => {
       for (const todoId of ['unknown', h.fix.id, h.rows.id]) {
         const result = await h.call('neo.question.ask', {
           askId: 'ask',
-          kind: 'reply',
+          kind: 'choice',
+          options: ['Continue'],
           text: 'Which?',
           todoId,
         });

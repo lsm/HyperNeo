@@ -613,7 +613,8 @@ describe('todo and ask bookkeeping records through MCP', () => {
           retireWhen: pendingTodoCheck,
           askId: h.ask.id,
           todoId: h.todo.id,
-          kind: 'reply',
+          kind: 'choice',
+          options: ['Continue'],
           text: 'What should happen next?',
         });
         expect(result).toMatchObject({

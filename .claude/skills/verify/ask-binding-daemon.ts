@@ -98,7 +98,7 @@ try {
   const count = store.listOpenMatters().length;
   assert.equal(count, 1);
   const question = await call('neo.question.ask', {
-    kind: 'reply', input: follow, askId: first.todo.askId,
+    kind: 'choice', options: ['Proceed'], input: follow, askId: first.todo.askId,
     text: 'Which count should we verify?', retireWhen: check,
   });
   assert(question.ok && question.question.askId === first.todo.askId, JSON.stringify(question));

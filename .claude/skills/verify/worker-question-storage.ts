@@ -66,7 +66,7 @@ try {
   assert.deepEqual(read.question.sourceSession, source);
   assert.equal(read.question.document, report.report);
   const distinct = await rpc('neo.question.ask', {
-    askId: todo.askId, todoId: todo.id, kind: 'reply', text: 'A distinct new question?',
+    askId: todo.askId, todoId: todo.id, kind: 'choice', options: ['Continue'], text: 'A distinct new question?',
     retireWhen: { pack: 'core', kind: 'evidence', params: { path: join(run, 'not-created') } },
   });
   assert.equal(distinct.ok, true, JSON.stringify(distinct));

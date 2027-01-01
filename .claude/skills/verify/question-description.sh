@@ -12,11 +12,12 @@ if (!reply?.found) throw new Error("neo.question.ask is missing from discovery")
 for (const phrase of [
   "one option confirms",
   "multiple enables pick-any",
-  "accepts replies by number",
-  "Use Reply in chat for free text",
+  "Free text the human replies in chat reaches you",
+  "Give every card tappable options",
+  "use neo.publication.publish to send a plain message",
   "omit catch-all and defer options",
 ]) {
   if (!reply.description.includes(phrase)) throw new Error(`Missing choice guidance: ${phrase}`);
 }
-console.log("PASS: numbered choices, confirmation and built-in chat reply");
+console.log("PASS: choices, confirmation, chat replies and plain-message guidance");
 ' "$RUN/evidence/question-description.json"

@@ -28,7 +28,7 @@ sql(`INSERT INTO neo_matters(id,session_id,title,request,status,created_at,updat
 const evidence = {};
 
 const stale = crypto.randomUUID();
-const asked = rpc('neo.question.ask', { askId: ask, kind: 'reply', text: 'Which draft?', replyTo: [stale] });
+const asked = rpc('neo.question.ask', { askId: ask, kind: 'choice', options: ['Short draft', 'Full draft'], text: 'Which draft?', replyTo: [stale] });
 assert.equal(asked.ok, true, JSON.stringify(asked));
 assert.deepEqual(asked.question.replyTo ?? [], []);
 evidence.omittedReplyTo = asked.question;
@@ -38,7 +38,7 @@ assert.equal(answered.ok, true, JSON.stringify(answered));
 const doubleAnswer = rpc('neo.question.answer', { questionId: asked.question.id, answer: 'Changed my mind.' });
 assert.equal(doubleAnswer.ok, false, JSON.stringify(doubleAnswer));
 
-const replacement = rpc('neo.question.ask', { askId: ask, kind: 'reply', text: 'Which draft for the rerun?', replaces: asked.question.id });
+const replacement = rpc('neo.question.ask', { askId: ask, kind: 'choice', options: ['Short draft', 'Full draft'], text: 'Which draft for the rerun?', replaces: asked.question.id });
 assert.equal(replacement.ok, true, JSON.stringify(replacement));
 assert.equal(replacement.question.state, 'open');
 const old = rpc('neo.question.get', { questionId: asked.question.id });

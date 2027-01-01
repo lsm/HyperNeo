@@ -82,7 +82,7 @@ try {
     await app.db.writeSDKMessage('updateMessageStatus', ids.map((row) => row.id), 'consumed');
     return requestId;
   };
-  const question = { kind: 'reply', text: 'Which draft?', retireWhen: check };
+  const question = { kind: 'choice', options: ['Use the short draft'], text: 'Which draft?', retireWhen: check };
   assert.match((await call('question opens ask without sourcePlan', 'neo.question.ask', { ...question, input: await human('Carry out the plan') })).reason, /^source_plan_required:/);
   const input = await human('Carry out docs/plan.md');
   const asked = await call('question opens ask with a source plan', 'neo.question.ask', { ...question, input, sourcePlan: 'https://example.test/plan', goal: false });

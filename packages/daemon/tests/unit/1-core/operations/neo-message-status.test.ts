@@ -231,7 +231,8 @@ test('a publication answers exactly its explicit consumed ids; asking back does 
       {
         retireWhen: pendingTodoCheck,
         askId: 'work',
-        kind: 'reply',
+        kind: 'choice',
+        options: ['Use the short draft'],
         text: 'Which draft?',
         replyTo: [ids[1]],
       },

@@ -47,7 +47,7 @@ try {
   const check = { pack: 'core', kind: 'evidence', params: { path: proofPath } };
   store.openMatter({ id: 'ask', projectId: null, sessionId: sender, originMessageId: null, title: 'Synthetic question', request: 'Keep the answer visible', createdAt: 1 });
   for (const id of ['live', 'legacy', 'removed']) store.addTodo(id, 'ask', { title: id, doneWhen: 'Complete', check, instruction: null, named: null }, 1);
-  const ask = async (todoId: string) => { const result = await rpc('neo.question.ask', { askId: 'ask', todoId, kind: 'reply', text: `Answer ${todoId}?`, retireWhen: { pack: 'core', kind: 'evidence', params: { path: join(run, 'absent') } } }); assert.equal(result.ok, true, JSON.stringify(result)); return result.question.id as string; };
+  const ask = async (todoId: string) => { const result = await rpc('neo.question.ask', { askId: 'ask', todoId, kind: 'choice', options: ['Proceed'], text: `Answer ${todoId}?`, retireWhen: { pack: 'core', kind: 'evidence', params: { path: join(run, 'absent') } } }); assert.equal(result.ok, true, JSON.stringify(result)); return result.question.id as string; };
   const questionId = await ask('live');
   const result = await rpc('neo.todo.done', { todoId: 'live', reason: 'Finished' });
   const visible = await rpc('neo.matter.read', { matterId: 'ask' });

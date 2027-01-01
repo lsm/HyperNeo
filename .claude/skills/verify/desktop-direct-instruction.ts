@@ -89,7 +89,7 @@ try {
     assert.equal(store.listTodos(matterId).length, 1);
 
     const request = await human('There are two invoices on the card');
-    const asked = await neo('neo.question.ask', { kind: 'reply', input: request, sourcePlan: null, goal: false, text: 'Which invoice?', retireWhen: check });
+    const asked = await neo('neo.question.ask', { kind: 'choice', options: ['Use the first invoice'], input: request, sourcePlan: null, goal: false, text: 'Which invoice?', retireWhen: check });
     assert(asked.ok && asked.question, JSON.stringify(asked));
     const reply = crypto.randomUUID();
     await new Promise<void>((resolve, reject) => {

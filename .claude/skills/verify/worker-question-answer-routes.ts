@@ -56,7 +56,7 @@ try {
   assert.equal(initial.answerDelivery[0].state, 'waiting');
   const manual = await rpc('neo.question.ask', {
     askId: todo.askId, todoId: todo.id, sourceSession: ref,
-    kind: 'reply', text: 'A later manual clarification', replaces: first.question.id,
+    kind: 'choice', options: ['Keep the current plan'], text: 'A later manual clarification', replaces: first.question.id,
   });
   assert.equal(manual.ok, true, JSON.stringify(manual));
   const beforeRestart = await rpc('neo.question.get', { questionId: manual.question.id });

@@ -369,9 +369,9 @@ try {
     if (process.argv.includes('--lifecycle')) {
       ask('lifecycle');
       add('question-todo', 'lifecycle', 6);
-      const question = await rpc('neo.question.ask', { askId: 'lifecycle', todoId: 'question-todo', kind: 'reply', text: 'Choose the synthetic implementation?' });
+      const question = await rpc('neo.question.ask', { askId: 'lifecycle', todoId: 'question-todo', kind: 'choice', options: ['Use the first approach'], text: 'Choose the synthetic implementation?' });
       evidence.todoQuestion = question;
-      const general = await rpc('neo.question.ask', { askId: 'lifecycle', kind: 'reply', text: 'General synthetic ask question?' });
+      const general = await rpc('neo.question.ask', { askId: 'lifecycle', kind: 'choice', options: ['Continue'], text: 'General synthetic ask question?' });
       assert.equal(question.question.todoId, 'question-todo');
       await rpc('neo.todo.remove', { todoId: 'question-todo', reason: 'Synthetic plan item no longer needed' });
       await refresh();
