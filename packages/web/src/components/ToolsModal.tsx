@@ -184,8 +184,8 @@ export function ToolsModal({ isOpen, onClose, session }: ToolsModalProps) {
       const toolsConfig: ToolsConfig = {
         ...session.config.tools,
         useClaudeCodePreset: useClaudeCodePreset.value,
-        disabledSkills: session.config.tools?.disabledSkills ?? [],
       };
+      delete toolsConfig.disabledSkills;
       const hub = await connectionManager.getHub();
       await hub.request('session.update', {
         sessionId: session.id,
