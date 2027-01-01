@@ -18,7 +18,7 @@ Pass requires:
   a session MCP override. Cold session.get and session.mcp.list must read them.
   The native Read preset remains unchanged.
 - Inject a synthetic SQL failure after the session update, during the override
-  write. The entire transaction rolls back. Then change the override via RPC:
+  write. The entire transaction rolls back. Then change the stored override directly:
   an old captured override must be refused without changing canonical intent.
 - Commit a catalog/default update. Registry RPC readback reflects the edit while
   session.get still returns the frozen session choices. A failing default edit

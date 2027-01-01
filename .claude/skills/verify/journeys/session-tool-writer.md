@@ -27,8 +27,7 @@ Pass requires:
 - Set the session override and inspect session.mcp.list. Persist global defaults,
   then clear the override through the coordinator: it inherits that default while
   retaining the frozen alias and unrelated instruction choice.
-- Hold the real worker commit after capture, edit the override through the existing
-  RPC door and release: refuse the stale write without a success notification.
+- Hold the real worker commit after capture, edit the stored override directly and release: refuse the stale write without a success notification.
 - Inject an override SQL failure: neither canonical state nor legacy tools changes.
   Only accepted writes reach the committed callback.
 - Restart the owned daemon. Canonical/legacy state persists; inventory remains

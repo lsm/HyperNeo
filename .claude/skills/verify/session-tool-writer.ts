@@ -114,7 +114,7 @@ try {
   void pending.catch(()=>{});
   try {
     await captured.promise;
-    await hub.request('mcp.enablement.setOverride',{scopeType:'session',scopeId:sessionId,serverId:server.id,enabled:false});
+    app.db.mcpEnablement.setOverride('session',sessionId,server.id,false);
   } finally {held.resolve();}
   assert.deepEqual(await pending,{ok:false,reason:'superseded'});
   assert.deepEqual(app.db.getSession(sessionId)!.config.toolSelection,cleared.selection);
