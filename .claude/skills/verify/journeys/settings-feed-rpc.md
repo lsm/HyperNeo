@@ -3,7 +3,8 @@
 Use this after changing the handlers behind `settings.global.update`, `voice.*`,
 `mcp.*`, `skill.*`, `message.*` or `liveQuery.*`. It boots an isolated daemon,
 drives each family through success and refusal paths over the WebSocket, runs one
-turn against the mock model, and writes one line per call with ids and times
+turn against the mock model, changes session tools through the canonical choice operation,
+and writes one line per call with ids and times
 masked. `dialog.pickFolder` is left out because it opens a window on the screen.
 
 ```bash

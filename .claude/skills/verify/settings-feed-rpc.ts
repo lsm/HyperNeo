@@ -138,9 +138,10 @@ const created = await call('session.create', {
 });
 const sessionId = created.sessionId;
 if (!sessionId) throw new Error(`no session: ${transcript.at(-1)}`);
-const override = { scopeType: 'session', scopeId: sessionId, serverId };
-await call('mcp.enablement.setOverride', { ...override, enabled: false });
-await call('mcp.enablement.clearOverride', override);
+for (const selected of [false, true]) {
+  const result = await call('operation.invoke', { name: 'session.tools.setChoice', input: { sessionId, key: `mcp:${serverId}`, selected } });
+  if (!result?.ok) throw new Error('session tool choice refused');
+}
 await call('session.mcp.list', { sessionId });
 await call('mcp.registry.delete', { id: '' });
 await call('mcp.registry.delete', { id: serverId });
