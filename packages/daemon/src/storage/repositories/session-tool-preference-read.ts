@@ -70,7 +70,10 @@ function capture(
   ];
   const toolsPatch =
     request.kind === 'skills'
-      ? { ...(tools ?? config.tools), disabledSkills: [...request.disabledSkills] }
+      ? {
+          ...(tools ?? config.tools),
+          disabledSkills: [...(request.disabledSkills ?? config.tools?.disabledSkills ?? [])],
+        }
       : tools && { ...tools, disabledSkills: config.tools?.disabledSkills };
   const translated = translateLegacyToolPreference(catalog, config, request);
   if (!translated.ok) return { reason: translated };

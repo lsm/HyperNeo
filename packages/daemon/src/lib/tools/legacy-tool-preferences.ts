@@ -12,7 +12,7 @@ import {
 
 export type LegacyToolPreference =
   | { kind: 'choice'; key: SessionToolChoiceKey; selected: boolean }
-  | { kind: 'skills'; disabledSkills: readonly string[] };
+  | { kind: 'skills'; disabledSkills?: readonly string[] };
 type Failure = {
   ok: false;
   reason: 'missing-definition' | 'ambiguous-alias' | 'selection_version_unsupported';
@@ -37,7 +37,7 @@ function translate(
   if (request.kind === 'choice')
     return { ok: true, changes: [{ key: request.key, selected: request.selected }] };
   const before = new Set(config.tools?.disabledSkills ?? []);
-  const after = new Set(request.disabledSkills);
+  const after = new Set(request.disabledSkills ?? config.tools?.disabledSkills ?? []);
   const changes = new Map<SessionToolChoiceKey, boolean>();
   for (const id of new Set([...before, ...after])) {
     if (before.has(id) === after.has(id)) continue;
