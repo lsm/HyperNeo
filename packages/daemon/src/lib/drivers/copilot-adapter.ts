@@ -9,7 +9,15 @@ import {
 import { spawnProcess, type SpawnFn } from '../runtime-spawn/index.ts';
 import { workExecutionLocation } from './execution-location.ts';
 import * as fs from 'node:fs';
-import { mkdir, readFile, readdir, rename as renameFile, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  readFile,
+  readdir,
+  realpath,
+  rename as renameFile,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import {
@@ -201,8 +209,8 @@ export function createCopilotAdapter(
     folder: string,
     request: W.StartRequest
   ): Promise<Gate<PreparedWorker>> => {
-    const directory = fs.realpathSync(folder);
-    if (!fs.statSync(directory).isDirectory())
+    const directory = await realpath(folder);
+    if (!(await stat(directory)).isDirectory())
       return { reason: reject('invalid_place', 'Copilot execution needs a directory.') };
     const id = crypto.randomUUID();
     const prepared = await prepareWorkerFolder(
