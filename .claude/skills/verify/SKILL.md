@@ -108,6 +108,7 @@ For a todo that ends while its desktop call waits, check [the host's end of the
 todo](journeys/desktop-end-todos.md).
 
 For Codex opening turn ownership, check [start delivery keys](journeys/codex-start-turn-id.md).
+For a finished queued Codex turn, check [the worker response](journeys/codex-worker-response.md).
 For an app that started before the bridge, check [private server recovery](journeys/codex-private-server.md).
 For Codex starts on slow storage, check [session naming responsiveness](journeys/codex-session-name-responsiveness.md).
 For Codex Desktop project lookup on slow storage, check [project reuse and creation](journeys/codex-project-lookup-lag.md).

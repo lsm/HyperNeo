@@ -41,6 +41,22 @@ export function codexUserInput(
   return payload.id ? { id: payload.id, text, at: workEntryTime(entry?.timestamp) } : null;
 }
 
+export function codexClientInput(entry: ReturnType<typeof parseLine>) {
+  const payload = entry?.payload;
+  if (entry?.type !== 'event_msg' || payload?.type !== 'item_completed') return null;
+  const item = payload.item as
+    | { type?: unknown; client_id?: unknown; content?: unknown }
+    | undefined;
+  if (item?.type !== 'UserMessage' || typeof item.client_id !== 'string' || !item.client_id)
+    return null;
+  return {
+    id: item.client_id,
+    content: item.content,
+    turnId: typeof payload.turn_id === 'string' ? payload.turn_id : null,
+    at: workEntryTime(entry.timestamp),
+  };
+}
+
 function compactDecodedToolOutput(line: string): string {
   if (!line.includes('"function_call_output"') && !line.includes('"custom_tool_call_output"'))
     return line;

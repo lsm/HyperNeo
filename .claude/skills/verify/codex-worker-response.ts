@@ -4,10 +4,13 @@ import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { NEO_DRIVER_REFRESH } from '../../../packages/daemon/src/lib/neo/driver-refresh.ts';
+import { neoRemainingKey } from '../../../packages/daemon/src/lib/neo/todo-remaining.ts';
 import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
+import { neoPlanCheckWrites } from '../../../packages/daemon/src/storage/repositories/neo-plan-check-worker.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
+import { recordTodoRole } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 
 const run = resolve(process.argv.at(-1)!);
@@ -53,6 +56,7 @@ const turn = (at: number, id: string, reply: string, client?: string) =>
   row(at + 3, 'event_msg', { type: 'task_complete', turn_id: id, last_agent_message: reply });
 const humanTurn = turn(base + 10_000, 'human', 'This reply belongs to the human.');
 const workerTurn = turn(base + 15_000, 'worker', finalReply, clientId);
+const laterTurn = turn(base + 20_000, 'later', 'A later reply also belongs to the human.');
 writeFileSync(rollout, humanTurn);
 
 const codex = new Database(join(codexHome, 'state_5.sqlite'));
@@ -104,6 +108,14 @@ try {
     },
   });
   store.updateTodo(todo, { state: 'doing', startedAt: base }, base);
+  recordTodoRole(db, todo.id, 'do', ref);
+  const plan = new neoPlanCheckWrites.Repository(db);
+  plan.recordAsked(todo.id, {
+    at: base, key: neoRemainingKey(todo), input: null, doer: `${ref.adapter}:${ref.id}`,
+  });
+  plan.recordRemaining({ todoId: todo.id }, {
+    report: { at: base + 1, session: `${ref.adapter}:${ref.id}`, items: [] },
+  });
 
   const mcp = createOperationMcpHandler(
     () => app.sessionManager.getOperationRegistry(),
@@ -132,13 +144,15 @@ try {
   evidence.refused = refused;
   assert.match(refused.reason, /^check_unmet:/);
 
-  writeFileSync(rollout, workerTurn + humanTurn);
+  writeFileSync(rollout, humanTurn + workerTurn + laterTurn);
+  codex.prepare('UPDATE threads SET updated_at_ms = ? WHERE id = ?').run(latest + 3, ref.id);
   await refresh();
   const after = store.getTodo(todo.id);
   evidence.after = after;
   assert.equal((await invoke('work.status', { ref })).value?.status, 'done');
   assert.equal(after?.report, `Agent: ${finalReply}`);
-  assert(after.state === 'done' || after.remaining?.asked, JSON.stringify(after));
+  assert.equal(after.state, 'done');
+  assert.equal(after.evidence, 'The worker returned a response.');
   console.log('PASS: 1 unrelated reply refused, 1 queued Codex reply accepted');
 } finally {
   await app.cleanup();
