@@ -12,9 +12,10 @@ vector values. A separate process sends actual health RPCs. Commit the failing
 reproduction before implementation. Require main lag below1s and health below250ms; the
 modeled-wait job still exceeds250ms and is not a latency pass or physical-disk
 attribution. The ordinary-data control checks job latency separately. The periodic job first checks the content and embedded ID boundaries through the
-maintenance reader. A covered range completes without opening the search reader.
-A range that might contain a pending turn uses the existing search reader, with
-no disk fallback on failure. The helper closes its probe, app
+maintenance reader. The repeat job must complete with zero pending turns and no
+additional search-reader SQL while the short and non-chat records are still
+present. An eligible record outside the embedded range uses the existing search
+reader, with no disk fallback on failure. The helper closes its probe, app
 and worker resources in finally. Dispatch waits for the worker's handler-ready
 acknowledgement, with the existing request deadline covering startup; no sleep, retry or
 synchronous fallback is used.
