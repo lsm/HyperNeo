@@ -279,7 +279,8 @@ export class SDKStatusReader {
     private readonly queryObservability?: SQLiteQueryObservabilityOptions,
     private readonly beforeRead?: (args: SDKReadArgs) => Promise<void>,
     private readonly searchAdmission = { active: 0 },
-    private readonly idleMs?: number
+    private readonly idleMs?: number,
+    private readonly vectorIdleMs = TURN_VECTOR_IDLE_MS
   ) {}
 
   read(args: SDKStatusArgs): Promise<SDKStatusPage> {
@@ -443,7 +444,7 @@ export class SDKStatusReader {
     this.running = false;
     if (this.idleMs === undefined || this.closing || !this.worker) return;
     const remainingSearchIdle = this.lastNonVectorReadAt + this.idleMs - performance.now();
-    const delay = Math.min(this.idleMs, Math.max(TURN_VECTOR_IDLE_MS, remainingSearchIdle));
+    const delay = Math.min(this.idleMs, Math.max(this.vectorIdleMs, remainingSearchIdle));
     this.idleTimer = setTimeout(() => {
       const idleWorker = this.worker;
       this.worker = null;

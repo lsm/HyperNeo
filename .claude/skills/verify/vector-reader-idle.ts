@@ -4,7 +4,6 @@ import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
-import { WorkerAgentMemoryEmbedder } from '../../../packages/daemon/src/storage/repositories/agent-memory-worker-embedder.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
 const run = resolve(process.argv.at(-1)!);
@@ -19,8 +18,6 @@ for (const name of ['security', 'gh', 'open', 'ps'])
 
 const nativeWorker = globalThis.Worker;
 const nativeFetch = globalThis.fetch;
-const warm = WorkerAgentMemoryEmbedder.prototype.warm;
-WorkerAgentMemoryEmbedder.prototype.warm = () => {};
 globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
   const url = new URL(typeof input === 'object' && 'url' in input ? input.url : input);
   assert.equal(url.hostname, '127.0.0.1');
@@ -122,6 +119,5 @@ try {
   await app?.cleanup();
   globalThis.Worker = nativeWorker;
   globalThis.fetch = nativeFetch;
-  WorkerAgentMemoryEmbedder.prototype.warm = warm;
   writeFileSync(join(run, 'evidence/vector-idle-lifecycle.json'), JSON.stringify({ result, workers, readerRequests }, null, 2));
 }

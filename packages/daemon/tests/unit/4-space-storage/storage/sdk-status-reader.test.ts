@@ -57,7 +57,12 @@ const page = {
   total: 31,
 };
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
-function fixture(timeoutMs = 1000, admission?: { active: number }, idleMs?: number) {
+function fixture(
+  timeoutMs = 1000,
+  admission?: { active: number },
+  idleMs?: number,
+  vectorIdleMs?: number
+) {
   const workers: TestWorker[] = [];
   const reader = new SDKStatusReader(
     '/synthetic.db',
@@ -73,7 +78,8 @@ function fixture(timeoutMs = 1000, admission?: { active: number }, idleMs?: numb
     undefined,
     undefined,
     admission,
-    idleMs
+    idleMs,
+    vectorIdleMs
   );
   return { reader, workers };
 }
@@ -103,6 +109,35 @@ test('idle search reader retires after draining and serves the next search', asy
   workers[1].reply(workers[1].requests[0], []);
   expect(await reopened).toEqual([]);
   await reader.close();
+});
+
+test('vector-only reads retire sooner while recent searches keep the worker warm', async () => {
+  const { reader, workers } = fixture(1000, undefined, 1000, 20);
+  try {
+    const maintenance = reader.countPendingTurns('synthetic', 768);
+    await tick();
+    const maintenanceWorker = workers[0];
+    maintenanceWorker.reply(maintenanceWorker.requests[0], 0);
+    expect(await maintenance).toBe(0);
+    await sleep(100);
+    expect(maintenanceWorker.stopped).toBe(true);
+
+    const search = reader.readWorkChats({ query: 'synthetic search', limit: 10 });
+    await tick();
+    expect(workers).toHaveLength(2);
+    const interactiveWorker = workers[1];
+    interactiveWorker.reply(interactiveWorker.requests[0], []);
+    expect(await search).toEqual([]);
+
+    const vectorAfterSearch = reader.countPendingTurns('synthetic', 768);
+    await tick();
+    interactiveWorker.reply(interactiveWorker.requests[1], 0);
+    expect(await vectorAfterSearch).toBe(0);
+    await sleep(100);
+    expect(interactiveWorker.stopped).toBe(false);
+  } finally {
+    await reader.close();
+  }
 });
 
 test('concurrent Codex thread reads share worker requests instead of filling the queue', async () => {
