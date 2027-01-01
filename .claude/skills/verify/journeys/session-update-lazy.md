@@ -9,8 +9,10 @@ bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/sessio
 
 The proof saves drafts in 60 persisted sessions through WebSocket RPC. All 60
 drafts must persist without opening their session runtimes or submitting an
-extra write. Open one session and check that it shows the saved draft and
-accepts a new one. Join a second session's channel and check that its next
+extra write. One session has a truncated command list. Its draft must save
+without changing the stored command list. Open one session and check that it
+shows the saved draft and accepts a new one.
+Join a second session's channel and check that its next
 update arrives on the WebSocket. A local observer must also receive an update
 while the request and reply lag diagnostics are running.
 

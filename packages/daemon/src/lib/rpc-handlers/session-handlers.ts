@@ -332,9 +332,7 @@ export function setupSessionHandlers(
       metadata.pendingModelSwitch = canonicalThinkingLevel(metadata.pendingModelSwitch);
     const draftWrite = metadata?.inputDraft;
     if (draftWrite !== undefined) {
-      const existing = sessionManager.getSessionFromDB(targetSessionId);
-      const meta = existing?.metadata;
-      const pending = meta?.inputDraftVoicePending;
+      const pending = database().getSessionMetadata(targetSessionId)?.inputDraftVoicePending;
       const pendingStaged = !!pending && pending.trim() !== '';
       const written = draftWrite ?? '';
       if (pendingStaged && written.trim() !== '' && written.includes(pending.trim())) {

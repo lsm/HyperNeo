@@ -644,6 +644,23 @@ describe('SessionRepository', () => {
       expect(session?.lastActiveAt).toBe(newTime);
     });
 
+    it('saves a draft even if the unrelated command list is truncated', () => {
+      const session = createDefaultSession();
+      repository.createSession(session);
+      db.prepare('UPDATE sessions SET available_commands = ? WHERE id = ?').run('[', session.id);
+
+      repository.updateSession(session.id, {
+        metadata: { ...session.metadata, inputDraft: 'Work in progress' },
+      });
+
+      const row = db
+        .prepare(
+          "SELECT json_extract(metadata, '$.inputDraft') AS draft, available_commands FROM sessions WHERE id = ?"
+        )
+        .get(session.id);
+      expect(row).toEqual({ draft: 'Work in progress', available_commands: '[' });
+    });
+
     it('should merge partial metadata updates', () => {
       repository.createSession(createDefaultSession());
 

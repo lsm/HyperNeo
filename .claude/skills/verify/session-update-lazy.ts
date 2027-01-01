@@ -57,6 +57,7 @@ try {
       insert.run(id, `Persisted synthetic session ${index}`, relativeWorkspace, now, now, config);
   })();
   assert(ids.every(id => app.sessionManager.getCachedSession(id) === null));
+  db.prepare('UPDATE sessions SET available_commands = ? WHERE id = ?').run('[', ids[0]);
   await ws.initialize();
   let metadataWrites = 0;
   const isolatedIds = new Set(ids);
@@ -78,6 +79,9 @@ try {
   const getDraft = db.prepare("SELECT json_extract(metadata, '$.inputDraft') as draft FROM sessions WHERE id = ?");
   assert.deepEqual(ids.map(id => (getDraft.get(id) as { draft: string }).draft),
     ids.map((_, index) => `Saved draft ${index}`));
+  assert.deepEqual(db.prepare('SELECT available_commands FROM sessions WHERE id = ?').get(ids[0]),
+    { available_commands: '[' });
+  db.prepare('UPDATE sessions SET available_commands = NULL WHERE id = ?').run(ids[0]);
   assert.equal(loadedAfterWrite, 0);
   const coldWrites = metadataWrites;
   assert.equal(coldWrites, ids.length);

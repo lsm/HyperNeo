@@ -1625,7 +1625,7 @@ describe('Session RPC Handlers — session.update voice adoption', () => {
   let eventBus: ReturnType<typeof createMockInternalEventBus>;
   let sessionManager: {
     getSession: ReturnType<typeof mock>;
-    getSessionFromDB: ReturnType<typeof mock>;
+    getDatabase: SessionManager['getDatabase'];
     updateSession: ReturnType<typeof mock>;
   };
   let existingPending: string | null;
@@ -1640,17 +1640,12 @@ describe('Session RPC Handlers — session.update voice adoption', () => {
     sessionExists = true;
     sessionManager = {
       getSession: mock(() => null),
-      getSessionFromDB: mock(() =>
-        sessionExists
-          ? {
-              id: 's1',
-              metadata: {
-                inputDraft: existingDraft,
-                inputDraftVoicePending: existingPending,
-              },
-            }
-          : null
-      ),
+      getDatabase: () => ({
+        getSessionMetadata: () =>
+          sessionExists
+            ? { inputDraft: existingDraft, inputDraftVoicePending: existingPending }
+            : null,
+      }),
       updateSession: mock(async () => {}),
     } as unknown as SessionManager;
 

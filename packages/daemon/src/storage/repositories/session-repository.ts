@@ -214,13 +214,19 @@ export class SessionRepository {
     ).map((row) => row.id);
   }
 
+  private sessionRow(id: string, columns: '*' | 'metadata') {
+    const stmt = this.db.prepare(`SELECT ${columns} FROM sessions WHERE id = ?`);
+    return stmt.get(id) as Record<string, unknown> | undefined;
+  }
+
   getSession(id: string): Session | null {
-    const stmt = this.db.prepare(`SELECT * FROM sessions WHERE id = ?`);
-    const row = stmt.get(id) as Record<string, unknown> | undefined;
+    const row = this.sessionRow(id, '*');
+    return row ? this.rowToSession(row) : null;
+  }
 
-    if (!row) return null;
-
-    return this.rowToSession(row);
+  getSessionMetadata(id: string): Session['metadata'] | null {
+    const row = this.sessionRow(id, 'metadata');
+    return row ? JSON.parse(row.metadata as string) : null;
   }
 
   getSessionIncarnation(id: string): number | null {
@@ -428,13 +434,12 @@ export class SessionRepository {
       values.push(updates.lastActiveAt);
     }
     if (updates.metadata) {
-      const existing = this.getSession(id);
-      const mergedMetadata = existing ? { ...existing.metadata } : {};
+      const mergedMetadata: Record<string, unknown> = { ...this.getSessionMetadata(id) };
       for (const [key, value] of Object.entries(updates.metadata)) {
         if (value === undefined || value === null) {
-          delete mergedMetadata[key as keyof typeof mergedMetadata];
+          delete mergedMetadata[key];
         } else {
-          (mergedMetadata as Record<string, unknown>)[key] = value;
+          mergedMetadata[key] = value;
         }
       }
       fields.push('metadata = ?');
