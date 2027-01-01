@@ -178,6 +178,22 @@ try {
     }
     unlinkSync(join(copilotCheckout, copilotRef.id + '.fixture.json'));
     assert.equal(git(copilotCheckout, 'status', '--porcelain', '--ignored'), '');
+    const sparse = sparseRecord(copilotCheckout);
+    const originalRecord = readFileSync(sparse, 'utf8');
+    writeFileSync(sparse, originalRecord.replace(/\t[^\n]+/, ''));
+    try {
+      assert.deepEqual(await skippedDirectories(copilotCheckout, 'brief'), ['assets/']);
+      renameSync(image('original'), image('unavailable'));
+      try {
+        assert.deepEqual(await skippedDirectories(copilotCheckout, 'worker'), ['assets/']);
+        await assert.rejects(skippedDirectories(copilotCheckout), /Worker checkout identity changed/);
+        evidence.workerReadReusedVolumeProof = true;
+      } finally {
+        renameSync(image('unavailable'), image('original'));
+      }
+    } finally {
+      writeFileSync(sparse, originalRecord);
+    }
     const copy = await start('Copied checkout');
     const exclusive = await start('Exclusive checkout', true);
     const old = await start('Legacy checkout record');
@@ -341,14 +357,23 @@ try {
       unlinkSync(join(unsupported.value.checkout, unsupported.value.ref.id + '.fixture.json'));
       const result = await archive('unsupported-identity', unsupported.value.ref);
       assert(result.ok && result.value.worktree?.removed === false &&
-        result.value.worktree.reason?.includes('Exclusive ownership') &&
+        result.value.worktree.reason === 'Stable volume identity could not be recorded; kept.' &&
         existsSync(unsupported.value.checkout), JSON.stringify(result));
     }
-    const unsupportedExclusive = await start('Exclusive worker without an APFS binding', true);
+    const unsupportedExclusive = await start('Exclusive worker without an APFS binding', true, true);
+    await prepareWorkerOutputs(unsupportedExclusive.directory);
+    const unsupportedOutputs = workerWorkLocations(unsupportedExclusive.directory);
+    const files = [unsupportedOutputs.builds, unsupportedOutputs.scratch].map(path => join(path, 'compiled.o'));
+    for (const file of files) writeFileSync(file, 'unverified output');
     const exclusiveResult = await archive('unsupported-exclusive', unsupportedExclusive.ref);
     assert(exclusiveResult.ok && exclusiveResult.value.worktree?.removed === false &&
-      exclusiveResult.value.worktree.reason?.includes('Exclusive ownership') &&
+      exclusiveResult.value.worktree.reason === 'Stable volume identity could not be recorded; kept.' &&
       existsSync(unsupportedExclusive.directory), JSON.stringify(exclusiveResult));
+    const outputSweep = await rpc<{ outputs: Record<string, { directory: string }[]> }>('work.cleanup.sweep', {});
+    const retainedOutputs = outputSweep.outputs.volume_binding_unverified?.map(row => row.directory);
+    assert(retainedOutputs?.includes(unsupportedOutputs.builds) && retainedOutputs.includes(unsupportedOutputs.scratch), JSON.stringify(outputSweep.outputs));
+    assert(files.every(path => readFileSync(path, 'utf8') === 'unverified output'));
+    evidence.unverifiedOutputsRetained = files.length;
     assert.deepEqual(
       [evidence.legacyExclusionsForWorker, unsupported.ok],
       [['assets/'], true],
