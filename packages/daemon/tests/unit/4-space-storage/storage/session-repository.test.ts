@@ -645,16 +645,19 @@ describe('SessionRepository', () => {
     });
 
     it('saves a draft even if the unrelated command list is truncated', () => {
-      repository.createSession(createDefaultSession());
-      db.prepare('UPDATE sessions SET available_commands = ? WHERE id = ?').run('[', 'session-1');
+      const session = createDefaultSession();
+      repository.createSession(session);
+      db.prepare('UPDATE sessions SET available_commands = ? WHERE id = ?').run('[', session.id);
 
-      repository.updateSession('session-1', { metadata: { inputDraft: 'Work in progress' } });
+      repository.updateSession(session.id, {
+        metadata: { ...session.metadata, inputDraft: 'Work in progress' },
+      });
 
       const row = db
         .prepare(
           "SELECT json_extract(metadata, '$.inputDraft') AS draft, available_commands FROM sessions WHERE id = ?"
         )
-        .get('session-1');
+        .get(session.id);
       expect(row).toEqual({ draft: 'Work in progress', available_commands: '[' });
     });
 

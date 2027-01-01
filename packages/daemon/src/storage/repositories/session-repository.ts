@@ -214,20 +214,19 @@ export class SessionRepository {
     ).map((row) => row.id);
   }
 
+  private sessionRow(id: string, columns: '*' | 'metadata') {
+    const stmt = this.db.prepare(`SELECT ${columns} FROM sessions WHERE id = ?`);
+    return stmt.get(id) as Record<string, unknown> | undefined;
+  }
+
   getSession(id: string): Session | null {
-    const stmt = this.db.prepare(`SELECT * FROM sessions WHERE id = ?`);
-    const row = stmt.get(id) as Record<string, unknown> | undefined;
-
-    if (!row) return null;
-
-    return this.rowToSession(row);
+    const row = this.sessionRow(id, '*');
+    return row ? this.rowToSession(row) : null;
   }
 
   getSessionMetadata(id: string): Session['metadata'] | null {
-    const row = this.db.prepare('SELECT metadata FROM sessions WHERE id = ?').get(id) as
-      | { metadata: string }
-      | undefined;
-    return row ? JSON.parse(row.metadata) : null;
+    const row = this.sessionRow(id, 'metadata');
+    return row ? JSON.parse(row.metadata as string) : null;
   }
 
   getSessionIncarnation(id: string): number | null {
