@@ -315,12 +315,16 @@ const validatedSessionFiles = new Map<string, ValidatedSessionFile>();
 const sessionFileRewrites = new Map<string, number>();
 const transcriptEdits = new Map<string, Promise<void>>();
 
+function transcriptEditKey(sdkSessionId: string): string {
+  return join(sdkProjectsDir(), sdkSessionId);
+}
+
 function editTranscript<T>(
   workspacePath: string,
   sdkSessionId: string,
   edit: (path: string) => Promise<T>
 ): Promise<T> {
-  const key = join(sdkProjectsDir(), sdkSessionId);
+  const key = transcriptEditKey(sdkSessionId);
   const run = (transcriptEdits.get(key) ?? Promise.resolve()).then(async () =>
     edit(await getSDKSessionFilePath(workspacePath, sdkSessionId))
   );
@@ -373,16 +377,26 @@ export async function validateSDKSessionFile(
 ): Promise<SDKSessionValidationResult> {
   const sessionFile = await getSDKSessionFilePath(workspacePath, sdkSessionId);
   return (
-    (await validateTranscript(sessionFile)) ?? { valid: true, orphanedToolResults: [], errors: [] }
+    (await validateTranscript(sessionFile, sdkSessionId)) ?? {
+      valid: true,
+      orphanedToolResults: [],
+      errors: [],
+    }
   );
 }
 
-async function validateTranscript(sessionFile: string): Promise<SDKSessionValidationResult | null> {
-  await transcriptEdits.get(sessionFile);
-  return scanTranscript(sessionFile);
+async function validateTranscript(
+  sessionFile: string,
+  sdkSessionId: string
+): Promise<SDKSessionValidationResult | null> {
+  await transcriptEdits.get(transcriptEditKey(sdkSessionId));
+  return scanTranscript(sessionFile, sdkSessionId);
 }
 
-async function scanTranscript(sessionFile: string): Promise<SDKSessionValidationResult | null> {
+async function scanTranscript(
+  sessionFile: string,
+  sdkSessionId: string
+): Promise<SDKSessionValidationResult | null> {
   const result: SDKSessionValidationResult = { valid: true, orphanedToolResults: [], errors: [] };
   const generation = sessionFileRewrites.get(sessionFile) ?? 0;
   let rewritten = false;
@@ -469,7 +483,7 @@ async function scanTranscript(sessionFile: string): Promise<SDKSessionValidation
     result.valid = false;
     result.errors.push(`Validation error: ${error}`);
   }
-  if (rewritten) return validateTranscript(sessionFile);
+  if (rewritten) return validateTranscript(sessionFile, sdkSessionId);
   return result;
 }
 
@@ -562,7 +576,7 @@ async function repairTranscript(
   };
 
   try {
-    const validation = await scanTranscript(sessionFile);
+    const validation = await scanTranscript(sessionFile, sdkSessionId);
 
     if (!validation || validation.valid) {
       result.success = true;
@@ -725,7 +739,7 @@ async function validateAndRepairSessionFile(
   kaiSessionId: string,
   db: Database
 ): Promise<SDKTranscriptCheck> {
-  const validation = await validateTranscript(sessionFile);
+  const validation = await validateTranscript(sessionFile, sdkSessionId);
   if (!validation) return { valid: false };
 
   if (validation.valid) {

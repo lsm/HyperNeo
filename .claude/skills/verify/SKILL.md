@@ -158,6 +158,7 @@ For Claude SDK queries on slow storage, check [resuming while settings are writt
 For SDK transcript edits on slow storage, check [output removal and maintenance](journeys/sdk-transcript-edit-lag.md).
 For SDK workspace lookup on slow storage, check [provider switching and session deletion](journeys/sdk-transcript-path-lag.md).
 For deletion during a provider switch, check [SDK transcript edit order](journeys/sdk-transcript-edit-order.md).
+For query startup during a provider switch, check [SDK resume after a rewrite](journeys/sdk-resume-after-rewrite.md).
 
 For work-start paths on slow storage, check [branch browsing and checkout creation](journeys/work-start-path-lag.md).
 
