@@ -15,6 +15,7 @@ import { createWebSocketHandlers } from '../../../packages/daemon/src/routes/set
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
+import { saveNeoPackPreference } from '../../../packages/daemon/src/lib/neo/preferences.ts';
 import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
 
 const run = resolve(process.argv.at(-1)!);
@@ -321,6 +322,64 @@ try {
     summary.decision === decision && summary.reason === reason && summary.dispatched === dispatched
   ).length, count);
   console.log('PASS worker action input: scope and target refusals=5 schema refusals=4 host refusals=1 host disconnects=1 scoped window reads=7 audit entries=7 effect calls=0 cards=0');
+  if (process.argv.includes('--payment-wait')) {
+    await app.db.updateGlobalSettings({ language: 'en' });
+    saveNeoPackPreference(db, 'delegation', { kind: 'global', key: '' }, 'payment', 'confirmed', 1);
+    const open = async (id: string, kind = 'payment') => {
+      addFixtureTodo(id);
+      const summary = kind === 'payment' ? 'Pay Example Store USD 14 for a book' : 'Delete the draft';
+      const click = { ...action, kind, summary, call: { tool: 'click', args: {
+        ...windowIdentity, element_token: action.call.args.element_token, ui_tree_revision: args.ui_tree_revision,
+      } } };
+      const reported = await report(click, 'en', id);
+      assert.equal(reported.kind, 'accepted', JSON.stringify(reported));
+      const relay = await invokeOperation(app.sessionManager.getOperationRegistry(), 'neo.question.ask',
+        { kind: 'relay', todoId: id, text: summary, options: [] },
+        { source: 'mcp', sessionId: neo, role: 'neo' });
+      assert(relay.kind === 'completed');
+      return (relay.value as { question: { id: string } }).question.id;
+    };
+    const payment = await open('pay');
+    const decline = await open('decline');
+    const control = await open('control', 'delete');
+    currentPath = '/other';
+    db.prepare('UPDATE neo_questions SET created_at = ? WHERE id IN (?, ?)').run(Date.now() - 86400000, payment, control);
+    await new Promise<void>((resolve, reject) => {
+      const deadline = Date.now() + 15000;
+      const timer = setInterval(() => {
+        if (store.getQuestion(control)?.state === 'open' && Date.now() < deadline) return;
+        clearInterval(timer);
+        if (store.getQuestion(control)?.state === 'retired') resolve();
+        else reject(new Error('No expiry sweep'));
+      }, 100);
+    });
+    assert.match(store.getQuestion(control)?.retiredReason ?? '', /expired after 10 minutes/);
+    for (const questionId of [payment, decline])
+      assert.equal((await rpc('neo.question.get', { questionId })).question.state, 'open');
+    for (const [questionId, answer] of [[payment, 'Approve'], [decline, "Don't approve"]]) {
+      await rpc('neo.question.answer', { questionId, answer: [answer] });
+      const result = await rpc('neo.question.get', { questionId });
+      assert.deepEqual(result.question.answer, [answer]);
+      assert(result.answerDelivery[0].receipt);
+    }
+    const delivery = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
+    try {
+      await delivery.deliverQuestionAnswers(payment);
+    } finally { await delivery.dispose(); }
+    assert.equal(requests.filter(r => r.approvedCard).length, 0);
+    const jobs = app.jobQueue.dequeue('worker_input', 3);
+    assert.equal(jobs.length, 2);
+    db.prepare("UPDATE sessions SET session_context = NULL WHERE id = ?").run(worker);
+    const handlers = (app.jobProcessor as unknown as {
+      handlers: Map<string, { handler: (job: typeof jobs[number]) => Promise<unknown> }>;
+    }).handlers;
+    for (const job of jobs) await handlers.get('worker_input')!.handler(job);
+    const mail = app.db.getJobQueueRepo().listActiveByPayload('mailbox', { 'to.sessionId': worker });
+    assert.equal(mail.length, 2);
+    assert.match(JSON.stringify(mail), /amount, currency and payee/);
+    assert.match(JSON.stringify(mail), /declined/);
+    console.log('PASS expired delete=1 open payments=2 approved=1 declined=1 worker inputs=2 saved clicks=0');
+  }
   if (proveCard || proveDispatch) {
     const { key: _key, ...target } = action.call.args;
     const exactText = '  **actual** <strong>literal</strong>  ';
