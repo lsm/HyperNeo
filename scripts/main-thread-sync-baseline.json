@@ -76,9 +76,6 @@
   "packages/daemon/src/lib/drivers/work-session-sync.ts": {
     "io": 1
   },
-  "packages/daemon/src/lib/drivers/worker-sandbox.ts": {
-    "io": 1
-  },
   "packages/daemon/src/lib/event-loop-stall-marker.ts": {
     "io": 2
   },
