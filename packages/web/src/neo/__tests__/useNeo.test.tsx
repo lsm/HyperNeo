@@ -12,10 +12,12 @@ const neoEvents = vi.hoisted(() => ({
   connection: null as ((state: string) => void) | null,
 }));
 const selectGate = vi.hoisted(() => ({ wait: null as Promise<void> | null }));
+const transport = vi.hoisted(() => ({ connected: true }));
 vi.mock('../../lib/connection-manager.ts', () => ({
   connectionManager: {
     getHub: async () => ({
       request,
+      isConnected: () => transport.connected,
       onEvent: (
         name: string,
         callback: (event: { working: unknown[]; providerNotice?: string }) => void
@@ -52,6 +54,7 @@ afterEach(() => {
   neoEvents.changed = null;
   neoEvents.connection = null;
   selectGate.wait = null;
+  transport.connected = true;
 });
 
 function ViewProbe() {
@@ -215,6 +218,32 @@ describe('useNeo root conversation', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByText('Overview projects: reconnected')).toBeTruthy();
   });
+
+  it('opens the conversation on reconnect if the original open was interrupted', async () => {
+    let rejectOpen = (_cause: Error) => {};
+    request.mockImplementation(async (_method: string, { name }: { name: string }) => {
+      if (name === 'neo.open')
+        await new Promise<void>((_resolve, reject) => {
+          rejectOpen = reject;
+        });
+      return { ok: true, sessionId: 'root', projects: [] };
+    });
+    render(<ViewProbe />);
+    await waitFor(() =>
+      expect(request.mock.calls.some(([, call]) => call.name === 'neo.open')).toBe(true)
+    );
+    transport.connected = false;
+    await act(async () => rejectOpen(new Error('Not connected to transport')));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText('Session: none')).toBeTruthy();
+
+    request.mockResolvedValue({ ok: true, sessionId: 'root', projects: [] });
+    transport.connected = true;
+    act(() => neoEvents.connection?.('connected'));
+    expect(await screen.findByText('Session: root')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('shows the opened snapshot while the conversation is still loading', async () => {
     let release = () => {};
     selectGate.wait = new Promise<void>((resolve) => {

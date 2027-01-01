@@ -37,6 +37,7 @@ try {
   console.log(step(verify + '/doctor.sh', [String(port), run]).trim());
   browser = await chromium.launch({ headless: true, executablePath: process.env.VERIFY_BROWSER });
   const page = await browser.newPage({ viewport: { width: 1150, height: 800 }, locale: 'en-US' });
+  await page.addInitScript(() => { window.isTauri = true; });
   const { reply } = JSON.parse(step('bun', [verify + '/rpc.ts', 'device.pair.create', '{"kind":"human","name":"Reconnect browser"}']));
   const paired = await page.request.post(origin + '/pair', {
     headers: { origin },
@@ -44,6 +45,7 @@ try {
   });
   assert.equal(paired.status(), 200);
   await page.goto(origin + '/neo');
+  assert(await page.locator('html.tauri-desktop').count());
   await page.getByText('Proposed work waits for your answer to its question.').waitFor({ timeout: 15000 });
   let loads = 0;
   page.on('framenavigated', (frame) => { if (frame === page.mainFrame()) loads++; });

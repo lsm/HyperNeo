@@ -726,6 +726,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
   );
   const firstConnect =
     !connected && getBannerLevel(connectionState.value, reconnectAttemptCount.value) === 'hidden';
+  const reconnecting = !firstConnect && !connected && connectionState.value !== 'failed';
 
   useLayoutEffect(() => {
     const selectScroll = () => {
@@ -1152,9 +1153,9 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
             <h1 class="text-3xl font-medium leading-tight tracking-tight">{t('live.heading')}</h1>
             <p class="mt-3 max-w-lg text-sm leading-relaxed text-fg-muted">{t('live.intro')}</p>
           </div>
-          {firstConnect && (
+          {(firstConnect || reconnecting) && (
             <p role="status" class="mb-4 rounded-xl bg-warning/10 p-3 text-sm text-warning">
-              {t('live.connecting')}
+              {t(firstConnect ? 'live.connecting' : 'drawer.status.reconnecting')}
             </p>
           )}
           {ready && neo.sessionId ? (
@@ -1298,7 +1299,8 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
               }}
             />
           ) : (
-            !neo.error && (
+            !neo.error &&
+            !reconnecting && (
               <p role="status" class="py-8 text-sm text-fg-muted">
                 {t('live.opening')}
               </p>
