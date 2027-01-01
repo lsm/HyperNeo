@@ -909,7 +909,10 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       ).catch((error) => log.warn('Missing tracker note pending', { todoId: todo.id }, error));
     return plan.holds;
   };
-  const readQueueFacts = async () => sessions.read('queueFacts', await trackerHolds());
+  const readQueueFacts = async (): Promise<QueueFacts> =>
+    (await sessions.hasQueueWork())
+      ? sessions.read('queueFacts', await trackerHolds())
+      : { candidates: [], running: [], unworked: [] };
 
   type QueueFacts = ReturnType<NeoTodoSessionRepository['queueFacts']>;
   const readBusyWorkers = async ({

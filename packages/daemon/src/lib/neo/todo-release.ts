@@ -557,6 +557,7 @@ export async function releaseNeoTodoWorkers(
   workerCompact?: WorkerCompact,
   askWorker?: AskWorker
 ): Promise<void> {
+  if (!(await sessions.mayHaveWorkersToRelease())) return;
   const rows = await sessions.read('finishedWorkers', now - RELEASE_WINDOW_MS);
   const notified = new Set(
     rows.filter((row) => row.pending?.notified).map((row) => neoWorkerKey(row.ref))

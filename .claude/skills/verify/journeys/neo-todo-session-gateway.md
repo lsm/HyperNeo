@@ -55,3 +55,19 @@ and notification ordering after status persistence. Standalone todo/ask lists
 remain in #8711; reads embedded in mutation admission move with writes in #8712.
 Command parity units use the inline gateway seam under Node/Vitest; the isolated
 Bun helper above proves real worker routing.
+
+For the scheduled sweep's no-work check, use a separate fresh run:
+
+```sh
+bash .claude/skills/verify/proof-run.sh "$EVIDENCE" \
+  .claude/skills/verify/todo-sweep-presence.ts
+```
+
+Require the Inbox to show the queued and active work and the tracker hold to
+keep the queued worker out of candidate results. The gateway's finished-worker
+read still finds the bound worker, remote retry, manual archive, prepared
+worker, owned worker and archived worker with a pending release. Once the only
+bound worker has a release receipt, both reads report that no worker remains
+eligible. A database with a large rowid falls back to the full background read
+to bound the maintenance check. Require exit 0 and
+`evidence/todo-sweep-presence.json`.

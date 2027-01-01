@@ -3,6 +3,7 @@ import { connectedDeviceReads } from '../repositories/connected-device-read.ts';
 import {
   dueJobQueues,
   hasPendingMessageSearchIndex,
+  neoTodoSweepPresence,
   hasOpenActionCards,
 } from '../repositories/idle-work-reads-worker.ts';
 import { mayHavePendingTurnVectors } from '../turn-vector-maintenance-worker.ts';
@@ -30,6 +31,7 @@ const MAINTENANCE_READS: ReadonlySet<string> = new Set([
   hasPendingMessageSearchIndex.name,
   hasOpenActionCards.name,
   connectedDeviceReads.name,
+  neoTodoSweepPresence.name,
 ]);
 
 export type DbGatewayRequest = {
