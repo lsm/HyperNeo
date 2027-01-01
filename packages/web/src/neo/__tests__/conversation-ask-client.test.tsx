@@ -14,6 +14,7 @@ const hookRequest = vi.hoisted(() => vi.fn());
 vi.mock('../../lib/connection-manager.ts', () => ({
   connectionManager: {
     getHub: async () => ({
+      isConnected: () => true,
       request: hookRequest,
       onEvent: () => () => {},
       onConnection: () => () => {},
