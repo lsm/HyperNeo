@@ -84,6 +84,15 @@ export async function sparseCheckoutIds(root: string, retry = false) {
 
 export const pendingSparseRecord = (root: string) => sparseRecord(root) + '.pending';
 
+export function parseSparseRecord(value: string | undefined) {
+  if (value === undefined) return;
+  const end = value.indexOf('\n');
+  if (end < 0) return;
+  const [identity, workerLocal, extra] = value.slice(0, end).split('\t');
+  if (identity && extra === undefined)
+    return { identity, workerLocal, exclusions: value.slice(end + 1) };
+}
+
 export async function skippedDirectories(
   root: string,
   purpose: 'cleanup' | 'worker' | 'brief' = 'cleanup'
@@ -97,24 +106,31 @@ export async function skippedDirectories(
   const record = await read(sparseRecord(root));
   if (pending === undefined && record === undefined) return [];
   const { stable, local } = await sparseCheckoutIds(root);
-  const prefixOf = (value: string | undefined) => {
-    const end = value?.indexOf('\n') ?? -1;
-    if (end < 0) return;
-    const id = value?.slice(0, end);
-    if (id === stable || (purpose !== 'cleanup' && id === local)) return end + 1;
+  const matchingExclusions = (value: string | undefined) => {
+    const entry = parseSparseRecord(value);
+    if (
+      entry &&
+      (entry.identity === stable ||
+        (purpose !== 'cleanup' &&
+          (entry.identity === local || (stable === undefined && entry.workerLocal === local))))
+    )
+      return entry.exclusions;
   };
-  const pendingPrefix = prefixOf(pending);
-  if (pending !== undefined && pendingPrefix) {
+  const pendingExclusions = matchingExclusions(pending);
+  if (pendingExclusions !== undefined) {
     const own = (await readGit(root, ['rev-parse', '--absolute-git-dir'])).trim();
     const patterns = await read(join(own, 'info', 'sparse-checkout'));
     if (patterns !== undefined) {
-      const paths = parseSkippedDirectories(pending.slice(pendingPrefix));
+      const paths = parseSkippedDirectories(pendingExclusions);
       if (patterns === ['/*', ...paths.map((path) => `!/${path}`), ''].join('\n')) return paths;
     }
   }
-  const prefix = prefixOf(record);
-  if (record !== undefined && prefix) return parseSkippedDirectories(record.slice(prefix));
-  if (purpose === 'brief' || (record === undefined && (pendingPrefix || purpose === 'worker')))
+  const exclusions = matchingExclusions(record);
+  if (exclusions !== undefined) return parseSkippedDirectories(exclusions);
+  if (
+    purpose === 'brief' ||
+    (record === undefined && (pendingExclusions !== undefined || purpose === 'worker'))
+  )
     return [];
   throw new Error('Worker checkout identity changed.');
 }

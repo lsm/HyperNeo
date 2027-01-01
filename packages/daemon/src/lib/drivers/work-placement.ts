@@ -22,6 +22,7 @@ import { gitOutputHasRecordPrefix, type GitReader, gitReader, readGit } from '..
 import type { SpawnFn } from '../runtime-spawn/index.ts';
 import {
   parseSkippedDirectories,
+  parseSparseRecord,
   pendingSparseRecord,
   skippedDirectories,
   sparseCheckoutIds,
@@ -110,21 +111,27 @@ async function populateWorkerCheckout(worktree: string, paths: string[], existin
   const { stable, local } = await sparseCheckoutIds(checkout, true);
   const identity = stable ?? (existing ? undefined : local);
   if (!identity) throw new Error('Could not verify the worker checkout for narrowing.');
-  const previous = existing ? await skippedDirectories(worktree) : [];
+  const header = stable && stable !== local ? `${stable}\t${local}` : identity;
+  const exclusions = paths.join(',');
+  const contents = `${header}\n${exclusions}`;
+  let published: string | undefined;
   if (existing) {
     const pending = pendingSparseRecord(worktree);
-    const contents = `${identity}\n${paths.join(',')}`;
-    if (previous.length) {
-      const applied = `${identity}\n${previous.join(',')}`;
-      const saved = await readFile(file, 'utf8').catch(absentPath);
-      if (saved !== applied) {
-        if (saved !== undefined && !saved.startsWith(`${identity}\n`))
-          throw new Error('Worker record changed.');
-        if ((await readFile(pending, 'utf8')) !== applied)
+    const previous = (await skippedDirectories(worktree)).join(',');
+    if (previous) {
+      published = await readFile(file, 'utf8').catch(absentPath);
+      const saved = parseSparseRecord(published);
+      if (published !== undefined && saved?.identity !== identity)
+        throw new Error('Worker record changed.');
+      if (saved?.exclusions !== previous) {
+        const interrupted = await readFile(pending, 'utf8');
+        const applied = parseSparseRecord(interrupted);
+        if (applied?.identity !== identity || applied.exclusions !== previous)
           throw new Error('Pending exclusions changed.');
-        await publishExclusions(file, pending, saved);
+        await publishExclusions(file, pending, published);
+        published = interrupted;
       }
-      if (applied === contents) return null;
+      if (previous === exclusions) return null;
     }
     const temporary = pending + '.' + crypto.randomUUID();
     try {
@@ -147,7 +154,7 @@ async function populateWorkerCheckout(worktree: string, paths: string[], existin
     existing ? { timeoutMs: null } : undefined
   );
   if (!existing) await readGit(checkout, ['read-tree', '-mu', 'HEAD'], { timeoutMs: null });
-  return { identity, previous };
+  return { identity, contents, published };
 }
 
 async function recordWorkerExclusions(
@@ -157,19 +164,14 @@ async function recordWorkerExclusions(
   existing: string | null
 ) {
   if (!update) return;
-  const { identity, previous } = update;
+  const { identity, contents, published } = update;
   const record = sparseRecord(worktree);
-  const contents = `${identity}\n${paths.join(',')}`;
   if (!existing) return writeFile(record, contents, { flag: 'wx' });
   const pending = pendingSparseRecord(worktree);
   try {
-    await publishExclusions(
-      record,
-      pending,
-      previous.length ? `${identity}\n${previous.join(',')}` : undefined
-    );
+    await publishExclusions(record, pending, published);
   } catch (error) {
-    if (!previous.length && (await sparseCheckoutIds(existing)).stable === identity) {
+    if (published === undefined && (await sparseCheckoutIds(existing)).stable === identity) {
       await readGit(existing, ['sparse-checkout', 'set', '--no-cone', '/*'], { timeoutMs: null });
       const own = (await readGit(existing, ['rev-parse', '--absolute-git-dir'])).trim();
       const info = join(own, 'info');

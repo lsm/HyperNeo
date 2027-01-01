@@ -18,6 +18,11 @@ still read exclusions from a matching legacy record. On HFS+, the sparse worker
 starts with its exclusions in the brief and the exclusive worker reserves its
 folder. Archiving both workers keeps their checkouts.
 
+Rename the APFS backing image while it is mounted. The daemon must refuse to
+use the sparse record for cleanup while the backing image is unavailable.
+The sparse Copilot worker must still resume and receive the restore command
+from its matching local identity. Restore the image name before remounting.
+
 Require exit code zero and check `worker-checkout-identity.json`. The daemon
 must release the original HyperNeo, exclusive and sparse Copilot checkouts
 and two generated outputs after reattach. A replacement, edits, unpublished
