@@ -20,6 +20,10 @@ disposable working directory with no repository or adjacent node_modules. The CL
 `--device-commands` to exercise pairing. Keep the real compiled worker entry
 points in the build and run `--hyperneo-relay-handshake-check` on each binary.
 
+Embedded worker entry paths are relative to the bundle root, including when
+Bun reports the caller as a nested module. If a compiler mode changes those
+caller URLs, run this startup proof on an executable built in that mode.
+
 Use the appropriate local platform target and run again with a fresh RUN for
 hyperneod. The proof checks HTTP readiness, system.build over the actual operation
 door and its PID/health, then rejects missing gateway/embedding modules and a raw

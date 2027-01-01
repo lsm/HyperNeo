@@ -12,8 +12,11 @@ export function runtimeWorkerUrl(
   if (/^[A-Za-z]:\/~BUN\/root\//.test(windowsModule)) {
     return win32.resolve(win32.dirname(windowsModule), compiled);
   }
-  const embedded = moduleUrl.includes('/$bunfs/root/');
-  return new URL(embedded ? compiled : source, moduleUrl);
+  const embeddedRoot = '/$bunfs/root/';
+  if (moduleUrl.includes(embeddedRoot)) {
+    return new URL(compiled, new URL(embeddedRoot, moduleUrl));
+  }
+  return new URL(source, moduleUrl);
 }
 
 export function startRuntimeWorker(
