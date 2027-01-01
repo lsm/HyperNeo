@@ -1,15 +1,24 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import {
+  createReadStream,
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  rmSync,
+} from 'node:fs';
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
-import { gunzip } from 'node:zlib';
+import { createGunzip, gunzip } from 'node:zlib';
 
 // oxlint-disable-next-line no-console
 const logWarn = console.warn;
 
 const gunzipAsync = promisify(gunzip);
+const CLI_ARCHIVE_CHUNK_BYTES = 128 * 1024;
 const TAR_BLOCK_SIZE = 512;
 const DEFAULT_REGISTRY = 'https://registry.npmjs.org';
 const NETWORK_CURL_CODES = new Set([5, 6, 7, 18, 28, 35, 52, 55, 56]);
@@ -100,8 +109,7 @@ function curl(args: string[]): Promise<string> {
 
 async function sha512OfFile(filePath: string): Promise<string> {
   const hash = createHash('sha512');
-  const data = await readFile(filePath);
-  hash.update(data);
+  for await (const chunk of createReadStream(filePath)) hash.update(chunk);
   return `sha512-${hash.digest('base64')}`;
 }
 
@@ -274,14 +282,47 @@ export async function extractFileFromTarGz(
   targetFileName: string,
   destPath: string
 ): Promise<void> {
-  const archive = await gunzipAsync(await readFile(tarballPath));
-  for (const entry of tarFiles(archive)) {
-    if (entry.path === targetFileName && entry.data.length > 0) {
-      await writeFile(destPath, entry.data);
-      return;
-    }
+  const { list } = await import('tar');
+  const staging = await mkdtemp(join(dirname(destPath), '.npm-extract-'));
+  try {
+    const output = join(staging, 'binary');
+    let found = false;
+    await pipeline(
+      createReadStream(tarballPath),
+      createGunzip({ chunkSize: CLI_ARCHIVE_CHUNK_BYTES }),
+      async (source) => {
+        const chunks = source[Symbol.asyncIterator]();
+        const input = {
+          async *[Symbol.asyncIterator]() {
+            for (let chunk = await chunks.next(); !chunk.done; chunk = await chunks.next())
+              yield chunk.value;
+          },
+        };
+        await list({
+          input,
+          strict: true,
+          async onEntry(entry) {
+            if (
+              found ||
+              (entry.type !== 'File' && entry.type !== 'OldFile') ||
+              entry.path.replace(/^package\//, '') !== targetFileName ||
+              entry.size === 0
+            )
+              return;
+            await pipeline(entry.body, createWriteStream(output));
+            found = true;
+          },
+        });
+        while (!(await chunks.next()).done) {
+          // Consume the gzip footer even when the tar reader stops at the archive terminator.
+        }
+      }
+    );
+    if (!found) throw new Error(`File "${targetFileName}" not found in tarball`);
+    await rename(output, destPath);
+  } finally {
+    await rm(staging, { recursive: true, force: true });
   }
-  throw new Error(`File "${targetFileName}" not found in tarball`);
 }
 
 export function isSafeTarPath(path: string): boolean {

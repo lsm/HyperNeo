@@ -89,6 +89,16 @@ describe('npm-package-download', () => {
     expect(readFileSync(dest, 'utf8')).toBe('binary');
   });
 
+  it('does not publish the selected file when the gzip footer is incomplete', async () => {
+    const archive = npmTarball([{ path: 'package/claude', body: 'binary' }]);
+    const tarball = writeTarball(archive.subarray(0, -7));
+    const dest = join(run, 'claude');
+
+    await expect(extractFileFromTarGz(tarball, 'claude', dest)).rejects.toThrow();
+
+    expect(existsSync(dest)).toBe(false);
+  });
+
   it('downloadVerifiedTarball accepts a tarball matching the registry integrity', async () => {
     const curl = installFakeCurl(run, npmTarball([{ path: 'package/a', body: 'a' }]));
     process.env.PATH = curl.path;
