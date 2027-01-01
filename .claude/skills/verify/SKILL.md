@@ -144,6 +144,7 @@ For workspace identity writes, check [identity persistence](journeys/nightly-ide
 For legacy repository ownership, check [nightly backfill](journeys/nightly-repository-backfill.md).
 
 For archived Claude checkouts, verify [the sweep retry](journeys/claude-checkout-retry.md).
+For archiving Claude Desktop sessions on slow storage, check [the fresh session record read](journeys/claude-archive-record-lag.md).
 
 For project cleanup access, check [cleanup session bindings](journeys/cleanup-session-bindings.md).
 For Cargo output shared by workers without a todo, check [the last owner archive](journeys/worker-cargo-output-without-todo.md).
