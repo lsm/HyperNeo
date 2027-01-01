@@ -6,6 +6,7 @@ import {
 import { hasNativeSessionLinkOpener, openNativeSessionLink } from '../lib/runtime-capabilities.ts';
 
 const CLAUDE_APP_HANDOFF_MS = 1500;
+type ClaudeAppHandoff = 'opened' | 'missing' | 'failed';
 
 export function opensInClaudeDesktop(): boolean {
   return (
@@ -15,27 +16,30 @@ export function opensInClaudeDesktop(): boolean {
   );
 }
 
-export function openInClaudeDesktop(sessionId: string): Promise<boolean> {
+export function openInClaudeDesktop(sessionId: string): Promise<ClaudeAppHandoff> {
   return handToClaudeDesktop(`claude://claude.ai/epitaxy/${encodeURIComponent(sessionId)}`);
 }
 
-async function handToClaudeDesktop(link: string): Promise<boolean> {
-  if (hasNativeSessionLinkOpener())
-    return (
-      (await openNativeSessionLink(link)?.then(
-        () => true,
-        () => false
-      )) ?? false
-    );
+async function handToClaudeDesktop(link: string): Promise<ClaudeAppHandoff> {
+  if (hasNativeSessionLinkOpener()) {
+    try {
+      const handoff = openNativeSessionLink(link);
+      if (!handoff) return 'failed';
+      await handoff;
+      return 'opened';
+    } catch (error) {
+      return error === 'claude_app_missing' ? 'missing' : 'failed';
+    }
+  }
   return new Promise((resolve) => {
-    const done = (handled: boolean) => {
+    const done = (handoff: ClaudeAppHandoff) => {
       clearTimeout(timer);
       window.removeEventListener('blur', left);
       document.removeEventListener('visibilitychange', left);
-      resolve(handled);
+      resolve(handoff);
     };
-    const left = () => done(true);
-    const timer = setTimeout(() => done(false), CLAUDE_APP_HANDOFF_MS);
+    const left = () => done('opened');
+    const timer = setTimeout(() => done('failed'), CLAUDE_APP_HANDOFF_MS);
     window.addEventListener('blur', left);
     document.addEventListener('visibilitychange', left);
     window.location.assign(link);
@@ -75,9 +79,10 @@ export async function openCheckedClaudeSession(
     if (state !== 'on' || !('link' in result) || !isClaudeRemoteControlUrl(result.link))
       return { state, opened };
     if (desktopApp) {
-      opened = await handToClaudeDesktop(result.link.replace('https:', 'claude:'));
-      if (opened) return { state, opened };
+      const handoff = await handToClaudeDesktop(result.link.replace('https:', 'claude:'));
+      if (handoff === 'opened') return { state, opened: true };
       if (!native) return { state, opened, appMissed: true };
+      if (handoff !== 'missing') return { state, opened };
     }
     if (native) {
       const handoff = openNativeSessionLink(result.link);

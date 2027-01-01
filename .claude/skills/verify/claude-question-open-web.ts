@@ -8,12 +8,15 @@ const run = process.argv.at(-1)!;
 const entry = join(run, 'question-card.ts');
 const checked = 'https://claude.ai/code/session_SyntheticPermission';
 const appLink = checked.replace('https:', 'claude:');
+const localLink = 'claude://claude.ai/epitaxy/local_fixture';
 mkdirSync(join(run, 'evidence'));
 writeFileSync(entry, `
 import { h, render } from ${JSON.stringify(Bun.resolveSync('preact', resolve('packages/web')))};
 import { QuestionBox } from ${JSON.stringify(resolve('packages/web/src/neo/NeoAskTodos.tsx'))};
 import { connectionManager } from ${JSON.stringify(resolve('packages/web/src/lib/connection-manager.ts'))};
-const source = { id: 'local_fixture', adapter: 'claude-desktop', daemon: 'fixture',
+const local = new URLSearchParams(location.search).has('local');
+const source = { id: 'local_fixture', adapter: 'claude-desktop',
+  ...(local ? { sameMachine: true } : { daemon: 'fixture' }),
   name: 'Synthetic worker', label: 'Synthetic worker', link: null, remoteControl: 'on' };
 connectionManager.getHub = async () => ({
   request: async (_, { name }) => name === 'neo.session.follow'
@@ -57,7 +60,10 @@ const server = Bun.serve({
 const browser = await chromium.launch({ channel: 'chrome' });
 const results = [];
 try {
-  for (const failure of [null, 'Could not open the session app', 'claude_app_missing']) {
+  for (const [local, failure] of [
+    [false, null], [false, 'Could not open the session app'], [false, 'claude_app_missing'],
+    [true, null], [true, 'Could not open the session app'], [true, 'claude_app_missing'],
+  ] as const) {
     const page = await browser.newPage();
     try {
       await page.addInitScript((failure: string | null) => {
@@ -71,21 +77,26 @@ try {
           },
         });
       }, failure);
-      await page.goto(server.url.href);
+      const url = new URL(server.url);
+      if (local) url.searchParams.set('local', '');
+      await page.goto(url.href);
       const button = page.locator('[data-question-source] button');
       await button.click({ timeout: 5_000 });
       await page.waitForFunction(() => (Reflect.get(window, 'handoffs') as string[]).length > 0);
       await button.and(page.locator(':enabled')).waitFor();
       const links = await page.evaluate(() => Reflect.get(window, 'handoffs') as string[]);
       await page.screenshot({ path: join(run, `evidence/question-${results.length}.png`) });
-      results.push({ failure, links, tabs: page.context().pages().length });
+      results.push({ local, failure, links, tabs: page.context().pages().length });
     } finally {
       await page.context().close();
     }
   }
   console.log(JSON.stringify({ clicks: results.length, results }));
-  assert.deepEqual(results.map(({ links }) => links), [[appLink], [appLink], [appLink, checked]]);
-  assert.deepEqual(results.map(({ tabs }) => tabs), [1, 1, 1]);
+  assert.deepEqual(results.map(({ links }) => links), [
+    [appLink], [appLink], [appLink, checked],
+    [localLink], [localLink], [localLink, checked],
+  ]);
+  assert(results.every(({ tabs }) => tabs === 1));
 } finally {
   await browser.close();
   server.stop(true);

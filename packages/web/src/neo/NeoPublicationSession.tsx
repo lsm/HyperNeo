@@ -124,40 +124,39 @@ export function NeoPublicationSession({
           return;
         }
         if (!canOpen || following) return;
-        if (desktop && local) {
-          setRefusal(null);
-          void openInClaudeDesktop(source.id).then((handled) => {
-            if (!handled) setRefusal(t('session.claudeAppMissing'));
-          });
-          return;
-        }
-        if (local && source.link && isNativeSessionLink(source.link)) {
+        if (!desktop && local && source.link && isNativeSessionLink(source.link)) {
           onOpen(source.link, source.label);
           return;
         }
         setFollowing(true);
         setRefusal(null);
         if (desktop) {
-          void openCheckedClaudeSession(follow, appMissed)
-            .then((result) => {
-              const state = result.state;
-              if (result.appMissed) {
-                setAppMissed(true);
-                setRefusal(t('session.claudeAppUnopened'));
-              } else if (state === 'unavailable' || (state === 'on' && !result.opened))
-                setRefusal(result.detail ?? t('session.loadFailed'));
-              if (state !== 'unavailable')
-                setSource(
-                  (current) =>
-                    current && {
-                      ...current,
-                      link: null,
-                      remoteControl: state,
-                      remoteControlDetail: undefined,
-                    }
-                );
-            })
-            .finally(() => setFollowing(false));
+          void (async () => {
+            if (local) {
+              const handoff = await openInClaudeDesktop(source.id);
+              if (handoff !== 'missing') {
+                if (handoff === 'failed') setRefusal(t('session.claudeAppMissing'));
+                return;
+              }
+            }
+            const result = await openCheckedClaudeSession(follow, local || appMissed);
+            const state = result.state;
+            if (result.appMissed) {
+              setAppMissed(true);
+              setRefusal(t('session.claudeAppUnopened'));
+            } else if (state === 'unavailable' || (state === 'on' && !result.opened))
+              setRefusal(result.detail ?? t('session.loadFailed'));
+            if (state !== 'unavailable')
+              setSource(
+                (current) =>
+                  current && {
+                    ...current,
+                    link: null,
+                    remoteControl: state,
+                    remoteControlDetail: undefined,
+                  }
+              );
+          })().finally(() => setFollowing(false));
           return;
         }
         void follow()

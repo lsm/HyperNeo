@@ -124,9 +124,9 @@ describe('openCheckedClaudeSession on a desktop', () => {
     expect(tab.location.replace).toHaveBeenCalledExactlyOnceWith(bridge);
   });
 
-  test('the desktop app falls back to claude.ai when it cannot open the link', async () => {
+  test('the desktop app falls back to claude.ai when Claude Desktop is missing', async () => {
     const invoke = vi.fn(async (_command: string, { url }: { url: string }) => {
-      if (url === appBridge) throw new Error('Unsupported session link');
+      if (url === appBridge) return Promise.reject('claude_app_missing');
     });
     vi.stubGlobal('__TAURI_INTERNALS__', { invoke });
     expect(await openCheckedClaudeSession(async () => source)).toEqual({
@@ -164,25 +164,25 @@ describe('openInClaudeDesktop', () => {
   test('hands the session to the desktop app opener when there is one', async () => {
     const invoke = vi.fn(async () => undefined);
     vi.stubGlobal('__TAURI_INTERNALS__', { invoke });
-    expect(await openInClaudeDesktop('local_abc')).toBe(true);
+    expect(await openInClaudeDesktop('local_abc')).toBe('opened');
     expect(invoke).toHaveBeenCalledExactlyOnceWith('plugin:session-links|open', {
       url: 'claude://claude.ai/epitaxy/local_abc',
     });
   });
 
-  test('reports no Claude app when the desktop app opener fails', async () => {
+  test('reports a failed handoff when the desktop app opener fails', async () => {
     vi.stubGlobal('__TAURI_INTERNALS__', {
       invoke: vi.fn(async () => {
-        throw new Error('no handler');
+        throw new Error('Could not open the session app');
       }),
     });
-    expect(await openInClaudeDesktop('local_abc')).toBe(false);
+    expect(await openInClaudeDesktop('local_abc')).toBe('failed');
   });
 
   test('reports the Claude app took the link when the page loses focus', async () => {
     const assign = vi.fn(() => window.dispatchEvent(new Event('blur')));
     vi.stubGlobal('location', { ...window.location, assign });
-    expect(await openInClaudeDesktop('local_abc')).toBe(true);
+    expect(await openInClaudeDesktop('local_abc')).toBe('opened');
     expect(assign).toHaveBeenCalledExactlyOnceWith('claude://claude.ai/epitaxy/local_abc');
   });
 
@@ -192,7 +192,7 @@ describe('openInClaudeDesktop', () => {
       vi.stubGlobal('location', { ...window.location, assign: vi.fn() });
       const opened = openInClaudeDesktop('local_abc');
       await vi.advanceTimersByTimeAsync(1500);
-      expect(await opened).toBe(false);
+      expect(await opened).toBe('failed');
     } finally {
       vi.useRealTimers();
     }

@@ -31,8 +31,22 @@ async fn open<R: Runtime>(app: AppHandle<R>, url: String) -> Result<(), String> 
 
     #[cfg(target_os = "macos")]
     {
+        use objc2_app_kit::NSWorkspace;
+        use objc2_foundation::NSString;
+
+        const CLAUDE_BUNDLE_ID: &str = "com.anthropic.claudefordesktop";
         let _ = app;
-        let status = tokio::process::Command::new("/usr/bin/open")
+        let mut command = tokio::process::Command::new("/usr/bin/open");
+        if url.scheme() == "claude" {
+            if NSWorkspace::sharedWorkspace()
+                .URLForApplicationWithBundleIdentifier(&NSString::from_str(CLAUDE_BUNDLE_ID))
+                .is_none()
+            {
+                return Err("claude_app_missing".into());
+            }
+            command.args(["-b", CLAUDE_BUNDLE_ID]);
+        }
+        let status = command
             .arg(url.as_str())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())

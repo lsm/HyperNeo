@@ -452,6 +452,7 @@ async fn navigate<R: Runtime>(
 	}
 	match parsed {
 		Ok(parsed) => {
+			desktop_join::grant_daemon_page(window, &parsed, false);
 			if let Some(setup) = setup {
 				if window.navigate(setup).is_err() {
 					log::error!("Failed to open the first-run setup page");

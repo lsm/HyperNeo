@@ -275,25 +275,37 @@ pub(crate) fn open<R: Runtime>(
 		cookie.set_secure(true);
 	}
 	window.set_cookie(cookie).map_err(|error| error.to_string())?;
-	grant_daemon_page(window, &url);
+	grant_daemon_page(window, &url, true);
 	window.navigate(url).map_err(|error| error.to_string())
 }
 
-fn grant_daemon_page<R: Runtime>(window: &tauri::WebviewWindow<R>, url: &tauri::Url) {
-	if matches!(url.host_str(), Some("localhost" | "127.0.0.1")) {
+pub(crate) fn grant_daemon_page<R: Runtime>(
+	window: &tauri::WebviewWindow<R>,
+	url: &tauri::Url,
+	joined: bool,
+) {
+	if url.scheme() == "http" && matches!(url.host_str(), Some("localhost" | "127.0.0.1")) {
 		return;
 	}
-	let capability = tauri::ipc::CapabilityBuilder::new("joined-daemon-page")
+	let mut origin = url.origin().ascii_serialization();
+	if let Some(host) = url.host_str().filter(|host| host.starts_with('[')) {
+		origin = origin.replacen(host, &host.replace(':', "\\:"), 1);
+	}
+	let capability = tauri::ipc::CapabilityBuilder::new("daemon-page-origin")
 		.window(window.label())
-		.remote(format!("{}/*", url.origin().ascii_serialization()))
+		.remote(format!("{origin}/*"))
 		.permission("core:window:allow-start-dragging")
 		.permission("core:window:allow-internal-toggle-maximize")
 		.permission("approval:allow-confirm")
 		.permission("approval:allow-notify")
-		.permission("session-links:allow-open")
-		.permission("shell:allow-open");
+		.permission("session-links:allow-open");
+	let capability = if joined {
+		capability.permission("shell:allow-open")
+	} else {
+		capability
+	};
 	if let Err(error) = tauri::Manager::add_capability(window, capability) {
-		log::warn!("Could not grant the joined HyperNeo its window permissions: {error}");
+		log::warn!("Could not grant the daemon page its window permissions: {error}");
 	}
 }
 
