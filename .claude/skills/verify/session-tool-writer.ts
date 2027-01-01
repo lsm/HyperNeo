@@ -9,6 +9,7 @@ import { Server } from '../../../packages/daemon/node_modules/@modelcontextproto
 import { InMemoryTransport } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/inMemory.js';
 import { ListToolsRequestSchema } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/types.js';
 
+import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { createSessionToolPreferenceWriter, type PreferenceDatabase } from '../../../packages/daemon/src/lib/tools/write-session-tool-preferences.ts';
 
 const run=resolve(process.argv[2]);
@@ -33,7 +34,7 @@ try {
   app=await createDaemonApp({config:{...getConfig({host:'127.0.0.1',port:0,dbPath:join(run,'data/daemon.db'),workspaceRoot:join(run,'workspace')}),disableWorktrees:true,disableGoalProcessing:true},verbose:false});
   assert.notEqual(app.server.port,8399);
   const hub=new MessageHub({defaultSessionId:'global'});
-  transport=new WebSocketClientTransport({url:`ws://127.0.0.1:${app.server.port}/ws`,autoReconnect:false});
+  transport=new WebSocketClientTransport({url:`ws://127.0.0.1:${app.server.port}/ws`,autoReconnect:false,createSocket:url=>createLocalSocket(url,join(run,'data/local-rpc.credential'))});
   hub.registerTransport(transport);
   await transport.initialize();
   const registry=await hub.request<{servers:{id:string}[]}>('mcp.registry.list',{});
@@ -110,7 +111,7 @@ try {
   const captured=deferred();const held=deferred();
   const data:PreferenceDatabase={gateway:app.db.gateway,casSessionToolPreferences:async(...args)=>{captured.resolve();await held.promise;return app!.db.casSessionToolPreferences(...args);}};
   const racingWrite=createSessionToolPreferenceWriter(data,async()=>{throw new Error('stale write must not notify');});
-  const pending=racingWrite(sessionId,{kind:'mcp',serverId:server.id,enabled:true});
+  const pending=racingWrite(sessionId,{kind:'choice',key:`mcp:${server.id}`,selected:true});
   void pending.catch(()=>{});
   try {
     await captured.promise;
@@ -120,9 +121,13 @@ try {
   assert.deepEqual(app.db.getSession(sessionId)!.config.toolSelection,cleared.selection);
   assert.equal(app.db.mcpEnablement.getOverride('session',sessionId,server.id)?.enabled,false);
   const before=app.db.captureSessionRuntimeSettings(sessionId)!;
-  raw.exec("CREATE TRIGGER coordinator_failure BEFORE UPDATE ON mcp_enablement BEGIN SELECT RAISE(ABORT,'synthetic coordinator failure'); END");
-  await assert.rejects(write(sessionId,{kind:'mcp',serverId:server.id,enabled:true},{disabledSkills:[wrapper.id]}),/synthetic coordinator failure/);
+  raw.exec("CREATE TRIGGER coordinator_failure BEFORE UPDATE ON sessions BEGIN SELECT RAISE(ABORT,'synthetic coordinator failure'); END");
+  await assert.rejects(write(sessionId,{kind:'choice',key:`mcp:${server.id}`,selected:true},{disabledSkills:[wrapper.id]}),/synthetic coordinator failure/);
   raw.exec('DROP TRIGGER coordinator_failure');
+  assert.equal(app.db.captureSessionRuntimeSettings(sessionId)!.config,before.config);
+  raw.exec("CREATE TRIGGER coordinator_override_failure BEFORE UPDATE ON mcp_enablement BEGIN SELECT RAISE(ABORT,'synthetic override failure'); END");
+  await assert.rejects(write(sessionId,{kind:'mcp',serverId:server.id,enabled:true},{disabledSkills:[wrapper.id]}),/synthetic override failure/);
+  raw.exec('DROP TRIGGER coordinator_override_failure');
   assert.equal(app.db.captureSessionRuntimeSettings(sessionId)!.config,before.config);
   assert.equal(app.db.mcpEnablement.getOverride('session',sessionId,server.id)?.enabled,false);
   assert.deepEqual(notices,[sessionId,sessionId,sessionId,sessionId,sessionId]);
@@ -147,7 +152,7 @@ try {
 }
 const restarted=await createDaemonApp({config:{...getConfig({host:'127.0.0.1',port:0,dbPath:join(run,'data/daemon.db'),workspaceRoot:join(run,'workspace')}),disableWorktrees:true,disableGoalProcessing:true},verbose:false});
 const hub2=new MessageHub({defaultSessionId:'global'});
-const connection=new WebSocketClientTransport({url:`ws://127.0.0.1:${restarted.server.port}/ws`,autoReconnect:false});
+const connection=new WebSocketClientTransport({url:`ws://127.0.0.1:${restarted.server.port}/ws`,autoReconnect:false,createSocket:url=>createLocalSocket(url,join(run,'data/local-rpc.credential'))});
 hub2.registerTransport(connection);
 try {
   assert.notEqual(restarted.server.port,8399);
