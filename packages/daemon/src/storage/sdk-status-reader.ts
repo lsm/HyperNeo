@@ -250,9 +250,12 @@ export function sdkReadOperation(args: SDKReadArgs | null): string {
     : 'close';
 }
 
+const TURN_VECTOR_IDLE_MS = 15_000;
+
 export class SDKStatusReader {
   private worker: Worker | null = null;
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
+  private lastNonVectorReadAt = -Infinity;
   private readonly ready = new WeakSet<Worker>();
   private queue: Promise<unknown> = Promise.resolve();
   private waiting = 0;
@@ -419,6 +422,7 @@ export class SDKStatusReader {
           } catch (error) {
             reject(error);
           } finally {
+            if (!('turnVectors' in args)) this.lastNonVectorReadAt = performance.now();
             if (search) this.searchAdmission.active--;
             else this.waiting--;
           }
@@ -438,11 +442,13 @@ export class SDKStatusReader {
     }
     this.running = false;
     if (this.idleMs === undefined || this.closing || !this.worker) return;
+    const remainingSearchIdle = this.lastNonVectorReadAt + this.idleMs - performance.now();
+    const delay = Math.min(this.idleMs, Math.max(TURN_VECTOR_IDLE_MS, remainingSearchIdle));
     this.idleTimer = setTimeout(() => {
       const idleWorker = this.worker;
       this.worker = null;
       idleWorker?.terminate();
-    }, this.idleMs);
+    }, delay);
     this.idleTimer.unref();
   }
 
