@@ -209,13 +209,16 @@ export function startDaemonLagDiagnostics(
     for (const request of slowReplies.sweep(Date.now())) reportSlowReply(request);
   }, 1000);
   slowReplySweep.unref?.();
-  const offRpc = hub.onMessage((message, direction) => {
-    if (message.type === 'REQ' || message.type === 'RSP') {
-      activity.record(rpcActivityName(message, direction));
-      const slow = slowReplies.observe(message, direction, Date.now());
-      if (slow) reportSlowReply(slow);
-    }
-  });
+  const offRpc = hub.onMessage(
+    (message, direction) => {
+      if (message.type === 'REQ' || message.type === 'RSP') {
+        activity.record(rpcActivityName(message, direction));
+        const slow = slowReplies.observe(message, direction, Date.now());
+        if (slow) reportSlowReply(slow);
+      }
+    },
+    { includeEvents: false }
+  );
   const offLogs = subscribeToStructuredLogs((event) => {
     const module = event.module?.match(/^hyperneo:daemon:[a-z0-9_-]+/)?.[0];
     if (module && module !== 'hyperneo:daemon:event-loop-lag')

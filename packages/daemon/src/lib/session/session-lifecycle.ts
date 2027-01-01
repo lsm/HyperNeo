@@ -683,7 +683,8 @@ export class SessionLifecycle {
       };
     } else {
       await this.db.updateSession(sessionId, updates);
-      if (agentSession) await agentSession.updateMetadata(updates);
+      const current = this.sessionCache.has(sessionId) ? this.sessionCache.get(sessionId) : null;
+      if (current) await current.updateMetadata(updates);
     }
 
     await this.internalEventBus

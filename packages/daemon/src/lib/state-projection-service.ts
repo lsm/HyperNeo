@@ -447,13 +447,15 @@ export class StateProjectionService {
       return;
     }
 
+    const channel = `session:${sessionId}`;
+    if (!this.messageHub.hasEventRecipients(STATE_CHANNELS.SESSION, channel)) return;
     const version = this.incrementVersion(`${STATE_CHANNELS.SESSION}:${sessionId}`);
 
     try {
       const state = { ...(await this.getSessionState(sessionId)), version };
 
       this.messageHub.event(STATE_CHANNELS.SESSION, state, {
-        channel: `session:${sessionId}`,
+        channel,
       });
     } catch (error) {
       this.logger.warn(
@@ -480,7 +482,7 @@ export class StateProjectionService {
             daemonEpoch: this.bootEpoch,
           };
           this.messageHub.event(STATE_CHANNELS.SESSION, fallbackState, {
-            channel: `session:${sessionId}`,
+            channel,
           });
         } catch (fallbackError) {
           this.logger.error(

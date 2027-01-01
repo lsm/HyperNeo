@@ -342,10 +342,8 @@ export function setupSessionHandlers(
       }
     }
 
-    const agentSessionForUpdate = sessionManager.getSession(targetSessionId);
-
     const existing = updates.config
-      ? (agentSessionForUpdate?.getSessionData() ??
+      ? (sessionManager.getSession(targetSessionId)?.getSessionData() ??
         sessionManager.getSessionFromDB(targetSessionId))
       : undefined;
     const existingConfig = existing?.config;
