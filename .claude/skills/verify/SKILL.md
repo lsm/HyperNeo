@@ -156,6 +156,7 @@ For handoffs on slow storage, check [publication and reading](journeys/handoff-s
 
 For Claude SDK queries on slow storage, check [resuming while settings are written](journeys/sdk-query-settings-lag.md).
 For SDK transcript edits on slow storage, check [output removal and maintenance](journeys/sdk-transcript-edit-lag.md).
+For SDK workspace lookup on slow storage, check [provider switching and session deletion](journeys/sdk-transcript-path-lag.md).
 
 For work-start paths on slow storage, check [branch browsing and checkout creation](journeys/work-start-path-lag.md).
 
