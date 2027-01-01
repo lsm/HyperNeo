@@ -208,9 +208,6 @@
   "packages/daemon/src/lib/neo/session-policy.ts": {
     "db": 2
   },
-  "packages/daemon/src/lib/neo/todo-release.ts": {
-    "io": 1
-  },
   "packages/daemon/src/lib/neo/working.ts": {
     "db": 4
   },

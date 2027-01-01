@@ -994,6 +994,7 @@ For pairing cleanup in settings and the CLI, run [device and request cleanup](jo
 For first authentication and expiry, run [pairing grant confirmation](journeys/pairing-grant-confirmation.md).
 
 For finished work across a pairing, check [paired todo release](journeys/paired-todo-release.md).
+For finished work on slow storage, check [todo release folder access](journeys/todo-release-folder-lag.md).
 
 For older done and removed todos, check [bound worker release](journeys/older-bound-workers.md).
 
