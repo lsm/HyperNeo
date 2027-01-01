@@ -12,7 +12,7 @@ import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repos
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
 import { recordWorkerStarted } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
-import { prepareWorkerOutputs } from '../../../packages/daemon/src/lib/work-cleanup/output-ownership.ts';
+import { prepareWorkerOutputs, receipt as outputReceipt } from '../../../packages/daemon/src/lib/work-cleanup/output-ownership.ts';
 import { skippedDirectories, sparseRecord, workerWorkLocations } from '../../../packages/daemon/src/lib/work-locations.ts';
 
 const run = resolve(process.argv.at(-1)!);
@@ -212,6 +212,23 @@ try {
     const oldResult = await archive('legacy-identity', old.ref);
     assert(oldResult.ok && !oldResult.value.worktree?.removed && existsSync(old.directory), JSON.stringify(oldResult));
     evidence.exclusions = await skippedDirectories(copilotCheckout).catch((error: Error) => error.message);
+    const legacyOutput = await start('Legacy output receipt', false, true);
+    await prepareWorkerOutputs(legacyOutput.directory);
+    const locations = workerWorkLocations(legacyOutput.directory);
+    const dirs = [locations.builds, locations.scratch];
+    const legacyReceipts = dirs.map((path) => {
+      const { dev, ino, birthtimeNs } = lstatSync(path, { bigint: true });
+      const contents = [legacyOutput.directory, dev, ino, birthtimeNs].join('\n');
+      writeFileSync(outputReceipt(path), contents);
+      writeFileSync(join(path, 'compiled.o'), 'legacy output');
+      return contents;
+    });
+    await prepareWorkerOutputs(legacyOutput.directory);
+    const legacyOutputResult = await archive('legacy-output', legacyOutput.ref);
+    assert(legacyOutputResult.ok && legacyOutputResult.value.worktree?.removed, JSON.stringify(legacyOutputResult));
+    assert.deepEqual(dirs.map(path => readFileSync(outputReceipt(path), 'utf8')), legacyReceipts);
+    assert(dirs.every(path => readFileSync(join(path, 'compiled.o'), 'utf8') === 'legacy output'));
+    evidence.legacyOutputsRetained = dirs.length;
     const exclusiveReleased = await archive('exclusive', exclusive.ref);
     exclusiveRemains = !exclusiveReleased.ok || !exclusiveReleased.value.worktree?.removed || existsSync(exclusive.directory);
   }
@@ -305,13 +322,18 @@ try {
         result.value.worktree.reason?.includes('Exclusive ownership') &&
         existsSync(unsupported.value.checkout), JSON.stringify(result));
     }
+    const unsupportedExclusive = await start('Exclusive worker without an APFS binding', true);
+    const exclusiveResult = await archive('unsupported-exclusive', unsupportedExclusive.ref);
+    assert(exclusiveResult.ok && exclusiveResult.value.worktree?.removed === false &&
+      exclusiveResult.value.worktree.reason?.includes('Exclusive ownership') &&
+      existsSync(unsupportedExclusive.directory), JSON.stringify(exclusiveResult));
     assert.deepEqual(
       [evidence.legacyExclusionsForWorker, unsupported.ok],
       [['assets/'], true],
       JSON.stringify({ legacy: evidence.legacyExclusionsForWorker, unsupported })
     );
   }
-  console.log(`PASS: ${mount ? 4 : 3} worktrees removed, including 1 after closing its file, ${mount ? 8 : 5} worktrees retained, 2 worker outputs removed, 1 human chat stayed open.`);
+  console.log(`PASS: ${mount ? 5 : 3} worktrees removed, including 1 after closing its file, ${mount ? 9 : 5} worktrees retained, 2 worker outputs removed, ${mount ? 2 : 0} legacy outputs retained, 1 human chat stayed open.`);
 } finally {
   try {
     await app.cleanup();
