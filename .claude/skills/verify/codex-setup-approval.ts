@@ -63,12 +63,15 @@ const spawn: SpawnFn = ([command, verb, key, value]) => {
   if (command === '/bin/ps') {
     const app = '/Applications/ChatGPT.app/Contents';
     const cli = `${app}/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex`;
-    output = [
-      `10 1 ${app}/MacOS/ChatGPT`,
-      `11 10 ${app}/Frameworks/Codex Helper.app/Contents/MacOS/Codex Helper`,
-      `12 1 ${cli}`,
-      ...(privateServer ? [`13 11 ${cli}`] : []),
-    ].join('\n');
+    output = verb === '-p'
+      ? `${cli} -c features.example=true ${key === '14' ? 'exec' : 'app-server'}`
+      : [
+          `10 1 ${app}/MacOS/ChatGPT`,
+          `11 10 ${app}/Frameworks/Codex Helper.app/Contents/MacOS/Codex Helper`,
+          `12 1 ${cli}`,
+          `14 11 ${cli}`,
+          ...(privateServer ? [`13 11 ${cli}`] : []),
+        ].join('\n');
   } else if (command === '/bin/launchctl') {
     if (verb === 'print') code = 1;
     else if (verb === 'getenv') output = environment ? `${environment}\n` : '';
@@ -183,14 +186,14 @@ try {
   await stop();
   privateServer = true;
   environment = '';
-  effects.length = 0;
+  const beforeRepair = effects.length;
   await boot();
   const repair = await until(async () => (await cards())[0], 'Codex setup card for a private server');
   assert.equal((await cards()).length, 1);
-  assert(!effects.includes('quit') && !effects.includes('open'));
+  assert(!effects.slice(beforeRepair).some((effect) => effect === 'quit' || effect === 'open'));
   assert.equal((await rpc('neo.question.answer', { questionId: repair.id, answer: ['Set up Codex'] })).ok, true);
   await until(async () => !privateServer && read()?.decision === undefined ? true : undefined, 'approved repair');
-  assert.equal(effects.filter((effect) => effect === 'open').length, 1);
+  assert.equal(effects.slice(beforeRepair).filter((effect) => effect === 'open').length, 1);
   await stop();
   await boot();
   assert.deepEqual(await cards(), []);
