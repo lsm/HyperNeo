@@ -51,7 +51,6 @@ function cacheTranscriptStep(cache: StepCache, id: string, message: Block): void
     cache.chars -= cache.entries.get(oldest)!.chars;
     cache.entries.delete(oldest);
   }
-  // Detach small projected strings from the body they were read from.
   cache.entries.set(id, { message: JSON.parse(encoded), chars });
   cache.chars += chars;
 }
