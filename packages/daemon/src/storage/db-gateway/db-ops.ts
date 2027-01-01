@@ -365,10 +365,6 @@ export const DB_OPS: ReadonlyMap<string, () => Promise<DbOp<never, unknown>>> = 
       ),
   ],
   [
-    'neo.todo.sweepPresence',
-    () => import('../repositories/neo-todo-sweep-presence.ts').then((m) => m.neoTodoSweepPresence),
-  ],
-  [
     'neo.matterInputs.read',
     () => import('../repositories/neo-matter-input-worker.ts').then((m) => m.neoMatterInputReads),
   ],
@@ -530,6 +526,10 @@ export const DB_OPS: ReadonlyMap<string, () => Promise<DbOp<never, unknown>>> = 
   [
     'workSessions.write',
     () => import('../repositories/work-session-repository.ts').then((m) => m.workSessionWrites),
+  ],
+  [
+    'neo.todo.sweepPresence',
+    () => import('../repositories/idle-work-reads-worker.ts').then((m) => m.neoTodoSweepPresence),
   ],
   [
     'jobs.dueQueues',

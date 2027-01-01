@@ -36,7 +36,7 @@ import {
   unclaimTodoWorker,
 } from './work-started-sessions-worker.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
-import { neoTodoSweepPresence, workerReleaseMissing } from './neo-todo-sweep-presence.ts';
+import { neoTodoSweepPresence, workerReleaseMissing } from './idle-work-reads-worker.ts';
 import type { NeoAsk, NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { workerIdentity } from '@hyperneo/shared/types/worker-identity';
 import type { WorkRef, WorkStatus, WorkTurnQuestion } from '../../lib/drivers/types.ts';

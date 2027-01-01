@@ -1,9 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { neoTodoSweepPresence } from '../repositories/neo-todo-sweep-presence.ts';
 import { connectedDeviceReads } from '../repositories/connected-device-read.ts';
 import {
   dueJobQueues,
   hasPendingMessageSearchIndex,
+  neoTodoSweepPresence,
   hasOpenActionCards,
 } from '../repositories/idle-work-reads-worker.ts';
 import { mayHavePendingTurnVectors } from '../turn-vector-maintenance-worker.ts';
