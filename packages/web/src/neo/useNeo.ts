@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { useSignal } from '@preact/signals';
-import { generateUUID } from '@hyperneo/shared';
+import { generateUUID, type MessageHub } from '@hyperneo/shared';
 import type { NeoResult, NeoSnapshot, NeoWorkingEvent } from '@hyperneo/shared/types/neo-snapshot';
 import type { CardAnswer } from './NeoAskTodos.tsx';
 import type { NeoQuestionAnswer, NeoTodo } from '@hyperneo/shared/types/neo-ask';
@@ -44,7 +44,8 @@ export function useNeo() {
     keepNeoVoiceSends((ask) => ask.state !== 'accepted' || !delivered.has(ask.requestId));
   }, [asks.items, intake]);
   useEffect(() => keepNeoVoiceSends((ask) => ask.state !== 'accepted'), []);
-  const [sessionId, setSessionId] = useState<string | null>(null);
+  const selectedSession = useSignal<string | null>(null);
+  const sessionId = selectedSession.value;
   const [error, setError] = useState('');
   const busyWork = useSignal<string | null>(null);
   const acceptedAnswers = useSignal(new Map<string, NeoQuestionAnswer>());
@@ -56,8 +57,10 @@ export function useNeo() {
   async function refresh() {
     const ticket = ++refreshGeneration.current;
     const current = () => alive.current && ticket === refreshGeneration.current;
+    let hub: MessageHub | undefined;
     try {
-      const hub = await connectionManager.getHub();
+      hub = await connectionManager.getHub();
+      if (!current() || !hub.isConnected()) return;
       const result = await invokeOperation<NeoResult<NeoSnapshot>>(hub, 'neo.snapshot', {
         answers: false,
       });
@@ -65,28 +68,30 @@ export function useNeo() {
       if (!result.ok) throw new Error(result.reason);
       setSnapshot(result);
     } catch (cause) {
-      if (current()) throw cause;
+      if (current() && hub?.isConnected() !== false) throw cause;
     }
   }
 
   async function open() {
     const ticket = ++generation.current;
-    const opened = ++refreshGeneration.current;
-    setSessionId(null);
-    setError('');
+    const current = () => alive.current && ticket === generation.current;
+    let hub: MessageHub | undefined;
     try {
-      const hub = await connectionManager.getHub();
+      hub = await connectionManager.getHub();
+      if (!current() || !hub.isConnected()) return;
+      const opened = ++refreshGeneration.current;
+      selectedSession.value = null;
+      setError('');
       const result = await invokeOperation<NeoResult<NeoSnapshot>>(hub, 'neo.open', {
         answers: false,
       });
       if (!result.ok) throw new Error(result.reason);
-      if (!alive.current || ticket !== generation.current) return;
+      if (!current()) return;
       if (opened === refreshGeneration.current) setSnapshot(result);
       await store.select(result.sessionId);
-      if (!alive.current || ticket !== generation.current) return;
-      setSessionId(result.sessionId);
+      if (current()) selectedSession.value = result.sessionId;
     } catch (cause) {
-      if (alive.current && ticket === generation.current)
+      if (current() && hub?.isConnected() !== false)
         setError(cause instanceof Error ? cause.message : 'Could not open Neo.');
     }
   }
@@ -135,7 +140,8 @@ export function useNeo() {
         reconnect = hub.onConnection((state) => {
           if (state !== 'connected') return;
           setLive(null);
-          read();
+          if (selectedSession.peek()) read();
+          else void open();
         });
         void open();
       })

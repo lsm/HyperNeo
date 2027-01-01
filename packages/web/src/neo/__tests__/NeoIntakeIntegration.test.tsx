@@ -21,7 +21,12 @@ vi.mock('../../lib/state.ts', () => ({
 }));
 vi.mock('../../lib/connection-manager.ts', () => ({
   connectionManager: {
-    getHub: async () => ({ request, onEvent: () => () => {}, onConnection: () => () => {} }),
+    getHub: async () => ({
+      request,
+      isConnected: () => connected.value === 'connected',
+      onEvent: () => () => {},
+      onConnection: () => () => {},
+    }),
     getHubIfConnected: () => ({ request, onEvent: () => () => {} }),
   },
 }));
@@ -276,7 +281,7 @@ describe('Neo live durable intake', () => {
     await waitFor(() => expect(asks()).toHaveLength(1));
   });
 
-  it('shows its own connecting notice only on first connect, leaving reconnects to the app banner', async () => {
+  it('shows the reconnecting notice when the conversation loses its connection', async () => {
     await open();
     act(() => {
       connected.value = 'connecting';
@@ -287,5 +292,6 @@ describe('Neo live durable intake', () => {
       connected.value = 'reconnecting';
     });
     expect(screen.queryByText('Connecting to HyperNeo…')).toBeNull();
+    expect(screen.getByText('Reconnecting…')).toBeTruthy();
   });
 });

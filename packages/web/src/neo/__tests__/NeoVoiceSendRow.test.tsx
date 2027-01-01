@@ -47,7 +47,12 @@ const daemon = vi.hoisted(() => ({
 }));
 const request = vi.hoisted(() => vi.fn());
 vi.mock('../../lib/connection-manager.ts', () => {
-  const hub = { request, onEvent: () => () => {}, onConnection: () => () => {} };
+  const hub = {
+    request,
+    isConnected: () => true,
+    onEvent: () => () => {},
+    onConnection: () => () => {},
+  };
   return { connectionManager: { getHub: async () => hub, getHubIfConnected: () => hub } };
 });
 vi.mock('../../lib/session-store.ts', () => ({
