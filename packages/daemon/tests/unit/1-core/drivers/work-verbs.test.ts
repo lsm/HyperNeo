@@ -181,7 +181,10 @@ describe('work verb operations', () => {
     'remote work.send preserves certainty for a failure %s',
     async (phase) => {
       const server = createServer();
-      const sockets = new WebSocketServer({ server });
+      const sockets = new WebSocketServer({
+        server,
+        verifyClient: (_info, accept) => setTimeout(() => accept(true), 250),
+      });
       let received = 0;
       sockets.on('connection', (socket) =>
         socket.on('message', () => {
