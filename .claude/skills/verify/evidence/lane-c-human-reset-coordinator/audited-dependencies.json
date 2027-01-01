@@ -71,7 +71,7 @@
   },
   "coreAppend": {
     "lines": 549,
-    "sha256": "8e91cbf017b23a4b78ae45fd76a9ae58b416c063058a4cc2c9e11c6872ee9d24",
+    "sha256": "39bb038d1e490458a42ec13bd45e9b1a5ae2513495cc284484bbba1266b3aad6",
     "units": [
       {
         "file": "packages/daemon/src/storage/repositories/neo-conversation-ask-repository.ts",
@@ -284,24 +284,24 @@
       {
         "file": "packages/daemon/src/storage/repositories/neo-answered-card-read.ts",
         "name": "MATTER_FAMILY_IN_CONVERSATION",
-        "start": 6,
-        "end": 9,
+        "start": 10,
+        "end": 13,
         "lines": 4,
         "sha256": "a075eb93e61daa671a94a115d30ff226f5b23f7d7ad8ca6599cb70b4b71b38b3"
       },
       {
         "file": "packages/daemon/src/storage/repositories/neo-answered-card-read.ts",
         "name": "readNeoConversationMatterIds",
-        "start": 44,
-        "end": 54,
+        "start": 48,
+        "end": 58,
         "lines": 11,
         "sha256": "3a4010bc904f96436a9076f2767ff67f7fef165b4bb9aca99026c371871399bc"
       },
       {
         "file": "packages/daemon/src/storage/repositories/neo-answered-card-read.ts",
         "name": "readNeoConversationQuestion",
-        "start": 60,
-        "end": 80,
+        "start": 64,
+        "end": 84,
         "lines": 21,
         "sha256": "fed6ff8fea8be96018bfd59ebe3dbe7930f3a22927069987499a6aabb801a0e3"
       },
