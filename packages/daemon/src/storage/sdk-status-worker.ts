@@ -1,28 +1,11 @@
-import { searchNeoCards } from './neo-card-search.ts';
-import { readHyperneoTurnEnds } from './hyperneo-turn-ends-read.ts';
-import { readHyperneoTurnFacts } from './hyperneo-turn-facts-read.ts';
-import { readClaudeDesktopRecordFiles } from './claude-desktop-read.ts';
-import {
-  readCompleteCodexSnapshot,
-  readCodexSnapshot,
-  readCodexThreads,
-  withCodexState,
-} from './codex-desktop-read.ts';
 import { cursorWorkspaceFolder } from './cursor-desktop-path.ts';
-import { countPendingTurns, readPendingTurns } from './turn-vectors.ts';
-import { readMessageFacts } from '../lib/neo/message-status.ts';
-import { readMessageFeed } from './sdk-message-feed-read.ts';
 import { Database } from './sqlite-compat.ts';
 import { pathToFileURL } from 'node:url';
 import type {
   CursorDesktopRead,
   CursorDesktopSession,
 } from '../lib/drivers/cursor-desktop-discovery.ts';
-import { readCopilotDesktop } from './copilot-desktop-read.ts';
-import { readAntigravitySteps } from './antigravity-cli-steps-read.ts';
-import { readAntigravityDesktop } from './antigravity-desktop-read.ts';
-import { readCursorStore } from './cursor-cli-store-read.ts';
-import { SDKMessageRepository } from './repositories/sdk-message-repository.ts';
+import type { SDKMessageRepository } from './repositories/sdk-message-repository.ts';
 import { registerSchemaExtension } from './schema/extensions.ts';
 import { loadExtensionSchemas } from '../lib/space-module-loader.ts';
 import { subscribeToStructuredLogs } from '../lib/logger.ts';
@@ -66,7 +49,8 @@ function readIndexedOpenCodexIds(db: Database): string[] {
     .map(({ id }) => id);
 }
 
-function readCodexApprovalReviews(statePath: string): CodexApprovalReview[] {
+async function readCodexApprovalReviews(statePath: string): Promise<CodexApprovalReview[]> {
+  const { withCodexState } = await import('./codex-desktop-read.ts');
   return withCodexState(statePath, (db) => {
     const supportsReviewSource = db
       .prepare("SELECT 1 FROM pragma_table_info('threads') WHERE name = 'thread_source'")
@@ -162,22 +146,31 @@ worker.onmessage = async ({ data }) => {
       db = null;
       repository = null;
     } else if ('claudeRecords' in args) {
+      const { readClaudeDesktopRecordFiles } = await import('./claude-desktop-read.ts');
       result = readClaudeDesktopRecordFiles(args.claudeRecords.sessionsDir);
     } else if ('copilotDesktop' in args) {
+      const { readCopilotDesktop } = await import('./copilot-desktop-read.ts');
       result = readCopilotDesktop(args.copilotDesktop);
     } else if ('cursorDesktop' in args) {
       result = readCursorDesktop(args.cursorDesktop);
     } else if ('antigravityDesktop' in args) {
+      const { readAntigravityDesktop } = await import('./antigravity-desktop-read.ts');
       result = readAntigravityDesktop(args.antigravityDesktop);
     } else if ('antigravitySteps' in args) {
+      const { readAntigravitySteps } = await import('./antigravity-cli-steps-read.ts');
       result = readAntigravitySteps(args.antigravitySteps);
     } else if ('cursorStore' in args) {
+      const { readCursorStore } = await import('./cursor-cli-store-read.ts');
       result = readCursorStore(args.cursorStore);
     } else if ('codexApprovalReviews' in args) {
-      result = readCodexApprovalReviews(args.codexApprovalReviews);
+      result = await readCodexApprovalReviews(args.codexApprovalReviews);
     } else if ('codexThreads' in args) {
+      const { readCodexThreads } = await import('./codex-desktop-read.ts');
       result = readCodexThreads(args.codexThreads.statePath, args.codexThreads.ids);
     } else if ('codexSnapshot' in args) {
+      const { readCompleteCodexSnapshot, readCodexSnapshot } = await import(
+        './codex-desktop-read.ts'
+      );
       const { statePath, includeClosed, idPrefix, fullTitles, mode } = args.codexSnapshot;
       result =
         mode === 'strict'
@@ -188,53 +181,68 @@ worker.onmessage = async ({ data }) => {
             });
     } else {
       const database = sdkReadDatabase(data);
-      repository ??= new SDKMessageRepository(database);
-      result = database.transaction(() => {
-        if ('cardQuery' in args) {
-          return searchNeoCards(
-            (sql, bindings) => db!.prepare(sql).all(...bindings),
+      if ('cardQuery' in args) {
+        const { searchNeoCards } = await import('./neo-card-search.ts');
+        result = database.transaction(() =>
+          searchNeoCards(
+            (sql, bindings) => database.prepare(sql).all(...bindings),
             args.cardQuery.query,
             args.cardQuery.cursor,
             args.cardQuery.limit
-          );
-        }
-        if ('query' in args) {
-          const semantic = args.semantic
-            ? { model: args.semantic.model, vector: Float32Array.from(args.semantic.vector) }
-            : undefined;
-          return repository!.searchWorkChats(args.query, args.limit, semantic, args.kinds);
-        }
-        if ('hyperneoTurnEnds' in args) {
-          return readHyperneoTurnEnds(
-            db!,
+          )
+        )();
+      } else if ('hyperneoTurnEnds' in args) {
+        const { readHyperneoTurnEnds } = await import('./hyperneo-turn-ends-read.ts');
+        result = database.transaction(() =>
+          readHyperneoTurnEnds(
+            database,
             args.hyperneoTurnEnds.sessionId,
             args.hyperneoTurnEnds.since
+          )
+        )();
+      } else if ('hyperneoTurnFacts' in args) {
+        const { readHyperneoTurnFacts } = await import('./hyperneo-turn-facts-read.ts');
+        const { sessionId, cursor, limit } = args.hyperneoTurnFacts;
+        result = database.transaction(() =>
+          readHyperneoTurnFacts(database, sessionId, cursor, limit)
+        )();
+      } else if ('turnVectors' in args) {
+        const { countPendingTurns, readPendingTurns } = await import('./turn-vectors.ts');
+        const { model, dimensions, limit } = args.turnVectors;
+        result = database.transaction(() =>
+          limit === null
+            ? countPendingTurns(database, model, dimensions)
+            : readPendingTurns(database, model, dimensions, limit)
+        )();
+      } else if ('neoMessageStatus' in args) {
+        const { readMessageFacts } = await import('../lib/neo/message-status.ts');
+        result = database.transaction(() => readMessageFacts(database, args.neoMessageStatus))();
+      } else if ('feed' in args) {
+        const { readMessageFeed } = await import('./sdk-message-feed-read.ts');
+        result = database.transaction(() => readMessageFeed(database, args))();
+      } else {
+        const { SDKMessageRepository } = await import('./repositories/sdk-message-repository.ts');
+        const messages = (repository ??= new SDKMessageRepository(database));
+        result = database.transaction(() => {
+          if ('query' in args) {
+            const semantic = args.semantic
+              ? { model: args.semantic.model, vector: Float32Array.from(args.semantic.vector) }
+              : undefined;
+            return messages.searchWorkChats(args.query, args.limit, semantic, args.kinds);
+          }
+          if ('page' in args) return readSDKMessagePage(messages, args);
+          return projectSDKStatusPage(
+            messages.getUserMessagesByStatus(
+              args.sessionId,
+              args.status,
+              args.limit,
+              'asc',
+              projectSDKStatusMessage
+            ),
+            args.status
           );
-        }
-        if ('hyperneoTurnFacts' in args) {
-          const { sessionId, cursor, limit } = args.hyperneoTurnFacts;
-          return readHyperneoTurnFacts(db!, sessionId, cursor, limit);
-        }
-        if ('turnVectors' in args) {
-          const { model, dimensions, limit } = args.turnVectors;
-          return limit === null
-            ? countPendingTurns(db!, model, dimensions)
-            : readPendingTurns(db!, model, dimensions, limit);
-        }
-        if ('neoMessageStatus' in args) return readMessageFacts(db!, args.neoMessageStatus);
-        if ('feed' in args) return readMessageFeed(db!, args);
-        if ('page' in args) return readSDKMessagePage(repository!, args);
-        return projectSDKStatusPage(
-          repository!.getUserMessagesByStatus(
-            args.sessionId,
-            args.status,
-            args.limit,
-            'asc',
-            projectSDKStatusMessage
-          ),
-          args.status
-        );
-      })();
+        })();
+      }
     }
     worker.postMessage({
       id,
