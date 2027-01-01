@@ -43,7 +43,7 @@ const largeTurn = process.argv.includes('--large-turn');
 if (largeTurn) {
   const path = join(run, 'rollout.jsonl');
   const file = await open(path, 'w');
-  const row = '{"type":"response_item","payload":{"text":""}}\n';
+  const row = '{"type":"response_item","payload":{"type":"function_call_output","output":""}}\n';
   const block = row.replace('""', '"' + 'x'.repeat(8192 - row.length) + '"').repeat(128);
   for (let i = 0; i < 358; i++) await file.writeFile(block);
   await file.writeFile('{"type":"event_msg","payload":{"type":"task_started","turn_id":"turn-1"}}\n');
