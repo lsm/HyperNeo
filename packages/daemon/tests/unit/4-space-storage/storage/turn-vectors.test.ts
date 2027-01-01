@@ -63,7 +63,9 @@ describe('embedPendingTurns', () => {
   describe('runTurnEmbedding', () => {
     test('scheduled embedding skips the reader for a covered range and indexes new turns', async () => {
       installBaseline(db, 'job_queue');
-      db.exec('DELETE FROM message_search_content WHERE id IN (2, 3, 5)');
+      db.exec(
+        "INSERT INTO message_search_content (id, kind, message_type, body) VALUES (-1, 'task', NULL, 'Unindexed task before the first turn')"
+      );
       const queue = new JobQueueRepository(db);
       const scheduledStorage = {
         ...storage,
@@ -94,6 +96,12 @@ describe('embedPendingTurns', () => {
       ).run('A new turn is outside the covered range.');
       expect(await runTurnEmbedding(queue, scheduledStorage, embedder)).toEqual({
         embedded: 1,
+        remaining: 0,
+      });
+
+      db.exec('DELETE FROM message_search_content WHERE id > 5 OR id IN (1, 4)');
+      expect(await runTurnEmbedding(queue, unavailableForEmptyCheck, embedder)).toEqual({
+        embedded: 0,
         remaining: 0,
       });
     });
