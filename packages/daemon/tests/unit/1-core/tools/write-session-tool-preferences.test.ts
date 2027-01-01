@@ -76,8 +76,8 @@ describe('session tool preference writer on an OXAP chat', () => {
     const before = repo.getSession(OXAP)!.config;
     for (const request of [
       { kind: 'skills', disabledSkills: [] },
-      { kind: 'mcp', serverId: 'browser', enabled: true },
-      { kind: 'mcp', serverId: 'browser', enabled: null },
+      { kind: 'choice', key: 'mcp:browser', selected: true },
+      { kind: 'choice', key: 'mcp:browser', selected: false },
     ] as const) {
       expect(await write(OXAP, request, { disabledSkills: [] })).toEqual({
         ok: false,
@@ -324,13 +324,13 @@ describe('disabled-skill request authority', () => {
     expect(current().tools?.disabledSkills).toEqual([]);
     expect(current().toolSelection?.choices['skill:notes']?.selected).toBe(true);
   });
-  it('leaves skill vetoes unchanged on an MCP request even if optional settings supplies another list', async () => {
+  it('leaves skill vetoes unchanged on a choice request even if optional settings supplies another list', async () => {
     const before = current().tools?.disabledSkills;
     expect(
       (
         await write(
           ID,
-          { kind: 'mcp', serverId: 'browser', enabled: true },
+          { kind: 'choice', key: 'mcp:browser', selected: true },
           { disabledSkills: [], useClaudeCodePreset: false }
         )
       ).ok
