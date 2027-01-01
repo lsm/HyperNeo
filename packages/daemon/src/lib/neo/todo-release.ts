@@ -342,7 +342,7 @@ export function readNeoTodoArchive(
   const inUse =
     kept === WORKTREE_IN_USE ||
     kept === WORKTREE_REFERENCED ||
-    kept === WORKTREE_SESSION_PATH_UNVERIFIED;
+    kept?.startsWith(WORKTREE_SESSION_PATH_UNVERIFIED);
   return result?.ok && !inUse && !kept?.startsWith(WORKTREE_UNVERIFIED)
     ? { value: { released: result } }
     : {

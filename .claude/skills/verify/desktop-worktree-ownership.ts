@@ -536,16 +536,25 @@ async function verifyClaudeTrackedRecovery() {
   }
 }
 
-async function verifyArchiveWithPrivateReference() {
+async function verifyArchiveWithPrivateReference(aliased: boolean) {
   assert.equal(process.platform, 'darwin');
   const id = 'archive-personal-reference';
   const checkout = join(codexWorktrees, 'proof-checkouts', id);
   git(source, 'worktree', 'add', '--quiet', '--detach', checkout, 'HEAD');
   const personal = join(run, 'home', 'Documents', 'unrelated');
-  mkdirSync(personal, { recursive: true });
+  const sessionPath = aliased ? join(run, 'private-link') : personal;
+  mkdirSync(dirname(personal), { recursive: true });
+  if (aliased) {
+    symlinkSync(checkout, personal);
+    symlinkSync(personal, sessionPath);
+    assert.equal(realpathSync(sessionPath), realpathSync(checkout));
+  } else {
+    mkdirSync(personal);
+  }
   const insert = codexDb.prepare("INSERT INTO threads VALUES (?, '', '', '', ?, 'vscode', 0, ?, ?)");
   insert.run(id, checkout, Date.now(), codexRollout);
-  insert.run('unrelated-personal-session', personal, Date.now(), codexRollout);
+  const blocker = 'private-reference';
+  insert.run(blocker, sessionPath, Date.now(), codexRollout);
   const ref = { adapter: codex.id, id };
   await app.db.gateway.call(workStartedSessionWrites, 'recordStarted', ref, checkout, {
     startedBy: 'proof', machine, folder: source, checkout, harness: codex.id,
@@ -563,14 +572,18 @@ async function verifyArchiveWithPrivateReference() {
   assert(result.ok, JSON.stringify(result));
   const outcome = WorkArchivedSchema.parse(result.value).worktree;
   assert.equal(outcome?.removed, false);
-  assert.equal(outcome?.reason, 'An open session path could not be verified; the worktree was kept.');
+  assert.equal(outcome?.reason, 'An open session path could not be verified; the worktree was kept. Session: codex-desktop:private-reference');
   const release = readNeoTodoArchive({ kind: 'completed', value: result });
   assert('reason' in release && release.reason.code === 'worktree_in_use', JSON.stringify(release));
+  assert(release.reason.pending.includes('codex-desktop:private-reference'));
+  assert(!release.reason.pending.includes(personal));
+  assert(!release.reason.pending.includes(sessionPath));
   assert(existsSync(checkout));
   const archived = (thread: string) => codexDb.prepare('SELECT archived FROM threads WHERE id = ?').get(thread)?.archived;
   assert.equal(archived(id), 1);
-  assert.equal(archived('unrelated-personal-session'), 0);
-  console.log('PASS: archived the requested session and kept its worktree when a private reference could not be checked.');
+  assert.equal(archived(blocker), 0);
+  sweepEvidence.privateReference = { aliased, reason: outcome.reason, kept: true, blockerOpen: true };
+  console.log('PASS: kept the worktree and named the blocking session without revealing its path.');
 }
 
 archiveProof: try {
@@ -578,7 +591,7 @@ archiveProof: try {
   await app.jobProcessor.stop();
   configureLogger({ level: LogLevel.INFO, filter: ['hyperneo:daemon:work-placement'], excludeFilter: [] });
   if (process.argv.includes('--archive-protected-reference')) {
-    await verifyArchiveWithPrivateReference();
+    await verifyArchiveWithPrivateReference(process.argv.includes('--aliased-protected-reference'));
     break archiveProof;
   }
   if (process.argv.includes('--untracked-recovery')) {

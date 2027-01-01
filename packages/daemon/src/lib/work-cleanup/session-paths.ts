@@ -1,6 +1,7 @@
 import { isAbsolute, parse, resolve, sep } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
+import type { WorkRef } from '../drivers/types.ts';
 import { spawnProcess } from '../runtime-spawn/index.ts';
 import { macCleanupPrivateRoots, resolveMacCleanupPath } from './path-scope.ts';
 
@@ -61,17 +62,21 @@ const lookup = `
       entry = parent;
     }
   }
-  for (const path of paths) {
+  for (const [index, path] of paths.entries()) {
     try {
       if (inside(await sessionPath(path))) return true;
     } catch (error) {
+      if (['EACCES', 'EPERM'].includes(error.code)) error.sessionIndex = index;
       if (!['ENOENT', 'ENOTDIR'].includes(error.code)) throw error;
     }
   }
   return false;
 })().then(found => process.stdout.write(JSON.stringify(found))).catch((error) => {
   process.exitCode = 1;
-  if (typeof error.code === 'string') process.stdout.write(error.code);
+  if (typeof error.code === 'string') {
+    const index = error.sessionIndex;
+    process.stdout.write(error.code + (index === undefined ? '' : ':' + index));
+  }
 });
 `;
 
@@ -81,7 +86,10 @@ const MAX_PENDING_LOOKUPS = 4;
 export class OpenSessionPathLookupTimeout extends Error {}
 
 export class OpenSessionPathPermissionDenied extends Error {
-  constructor(message = 'Permission denied while checking an open session path') {
+  constructor(
+    message = 'Permission denied while checking an open session path',
+    readonly session?: WorkRef
+  ) {
     super(message);
   }
 }
@@ -106,7 +114,7 @@ function macSessionPathScope() {
 
 export async function hasSessionReference(
   directory: string,
-  paths: Set<string>,
+  paths: ReadonlySet<string> | ReadonlyMap<string, WorkRef>,
   workspace?: string,
   originalRoots: readonly string[] = []
 ) {
@@ -120,17 +128,25 @@ export async function hasSessionReference(
   if (pendingExits.size >= MAX_PENDING_LOOKUPS)
     throw new OpenSessionPathLookupTimeout('Too many session path lookups are still exiting.');
   const macScope = macSessionPathScope();
+  const sessionPaths = [...paths.keys()];
+  const denied = (index: number) =>
+    new OpenSessionPathPermissionDenied(
+      undefined,
+      'get' in paths ? paths.get(sessionPaths[index]) : undefined
+    );
   const input = {
     privateRoots: macScope?.roots ?? [],
     directory: absolute(directory),
-    paths: Array.from(paths, absolute),
+    paths: sessionPaths.map(absolute),
     workspace,
     originalRoots: originalRoots.map(absolute),
   };
   const command = [process.execPath, '-e', lookup];
   if (macScope) {
-    if ([input.directory, ...input.paths, ...input.originalRoots].some(macScope.restricted))
+    if ([input.directory, ...input.originalRoots].some(macScope.restricted))
       throw new OpenSessionPathPermissionDenied();
+    const restricted = input.paths.findIndex(macScope.restricted);
+    if (restricted !== -1) throw denied(restricted);
     command.unshift('/usr/bin/sandbox-exec', '-p', macScope.profile);
   }
   const protectionUnavailable = () =>
@@ -174,7 +190,8 @@ export async function hasSessionReference(
     if (code !== 0 || inputFailed) {
       if (macScope && code !== 0 && stderr.startsWith('sandbox-exec:'))
         throw protectionUnavailable();
-      if (output === 'EACCES' || output === 'EPERM') throw new OpenSessionPathPermissionDenied();
+      const permission = /^(?:EACCES|EPERM)(?::([0-9]+))?$/.exec(output);
+      if (permission) throw denied(Number(permission[1]));
       const detail = /^E[A-Z0-9_]{1,31}$/.test(output) ? `: ${output}` : '';
       throw new Error(`Could not resolve open session paths${detail}`);
     }
