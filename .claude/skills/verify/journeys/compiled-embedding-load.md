@@ -29,3 +29,10 @@ requests and on linux-x64 for pushes to dev.
 It proves the runtime and model load in a compiled binary. A whole-daemon semantic search in a compiled binary is outside this journey. For daemon startup and worker
 loading with the same flags, follow the compiled worker startup check
 (`compiled-worker-startup.ts`).
+
+On Apple Silicon, add `--metafile` to the daemon release build and check its
+generated `meta.json` with `bun .claude/skills/verify/compiled-embedding-parent.ts meta.json`.
+The check follows the daemon's static imports and requires the embedding runtime
+to stay outside that graph. It also verifies that the embedding subprocess still
+includes the runtime. Run the model load check above to verify that the compiled
+runtime can initialize the model.
