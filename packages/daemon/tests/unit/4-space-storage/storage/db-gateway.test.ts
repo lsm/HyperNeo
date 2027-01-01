@@ -197,6 +197,61 @@ describe('DbGateway', () => {
     expect(workers.every(({ stopped }) => stopped)).toBe(true);
   });
 
+  test('reuses an idle startup reader for the first interactive read', async () => {
+    const { gateway, workers } = fixture();
+    gateway.useSharedBootReader();
+    const startup = gateway.withBackgroundReads(() => gateway.run(countRows, undefined));
+    await tick();
+    expect(workers).toHaveLength(1);
+    const [reader] = workers;
+    expect(reader.requests[0].lane).toBe('read');
+    reader.emit({ id: reader.requests[0].id, result: 1 });
+    expect(await startup).toBe(1);
+
+    gateway.splitBootReader();
+    const first = gateway.run(countRows, undefined);
+    await tick();
+    expect(workers).toHaveLength(1);
+    expect(reader.requests[1].lane).toBe('read');
+    reader.emit({ id: reader.requests[1].id, result: 2 });
+    expect(await first).toBe(2);
+
+    const closed = gateway.close();
+    await tick();
+    reader.emit({ id: reader.requests.at(-1)!.id, result: null });
+    await closed;
+  });
+
+  test('the first interactive read uses its own worker when startup still has reads queued', async () => {
+    const { gateway, workers } = fixture();
+    gateway.useSharedBootReader();
+    const startup = gateway.withBackgroundReads(() => gateway.run(countRows, undefined));
+    await tick();
+    expect(workers).toHaveLength(1);
+    const [bootReader] = workers;
+
+    gateway.splitBootReader();
+    gateway.splitBootReader();
+    const foreground = gateway.run(countRows, undefined);
+    const background = gateway.withBackgroundReads(() => gateway.run(countRows, undefined));
+    await tick();
+    expect(workers).toHaveLength(2);
+    const foregroundReader = workers[1];
+    expect(bootReader.requests.map(({ lane }) => lane)).toEqual(['read', 'background']);
+    expect(foregroundReader.requests.map(({ lane }) => lane)).toEqual(['read']);
+    foregroundReader.emit({ id: foregroundReader.requests[0].id, result: 2 });
+    expect(await foreground).toBe(2);
+    bootReader.emit({ id: bootReader.requests[0].id, result: 1 });
+    bootReader.emit({ id: bootReader.requests[1].id, result: 3 });
+    expect(await startup).toBe(1);
+    expect(await background).toBe(3);
+
+    const closed = gateway.close();
+    await tick();
+    for (const worker of workers) worker.emit({ id: worker.requests.at(-1)!.id, result: null });
+    await closed;
+  });
+
   test('sweep reads share the background lane only for the duration of the sweep', async () => {
     const { gateway, workers } = fixture();
     const finished = Promise.withResolvers<void>();

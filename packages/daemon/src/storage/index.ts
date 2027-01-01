@@ -98,6 +98,7 @@ export type {
 } from '@hyperneo/shared';
 
 export interface DatabaseOptions {
+  shareBootReader?: boolean;
   messageSearchIndexFlushIntervalMs?: number;
   queryObservability?: SQLiteQueryObservabilityOptions;
 }
@@ -152,6 +153,7 @@ export class Database {
     await this.core.initialize();
     this.reactiveDb = reactiveDb;
     bindGateway(this.core.getDb(), this.gateway);
+    if (this.options?.shareBootReader) this.gateway.useSharedBootReader();
     if (reactiveDb) {
       const replay = (changes: TableChange[]) => {
         reactiveDb.beginTransaction();
