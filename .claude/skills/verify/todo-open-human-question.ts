@@ -58,7 +58,7 @@ try {
   assert(String(result.reason).includes(questionId), JSON.stringify(result));
   assert.equal(store.getQuestion(questionId)?.state, 'open');
   assert(JSON.stringify(visible).includes(questionId));
-  const answer = await rpc('neo.question.answer', { questionId, answer: 'Yes' });
+  const answer = await rpc('neo.question.answer', { questionId, answer: 'Proceed' });
   assert.equal(answer.ok, true, JSON.stringify(answer));
   writeFileSync(proofPath, 'Verified outcome');
   const done = await rpc('neo.todo.done', { todoId: 'live', reason: 'Finished' });

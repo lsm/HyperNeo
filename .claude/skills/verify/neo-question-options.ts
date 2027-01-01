@@ -7,6 +7,7 @@ import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/oper
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
+import { NEO_FOCUSED_DISCUSSION } from '../../../packages/prompts/src/mod.ts';
 import { verifyAnsweredCardsWeb } from './answered-card-records-web.ts';
 
 const mode = process.argv[2];
@@ -70,7 +71,11 @@ try {
     assert.match(description.description, /use neo\.publication\.publish to send a plain message/);
     assert.equal(count, 0);
   }
-  const options = ['Discuss in the session', 'Continue here'];
+  const options = ['Keep the session', 'Continue here'];
+  if (mode !== 'before') {
+    assert(NEO_FOCUSED_DISCUSSION.includes("options:['Keep the session','Continue here']"));
+    assert(NEO_FOCUSED_DISCUSSION.includes('separate Open session control'));
+  }
   const receipt = await neo({
     name: 'neo.question.ask',
     input: {
@@ -98,6 +103,36 @@ try {
     }));
     await verifyAnsweredCardsWeb(app, run, 'en', 'answers', code, 'neo-question-options-web.mjs');
     if (mode === 'after') assert.deepEqual(store.getQuestion(choice.question.id)?.answer, ['Continue here']);
+  }
+  if (mode !== 'before') {
+    open('open-ended-question');
+    store.addTodo('blocked-todo', 'open-ended-question', {
+      title: 'Send the draft', doneWhen: 'Draft sent', check: ask.retireWhen,
+      instruction: 'Send once the human gives a destination.', named: null,
+    }, 1);
+    const publication = await neo({
+      name: 'neo.publication.publish', input: {
+        requestId: 'open-ended', text: 'Where should I send the draft?',
+      },
+    });
+    assert(!publication.isError, JSON.stringify(publication));
+    assert.partialDeepStrictEqual(JSON.parse(publication.content[0].text), {
+      accepted: true, publication: { fullText: 'Where should I send the draft?' },
+    });
+    assert.equal(store.listQuestions('open-ended-question').length, 0);
+    const help = await neo({
+      name: 'neo.question.ask', input: {
+        askId: 'open-ended-question', todoId: 'blocked-todo', kind: 'choice',
+        text: 'Would you like help choosing a destination?', options: ['Help me decide'],
+      },
+    });
+    assert(!help.isError, JSON.stringify(help));
+    const linked = JSON.parse(help.content[0].text);
+    assert.equal(linked.ok, true, JSON.stringify(linked));
+    assert.deepEqual(linked.question.todos, ['blocked-todo']);
+    const blocked = await neo({ name: 'neo.todo.done', input: { todoId: 'blocked-todo' } });
+    assert.match(blocked.content[0].text, /card_unanswered/);
+    console.log('PASS: plain question published and linked choice blocks todo completion');
   }
   const read = await human('neo.question.get', { questionId: 'legacy' });
   assert(read.kind === 'completed');
