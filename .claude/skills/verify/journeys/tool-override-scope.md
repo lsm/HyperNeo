@@ -1,7 +1,6 @@
 # Tool override scope, Space on and off
 
-Prove session choices use the canonical operation, legacy scope validation rejects
-Space, and Space overrides go through `space.mcp.*`. No provider or GUI is needed. Run each mode with a fresh absolute
+Prove session choices use the canonical operation, legacy write endpoints are absent, and Space overrides go through `space.mcp.*`. No provider or GUI is needed. Run each mode with a fresh absolute
 evidence directory:
 
 ```bash

@@ -13,8 +13,7 @@ changes the legacy row, but the global canonical default stays off. With wiring:
   not mask explicit catalog intent. Existing session choices stay frozen.
 - Exercise space.mcp set/clear. Preserve explicit Space vetoes and clear to
   canonical global defaults. Repeating clear with no legacy row remains accepted.
-- mcp.enablement set/clear accept session scope only. A Space scope is refused
-  as `Unsupported scopeType: space` and writes nothing. Require
+- Removed mcp.enablement set/clear endpoints return `No handler` and write nothing. Require
   spaceScopeRefused=true. space.mcp requests for a missing Space say
   `Space not found: <id>`: contextualMissingSpace=true.
 - Simulate a legacy import that enabled a server outside the transition while
