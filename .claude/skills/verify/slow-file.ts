@@ -7,7 +7,7 @@ import { join } from 'node:path';
 export async function observeSlowFile<T>(
   run: string,
   path: string,
-  method: 'open' | 'readFile' | 'lstat' | 'access' | 'stat' | 'mkdir',
+  method: 'open' | 'readFile' | 'writeFile' | 'lstat' | 'access' | 'stat' | 'mkdir' | 'realpath',
   action: () => Promise<T>
 ) {
   const syncMethod = method === 'access' ? 'existsSync' : `${method}Sync` as const;
