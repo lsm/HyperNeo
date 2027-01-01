@@ -4,6 +4,22 @@ All notable changes to HyperNeo will be documented in this file.
 
 ## [Unreleased]
 
+## [0.82.0] - 2027-01-01
+
+### API compatibility
+- Breaking change: `neo.question.ask` requires tappable options for new questions. Use plain chat for open-ended questions. Existing reply cards still accept answers (#15398).
+- An unverifiable `desktop.call` result can now include `bundle_id`.
+
+### Desktop and sessions
+- Saving settings or updating a session preserves disabled skills (#15309, #15343).
+- Payment questions stay open until answered or withdrawn (#15396).
+- Codex detects a private server after login (#15400).
+
+### Performance
+- Idle database and SDK readers release memory sooner (#15291, #15301). Reading archived chats no longer starts session runtimes (#15348).
+- Apple Silicon builds precompile JavaScript to reduce startup work (#15365).
+- Folder checks and transcript edits run off the daemon event loop to keep other requests responsive (#15352, #15359).
+
 ## [0.81.2] - 2026-12-31
 
 ### Desktop
