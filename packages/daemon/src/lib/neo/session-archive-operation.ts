@@ -170,7 +170,7 @@ export async function checkOpenWorktreeSessions(
   originalRoots?: readonly string[],
   owners?: WorkRef[]
 ) {
-  const paths = new Set<string>();
+  const paths = new Map<string, WorkRef>();
   const query = {
     all: true,
     strict: true,
@@ -185,7 +185,7 @@ export async function checkOpenWorktreeSessions(
     if (owners?.some((owner) => owner.adapter === other.adapter && owner.id === other.id))
       return WORKTREE_REFERENCED;
     for (const path of [execution?.directory, place.folder]) {
-      if (path) paths.add(path);
+      if (path && !paths.has(path)) paths.set(path, other);
     }
   }
   if (await hasSessionReference(directory, paths, workspace, originalRoots))
@@ -282,8 +282,12 @@ async function archiveSession(
           undefined,
           relocation ? [directory, relocation.original] : undefined
         ).catch((error: unknown) => {
-          if (error instanceof OpenSessionPathPermissionDenied)
-            return WORKTREE_SESSION_PATH_UNVERIFIED;
+          if (error instanceof OpenSessionPathPermissionDenied) {
+            const session = error.session;
+            return session
+              ? `${WORKTREE_SESSION_PATH_UNVERIFIED} Session: ${session.adapter}:${session.id}`
+              : WORKTREE_SESSION_PATH_UNVERIFIED;
+          }
           throw error;
         });
         if (openSession || !checkout) return openSession;

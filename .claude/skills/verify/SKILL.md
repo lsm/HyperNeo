@@ -875,6 +875,7 @@ For file preview stalls, follow [slow native open responsiveness](journeys/live-
 For repeated cleanup reads, check [worktree keep reasons](journeys/worktree-keep-reasons.md).
 For a stalled open session lookup, check [Desktop archive isolation](journeys/archive-session-lookup.md).
 For worktree cleanup stalls, check [slow workspace path resolution](journeys/work-cleanup-realpath.md).
+For a worktree held by an inaccessible session path, check [the archive receipt](journeys/worktree-session-path-receipt.md).
 For a slow in-use check, verify [cleanup responsiveness](journeys/cleanup-in-use.md).
 
 For file preview metadata, follow [descriptor reads](journeys/live-file-stat.md).

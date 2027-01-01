@@ -17,9 +17,7 @@ while keeping the output with an uncertain reference and both evidence files.
 Verify that a sandbox launch failure is retryable and a lookup failure is reported
 as a lookup error.
 
-Run `desktop-worktree-ownership.ts --archive-protected-reference` on macOS.
-Check that the requested session archives, its worktree is kept with an unverified
-reference reason, and the separate session rooted in a personal directory stays open.
+Follow [the archive receipt journey](worktree-session-path-receipt.md) on macOS.
 
 Run `scoped-cleanup-inventory.ts` on macOS. Check that the sweep reports the
 private project and its alias outside cleanup scope, does not list either
