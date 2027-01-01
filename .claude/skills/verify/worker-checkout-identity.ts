@@ -101,8 +101,8 @@ const archive = async (key: string, ref: WorkRef) => {
 };
 const image = (name: string) => join(run, name + '.sparseimage');
 const disk = (...args: string[]) => execFileSync('/usr/bin/hdiutil', args, { encoding: 'utf8' });
-const createImage = (name: string) =>
-  disk('create', '-size', '128m', '-type', 'SPARSE', '-fs', 'APFS', '-volname', name, image(name));
+const createImage = (name: string, filesystem = 'APFS') =>
+  disk('create', '-size', '128m', '-type', 'SPARSE', '-fs', filesystem, '-volname', name, image(name));
 const attach = (name: string, path: string) => disk('attach', '-nobrowse', '-mountpoint', path, image(name));
 const volume = (path: string) => {
   const plist = execFileSync('/usr/sbin/diskutil', ['info', '-plist', path]);
@@ -141,14 +141,15 @@ try {
   writeFileSync(output, 'object');
   writeFileSync(temp, 'module');
 
-  const copilot = await rpc<Result<WorkStarted>>('work.start', {
+  const startCopilot = (title: string) => rpc<Result<WorkStarted>>('work.start', {
     adapter: 'copilot-cli',
     place: { machine: hostname(), folder: source, name: 'Synthetic project' },
-    title: 'Clean Copilot worker',
+    title,
     model: 'synthetic-effort-model',
     effort: 'medium',
     message: 'settled',
   });
+  const copilot = await startCopilot('Clean Copilot worker');
   assert(copilot.ok && copilot.value.checkout, JSON.stringify(copilot));
   const { ref: copilotRef, checkout: copilotCheckout, receipt } = copilot.value;
   const detail = await rpc<Result<WorkDetail>>('work.status', { ref: copilotRef, receipt });
@@ -194,6 +195,8 @@ try {
     try {
       await assert.rejects(skippedDirectories(copilotCheckout), /Worker checkout identity changed/);
       evidence.legacyExclusionsKept = true;
+      evidence.legacyExclusionsForWorker = await skippedDirectories(copilotCheckout, 'worker');
+      assert.equal(readFileSync(exclusions, 'utf8'), `${after.dev}:${after.ino}:${after.birthtimeNs}\nassets/`);
     } finally {
       writeFileSync(exclusions, saved);
     }
@@ -280,7 +283,26 @@ try {
   assert.equal(app.db.getSession(human)?.status, 'active');
   assert.equal(evidence.legacy, 'The worktree is outside its managed root; kept.');
   assert(existsSync(legacy));
-  console.log(`PASS: ${mount ? 4 : 3} worktrees removed, including 1 after closing its file, ${mount ? 7 : 5} worktrees retained, 2 worker outputs removed, 1 human chat stayed open.`);
+  if (mount) {
+    disk('detach', mount);
+    attached = false;
+    createImage('unsupported', 'HFS+');
+    attach('unsupported', mount);
+    attached = true;
+    const unsupported = await startCopilot('Sparse worker without an APFS binding');
+    evidence.unsupportedStart = unsupported;
+    if (unsupported.ok && unsupported.value.checkout) {
+      unlinkSync(join(unsupported.value.checkout, 'calls.jsonl'));
+      const result = await archive('unsupported-identity', unsupported.value.ref);
+      assert(result.ok && !result.value.worktree?.removed && existsSync(unsupported.value.checkout));
+    }
+    assert.deepEqual(
+      [evidence.legacyExclusionsForWorker, unsupported.ok],
+      [['assets/'], true],
+      JSON.stringify({ legacy: evidence.legacyExclusionsForWorker, unsupported })
+    );
+  }
+  console.log(`PASS: ${mount ? 4 : 3} worktrees removed, including 1 after closing its file, ${mount ? 8 : 5} worktrees retained, 2 worker outputs removed, 1 human chat stayed open.`);
 } finally {
   try {
     await app.cleanup();
