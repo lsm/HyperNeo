@@ -3,6 +3,7 @@ import { lstat, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readGit } from './read-git.ts';
 import { getDataDir, workerRoot } from './data-dir.ts';
+import { workerFileIdentity } from './worker-file-identity.ts';
 
 interface WorkerWorkLocations {
   worktrees: string;
@@ -73,8 +74,8 @@ export const sparseRecord = (root: string) =>
   join(getDataDir(), 'work', 'sparse', workerWorkKey(root));
 
 export async function sparseCheckoutId(root: string) {
-  const stat = await lstat(join(root, '.git'), { bigint: true });
-  return [stat.dev, stat.ino, stat.birthtimeNs].join(':');
+  const pointer = join(root, '.git');
+  return workerFileIdentity(pointer, await lstat(pointer, { bigint: true }));
 }
 
 export const pendingSparseRecord = (root: string) => sparseRecord(root) + '.pending';

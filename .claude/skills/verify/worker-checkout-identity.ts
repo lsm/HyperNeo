@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,7 +12,8 @@ import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repos
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
 import { recordWorkerStarted } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
-import { skippedDirectories } from '../../../packages/daemon/src/lib/work-locations.ts';
+import { prepareWorkerOutputs } from '../../../packages/daemon/src/lib/work-cleanup/output-ownership.ts';
+import { skippedDirectories, sparseRecord, workerWorkLocations } from '../../../packages/daemon/src/lib/work-locations.ts';
 
 const run = resolve(process.argv.at(-1)!);
 const mount = process.argv.length > 3 ? resolve(process.argv[2]!) : undefined;
@@ -80,9 +81,9 @@ const rpc = async <T>(name: string, input: object): Promise<T> => {
 };
 const evidence: Record<string, unknown> = {};
 const raw = app.db.getDatabase();
-const record = (ref: WorkRef, checkout: string, todoId?: string) =>
-  recordWorkerStarted(raw, ref, { startedBy: 'proof', todoId, machine: hostname(), folder: source, checkout, harness: ref.adapter });
-const start = async (title: string, exclusive = false) => {
+const record = (ref: WorkRef, checkout: string, todoId?: string, folder = source) =>
+  recordWorkerStarted(raw, ref, { startedBy: 'proof', todoId, machine: hostname(), folder, checkout, harness: ref.adapter });
+const start = async (title: string, exclusive = false, ownsOutputs = false) => {
   const id = exclusive
     ? await createDriverSession(app.sessionManager, source, title, undefined, undefined,
       undefined, undefined, false, undefined, undefined, undefined, true)
@@ -90,7 +91,7 @@ const start = async (title: string, exclusive = false) => {
   const tree = app.db.getSession(id)?.worktree;
   assert(tree);
   const ref = { adapter: 'hyperneo', id };
-  record(ref, tree.worktreePath);
+  record(ref, tree.worktreePath, undefined, ownsOutputs ? tree.worktreePath : source);
   return { ref, directory: tree.worktreePath };
 };
 const archive = async (key: string, ref: WorkRef) => {
@@ -131,8 +132,14 @@ try {
     git(source, 'config', 'hyperneo.workerExclude', 'assets/');
   }
 
-  const clean = await start('Clean managed worker');
+  const clean = await start('Clean managed worker', false, true);
   assert.equal(git(clean.directory, 'status', '--porcelain', '--ignored'), '');
+  const { builds, scratch } = workerWorkLocations(clean.directory);
+  const output = join(builds, 'compiled.o');
+  const temp = join(scratch, 'compiled.pcm');
+  await prepareWorkerOutputs(clean.directory);
+  writeFileSync(output, 'object');
+  writeFileSync(temp, 'module');
 
   const copilot = await rpc<Result<WorkStarted>>('work.start', {
     adapter: 'copilot-cli',
@@ -152,6 +159,7 @@ try {
   if (mount && blocker) {
     const copy = await start('Copied checkout');
     const exclusive = await start('Exclusive checkout', true);
+    const old = await start('Legacy checkout record');
     const pointer = join(copilotCheckout, '.git');
     const before = lstatSync(pointer, { bigint: true });
     assert.equal(before.dev, lstatSync(mount, { bigint: true }).dev);
@@ -165,6 +173,9 @@ try {
     attach('copy', mount);
     attached = true;
     assert.equal(volume(mount), uuid);
+    const copyStat = lstatSync(pointer, { bigint: true });
+    assert.equal(copyStat.ino, before.ino);
+    assert.equal(copyStat.birthtimeNs, before.birthtimeNs);
     const copied = await archive('copied-volume', copy.ref);
     assert(copied.ok && !copied.value.worktree?.removed && existsSync(copy.directory), JSON.stringify(copied));
     disk('detach', mount);
@@ -177,19 +188,41 @@ try {
     assert.equal(after.birthtimeNs, before.birthtimeNs);
     assert.equal(volume(mount), uuid);
     evidence.remount = { deviceChanged: true, sameInode: true, sameBirthtime: true, sameVolumeUuid: true };
+    const exclusions = sparseRecord(copilotCheckout);
+    const saved = readFileSync(exclusions);
+    writeFileSync(exclusions, `${after.dev}:${after.ino}:${after.birthtimeNs}\nassets/`);
+    try {
+      await assert.rejects(skippedDirectories(copilotCheckout), /Worker checkout identity changed/);
+      evidence.legacyExclusionsKept = true;
+    } finally {
+      writeFileSync(exclusions, saved);
+    }
+    const own = git(old.directory, 'rev-parse', '--absolute-git-dir');
+    const legacyIdentity = [old.directory, join(old.directory, '.git'), own].map((path) => {
+      const stat = lstatSync(path, { bigint: true });
+      return `${stat.dev}:${stat.ino}:${stat.birthtimeNs}`;
+    });
+    const session = app.db.getSession(old.ref.id)!;
+    await app.db.updateSession(old.ref.id, {
+      metadata: { ...session.metadata, workerCheckoutIdentity: JSON.stringify([old.directory, own, ...legacyIdentity]) },
+    });
+    const oldResult = await archive('legacy-identity', old.ref);
+    assert(oldResult.ok && !oldResult.value.worktree?.removed && existsSync(old.directory), JSON.stringify(oldResult));
     evidence.exclusions = await skippedDirectories(copilotCheckout).catch((error: Error) => error.message);
     const exclusiveReleased = await archive('exclusive', exclusive.ref);
     exclusiveRemains = !exclusiveReleased.ok || !exclusiveReleased.value.worktree?.removed || existsSync(exclusive.directory);
   }
   const released = await archive('hyperneo', clean.ref);
   const copilotReleased = await archive('copilot', copilotRef);
+  evidence.outputs = { buildRemoved: !existsSync(output), scratchRemoved: !existsSync(temp) };
+  assert.deepEqual(evidence.outputs, { buildRemoved: true, scratchRemoved: true });
   if (mount) {
     assert.deepEqual(evidence.exclusions, ['assets/']);
     assert.equal(exclusiveRemains, false, JSON.stringify(evidence.exclusive));
   }
 
   const replacement = await start('Replaced checkout');
-  const moved = join(run, 'original-checkout');
+  const moved = join(mount ?? run, 'original-checkout');
   git(source, 'worktree', 'move', replacement.directory, moved);
   git(source, 'worktree', 'add', '-q', '--detach', replacement.directory, 'HEAD');
   const replaced = await archive('replacement', replacement.ref);
@@ -208,6 +241,11 @@ try {
   const local = await start('Unpublished worker');
   git(local.directory, 'commit', '-qm', 'Unpublished', '--allow-empty');
   const unpublished = await archive('unpublished', local.ref);
+
+  const dirty = await start('Edited worker');
+  writeFileSync(join(dirty.directory, 'tracked.txt'), 'edited');
+  const edited = await archive('dirty', dirty.ref);
+  assert(!edited.ok && edited.reason === 'worker_folder_dirty' && existsSync(dirty.directory), JSON.stringify(edited));
 
   const shared = await start('Shared worker');
   const human = await app.sessionManager.createSession({
@@ -242,7 +280,7 @@ try {
   assert.equal(app.db.getSession(human)?.status, 'active');
   assert.equal(evidence.legacy, 'The worktree is outside its managed root; kept.');
   assert(existsSync(legacy));
-  console.log(`PASS: ${mount ? 4 : 3} worktrees removed, including 1 after closing its file, ${mount ? 5 : 4} worktrees retained, 1 human chat stayed open.`);
+  console.log(`PASS: ${mount ? 4 : 3} worktrees removed, including 1 after closing its file, ${mount ? 7 : 5} worktrees retained, 2 worker outputs removed, 1 human chat stayed open.`);
 } finally {
   try {
     await app.cleanup();

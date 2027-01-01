@@ -16,6 +16,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { promisify } from 'node:util';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { getDataDir } from '../data-dir.ts';
+import { workerFileIdentity } from '../worker-file-identity.ts';
 import { Logger } from '../logger.ts';
 import { gitOutputHasRecordPrefix, type GitReader, gitReader, readGit } from '../read-git.ts';
 import type { SpawnFn } from '../runtime-spawn/index.ts';
@@ -763,18 +764,31 @@ async function directoryIdentity(path: string) {
   if (stat?.isDirectory()) return `${stat.dev}:${stat.ino}`;
 }
 
+export async function exclusiveCheckoutIdentity(path: string) {
+  const stat = await lstat(path, { bigint: true }).catch(missingEntry);
+  if (stat?.isDirectory())
+    return process.platform === 'darwin'
+      ? workerFileIdentity(path, stat)
+      : `${stat.dev}:${stat.ino}`;
+}
+
 export async function createdCheckoutIdentity(directory: string): Promise<string | undefined> {
   try {
     const canonical = await realpath(directory);
     const own = (await cleanupGit(canonical).raw(['rev-parse', '--absolute-git-dir'])).trim();
+    const gitFile = join(canonical, '.git');
     const [root, pointer, admin] = await Promise.all(
-      [directory, join(canonical, '.git'), own].map((path) => lstat(path, { bigint: true }))
+      [directory, gitFile, own].map((path) => lstat(path, { bigint: true }))
     );
     if (root.isDirectory() && pointer.isFile() && admin.isDirectory())
       return JSON.stringify([
         canonical,
         own,
-        ...[root, pointer, admin].map((stat) => `${stat.dev}:${stat.ino}:${stat.birthtimeNs}`),
+        ...(await Promise.all([
+          workerFileIdentity(directory, root),
+          workerFileIdentity(gitFile, pointer),
+          workerFileIdentity(own, admin),
+        ])),
       ]);
   } catch (error) {
     log.warn('Could not verify worker checkout identity', error);
@@ -794,7 +808,9 @@ export async function narrowIdleWorker(
   const canonical = await realpath(directory);
   const branchRef = `refs/heads/${branch}`;
   if (
-    (claim && (claim.folder !== canonical || claim.identity !== identity)) ||
+    (claim &&
+      (claim.folder !== canonical ||
+        claim.identity !== (await exclusiveCheckoutIdentity(directory)))) ||
     cleanupLeases.has(canonical)
   )
     return;
@@ -889,7 +905,7 @@ async function readExclusiveCleanup(
   const desktop = 'checkout' in claim;
   const created = 'createdIdentity' in claim;
   const verifyPublished = desktop || created;
-  const identity = 'folder' in claim ? claim.identity : await directoryIdentity(directory);
+  const identity = await directoryIdentity(directory);
   const adminParent = join(common, 'worktrees');
   const adminIdentity = await directoryIdentity(own);
   const checkoutLink = join(canonical, '.git');
@@ -903,6 +919,7 @@ async function readExclusiveCleanup(
     (await lstat(checkoutLink)).isFile() &&
     (await lstat(adminLink)).isFile() &&
     (await realpath((await readFile(adminLink, 'utf8')).trim())) === checkoutLink &&
+    (!('folder' in claim) || (await exclusiveCheckoutIdentity(directory)) === claim.identity) &&
     (!created || (await createdCheckoutIdentity(directory)) === claim.createdIdentity);
   if (
     (desktop

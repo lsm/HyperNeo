@@ -3,6 +3,7 @@ import { lstat, mkdir, realpath, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { getDataDir, workerRoot } from '../data-dir.ts';
 import { outputOwner, workerWorkLocations } from '../work-locations.ts';
+import { workerFileIdentity } from '../worker-file-identity.ts';
 
 export const registry = () => join(getDataDir(), 'work', 'output-owners');
 export const receipt = (path: string) =>
@@ -26,7 +27,7 @@ export async function identity(
     join(await resolvePath(workerRoot()), 'work', basename(dirname(path)), basename(path))
   )
     return null;
-  return [folder, entry.dev, entry.ino, entry.birthtimeNs].join('\n');
+  return [folder, ...(await workerFileIdentity(path, entry)).split(':')].join('\n');
 }
 
 export const prepareWorkerOutputs = (superpipe({})('work.outputs.prepare') as PipelineAPI)
