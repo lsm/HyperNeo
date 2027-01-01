@@ -188,6 +188,49 @@ try {
       assert.equal(status.value.lastReply, 'HISTORY_REPLY');
       observations.push({ method, canonicalExecution: true, refusedFile: true, status: status.value.status });
     });
+  } else if (mode === 'slow-withdraw-present' || mode === 'slow-withdraw-missing') {
+    const work = await start('history');
+    assert(work.receipt);
+    const terminal = await rpc('work.status', {
+      ref: work.ref, receipt: work.receipt,
+    }) as Result<{ status: string }>;
+    assert(terminal.ok && terminal.value.status === 'done', JSON.stringify(terminal));
+
+    const present = mode === 'slow-withdraw-present';
+    const inputId = present ? work.receipt.inputId : 'synthetic-foreign-input';
+    const owned = join(run, 'data/copilot-workers');
+    const receipt = join(owned, 'receipts', work.ref.id, `${encodeURIComponent(inputId)}.json`);
+    assert.equal(existsSync(receipt), present);
+    ws?.close();
+    await app!.cleanup();
+    app = undefined;
+
+    const workerFile = join(owned, `${work.ref.id}.json`);
+    const record = JSON.parse(readFileSync(workerFile, 'utf8'));
+    assert.equal(record.snapshot.status, 'done');
+    if (present) {
+      delete record.snapshot.inputs[inputId];
+      writeFileSync(workerFile, JSON.stringify(record));
+    }
+    assert(!Object.hasOwn(record.snapshot.inputs, inputId));
+    await connect();
+
+    const queueCalls = () => calls().filter(call => call.method.startsWith('session.queue.'));
+    const before = queueCalls();
+    await observeSlowFile(run, receipt, 'access', async () => {
+      const reply = await rpc('work.withdraw', { ref: work.ref, queuedSubmissionId: inputId }) as
+        Result<{ queuedSubmissionId: string; withdrawn: boolean; reason?: string }>;
+      if (present) {
+        assert.deepEqual(reply, {
+          ok: true,
+          value: { queuedSubmissionId: inputId, withdrawn: false, reason: 'not_queued' },
+        });
+      } else {
+        assert(!reply.ok && reply.reason === 'not_found', JSON.stringify(reply));
+      }
+      assert.deepEqual(queueCalls(), before);
+      observations.push({ receiptPresent: present, queueCallsUnchanged: true, outcome: reply });
+    });
   } else if (mode === 'slow-receipt') {
     const work = await start('history');
     assert(work.receipt);
