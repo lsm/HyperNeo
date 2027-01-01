@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import type { AgentMemoryEmbedder } from './agent-memory-transformers.ts';
-import { DIMENSIONS, MODEL_ID } from './agent-memory-transformers.ts';
+import { MODEL_DIMENSIONS, MODEL_ID } from './agent-memory-model.ts';
 import { Logger } from '../../lib/logger.ts';
 
 const log = new Logger('EmbeddingWorker');
@@ -34,7 +34,7 @@ function createEmbedProcess(): ChildProcess {
 
 export class WorkerAgentMemoryEmbedder implements AgentMemoryEmbedder {
   model = MODEL_ID;
-  dimensions = DIMENSIONS;
+  dimensions = MODEL_DIMENSIONS;
   private running: Running | null = null;
   private queue: Promise<unknown> = Promise.resolve();
   private closing: Promise<void> | undefined;

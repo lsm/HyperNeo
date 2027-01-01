@@ -6,12 +6,12 @@ import { createWriteStream } from 'node:fs';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { dirname, join } from 'node:path';
+import { MODEL_DIMENSIONS, MODEL_ID } from './agent-memory-model.ts';
 import { withoutAuthorization } from './agent-memory-fetch-options.ts';
 import {
   loadRecoveredEmbedding,
   meanPoolEmbedding,
   MODEL_CHECKSUMS,
-  MODEL_DIMENSIONS,
   MODEL_REVISION,
   verifyEmbeddingAsset,
 } from './embedding-assets.ts';
@@ -24,8 +24,7 @@ export interface AgentMemoryEmbedder {
 }
 
 const log = new Logger('AgentMemory');
-export const MODEL_ID = 'Xenova/paraphrase-multilingual-mpnet-base-v2';
-export const DIMENSIONS = MODEL_DIMENSIONS;
+export { MODEL_ID } from './agent-memory-model.ts';
 const MODEL_FILES = [
   'config.json',
   'tokenizer.json',
@@ -56,7 +55,7 @@ let abortedPrefetchGenerations = new Set<number>();
 
 export class TransformersAgentMemoryEmbedder implements AgentMemoryEmbedder {
   model = MODEL_ID;
-  dimensions = DIMENSIONS;
+  dimensions = MODEL_DIMENSIONS;
   private initPromise: Promise<InitializedEmbedder> | null = null;
 
   embedPassage(text: string): Promise<Float32Array> {

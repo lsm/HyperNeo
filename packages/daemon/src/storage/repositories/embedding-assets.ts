@@ -10,10 +10,10 @@ import { Tokenizer } from '@huggingface/tokenizers';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type * as Ort from 'onnxruntime-node';
 import { Logger } from '../../lib/logger.ts';
+import { MODEL_DIMENSIONS } from './agent-memory-model.ts';
 
 const log = new Logger('EmbeddingAssets');
 export const MODEL_REVISION = 'e5d116277351513fd260955ece953ecddde7046e';
-export const MODEL_DIMENSIONS = 768;
 export const MODEL_CHECKSUMS: Record<string, string> = {
   'config.json': 'sha256:14533f158fb2476510b3a83256386b983daa8cfa799ea35217c89947be63835e',
   'model_quantized.onnx': 'sha256:280b5fe103cc79d891d672f47826067835b7feed8b0b1865e34ed38f21719b49',
