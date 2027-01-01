@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import * as fsp from 'node:fs/promises';
 import { join } from 'node:path';
+import { mock } from 'bun:test';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
@@ -10,7 +12,7 @@ import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/s
 import { observeSlowFile } from './slow-file.ts';
 
 const [action, run] = process.argv.slice(2);
-assert(action === 'switch' || action === 'delete');
+assert(action === 'switch' || action === 'delete' || action === 'switch-delete');
 const home = join(run, 'home');
 const data = join(run, 'data');
 assert.equal(process.env.NODE_ENV, 'test');
@@ -97,13 +99,52 @@ try {
       toolCallCount: 0,
     },
   });
-  await observeSlowFile(run, alias, 'realpath', async () => {
+  const switchProvider = () =>
+    hub.request<{ success: boolean; error?: string }>('session.model.switch', {
+      sessionId,
+      provider: 'glm',
+      model: 'glm-5',
+    });
+  const deleteSession = () => hub.request('session.delete', { sessionId });
+  if (action === 'switch-delete') {
+    const realpath = fsp.realpath;
+    const lookup = Promise.withResolvers<void>();
+    let lookups = 0;
+    let lookupFinished = false;
+    mock.module('node:fs/promises', () => ({
+      ...fsp,
+      async realpath(path: Parameters<typeof realpath>[0]) {
+        if (path === alias && ++lookups === 1) {
+          lookup.resolve();
+          await Bun.sleep(1200);
+          lookupFinished = true;
+        }
+        return realpath(path);
+      },
+    }));
+    try {
+      const switching = switchProvider();
+      await Promise.race([
+        lookup.promise,
+        switching.then(() => assert.fail('Provider switch did not enter async lookup')),
+      ]);
+      const deleting = deleteSession().then((reply) => ({ reply, lookupFinished }));
+      const [switched, deleted] = await Promise.all([switching, deleting]);
+      assert.equal(switched.success, true, switched.error);
+      assert.deepEqual(deleted.reply, { success: true });
+      assert(deleted.lookupFinished, 'Deletion overtook the pending provider switch');
+      assert.equal(existsSync(transcript), false);
+      assert.equal(
+        readdirSync(join(project, 'backups')).filter((name) => name.startsWith(`${sdkId}.jsonl.`))
+          .length,
+        1
+      );
+    } finally {
+      mock.restore();
+    }
+  } else await observeSlowFile(run, alias, 'realpath', async () => {
     if (action === 'switch') {
-      const reply = await hub.request<{ success: boolean; error?: string }>('session.model.switch', {
-        sessionId,
-        provider: 'glm',
-        model: 'glm-5',
-      });
+      const reply = await switchProvider();
       assert.equal(reply.success, true, reply.error);
       assert.equal(app.db.getSession(sessionId)?.config.provider, 'glm');
       const saved = readFileSync(transcript, 'utf8');
@@ -111,12 +152,12 @@ try {
       assert(saved.includes('Visible response'));
       assert(!saved.includes('Synthetic thinking'));
     } else {
-      assert.deepEqual(await hub.request('session.delete', { sessionId }), { success: true });
+      assert.deepEqual(await deleteSession(), { success: true });
       assert.equal(app.db.getSession(sessionId), null);
       assert.equal(existsSync(transcript), false);
     }
-    assert.equal(readFileSync(other, 'utf8'), otherHistory);
   });
+  assert.equal(readFileSync(other, 'utf8'), otherHistory);
   assert.equal((await hub.request<{ status: string }>('system.health', {})).status, 'ok');
   console.log(`PASS: ${action} through a symlinked workspace, with the sibling transcript unchanged`);
 } finally {
