@@ -8,7 +8,10 @@ import { mock, spyOn } from 'bun:test';
 import * as adapter from '../../../packages/daemon/src/lib/drivers/codex-desktop-adapter.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 
-const run = resolve(process.argv[2]);
+const [first, second] = process.argv.slice(2);
+const scenario = second ? first : 'naming';
+assert(scenario === 'naming' || scenario === 'reuse' || scenario === 'create');
+const run = resolve(second ?? first);
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
@@ -35,6 +38,8 @@ const lockFile = `${statePath}.hyperneo-session-names-${projectHash}.lock`;
 const model = 'gpt-6.1-sol';
 const effort = 'medium';
 const names: unknown[] = [];
+const listCursors: unknown[] = [];
+const projectCreates: unknown[] = [];
 const create = adapter.createCodexDesktopAdapter;
 mock.module('../../../packages/daemon/src/lib/drivers/codex-desktop-adapter.ts', () => ({
   ...adapter,
@@ -60,8 +65,27 @@ mock.module('../../../packages/daemon/src/lib/drivers/codex-desktop-adapter.ts',
               ],
               nextCursor: null,
             };
-          if (method === 'thread/start')
+          if (method === 'project/list') {
+            listCursors.push(params.cursor);
+            if (scenario === 'create') return { data: [] };
+            if (params.cursor === 'next') {
+              return { data: [{ id: 'matched-project', roots: [{ path: folder }] }] };
+            }
+            return { data: [{ id: 'other-project', roots: [{ path: run }] }], nextCursor: 'next' };
+          }
+          if (method === 'project/create') {
+            projectCreates.push(params);
+            return { project: { id: 'new-project' } };
+          }
+          if (method === 'thread/start') {
+            if (scenario !== 'naming') {
+              assert.equal(
+                params.projectId,
+                scenario === 'reuse' ? 'matched-project' : 'new-project'
+              );
+            }
             return { thread: { id: 'synthetic' }, model, reasoningEffort: effort };
+          }
           assert.equal(method, 'thread/name/set');
           assert(fs.existsSync(lockFile), 'Naming must hold the existing canonical lock file');
           names.push(params.name);
@@ -69,7 +93,8 @@ mock.module('../../../packages/daemon/src/lib/drivers/codex-desktop-adapter.ts',
         },
         close: () => {},
       }),
-      prepareDesktopProject: async () => 'synthetic',
+      prepareDesktopProject:
+        scenario === 'naming' ? async () => 'synthetic' : deps.prepareDesktopProject,
       startDesktopTurn: async () => 'opening-turn',
     }),
 }));
@@ -77,14 +102,15 @@ mock.module('../../../packages/daemon/src/lib/drivers/codex-desktop-adapter.ts',
 const { createDaemonApp } = await import('../../../packages/daemon/src/app.ts');
 const { getConfig } = await import('../../../packages/daemon/src/config.ts');
 const app = await createDaemonApp({
-  config: getConfig({
-    port: 0,
-    host: '127.0.0.1',
-    dbPath: join(run, 'data/daemon.db'),
-    workspaceRoot: run,
-  }),
-  disableWorktrees: true,
-  disableGoalProcessing: true,
+  config: {
+    ...getConfig({
+      port: 0,
+      host: '127.0.0.1',
+      dbPath: join(run, 'data/daemon.db'),
+      workspaceRoot: run,
+    }),
+    disableWorktrees: true,
+  },
   verbose: false,
 });
 try {
@@ -109,8 +135,9 @@ try {
   let delayedLookups = 0;
   let synchronousLookups = 0;
   let pending = false;
-  const delayNamingLookup = (path: unknown) => {
-    if (path !== folder || !new Error().stack?.includes('lockCodexSessionName')) return false;
+  const lookupCaller = scenario === 'naming' ? 'lockCodexSessionName' : 'ensureCodexDesktopProject';
+  const delayLookup = (path: unknown) => {
+    if (path !== folder || !new Error().stack?.includes(lookupCaller)) return false;
     delayedLookups++;
     pending = true;
     lookup.resolve();
@@ -119,15 +146,15 @@ try {
   const syncRealpath = fs.realpathSync;
   const asyncRealpath = asyncFs.realpath;
   const syncSpy = spyOn(fs, 'realpathSync').mockImplementation((path, options) => {
-    if (new Error().stack?.includes('lockCodexSessionName')) synchronousLookups++;
-    if (delayNamingLookup(path)) {
+    if (new Error().stack?.includes(lookupCaller)) synchronousLookups++;
+    if (delayLookup(path)) {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delayMs);
       pending = false;
     }
     return syncRealpath(path, options);
   });
   const asyncSpy = spyOn(asyncFs, 'realpath').mockImplementation(async (path, options) => {
-    if (delayNamingLookup(path)) {
+    if (delayLookup(path)) {
       await new Promise((done) => setTimeout(done, delayMs));
       pending = false;
     }
@@ -173,9 +200,25 @@ try {
     assert.equal(outcome.ok, true, JSON.stringify(outcome));
     assert.equal(outcome.value.title, 'Codex project 1');
     assert.deepEqual(names, ['Codex project 1']);
+    if (scenario !== 'naming') {
+      assert.deepEqual(listCursors, scenario === 'reuse' ? [undefined, 'next'] : [undefined]);
+      assert.deepEqual(
+        projectCreates,
+        scenario === 'reuse'
+          ? []
+          : [
+              {
+                idempotencyKey: `hyperneo:${realFolder}`,
+                name: 'project-target',
+                roots: [{ path: realFolder }],
+              },
+            ]
+      );
+    }
     assert.equal(delayedLookups, 1);
     assert.equal(synchronousLookups, 0);
     assert.equal(blocksOverOneSecond, 0);
+    assert(longestBlockMs < 500, `Longest heartbeat gap: ${longestBlockMs} ms`);
     assert.equal(healthDuringLookup, true);
   } finally {
     clearInterval(timer);

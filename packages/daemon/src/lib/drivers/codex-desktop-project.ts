@@ -1,4 +1,4 @@
-import { realpathSync } from 'node:fs';
+import { realpath } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import type { CodexAppServer } from './codex-app-server.ts';
 
@@ -11,7 +11,7 @@ export async function ensureCodexDesktopProject(
   folder: string,
   server: Pick<CodexAppServer, 'call'>
 ): Promise<string> {
-  const root = realpathSync(folder);
+  const root = await realpath(folder);
   const matches = (path: string) => resolve(path) === root || resolve(path) === resolve(folder);
   let cursor: string | null | undefined;
   do {
