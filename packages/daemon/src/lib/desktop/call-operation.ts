@@ -193,7 +193,10 @@ export function createDesktopCallOperation(
           typeof input.args.element_token !== 'string'
         )
           return refuse('payment_not_verified');
-        const read = await readWorkerActionSnapshot({ ...card.action, call: input }, scope);
+        const read = await readWorkerActionSnapshot(
+          { ...card.action, payment: undefined, call: input },
+          scope
+        );
         if (typeof read === 'string') return refuse(read);
         if (!('token' in read)) return refuse('payment_not_verified');
         const shown = read.snapshot.payment;
