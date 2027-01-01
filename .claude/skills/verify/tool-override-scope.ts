@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import type { SessionMcpListResponse } from '../../../packages/shared/src/mod.ts';
+import type { Session, SessionMcpListResponse } from '../../../packages/shared/src/mod.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 
 const run = resolve(process.argv[2]);
@@ -41,12 +41,13 @@ try {
     (await hub.request<SessionMcpListResponse>('session.mcp.list', { sessionId })).entries.find((row) => row.server.id === server.id)!;
 
   const sessionId = await newSession();
-  const target = { scopeType: 'session', scopeId: sessionId, serverId: server.id };
-  await hub.request('mcp.enablement.setOverride', { ...target, enabled: true });
-  assert.deepEqual([(await entry(sessionId)).enabled, (await entry(sessionId)).source], [true, 'session']);
-  await hub.request('mcp.enablement.clearOverride', target);
-  assert.equal((await entry(sessionId)).source, 'registry');
-  evidence.sessionSetAndClear = true;
+  for (const selected of [true, false]) {
+    const result = await hub.request<{ ok: boolean }>('operation.invoke', { name: 'session.tools.setChoice', input: { sessionId, key: `mcp:${server.id}`, selected } });
+    assert(result.ok);
+    const { session } = await hub.request<{ session: Session }>('session.get', { sessionId });
+    assert.equal(session.config.toolSelection?.choices[`mcp:${server.id}`]?.selected, selected);
+  }
+  evidence.sessionChoice = true;
 
   for (const method of ['mcp.enablement.setOverride', 'mcp.enablement.clearOverride'])
     await assert.rejects(hub.request(method, { scopeType: 'space', scopeId: 'any', serverId: server.id, enabled: true }), /Unsupported scopeType: space/);

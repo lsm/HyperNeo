@@ -1,7 +1,7 @@
 # Tool override scope, Space on and off
 
-Prove `mcp.enablement.*` takes session scope only, and Space scope goes through
-`space.mcp.*`. No provider or GUI is needed. Run each mode with a fresh absolute
+Prove session choices use the canonical operation, legacy scope validation rejects
+Space, and Space overrides go through `space.mcp.*`. No provider or GUI is needed. Run each mode with a fresh absolute
 evidence directory:
 
 ```bash
@@ -12,7 +12,7 @@ done
 ```
 
 Both `tool-override-scope.json` files must show `pass: true`,
-`sessionSetAndClear` and `spaceScopeRefused`.
+`sessionChoice` and `spaceScopeRefused`.
 
 - On: `space.mcp` set and clear reach a session in that Space, and a missing Space
   is named (`spaceRequests`).
