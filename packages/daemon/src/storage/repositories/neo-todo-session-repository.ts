@@ -447,6 +447,10 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     return { candidates, running, unworked };
   }
 
+  inboxStepFacts() {
+    return this.neoStepFacts({ inbox: true });
+  }
+
   neoStepFacts({ includeFinishedAsks = false, inbox = false }: NeoStepFactsOptions = {}) {
     const open = this.openMatterFacts();
     const { store } = open;
@@ -1384,6 +1388,7 @@ export const neoTodoSessionReads = defineRepositoryOp(
     'workerTargetContext',
     'queueFacts',
     'neoStepFacts',
+    'inboxStepFacts',
     'workerName',
     'syncedActivity',
     'syncedLive',

@@ -25,7 +25,7 @@ export const sweepNeoPacks = (superpipe({})('neo-pack-sweep') as PipelineAPI)
   .pipe(
     async (queue: JobQueueRepository, service: NeoService) => {
       try {
-        await service.sweepPacks();
+        await gatewayFor(queue.db).withBackgroundReads(() => service.sweepPacks());
       } finally {
         await schedulePackSweep(queue);
       }
