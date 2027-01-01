@@ -108,8 +108,9 @@ export async function removeToolResultFromSessionFile(
   messageUuid: string
 ): Promise<boolean> {
   if (!sdkSessionId) return false;
-  const sessionFile = await getSDKSessionFilePath(workspacePath, sdkSessionId);
-  return editTranscript(sessionFile, () => removeToolResult(sessionFile, messageUuid));
+  return editTranscript(workspacePath, sdkSessionId, (sessionFile) =>
+    removeToolResult(sessionFile, messageUuid)
+  );
 }
 
 async function removeToolResult(sessionFile: string, messageUuid: string): Promise<boolean> {
@@ -222,8 +223,7 @@ export async function sanitizeAssistantUsageInSDKSessionFile(
   workspacePath: string,
   sdkSessionId: string
 ): Promise<SDKSessionUsageSanitizationResult> {
-  const sessionFile = await getSDKSessionFilePath(workspacePath, sdkSessionId);
-  return editTranscript(sessionFile, () => sanitizeAssistantUsage(sessionFile));
+  return editTranscript(workspacePath, sdkSessionId, sanitizeAssistantUsage);
 }
 
 async function sanitizeAssistantUsage(
@@ -315,17 +315,24 @@ const validatedSessionFiles = new Map<string, ValidatedSessionFile>();
 const sessionFileRewrites = new Map<string, number>();
 const transcriptEdits = new Map<string, Promise<void>>();
 
-function editTranscript<T>(path: string, edit: () => T | Promise<T>): Promise<T> {
-  const run = (transcriptEdits.get(path) ?? Promise.resolve()).then(edit);
+function editTranscript<T>(
+  workspacePath: string,
+  sdkSessionId: string,
+  edit: (path: string) => Promise<T>
+): Promise<T> {
+  const key = join(sdkProjectsDir(), sdkSessionId);
+  const run = (transcriptEdits.get(key) ?? Promise.resolve()).then(async () =>
+    edit(await getSDKSessionFilePath(workspacePath, sdkSessionId))
+  );
   const settled = run
     .then(
       () => {},
       () => {}
     )
     .finally(() => {
-      if (transcriptEdits.get(path) === settled) transcriptEdits.delete(path);
+      if (transcriptEdits.get(key) === settled) transcriptEdits.delete(key);
     });
-  transcriptEdits.set(path, settled);
+  transcriptEdits.set(key, settled);
   return run;
 }
 
@@ -535,8 +542,7 @@ export async function repairSDKSessionFile(
   kaiSessionId: string,
   db: Database
 ): Promise<SDKSessionRepairResult> {
-  const sessionFile = await getSDKSessionFilePath(workspacePath, sdkSessionId);
-  return editTranscript(sessionFile, () =>
+  return editTranscript(workspacePath, sdkSessionId, (sessionFile) =>
     repairTranscript(sessionFile, workspacePath, sdkSessionId, kaiSessionId, db)
   );
 }
@@ -771,8 +777,7 @@ export async function deleteSDKSessions(
 ): Promise<number> {
   let deleted = 0;
   for (const id of sdkSessionIds) {
-    const filePath = await getSDKSessionFilePath(workspacePath, id);
-    await editTranscript(filePath, async () => {
+    await editTranscript(workspacePath, id, async (filePath) => {
       if (await ifSessionFound(() => deleteSession(id, { dir: workspacePath }))) deleted++;
       validatedSessionFiles.delete(filePath);
       sessionFileRewrites.delete(filePath);
@@ -935,8 +940,7 @@ export async function rewriteSessionFileForProviderSwitch(
   targetProvider: string
 ): Promise<ProviderSwitchHistoryResult> {
   if (previousProvider === targetProvider) return historyUnchanged();
-  const sessionFile = await getSDKSessionFilePath(workspacePath, sdkSessionId);
-  return editTranscript(sessionFile, async () => {
+  return editTranscript(workspacePath, sdkSessionId, async (sessionFile) => {
     if (!(await accessible(sessionFile))) return historyUnchanged();
     try {
       return await cleanTranscript(sessionFile, previousProvider, targetProvider);
