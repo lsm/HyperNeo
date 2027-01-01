@@ -74,7 +74,7 @@ export class MessageHub {
 
   private readonly stopOnEventHandlerError: boolean;
 
-  private messageHandlers: Set<MessageHandler> = new Set();
+  private messageHandlers: Map<MessageHandler, boolean> = new Map();
 
   private connectionStateHandlers: Set<ConnectionStateHandler> = new Set();
 
@@ -169,6 +169,20 @@ export class MessageHub {
 
   getRouter(): MessageHubRouter | null {
     return this.router;
+  }
+
+  hasEventRecipients(method: string, channel: string): boolean {
+    if (
+      !this.router ||
+      (this.channelEventHandlers.get(method)?.size ?? 0) > 0 ||
+      this.router.getChannelManager().getClientCount(channel) > 0
+    ) {
+      return true;
+    }
+    for (const includeEvents of this.messageHandlers.values()) {
+      if (includeEvents) return true;
+    }
+    return false;
   }
 
   async request<TResult = unknown>(
@@ -315,8 +329,11 @@ export class MessageHub {
     }
   }
 
-  onMessage(handler: MessageHandler): UnsubscribeFn {
-    this.messageHandlers.add(handler);
+  onMessage(
+    handler: MessageHandler,
+    { includeEvents = true }: { includeEvents?: boolean } = {}
+  ): UnsubscribeFn {
+    this.messageHandlers.set(handler, includeEvents);
     return () => {
       this.messageHandlers.delete(handler);
     };
@@ -608,7 +625,8 @@ export class MessageHub {
   }
 
   private notifyMessageHandlers(message: HubMessage, direction: 'in' | 'out'): void {
-    for (const handler of this.messageHandlers) {
+    for (const [handler, includeEvents] of this.messageHandlers) {
+      if (!includeEvents && message.type === MessageType.EVENT) continue;
       try {
         handler(message, direction);
       } catch (error) {

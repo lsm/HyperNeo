@@ -25,7 +25,11 @@ describe('StateProjectionService', () => {
   let mockAuthManager: AuthManager;
   let mockSettingsManager: SettingsManager;
   let mockConfig: Config;
-  let mockMessageHub: { event: ReturnType<typeof mock>; onRequest: ReturnType<typeof mock> };
+  let mockMessageHub: {
+    event: ReturnType<typeof mock>;
+    onRequest: ReturnType<typeof mock>;
+    hasEventRecipients: ReturnType<typeof mock>;
+  };
   let mockInternalEventBus: InternalEventBus<DaemonInternalEventMap>;
   let eventSubscribers: Map<string, Function[]>;
 
@@ -73,6 +77,7 @@ describe('StateProjectionService', () => {
     } as unknown as Config;
 
     mockMessageHub = {
+      hasEventRecipients: mock(() => true),
       event: mock(async () => {}),
       onRequest: mock(() => () => {}),
     };
