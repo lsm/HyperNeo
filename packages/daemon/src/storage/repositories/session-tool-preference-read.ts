@@ -1,5 +1,6 @@
 import { parseJson, type SessionConfig, type ToolsConfig } from '@hyperneo/shared';
 import { isOxapHarness } from '@hyperneo/shared/types/oxap-harnesses';
+import type { SessionToolChoiceKey } from '@hyperneo/shared/types/session-tool-choice';
 import type { Database } from '../sqlite-compat.ts';
 import type { ReactiveDatabase } from '../reactive-database.ts';
 import { ChangeRecorder, defineRepositoryOp } from '../db-gateway/db-op.ts';
@@ -12,10 +13,10 @@ import { McpEnablementRepository } from './mcp-enablement-repository.ts';
 import { captureToolPreferenceRow, type ToolPreferenceSnapshot } from './tool-preference-commit.ts';
 import { pinnedSlotVetoes } from './session-tool-selection-migration.ts';
 import { scopeChainForSession } from '../../lib/mcp/resolve-mcp-servers.ts';
-import {
-  translateLegacyToolPreference,
-  type LegacyToolPreference,
-} from '../../lib/tools/legacy-tool-preferences.ts';
+
+export type SessionToolPreferenceWrite =
+  | { kind: 'choice'; key: SessionToolChoiceKey; selected: boolean }
+  | { kind: 'settings'; tools: ToolsConfig };
 
 type CaptureDatabase = {
   getDatabase: () => Database;
@@ -24,12 +25,7 @@ type CaptureDatabase = {
   appMcpServers: AppMcpServerRepository;
   mcpEnablement: McpEnablementRepository;
 };
-function capture(
-  id: string,
-  request: LegacyToolPreference,
-  tools: ToolsConfig | undefined,
-  db: CaptureDatabase
-) {
+function capture(id: string, request: SessionToolPreferenceWrite, db: CaptureDatabase) {
   const raw = db.getDatabase();
   const snapshot = db.captureSessionRuntimeSettings(id);
   if (!snapshot) return { reason: { ok: false as const, reason: 'session_not_found' as const } };
@@ -69,21 +65,16 @@ function capture(
     ),
   ];
   const toolsPatch =
-    request.kind === 'skills'
-      ? {
-          ...(tools ?? config.tools),
-          disabledSkills: [...(request.disabledSkills ?? config.tools?.disabledSkills ?? [])],
-        }
-      : tools && { ...tools, disabledSkills: config.tools?.disabledSkills };
-  const translated = translateLegacyToolPreference(catalog, config, request);
-  if (!translated.ok) return { reason: translated };
+    request.kind === 'settings'
+      ? { ...request.tools, disabledSkills: config.tools?.disabledSkills }
+      : undefined;
   return {
     value: {
       snapshot,
       toolsPatch,
       catalog,
       guards,
-      changes: translated.changes,
+      changes: request.kind === 'choice' ? [request] : [],
       pinned: pinnedSlotVetoes(raw, snapshot.metadata),
     },
   };
@@ -92,10 +83,10 @@ function capture(
 class SessionToolPreferenceReader {
   constructor(private db: Database) {}
 
-  capture(id: string, request: LegacyToolPreference, tools?: ToolsConfig) {
+  capture(id: string, request: SessionToolPreferenceWrite) {
     const changes = new ChangeRecorder() as unknown as ReactiveDatabase;
     const sessions = new SessionRepository(this.db);
-    return capture(id, request, tools, {
+    return capture(id, request, {
       getDatabase: () => this.db,
       captureSessionRuntimeSettings: (sessionId) =>
         sessions.captureSessionRuntimeSettings(sessionId),

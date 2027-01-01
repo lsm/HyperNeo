@@ -1,4 +1,3 @@
-import type { SessionConfig } from '@hyperneo/shared';
 import type {
   SessionToolChoiceKey,
   SessionToolSelection,
@@ -10,16 +9,8 @@ import {
   type SessionToolChoiceInput,
 } from './session-tool-choice.ts';
 
-export type LegacyToolPreference =
-  | { kind: 'choice'; key: SessionToolChoiceKey; selected: boolean }
-  | { kind: 'skills'; disabledSkills?: readonly string[] };
-type Failure = {
-  ok: false;
-  reason: 'missing-definition' | 'ambiguous-alias' | 'selection_version_unsupported';
-};
-export type LegacyToolPreferenceResult =
-  Failure | { ok: true; changes: Array<{ key: SessionToolChoiceKey; selected: boolean }> };
-type DefaultEdits = Extract<LegacyToolPreferenceResult, { ok: true }>['changes'];
+type Failure = { ok: false; reason: 'ambiguous-alias' | 'selection_version_unsupported' };
+type DefaultEdits = Array<{ key: SessionToolChoiceKey; selected: boolean }>;
 type DefaultUpdate = { ok: true; selection: SessionToolSelection } | Failure;
 function gateDefaults(
   defaults: SessionToolSelection | undefined
@@ -28,52 +19,6 @@ function gateDefaults(
     ? { reason: { ok: false, reason: 'selection_version_unsupported' } }
     : { value: true };
 }
-function translate(
-  catalog: SessionToolChoiceInput,
-  config: SessionConfig,
-  request: LegacyToolPreference,
-  _defaults: SessionToolSelection | undefined
-): LegacyToolPreferenceResult {
-  if (request.kind === 'choice')
-    return { ok: true, changes: [{ key: request.key, selected: request.selected }] };
-  const before = new Set(config.tools?.disabledSkills ?? []);
-  const after = new Set(request.disabledSkills ?? config.tools?.disabledSkills ?? []);
-  const changes = new Map<SessionToolChoiceKey, boolean>();
-  for (const id of new Set([...before, ...after])) {
-    if (before.has(id) === after.has(id)) continue;
-    const skill = catalog.skills.find((entry) => entry.id === id);
-    const serverId =
-      skill?.sourceType === 'mcp_server' && skill.config.type === 'mcp_server'
-        ? skill.config.appMcpServerId
-        : undefined;
-    if (
-      !skill ||
-      (serverId !== undefined && !catalog.registry.some((server) => server.id === serverId))
-    ) {
-      if (after.has(id)) return { ok: false, reason: 'missing-definition' };
-      continue;
-    }
-    const key: SessionToolChoiceKey = serverId !== undefined ? `mcp:${serverId}` : `skill:${id}`;
-    const selected = !after.has(id);
-    if (changes.has(key) && changes.get(key) !== selected)
-      return { ok: false, reason: 'ambiguous-alias' };
-    changes.set(key, selected);
-  }
-  return { ok: true, changes: [...changes].map(([key, selected]) => ({ key, selected })) };
-}
-export const translateLegacyToolPreference = (
-  superpipe({})('translate-legacy-tool-preference') as PipelineAPI
-)
-  .input(['catalog', 'config', 'request', 'defaults'])
-  .pipe(gateDefaults, 'defaults', 'result:translation')
-  .pipe(translate, ['catalog', 'config', 'request', 'defaults'], 'translation')
-  .end('translation') as (
-  catalog: SessionToolChoiceInput,
-  config: SessionConfig,
-  request: LegacyToolPreference,
-  defaults?: SessionToolSelection
-) => LegacyToolPreferenceResult;
-
 function updateDefaults(
   before: SessionToolSelection,
   after: SessionToolSelection,

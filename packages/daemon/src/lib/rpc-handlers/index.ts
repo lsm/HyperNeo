@@ -224,7 +224,7 @@ export async function setupRPCHandlers(
   deps: RPCHandlerDependencies
 ): Promise<RPCHandlerSetupResult> {
   deps.db.sessionHooks = deps.extensions.sessions;
-  const persistToolPreferences: SessionToolPreferenceWriter = (id, request, tools) =>
+  const persistToolPreferences: SessionToolPreferenceWriter = (id, request) =>
     createSessionToolPreferenceWriter(deps.db, async () => {
       const stored = deps.db.getSession(id);
       if (!stored) return;
@@ -244,11 +244,11 @@ export async function setupRPCHandlers(
         source: 'tool-preferences',
         session: { config: stored.config },
       });
-      if (request.kind === 'skills')
+      if (request.kind === 'settings')
         await (
           deps.extensions.sessions.liveSession?.(id) ?? deps.sessionManager.getCachedSession(id)
         )?.refreshToolsContextUsage();
-    })(id, request, tools);
+    })(id, request);
   const preferenceWrites = new Map<string, Promise<unknown>>();
   const exclusiveToolPreferences = <T>(id: string, write: () => Promise<T>): Promise<T> => {
     const previous = preferenceWrites.get(id) ?? Promise.resolve();
@@ -261,8 +261,8 @@ export async function setupRPCHandlers(
       .catch(() => {});
     return next;
   };
-  const writeToolPreferences: SessionToolPreferenceWriter = (id, request, tools) =>
-    exclusiveToolPreferences(id, () => persistToolPreferences(id, request, tools));
+  const writeToolPreferences: SessionToolPreferenceWriter = (id, request) =>
+    exclusiveToolPreferences(id, () => persistToolPreferences(id, request));
   setupMessageHandlers(deps.messageHub, deps.sessionManager, deps.db);
   const { invoke } = setupOperationHandlers(
     deps.messageHub,

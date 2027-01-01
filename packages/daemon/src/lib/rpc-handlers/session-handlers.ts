@@ -396,12 +396,10 @@ export function setupSessionHandlers(
 
     if (updates.config && Object.hasOwn(updates.config, 'tools')) {
       if (!deps?.writeToolPreferences) throw new Error('Tool preference writer unavailable');
-      const tools = updates.config.tools ?? {};
-      const result = await deps.writeToolPreferences(
-        targetSessionId,
-        { kind: 'skills', disabledSkills: tools.disabledSkills },
-        tools
-      );
+      const result = await deps.writeToolPreferences(targetSessionId, {
+        kind: 'settings',
+        tools: updates.config.tools ?? {},
+      });
       if (!result.ok) throw new Error(result.reason);
       delete updates.config.tools;
     }

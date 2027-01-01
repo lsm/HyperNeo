@@ -1,3 +1,4 @@
+import '../../../packages/daemon/tests/unit/helpers/register-space-schema.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -30,7 +31,7 @@ let app:Awaited<ReturnType<typeof createDaemonApp>>|undefined;
 let transport:InstanceType<typeof WebSocketClientTransport>|undefined;
 let duplicate:AgentSession|undefined;
 let restoreLookup=()=>{};
-const evidence:Record<string,unknown>={sdkConsumerWired:false,legacyRpcWired:true,sdkApplyVerified:false,queryStarted:false};
+const evidence:Record<string,unknown>={pass:false,queryStarted:false};
 try {
   app=await createDaemonApp({config:{...getConfig({host:'127.0.0.1',port:0,dbPath:join(run,'data/daemon.db'),workspaceRoot:join(run,'workspace')}),disableWorktrees:true,disableGoalProcessing:true},verbose:false});
   assert.notEqual(app.server.port,8399);
@@ -44,10 +45,19 @@ try {
   const {skill:wrapper}=await hub.request<{skill:{id:string}}>('skill.create',{params:{name:'fixture-wrapper',displayName:'Fixture wrapper',description:'Fixture only',sourceType:'mcp_server',config:{type:'mcp_server',appMcpServerId:server.id},enabled:false,validationStatus:'valid'}});
   const {skill:instruction}=await hub.request<{skill:{id:string}}>('skill.create',{params:{name:'fixture-instruction',displayName:'Fixture instruction',description:'Fixture only',sourceType:'builtin',config:{type:'builtin',commandName:'fixture-instruction'},enabled:false,validationStatus:'valid'}});
   const {sessionId}=await hub.request<{sessionId:string}>('session.create',{workspacePath:join(run,'workspace'),config:{model:'haiku',provider:'anthropic',thinkingLevel:'off',queryMode:'manual',sdkToolsPreset:['Read']}});
+  await app.jobProcessor.stop();
   const raw=app.db.getDatabase();
-  const seeded:SessionToolSelection={version:1,choices:{[`mcp:${server.id}`]:{selected:false,aliases:['frozen-fixture']},[`skill:${instruction.id}`]:{selected:false}}};
-  await hub.request('session.update',{sessionId,config:{tools:{disabledSkills:[wrapper.id,instruction.id]}}});
-  assert.equal(await app.db.casSessionRuntimeSettings(app.db.captureSessionRuntimeSettings(sessionId)!,{toolSelection:seeded}),'won');
+  const {skill:doomed}=await hub.request<{skill:{id:string}}>('skill.create',{params:{name:'deleted-skill',displayName:'Deleted fixture',description:'Synthetic',sourceType:'builtin',config:{type:'builtin',commandName:'deleted-fixture'},enabled:false,validationStatus:'valid'}});
+  const {server:removedServer}=await hub.request<{server:{id:string}}>('mcp.registry.create',{name:'deleted-server',sourceType:'stdio',command:'not-executed',enabled:false});
+  const {skill:orphan}=await hub.request<{skill:{id:string}}>('skill.create',{params:{name:'orphan-wrapper',displayName:'Orphan wrapper',description:'Synthetic',sourceType:'mcp_server',config:{type:'mcp_server',appMcpServerId:removedServer.id},enabled:false,validationStatus:'valid'}});
+  const disabledSkills=[wrapper.id,instruction.id,doomed.id,orphan.id];
+  const seeded:SessionToolSelection={version:1,choices:{
+    [`mcp:${server.id}`]:{selected:false,aliases:['frozen-fixture']},
+    [`skill:${instruction.id}`]:{selected:false},
+    [`skill:${doomed.id}`]:{selected:false},
+    [`mcp:${removedServer.id}`]:{selected:false,aliases:['deleted-fixture']},
+  }};
+  assert.equal(await app.db.casSessionRuntimeSettings(app.db.captureSessionRuntimeSettings(sessionId)!,{toolSelection:seeded,tools:{disabledSkills}}),'won');
   await app.sessionManager.interruptInMemorySession(sessionId);
   const reload=async()=>(await hub.request<{session:Session}>('session.get',{sessionId})).session;
   await reload();
@@ -57,79 +67,73 @@ try {
   const originalLookup=app.taskAgentManager.getCachedAgentSessionById.bind(app.taskAgentManager);
   app.taskAgentManager.getCachedAgentSessionById=id=>id===sessionId?duplicate!:originalLookup(id);
   restoreLookup=()=>{app!.taskAgentManager.getCachedAgentSessionById=originalLookup;};
-  const priorSelection=(await reload()).config.toolSelection;
-  assert.deepEqual(await hub.request('session.update',{sessionId,config:{tools:{useClaudeCodePreset:false}}}),{success:true});
-  assert.deepEqual((await reload()).config.tools?.disabledSkills,[wrapper.id,instruction.id]);
-  assert.deepEqual((await reload()).config.toolSelection,priorSelection);
-  evidence.omittedSkillsPreserved=true;
-  const tools={disabledSkills:[],useClaudeCodePreset:false};
+  const choose=(id:string,key:string,selected:boolean)=>
+    hub.request<{ok:boolean;reason?:string}>('operation.invoke',{name:'session.tools.setChoice',input:{sessionId:id,key,selected}});
+  const chooseHere=(key:string,selected:boolean)=>choose(sessionId,key,selected);
+  const settings={useClaudeCodePreset:false};
+  const tools={...settings,disabledSkills};
   const originalCapture=app.db.captureSessionRuntimeSettings.bind(app.db);
   app.db.captureSessionRuntimeSettings=()=>{throw new Error('caller-thread preference capture');};
   try {
-    assert.deepEqual(await hub.request('session.update',{sessionId,config:{tools}}),{success:true});
+    assert.deepEqual(await hub.request('session.update',{sessionId,config:{tools:settings}}),{success:true});
     evidence.workerCaptureVerified=true;
   } finally {app.db.captureSessionRuntimeSettings=originalCapture;}
+  assert.deepEqual((await reload()).config.tools,tools);
+  assert.deepEqual((await reload()).config.toolSelection,seeded);
+  evidence.omittedSkillsPreserved=true;
+  assert.deepEqual(await hub.request('session.update',{sessionId,config:{autoScroll:false,toolSelection:seeded,tools:{...settings,disabledSkills:[]}}}),{success:true});
   let session=await reload();
-  assert.equal(session.config.toolSelection!.choices[`mcp:${server.id}`]?.selected,true);
-  assert.equal(session.config.toolSelection!.choices[`skill:${instruction.id}`]?.selected,true);
+  assert.equal(session.config.autoScroll,false);
+  assert.deepEqual(session.config.toolSelection,seeded);
   assert.deepEqual(session.config.tools,tools);
+  evidence.explicitLegacyListIgnored=true;
+
+  assert((await chooseHere(`mcp:${server.id}`,true)).ok);
+  assert((await chooseHere(`skill:${instruction.id}`,true)).ok);
+  assert((await chooseHere(`skill:${instruction.id}`,false)).ok);
+  session=await reload();
+  assert.deepEqual(session.config.toolSelection!.choices[`mcp:${server.id}`],{selected:true,aliases:['frozen-fixture']});
+  assert.equal(session.config.toolSelection!.choices[`skill:${instruction.id}`]?.selected,false);
+  assert.deepEqual(session.config.tools,tools);
+  assert.deepEqual(session.config.sdkToolsPreset,['Read']);
   assert.deepEqual(duplicate.getSessionData().config.toolSelection,session.config.toolSelection);
   assert.deepEqual(duplicate.getSessionData().config.tools,tools);
   assert.deepEqual(duplicate.getSessionData().config.mcpServers,runtimeMcp);
-  assert.deepEqual(session.config.sdkToolsPreset,['Read']);
-  assert.deepEqual(session.config.toolSelection!.choices[`mcp:${server.id}`]?.aliases,['frozen-fixture']);
-  const accepted=session.config.toolSelection;
-  assert.deepEqual(await hub.request('session.update',{sessionId,config:{autoScroll:false,toolSelection:accepted,tools:{disabledSkills:[instruction.id],useClaudeCodePreset:false}}}),{success:true});
-  session=await reload();
-  assert.equal(session.config.autoScroll,false);
-  assert.equal(session.config.toolSelection!.choices[`mcp:${server.id}`]?.selected,true);
-  assert.equal(session.config.toolSelection!.choices[`skill:${instruction.id}`]?.selected,false);
-  assert.deepEqual(session.config.tools?.disabledSkills,[instruction.id]);
-  assert.deepEqual(duplicate.getSessionData().config.toolSelection,session.config.toolSelection);
-  assert.deepEqual(duplicate.getSessionData().config.tools,session.config.tools);
+  evidence.canonicalChoicesVerified=true;
+
   const beforeFailure=app.db.captureSessionRuntimeSettings(sessionId)!;
-  raw.exec("CREATE TRIGGER legacy_door_failure BEFORE UPDATE ON sessions WHEN NEW.config IS NOT OLD.config BEGIN SELECT RAISE(ABORT,'synthetic door failure'); END");
-  await assert.rejects(hub.request('session.update',{sessionId,config:{tools:{disabledSkills:[]}}}));
-  raw.exec('DROP TRIGGER legacy_door_failure');
+  raw.exec("CREATE TRIGGER settings_failure BEFORE UPDATE ON sessions WHEN NEW.config IS NOT OLD.config BEGIN SELECT RAISE(ABORT,'synthetic settings failure'); END");
+  await assert.rejects(hub.request('session.update',{sessionId,config:{tools:{useClaudeCodePreset:true}}}));
+  raw.exec('DROP TRIGGER settings_failure');
   assert.equal(app.db.captureSessionRuntimeSettings(sessionId)!.config,beforeFailure.config);
   assert.deepEqual((await reload()).config.toolSelection,session.config.toolSelection);
   assert.deepEqual(duplicate.getSessionData().config.toolSelection,session.config.toolSelection);
-  const choice=await hub.request<{ok:boolean}>('operation.invoke',{name:'session.tools.setChoice',input:{sessionId,key:`mcp:${server.id}`,selected:false}});
-  assert(choice.ok);
+  assert.deepEqual(duplicate.getSessionData().config.tools,tools);
+  evidence.failedWriteKeptCachesAndStorage=true;
+
+  assert.deepEqual(await hub.request('skill.delete',{id:doomed.id}),{success:true});
+  assert.deepEqual(await hub.request('mcp.registry.delete',{id:removedServer.id}),{success:true});
+  const beforeDeletedSave=(await reload()).config;
+  assert.deepEqual(await hub.request('session.update',{sessionId,config:{autoScroll:true,tools:{...settings,disabledSkills:[instruction.id]}}}),{success:true});
   session=await reload();
-  assert.deepEqual(session.config.toolSelection!.choices[`mcp:${server.id}`],{selected:false,aliases:['frozen-fixture']});
+  assert.equal(session.config.autoScroll,true);
+  assert.deepEqual(session.config.tools,tools);
+  assert.deepEqual(session.config.toolSelection,beforeDeletedSave.toolSelection);
+  for (const key of [`skill:${doomed.id}`,`mcp:${removedServer.id}`]) {
+    assert.deepEqual(await chooseHere(key,true),{ok:false,reason:'missing-definition'});
+    assert.equal((await reload()).config.toolSelection!.choices[key]?.selected,false);
+  }
+  assert.deepEqual(duplicate.getSessionData().config.tools,tools);
   assert.deepEqual(duplicate.getSessionData().config.toolSelection,session.config.toolSelection);
   assert(!app.sessionManager.getCachedSession(sessionId)?.queryObject);
   assert(!duplicate.queryObject);
   assert.equal((await hub.request<{state:string}>('session.getToolInventory',{sessionId})).state,'not_running');
   assert.deepEqual((await client.listTools()).tools.map(tool=>tool.name),['navigate']);
-  for(const method of ['session.update']) {
-    const {skill:doomed}=await hub.request<{skill:{id:string}}>('skill.create',{params:{name:`deleted-${method}`,displayName:'Deleted fixture',description:'Synthetic',sourceType:'builtin',config:{type:'builtin',commandName:'deleted-fixture'},enabled:false,validationStatus:'valid'}});
-    assert.deepEqual(await hub.request('session.update',{sessionId,config:{tools:{disabledSkills:[instruction.id,doomed.id]}}}),{success:true});
-    assert.deepEqual(await hub.request('skill.delete',{id:doomed.id}),{success:true});
-    const settings={disabledSkills:[instruction.id]};
-    const params={sessionId,config:{autoScroll:true,tools:settings}};
-    assert.deepEqual(await hub.request(method,params),{success:true});
-    session=await reload();
-    assert.deepEqual(session.config.tools,settings);
-    assert.equal(session.config.toolSelection!.choices[`skill:${doomed.id}`]?.selected,false);
-    assert.deepEqual(duplicate.getSessionData().config.tools,settings);
-    if(method==='session.update')assert.equal(session.config.autoScroll,true);
-  }
-  const {server:removedServer}=await hub.request<{server:{id:string}}>('mcp.registry.create',{name:'deleted-server',sourceType:'stdio',command:'not-executed',enabled:false});
-  const {skill:orphan}=await hub.request<{skill:{id:string}}>('skill.create',{params:{name:'orphan-wrapper',displayName:'Orphan wrapper',description:'Synthetic',sourceType:'mcp_server',config:{type:'mcp_server',appMcpServerId:removedServer.id},enabled:false,validationStatus:'valid'}});
-  assert.deepEqual(await hub.request('session.update',{sessionId,config:{tools:{disabledSkills:[instruction.id,orphan.id]}}}),{success:true});
-  assert.deepEqual(await hub.request('mcp.registry.delete',{id:removedServer.id}),{success:true});
-  assert.deepEqual(await hub.request('session.update',{sessionId,config:{tools:{disabledSkills:[instruction.id]}}}),{success:true});
-  session=await reload();
-  assert.deepEqual(session.config.tools?.disabledSkills,[instruction.id]);
-  assert.equal(session.config.toolSelection!.choices[`mcp:${removedServer.id}`]?.selected,false);
-  assert.deepEqual(session.config.toolSelection!.choices[`mcp:${server.id}`]?.aliases,['frozen-fixture']);
   evidence.deletedDefinitionSaves=true;
   const {server:siblingServer}=await hub.request<{server:{id:string}}>('mcp.registry.create',{name:'sibling-server',sourceType:'stdio',command:'not-executed',enabled:false});
   const {sessionId:independentSession}=await hub.request<{sessionId:string}>('session.create',{workspacePath:join(run,'workspace'),config:{model:'haiku',provider:'anthropic',thinkingLevel:'off',queryMode:'manual'}});
   for(const selected of [true,false]) {
-    const choose=(id:string,serverId:string)=>hub.request<{ok:boolean}>('operation.invoke',{name:'session.tools.setChoice',input:{sessionId:id,key:`mcp:${serverId}`,selected}}).then(result=>{assert(result.ok);return result;});
+    const pick=(id:string,serverId:string)=>choose(id,`mcp:${serverId}`,selected).then(result=>{assert(result.ok);return result;});
     const commit=app.db.casSessionToolPreferences.bind(app.db);
     let release!:()=>void;
     let captured!:()=>void;
@@ -142,10 +146,10 @@ try {
     };
     const requests:Promise<unknown>[]=[];
     try {
-      requests.push(choose(sessionId,server.id));
+      requests.push(pick(sessionId,server.id));
       await Promise.race([ready,requests[0].then(()=>{throw new Error('expected held commit');})]);
-      requests.push(choose(sessionId,siblingServer.id));
-      await choose(independentSession,server.id);
+      requests.push(pick(sessionId,siblingServer.id));
+      await pick(independentSession,server.id);
       release();
       const results=await Promise.allSettled(requests);
       evidence[`choice${selected}ConcurrentResults`]=results;
@@ -168,10 +172,8 @@ try {
   evidence.tools=session.config.tools;
   evidence.sessionId=sessionId;
   evidence.serverId=server.id;
-  evidence.rpcSavesCanonicalAndLegacy=true;
   evidence.bothCacheOwnersSynchronized=true;
   evidence.runtimeMcpPreserved=true;
-  evidence.failedWriteKeptCachesAndStorage=true;
 } finally {
   restoreLookup();
   await duplicate?.cleanup();
@@ -193,7 +195,7 @@ try {
   assert.deepEqual(session.config.tools,evidence.tools);
   evidence.restartRetainedPreferences=true;
   evidence.pass=true;
-  console.log('PASS legacy RPC wiring: session.update/canonical choice, both cache owners, failed-write preservation and restart; no SDK/UI consumer flip');
+  console.log('PASS: settings preserve legacy IDs and aliases; canonical choices, deleted definitions, cache synchronization, rollback and restart');
 } finally {
   await connection.close();
   await restarted.cleanup();
