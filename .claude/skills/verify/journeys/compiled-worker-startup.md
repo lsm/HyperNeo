@@ -14,9 +14,10 @@ env -i HOME="$RUN/home" PATH="$(dirname "$(command -v bun)"):/usr/bin:/bin:/usr/
   bun .claude/skills/verify/compiled-worker-startup.ts dist/bin/hyperneo-darwin-arm64 "$RUN"
 ```
 
-The Apple Silicon release builds use split JavaScript chunks and precompiled
-bytecode in the standalone executable. Verify both the CLI and daemon from a
-disposable working directory with no repository or adjacent node_modules. The CLI proof also accepts
+The Apple Silicon release builds compile split JavaScript chunks ahead of time.
+The compiler keeps disk code loading available for runtime extensions. Verify
+both the CLI and daemon from a disposable working directory with no repository
+or adjacent node_modules. The CLI proof also accepts
 `--device-commands` to exercise pairing. Keep the real compiled worker entry
 points in the build and run `--hyperneo-relay-handshake-check` on each binary.
 
