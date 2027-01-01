@@ -13,6 +13,7 @@ const lifecycle = [
   'lib/config-file.ts',
 ];
 const workers = new Set([
+  'lib/drivers/copilot-sdk-worker.ts',
   'lib/space/db-query/db-query-worker.ts',
   'lib/message-search-worker.ts',
   'lib/message-search-merge-worker.ts',

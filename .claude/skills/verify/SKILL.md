@@ -127,6 +127,7 @@ For a refused card action, check [question refusal feedback](journeys/question-r
 
 For slow Copilot CLI lookups, check [discovery and startup](journeys/copilot-cli-start.md).
 For Copilot starts on slow project storage, check [execution folder admission](journeys/copilot-start-folder-lag.md).
+For Copilot starts on slow worker storage, check [record checkpoints](journeys/copilot-start-record-lag.md).
 
 For Copilot discovery on slow storage, check [worker ownership reads](journeys/copilot-ownership-reads.md).
 For listing owned Copilot work on slow storage, check [worker records](journeys/copilot-worker-records.md).
