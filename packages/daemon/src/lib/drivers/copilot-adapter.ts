@@ -8,14 +8,15 @@ import {
 } from './work-placement.ts';
 import { spawnProcess, type SpawnFn } from '../runtime-spawn/index.ts';
 import { workExecutionLocation } from './execution-location.ts';
-import * as fs from 'node:fs';
 import {
   mkdir,
   readFile,
   readdir,
   realpath,
   rename as renameFile,
+  rm,
   stat,
+  utimes,
   writeFile,
 } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
@@ -119,12 +120,14 @@ export function createCopilotAdapter(
       }
     );
   };
-  const save = (record: Record) => {
-    const { id } = record.work.ref;
-    write(path(id), record);
-    const owner = live.get(id);
+  const recordSaved = (record: Record) => {
+    const owner = live.get(record.work.ref.id);
     if (owner) owner.record = record;
     if (owner || record.work.receipt) void publish(record);
+  };
+  const save = (record: Record) => {
+    write(path(record.work.ref.id), record);
+    recordSaved(record);
   };
   const inputPath = (id: string, input: string) => inputPathFor(deps.directory, id, input);
   const open = async (record: Record, resume = false) => {
@@ -643,17 +646,29 @@ export function createCopilotAdapter(
     const refused = await admit();
     return refused ? { reason: refused } : { value: record };
   };
+  const saveArchiveState = async (record: Record, archived: boolean) => {
+    const file = path(record.work.ref.id);
+    const { mtime } = await stat(file);
+    const updated: Record = { ...record };
+    if (archived) updated.archived = true;
+    else delete updated.archived;
+    const temporary = `${file}.${crypto.randomUUID()}.tmp`;
+    try {
+      await writeFile(temporary, JSON.stringify(updated), { mode: 0o600 });
+      await utimes(temporary, mtime, mtime);
+      await renameFile(temporary, file);
+    } catch (error) {
+      await rm(temporary, { force: true }).catch(() => {});
+      throw error;
+    }
+    recordSaved(updated);
+  };
   const applyArchive = async (
     record: Record,
     protection?: WorktreeProtection
   ): Promise<W.Result<W.WorkArchived>> => {
     const archived = !record.archived;
-    if (archived) {
-      const { mtime } = fs.statSync(path(record.work.ref.id));
-      record.archived = true;
-      save(record);
-      fs.utimesSync(path(record.work.ref.id), mtime, mtime);
-    }
+    if (archived) await saveArchiveState(record, true);
     await live.get(record.work.ref.id)?.close();
     live.delete(record.work.ref.id);
     const worktree = await cleanupOwnedWorktree(
@@ -674,12 +689,9 @@ export function createCopilotAdapter(
     admit: W.ArchiveAdmission,
     protection?: WorktreeProtection
   ) => Promise<W.Result<W.WorkArchived>>;
-  const applyUnarchive = (record: Record): W.Result<W.WorkUnarchived> => {
+  const applyUnarchive = async (record: Record): Promise<W.Result<W.WorkUnarchived>> => {
     if (!record.archived) return { ok: true, value: { unarchived: false } };
-    const { mtime } = fs.statSync(path(record.work.ref.id));
-    delete record.archived;
-    save(record);
-    fs.utimesSync(path(record.work.ref.id), mtime, mtime);
+    await saveArchiveState(record, false);
     return { ok: true, value: { unarchived: true } };
   };
   const unarchive = (superpipe({})('copilot-unarchive') as PipelineAPI)
