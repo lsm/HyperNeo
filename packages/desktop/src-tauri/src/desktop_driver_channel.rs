@@ -29,7 +29,7 @@ pub(crate) fn spawn_lock() -> std::sync::MutexGuard<'static, ()> {
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 #[cfg(target_os = "macos")]
 const TRANSPORT_FD: i32 = 3;
-pub(super) const DRIVER_VERSION: &str = "0.84.1";
+pub(super) const DRIVER_VERSION: &str = "0.91.1";
 
 trait Transport: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + Sync {}
 impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + Sync> Transport for T {}
@@ -162,7 +162,11 @@ impl Channel {
     }
 
     pub(super) async fn call(&mut self, name: &str, arguments: Option<Value>) -> Result<Value> {
-        self.send("call", Some(name.to_owned()), arguments).await
+        let reply = self.send("call", Some(name.to_owned()), arguments).await;
+        if let Err(error) = &reply {
+            log::warn!("Driver call {name} failed: {error}");
+        }
+        reply
     }
 
     async fn send(

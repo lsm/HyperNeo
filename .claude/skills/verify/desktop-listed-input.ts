@@ -97,7 +97,7 @@ form([{}, {}, { subrole: 'AXSecureTextField' }]);
 await readWindow();
 await send('two ordinary fields', [field(1), field(2)], null);
 await send('one secure field', [field(1), field(3)], 'secure_field');
-await send('one field no longer in the window', [field(1), field(9)], 'target_unverified');
+await send('one field the read misses', [field(1), field(9)], null);
 const unlisted = { tool: 'unlisted_input', args: { pid: Number(pid), window_id: Number(windowId) } };
 const other = await registry.get('desktop.call')!.execute(unlisted, caller);
 assert.equal((other as { reason: string }).reason, 'tool_not_allowed');

@@ -144,6 +144,7 @@ struct Worker {
     _directory: TempDir,
     /// The last screenshot frame for each driver session and window.
     frames: BTreeMap<(String, u64), aim::Frame>,
+    shots: BTreeMap<(String, u64), aim::Shot>,
     views: BTreeMap<u64, (Value, Value)>,
     /// Per window, the last snapshot whose rows the worker was shown.
     shown: BTreeMap<u64, Value>,
@@ -155,6 +156,13 @@ impl Worker {
         let window = args["window_id"].as_u64()?;
         let session = args["session"].as_str().unwrap_or_default();
         self.frames.get(&(session.to_owned(), window)).copied()
+    }
+
+    fn driver_call<'a>(&self, tool: &'a str, args: &Value) -> Option<(&'a str, Value)> {
+        let session = args["session"].as_str().unwrap_or_default();
+        let window = args["window_id"].as_u64();
+        let shot = window.and_then(|window| self.shots.get(&(session.to_owned(), window)));
+        aim::driver_call(tool, args, shot.copied())
     }
 }
 /// The input tools the bundled driver adds to the host's own, as its package lists them.
@@ -1334,7 +1342,7 @@ impl Drivers {
                     if let Some(arguments) = arguments.as_mut().filter(|_| class == "launch") {
                         arguments["bundle_id"] = bundle.clone();
                     }
-                    let front = arguments.as_ref().is_some_and(|args| args["delivery_mode"] == "foreground");
+                    let mut front = arguments.as_ref().is_some_and(|args| args["delivery_mode"] == "foreground");
                     if let Some(arguments) = arguments.as_mut().filter(|_| delivery::chosen(tool) && !front) {
                         arguments["delivery_mode"] = json!("background");
                     }
@@ -1356,7 +1364,6 @@ impl Drivers {
                     });
                     let aim = loop {
                         let mut aim = None;
-                        let mut view = Ok(());
                         if let Some(args) = arguments.as_ref() {
                             let by = deadline.min(Instant::now() + limit);
                             let frame = active.frame(args);
@@ -1365,7 +1372,7 @@ impl Drivers {
                                 Ok(Some(judged)) => {
                                     judgement = json!({"card": judged.card, "label": judged.label});
                                     match commitment::admit(&judged, request.card_kind) {
-                                        Ok(()) => (aim, view) = (judged.aim, judged.view),
+                                        Ok(()) => aim = judged.aim,
                                         Err(reason) => {
                                             acting.settled = true;
                                             return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
@@ -1393,16 +1400,10 @@ impl Drivers {
                         if let Some(fields) = arguments.as_mut().filter(|_| aims && facts.is_none()).and_then(Value::as_object_mut) {
                             fields.remove("ui_tree_revision");
                         }
-                        if let Some(args) = arguments.as_mut().filter(|args| !args["ui_tree_revision"].is_null() || facts.is_some()) {
+                        if let Some(args) = arguments.as_ref().filter(|args| !args["ui_tree_revision"].is_null() || facts.is_some()) {
                             let by = deadline.min(Instant::now() + limit);
                             if let Err(reason) = action_guard::revision(&mut active.channel, &active.views, &rows, args, approval.as_ref(), request.card_compare, facts, by).await {
                                 acting.settled = matches!(reason, "stale_revision" | "payment_changed") || self.retire(&worker_id, &mut worker).await.is_ok();
-                                return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
-                            }
-                        }
-                        if request.approved_card.is_none() {
-                            if let Err(reason) = view {
-                                acting.settled = true;
                                 return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
                             }
                         }
@@ -1454,9 +1455,12 @@ impl Drivers {
                             }
                             None => false,
                         };
+                        // Sent to the window itself, it cannot land on what covers the point.
                         if !clear {
-                            acting.settled = true;
-                            return Ok(Some(finish(bundle, class, "refused", json!("target_not_visible"), false)));
+                            front = false;
+                            if let Some(args) = arguments.as_mut() {
+                                args["delivery_mode"] = json!("background");
+                            }
                         }
                     }
                     // A preflight read can end after a stop or shutdown began.
@@ -1529,12 +1533,21 @@ impl Drivers {
                         acting.settled = true;
                         return Ok(Some(finish(bundle, class, "refused", json!("desktop_timeout"), false)));
                     }
+                    let action = arguments.as_ref().map(|args| active.driver_call(tool, args));
+                    let (name, input) = match action {
+                        Some(Some((name, args))) => (name, Some(args)),
+                        Some(None) => {
+                            acting.settled = true;
+                            return Ok(Some(finish(bundle, class, "refused", json!("screenshot_context_missing"), false)));
+                        }
+                        None => (tool, None),
+                    };
                     let mut outcome = if let Some(pid) = chrome {
                         Ok(Ok(self.open_tab(&directory, &request, pid, &observed["instance"], page.as_ref().and_then(Value::as_str))))
                     } else {
                         timeout_at(
                             reply_by.min(Instant::now() + limit),
-                            active.channel.call(tool, arguments.clone()),
+                            active.channel.call(name, input),
                         )
                         .await
                     };
@@ -1583,10 +1596,8 @@ impl Drivers {
                             let guard = async {
                                 let mut retry = action_guard::sourced(arguments, &seen);
                                 retry["delivery_mode"] = json!("foreground");
-                                let mut view = Ok(());
                                 if let Some(judged) = action_guard::commitment(&mut active.channel, tool, &retry, effect, frame, false, held, by).await? {
                                     commitment::admit(&judged, request.card_kind)?;
-                                    view = judged.view;
                                 }
                                 if matches!(tool, "type_text" | "press_key") {
                                     action_guard::no_secure_field(&mut active.channel, tool, &action_guard::sourced(arguments, &seen), &rows, share, by).await?;
@@ -1594,13 +1605,7 @@ impl Drivers {
                                 if request.approved_card.is_some()
                                     && (!arguments["ui_tree_revision"].is_null() || facts.is_some())
                                 {
-                                    if let Some(given) = request.arguments.as_ref() {
-                                        arguments["ui_tree_revision"] = given["ui_tree_revision"].clone();
-                                    }
                                     action_guard::revision(&mut active.channel, &active.views, &rows, arguments, approval.as_ref(), request.card_compare, facts, by).await?;
-                                }
-                                if request.approved_card.is_none() {
-                                    view?;
                                 }
                                 Ok(())
                             }.await;
@@ -1619,7 +1624,8 @@ impl Drivers {
                                     && Instant::now() < by =>
                                 {
                                     arguments["delivery_mode"] = json!("foreground");
-                                    outcome = timeout_at(by, active.channel.call(tool, Some(arguments.clone()))).await;
+                                    let (name, input) = active.driver_call(tool, arguments).ok_or("driver_error")?;
+                                    outcome = timeout_at(by, active.channel.call(name, Some(input))).await;
                                     sent |= active.channel.sent;
                                     clipboard = clipboard::observe(
                                         before_copy,
@@ -1663,9 +1669,12 @@ impl Drivers {
                             active.views.insert(id, (tree["ui_tree_revision"].clone(), args.clone()));
                             active.shown.insert(id, tree["snapshot_id"].clone());
                         }
+                        let session = arguments.as_ref().and_then(|args| args["session"].as_str()).unwrap_or_default();
                         if let Some((window, frame)) = aim::frame(&body) {
-                            let session = arguments.as_ref().and_then(|args| args["session"].as_str());
-                            active.frames.insert((session.unwrap_or_default().to_owned(), window), frame);
+                            active.frames.insert((session.to_owned(), window), frame);
+                        }
+                        if let Some((window, shot)) = tree["window_id"].as_u64().zip(aim::shot(&body)) {
+                            active.shots.insert((session.to_owned(), window), shot);
                         }
                         if let Some(read) = active.approval.as_ref() {
                             if let Some(facts) = action_guard::read_facts(read, deadline.min(Instant::now() + limit)).await {
@@ -1692,12 +1701,12 @@ impl Drivers {
                         }
                     }
                     if tool == "bring_to_front" {
-                        delivery::raise_receipt(&mut body, &observed, reply_by).await;
+                        delivery::raise_receipt(&mut body, &observed);
                     }
                     // The driver reports tool failures in its result, not on the channel.
                     let structured = &body["structuredContent"];
                     if (body["isError"] == true && structured["code"] == "screen_locked")
-                        || (request.tool.as_deref() == Some("get_window_state")
+                        || (matches!(tool, "get_window_state" | "zoom")
                             && structured["degraded_reason"]
                                 .as_str()
                                 .is_some_and(|reason| reason.starts_with("screen_locked:")))
@@ -1707,6 +1716,9 @@ impl Drivers {
                         reason = structured["code"].clone();
                     } else if body["isError"] == true && reason.is_null() {
                         reason = json!("driver_error");
+                    }
+                    if tool == "zoom" && body["isError"] != true {
+                        body = aim::picture(&body);
                     }
                     if launch_chrome && chrome.is_none() && reason.is_null()
                         && profile::verified(&body["structuredContent"]["pid"], &observed["requirement"]).is_none()
@@ -2180,6 +2192,7 @@ impl Drivers {
                 channel,
                 _directory: directory,
                 frames: BTreeMap::new(),
+                shots: BTreeMap::new(),
                 views: BTreeMap::new(),
                 shown: BTreeMap::new(),
                 approval: None,
@@ -2322,12 +2335,12 @@ for index, line in enumerate(sys.stdin):
         std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
         let open = async |version: &str| { channel::Channel::open_stdio(&binary, &[("VERSION", version)]).await };
         assert!(matches!(open("0.83.0").await, Err(e) if e.to_string() == "Driver version validation failed"));
-        let mut worker = open("0.84.1").await.unwrap();
+        let mut worker = open("0.91.1").await.unwrap();
         assert_eq!(worker.call("list_windows", None).await.unwrap()["tool"], "list_windows");
         let by = Instant::now() + Duration::from_secs(2);
         let views = BTreeMap::new();
-        let mut args = json!({"window_id": 1, "ui_tree_revision": 5});
-        assert_eq!(action_guard::revision(&mut worker, &views, &Value::Null, &mut args, None, None, None, by).await, Err("stale_revision"));
+        let args = json!({"window_id": 1, "ui_tree_revision": 5});
+        assert_eq!(action_guard::revision(&mut worker, &views, &Value::Null, &args, None, None, None, by).await, Err("stale_revision"));
         worker.close().await.unwrap();
         assert!(!worker.running());
     }
@@ -2488,7 +2501,7 @@ for index, line in enumerate(sys.stdin):
             .await
             .unwrap();
         assert_eq!(build["version"], env!("CARGO_PKG_VERSION"));
-        assert_eq!(build["driverVersion"], "0.84.1");
+        assert_eq!(build["driverVersion"], "0.91.1");
         assert_eq!(build["features"], json!(["targetVisible", "approvedCardView", "paymentFacts", "paymentRead", "commitmentGate", "endTodos", "workerPays"]));
         let commit = build["commit"].as_str().unwrap();
         assert_eq!(Some(commit), option_env!("HYPERNEO_BUILD_COMMIT"));

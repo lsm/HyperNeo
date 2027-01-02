@@ -47,7 +47,7 @@ const explanations: Record<string, string> = {
   invalid_arguments: 'The arguments do not match the tool schema or worker.',
   guards_unavailable: 'The trusted desktop host could not check this call.',
   target_unverified:
-    'The target could not be verified: pass the app pid, and the app must be signed by Apple, the Mac App Store or a Developer ID. Other arguments will not help; report it to Neo.',
+    'The target could not be verified. The window may have closed: list the windows, and open your own again if it is gone. Otherwise pass the app pid; the app must be signed by Apple, the Mac App Store or a Developer ID. If the window is still listed, report it to Neo.',
   target_mismatch: 'The addressed process, window or app does not match the verified target.',
   app_action_not_authorized:
     'The owner has not approved access to this app. The Mac asks the owner in a dialog; retry after they answer.',
@@ -57,6 +57,8 @@ const explanations: Record<string, string> = {
   owner_declined: 'The owner declined desktop access to this app.',
   desktop_busy: 'Another task is using the desktop. Wait for it to finish, then call again.',
   desktop_timeout: 'The desktop request expired before input was sent. Try again.',
+  screenshot_context_missing:
+    'There is no screenshot to zoom into here. Read the window with get_window_state, then zoom inside it.',
   app_not_grantable: 'HyperNeo cannot be given control of its own app.',
   driver_unavailable: 'The desktop driver is not available.',
   driver_error: 'The desktop driver failed after the call was sent.',

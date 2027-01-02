@@ -2,6 +2,9 @@ use serde_json::{json, Value};
 
 /// The driver session HyperNeo reads controls in, so the worker's own element tokens stay valid.
 pub(super) const SESSION: &str = "hyperneo-aim";
+/// The driver session of a zoom, so the worker's later clicks still count pixels of its own
+/// screenshot.
+const ZOOM: &str = "hyperneo-zoom";
 /// Include nearby payment controls in approval checks without redirecting input.
 const REACH: f64 = 24.0;
 const CLICKABLE: [&str; 8] = [
@@ -55,6 +58,66 @@ pub(super) fn frame(body: &Value) -> Option<(u64, Frame)> {
             height / pixels("screenshot_height")?,
         ],
     ))
+}
+
+/// A screenshot's width and height as shown, then those of the whole window it was scaled from.
+pub(super) type Shot = [f64; 4];
+
+pub(super) fn shot(body: &Value) -> Option<Shot> {
+    let structured = &body["structuredContent"];
+    let side = |key: &str| structured[key].as_f64().filter(|side| *side > 0.0);
+    let (width, height) = (side("screenshot_width")?, side("screenshot_height")?);
+    Some([
+        width,
+        height,
+        side("screenshot_original_width").unwrap_or(width),
+        side("screenshot_original_height").unwrap_or(height),
+    ])
+}
+
+/// What the driver calls a worker's action: it has one click tool for every button and count, and
+/// a window read that crops its screenshot for a zoom. `None` for a zoom outside the screenshot.
+pub(super) fn driver_call<'a>(
+    tool: &'a str,
+    arguments: &Value,
+    shot: Option<Shot>,
+) -> Option<(&'a str, Value)> {
+    let mut args = arguments.clone();
+    match tool {
+        "double_click" => args["count"] = json!(2),
+        "right_click" => args["button"] = json!("right"),
+        "zoom" => return Some(("get_window_state", zoomed(arguments, shot?)?)),
+        _ => return Some((tool, args)),
+    }
+    Some(("click", args))
+}
+
+/// A zoom's picture alone: the rest describes a window read, whose pixels are not the worker's.
+pub(super) fn picture(body: &Value) -> Value {
+    let images = body["content"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|item| item["type"] == "image");
+    json!({"content": images.collect::<Vec<_>>()})
+}
+
+/// The corners with a fifth of their distance around them.
+fn zoomed(arguments: &Value, shot: Shot) -> Option<Value> {
+    let span = |from: &str, to: &str, shown: f64, whole: f64| {
+        let (a, b) = (arguments[from].as_f64()?, arguments[to].as_f64()?);
+        let margin = (b - a).abs() * 0.2;
+        let start = (a.min(b) - margin).max(0.0);
+        let end = (a.max(b) + margin).min(shown);
+        let scale = whole / shown;
+        (start < end).then(|| ((start * scale).floor(), (end * scale).floor()))
+    };
+    let (left, right) = span("x1", "x2", shot[0], shot[2])?;
+    let (top, bottom) = span("y1", "y2", shot[1], shot[3])?;
+    Some(json!({"pid": arguments["pid"], "window_id": arguments["window_id"], "session": ZOOM,
+        "include_accessibility_tree": false, "max_image_dimension": 1000,
+        "region": {"x": left, "y": top,
+            "width": (right - left).max(1.0), "height": (bottom - top).max(1.0)}}))
 }
 
 /// The pixel point of a coordinate click, when it has one and no element token.
@@ -301,7 +364,6 @@ fn distance(point: (f64, f64), frame: &Value) -> Option<f64> {
 pub(super) enum Aim {
     Menu(String),
     Direct(String),
-    Unverified,
     CheckOnly(Vec<String>),
     MenuOpen,
 }
@@ -404,13 +466,8 @@ pub(super) fn choose(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<Ai
             best = Some((away, element["element_token"].as_str().unwrap_or_default()));
         }
     }
-    // A control without a token cannot be checked, so a click it may take is refused.
     let check_only = |tokens: Vec<&str>| {
-        if tokens.contains(&"") {
-            Aim::Unverified
-        } else {
-            Aim::CheckOnly(tokens.into_iter().map(str::to_owned).collect())
-        }
+        Aim::CheckOnly(tokens.into_iter().filter(|token| !token.is_empty()).map(str::to_owned).collect())
     };
     if !rivals.is_empty() {
         return Some(check_only(rivals));
@@ -422,7 +479,6 @@ pub(super) fn choose(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<Ai
     match on["element_token"].as_str() {
         _ if CLICKABLE.contains(&role) && web && on["in_web_content"] != true && !pressable(on) => None,
         Some(token) if CLICKABLE.contains(&role) && !token.is_empty() => Some(Aim::Direct(token.to_owned())),
-        _ if CLICKABLE.contains(&role) => Some(Aim::Unverified),
         _ => None,
     }
 }
@@ -502,10 +558,36 @@ mod tests {
     }
 
     #[test]
-    fn a_button_without_an_identity_cannot_be_pressed_by_point() {
+    fn the_driver_gets_one_click_tool_and_a_cropped_read() {
+        let at = json!({"pid": 1, "window_id": 7, "x": 10, "y": 20});
+        let clicks = |tool: &str| {
+            let (name, args) = driver_call(tool, &at, None).unwrap();
+            (name.to_owned(), args["count"].clone(), args["button"].clone(), args["x"].clone())
+        };
+        assert_eq!(clicks("click"), ("click".into(), Value::Null, Value::Null, json!(10)));
+        assert_eq!(clicks("double_click"), ("click".into(), json!(2), Value::Null, json!(10)));
+        assert_eq!(clicks("right_click"), ("click".into(), Value::Null, json!("right"), json!(10)));
+
+        let body = json!({"structuredContent": {"screenshot_width": 800, "screenshot_height": 600,
+            "screenshot_original_width": 1600, "screenshot_original_height": 1200}});
+        let corners = |x1, y1, x2, y2| {
+            let args = json!({"pid": 1, "window_id": 7, "session": "w", "x1": x1, "y1": y1, "x2": x2, "y2": y2});
+            driver_call("zoom", &args, shot(&body)).map(|(name, args)| (name.to_owned(), args))
+        };
+        let (name, args) = corners(100, 100, 200, 150).unwrap();
+        assert_eq!((name.as_str(), &args["session"]), ("get_window_state", &json!("hyperneo-zoom")));
+        assert_eq!(args["region"], json!({"x": 160.0, "y": 180.0, "width": 280.0, "height": 140.0}));
+        let (_, edge) = corners(700, 500, 800, 600).unwrap();
+        assert_eq!(edge["region"], json!({"x": 1360.0, "y": 960.0, "width": 240.0, "height": 240.0}));
+        assert!(corners(900, 0, 950, 50).is_none());
+        assert!(driver_call("zoom", &json!({"x1": 0, "y1": 0, "x2": 9, "y2": 9}), None).is_none());
+    }
+
+    #[test]
+    fn a_button_without_an_identity_is_clicked_at_the_point() {
         let mut button = element("AXButton", "s1:1", 100.0, 100.0, 200.0, 30.0);
         button["element_token"] = Value::Null;
-        assert_eq!(choose(&read_with(json!([button])), SCREEN, (200.0, 115.0)), Some(Aim::Unverified));
+        assert_eq!(choose(&read_with(json!([button])), SCREEN, (200.0, 115.0)), None);
     }
 
     fn check(token: &str) -> Aim {
@@ -802,7 +884,7 @@ mod tests {
         ]));
         assert_eq!(choose(&read, SCREEN, (200.0, 115.0)), Some(Aim::CheckOnly(vec!["s1:1".into(), "s1:2".into()])));
         read["structuredContent"]["elements"][0]["element_token"] = Value::Null;
-        assert_eq!(choose(&read, SCREEN, (200.0, 115.0)), Some(Aim::Unverified));
+        assert_eq!(choose(&read, SCREEN, (200.0, 115.0)), Some(check("s1:2")));
         let same = read_with(json!([row("s1:1", "Visa 3229"), row("s1:2", "Visa 3229"),]));
         assert_eq!(choose(&same, SCREEN, (200.0, 115.0)), Some(direct("s1:2")));
     }

@@ -2,7 +2,7 @@ use super::{
     aim::{self, Frame},
     channel::Channel,
     host::CardCompare,
-    commitment::{commits, gate, label, page_decides, payment_facts, Effect, Input, Judged},
+    commitment::{commits, gate, label, page_decides, payment_facts, payment_page, Effect, Input, Judged},
 };
 #[cfg(target_os = "macos")]
 use core_foundation::{
@@ -15,11 +15,10 @@ use platform_macos::{
     capture, windows,
 };
 #[cfg(not(target_os = "macos"))]
-use super::{document, native};
+use super::{document, focused_secure, native};
 use serde_json::{json, Value};
 use tokio::time::{timeout_at, Instant};
 
-const HIDDEN: &str = "target_not_visible";
 pub(super) const TARGET_READ_INCOMPLETE: &str = "target_read_incomplete";
 /// How many nodes, and for how long, a read of the whole window may walk: one that checks several
 /// tokens, or one for an element past the usual limit. A cut read proves nothing about secure
@@ -42,11 +41,6 @@ pub(super) fn activation_key(tool: &str, args: &Value) -> Option<Key> {
         "space" => Some(Key::Space),
         _ => None,
     }
-}
-
-#[cfg(target_os = "macos")]
-unsafe fn take(element: ax::AXUIElementRef) -> CFType {
-    CFType::wrap_under_create_rule(element.cast())
 }
 
 /// Whether a read that gave no text says the element has no such name. An unnamed AppKit text
@@ -72,19 +66,6 @@ unsafe fn read_error(element: ax::AXUIElementRef, attr: &str) -> ax::AXError {
     error
 }
 
-/// Match both the menu's WindowServer id and the window that owns the focused item.
-#[cfg(target_os = "macos")]
-pub(super) fn focused_menu(pid: i32, window: u32, cover: u32) -> bool {
-    unsafe {
-        let Some(item) = exact_target::focused_element_in_window(pid, window) else {
-            return false;
-        };
-        let _owned = take(item);
-        ax::ax_get_window_id(item) == Some(cover)
-            && matches!(ax::copy_string_attr(item, "AXRole").as_deref(), Some("AXMenu" | "AXMenuItem"))
-    }
-}
-
 /// The element's role and names, or `None` when a read failed; a name it does not have is no failure.
 #[cfg(target_os = "macos")]
 unsafe fn named(element: ax::AXUIElementRef) -> Option<Value> {
@@ -101,26 +82,24 @@ unsafe fn named(element: ax::AXUIElementRef) -> Option<Value> {
 }
 
 #[cfg(target_os = "macos")]
-unsafe fn window_element(app: ax::AXUIElementRef, pid: i32, window: Option<u32>) -> Option<(ax::AXUIElementRef, CFType)> {
+unsafe fn window_element(app: ax::AXUIElementRef, pid: i32, window: Option<u32>) -> Option<ax::Ax> {
     let windows = match window {
         Some(id) => ax::copy_ax_windows_including_or_error(app, pid, id).0,
         None => ax::copy_element_attr(app, "AXFocusedWindow").into_iter().collect(),
     };
-    let owned: Vec<_> = windows.into_iter().map(|el| (el, take(el))).collect();
-    owned
+    windows
         .into_iter()
-        .find(|(el, _)| window.is_none_or(|id| ax::ax_get_window_id(*el) == Some(id)))
+        .find(|el| window.is_none_or(|id| ax::ax_get_window_id(**el) == Some(id)))
 }
 
 /// The window's default button, `null` when it has none, or `None` when that could not be read.
 #[cfg(target_os = "macos")]
 unsafe fn default_button(app: ax::AXUIElementRef, pid: i32, window: Option<u32>) -> Option<Value> {
-    let (el, _owned) = window_element(app, pid, window)?;
-    let Some(button) = ax::copy_element_attr(el, "AXDefaultButton") else {
-        return ax::attr_is_absent(el, "AXDefaultButton").then_some(Value::Null);
+    let el = window_element(app, pid, window)?;
+    let Some(button) = ax::copy_element_attr(*el, "AXDefaultButton") else {
+        return ax::attr_is_absent(*el, "AXDefaultButton").then_some(Value::Null);
     };
-    let _owned = take(button);
-    named(button)
+    named(*button)
 }
 
 /// What macOS itself reports for an input: the default button Return may press and the element
@@ -137,25 +116,19 @@ fn native(args: &Value, pid: i32, window: Option<u32>, frame: Option<Frame>, ret
             .then(|| json!({"default": default, "hit": hit}));
     }
     unsafe {
-        let app = ax::AXUIElementCreateApplication(pid);
-        if app.is_null() {
-            return None;
-        }
-        let _owned = take(app);
-        ax::AXUIElementSetMessagingTimeout(app, 0.25);
-        let ours = |element| {
+        let app = ax::Ax::app_within(pid, 0.25)?;
+        let ours = |element: &ax::Ax| {
             window.is_none_or(|id| {
-                exact_target::element_window_id(element).is_some_and(|owner| owner.is(id))
+                exact_target::element_window_id(**element).is_some_and(|owner| owner.is(id))
             })
         };
-        let default = if returns { default_button(app, pid, window)? } else { Value::Null };
+        let default = if returns { default_button(*app, pid, window)? } else { Value::Null };
         let found = screen_point(args, window, frame)
             .and_then(|(x, y)| ax::element_at_screen_position(pid, x, y));
         let mut hit = Value::Null;
         if let Some(found) = found {
-            let _owned = take(found);
-            if args["delivery_mode"] == "foreground" || ours(found) {
-                hit = named(found)?;
+            if args["delivery_mode"] == "foreground" || ours(&found) {
+                hit = named(*found)?;
             }
         }
         Some(json!({"default": default, "hit": hit}))
@@ -172,11 +145,10 @@ fn screen_point(args: &Value, window: Option<u32>, frame: Option<Frame>) -> Opti
     let (scale_x, scale_y) = match frame {
         Some(frame) => (frame[4], frame[5]),
         None => {
-            let png = capture::screenshot_window_bytes(window).ok()?;
-            let (width, height) = capture::png_dimensions(&png).ok()?;
+            let shot = capture::screenshot_window_image(window).ok()?;
             (
-                bounds.width / f64::from(width),
-                bounds.height / f64::from(height),
+                bounds.width / f64::from(shot.width),
+                bounds.height / f64::from(shot.height),
             )
         }
     };
@@ -392,7 +364,7 @@ pub(super) async fn revision(
     channel: &mut Channel,
     views: &std::collections::BTreeMap<u64, (Value, Value)>,
     shown: &Value,
-    args: &mut Value,
+    args: &Value,
     approval: Option<&Value>,
     compare: Option<CardCompare>,
     facts: Option<&Value>,
@@ -435,20 +407,13 @@ pub(super) async fn revision(
     if body["isError"] == true || current["window_id"] != id {
         return Err("stale_revision");
     }
-    let next = &current["ui_tree_revision"];
-    // Any read of the window can move its revision. The worker's rows are what must be unchanged,
-    // and the worker keeps the revision it was given, so only the driver gets the new one.
-    if next != revision && current["since_status"] == "no_change" {
-        args["ui_tree_revision"] = next.clone();
-    } else if next != revision {
+    // The driver numbers each session's reads apart, so the worker keeps the revision it was given
+    // and the rows it was shown are what must be unchanged.
+    if current["ui_tree_revision"] != *revision && current["since_status"] != "no_change" {
         let Some((before, row)) = approval.zip(target) else {
             return Err("stale_revision");
         };
-        if !next
-            .as_u64()
-            .zip(revision.as_u64())
-            .is_some_and(|(new, old)| new > old)
-            || !approval_read(previous, current)
+        if !approval_read(previous, current)
             || !match compare {
                 Some(compare) => same_card(before, current, row, compare),
                 None => unchanged(before, current, row),
@@ -456,7 +421,6 @@ pub(super) async fn revision(
         {
             return Err("stale_revision");
         }
-        args["ui_tree_revision"] = next.clone();
     }
     if let Some(facts) = facts {
         if !approval_read(previous, current)
@@ -541,8 +505,14 @@ pub(super) async fn commitment(
             break;
         }
         let missed = token && tree.as_ref().is_none_or(|tree| tree["located"].is_null());
+        // Whether a finishing button pays can depend on rows past the usual limit.
+        let undecided = held && tree.as_ref().is_some_and(|tree| {
+            !payment_page(tree) && tree["elements"].as_array().into_iter().flatten().any(|row| {
+                (!token || row["walk_order"] == tree["located"]) && page_decides(row, returns)
+            })
+        });
         let capped = tree.as_ref().is_some_and(|tree| tree["truncation_reason"] == "node_budget");
-        if missed && lookup["max_elements"] != WHOLE_WINDOW {
+        if (missed || undecided) && lookup["max_elements"] != WHOLE_WINDOW {
             widen(&mut lookup);
         } else if !again || capped {
             break;
@@ -556,20 +526,21 @@ pub(super) async fn commitment(
     let mut nearby = Vec::new();
     let front = args["delivery_mode"] == "foreground";
     let body = json!({"structuredContent": &tree});
-    let aim = point.filter(|_| whole).and_then(|((_, x, y), frame)| aim::choose(&body, frame, (x, y)));
+    // A control clipped at the point is not what the click lands on, so the click keeps its point.
+    let clipped = |token: &str| rows.iter().any(|row| {
+        row["element_token"] == token && !aim::visible(&body, row) && (front || !aim::pressable(row))
+    });
+    let aim = point.filter(|_| whole).and_then(|((_, x, y), frame)| aim::choose(&body, frame, (x, y)))
+        .filter(|aim| !matches!(aim, aim::Aim::Menu(token) | aim::Aim::Direct(token) if clipped(token)));
     match &aim {
         Some(aim::Aim::Menu(token) | aim::Aim::Direct(token)) => {
             pressed = rows.iter().find(|row| row["element_token"] == token.as_str());
-            if pressed.is_some_and(|row| !aim::visible(&body, row) && (front || !aim::pressable(row))) {
-                return Err(HIDDEN);
-            }
         }
         Some(aim::Aim::CheckOnly(tokens)) => {
             nearby = rows.iter()
                 .filter(|row| row["element_token"].as_str().is_some_and(|token| tokens.iter().any(|near| near == token)))
                 .collect();
         }
-        Some(aim::Aim::Unverified) => return Err("target_unverified"),
         _ => {}
     }
     let found = if token {
@@ -584,15 +555,29 @@ pub(super) async fn commitment(
     };
     let pid = args["pid"].as_i64().and_then(|pid| i32::try_from(pid).ok());
     let window = args["window_id"].as_u64().or(tree["window_id"].as_u64()).and_then(|id| u32::try_from(id).ok());
-    let mut system = json!({});
+    let (mut system, mut unread) = (json!({}), false);
     if let Some(pid) = pid.filter(|_| returns || (pointed && (front || pressed.is_none()))) {
         let args = args.clone();
         let asked = tokio::task::spawn_blocking(move || native(&args, pid, window, frame, returns));
-        system = timeout_at(by, asked).await.ok().and_then(Result::ok).flatten().ok_or("target_unverified")?;
+        match timeout_at(by, asked).await.ok().and_then(Result::ok).flatten() {
+            Some(facts) => system = facts,
+            None => unread = true,
+        }
     }
     let none = json!({});
     let target = found.unwrap_or(&none);
-    if held && (key.is_some() || returns) && found.is_none() && commits(&tree) {
+    // The driver finds or refuses a target this read misses. Only on a page that pays, or one not
+    // read to its end, could the input be a payment nobody approved.
+    if held && found.is_none() {
+        if cut && !system["hit"].is_object() {
+            return Err(TARGET_READ_INCOMPLETE);
+        }
+        if (token || key.is_some() || returns || unread) && commits(&tree) {
+            return Err("target_unverified");
+        }
+    }
+    // The focused row does not say what Return presses when the default button is unreadable.
+    if held && returns && unread && commits(&tree) {
         return Err("target_unverified");
     }
     let judge = |input: &Input| gate(input, effect, Some(&tree)).filter(|_| held);
@@ -608,11 +593,30 @@ pub(super) async fn commitment(
             judge(&Input::Press(row)).map(|card| (Some(card), row))
         }))
         .unwrap_or((None, target));
-    if cut && card.is_none() && (found.is_none() || page_decides(&input)) {
+    if cut && card.is_none() && [Some(target), default, hit].into_iter().flatten().any(|row| page_decides(row, returns)) {
         return Err(TARGET_READ_INCOMPLETE);
     }
-    let view = in_view(tool, args, &body, found);
-    Ok(Some(Judged { card, label: label(target), read: whole, aim, view }))
+    Ok(Some(Judged { card, label: label(target), read: whole, aim }))
+}
+
+/// Whether macOS says the window's focused element is a secure field, or `None` when it cannot tell.
+#[cfg(target_os = "macos")]
+fn focused_secure(args: &Value) -> Option<bool> {
+    #[cfg(test)]
+    if !super::delivery::live_proof() {
+        return args["fixture_focus"].as_str().map(|role| role == "AXSecureTextField");
+    }
+    let pid = i32::try_from(args["pid"].as_i64()?).ok()?;
+    let window = u32::try_from(args["window_id"].as_u64()?).ok()?;
+    let element = exact_target::focused_element_in_window(pid, window)?;
+    unsafe {
+        let role = ax::copy_string_attr(*element, "AXRole")?;
+        let subrole = ax::copy_string_attr(*element, "AXSubrole");
+        if subrole.is_none() && !ax::attr_is_absent(*element, "AXSubrole") {
+            return None;
+        }
+        Some(secure(&json!({"role": role, "subrole": subrole})))
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -622,33 +626,12 @@ fn document(pid: i32, window: u32) -> Option<String> {
         return Some("https://example.org?form=1#details".into());
     }
     unsafe {
-        let app = ax::AXUIElementCreateApplication(pid);
-        if app.is_null() {
-            return None;
-        }
-        let _owned = take(app);
-        ax::AXUIElementSetMessagingTimeout(app, 0.25);
-        ax::copy_ax_windows(app)
+        let app = ax::Ax::app_within(pid, 0.25)?;
+        ax::copy_ax_windows(*app)
             .into_iter()
-            .map(|el| (el, take(el)))
-            .collect::<Vec<_>>()
-            .iter()
-            .find(|(el, _)| ax::ax_get_window_id(*el) == Some(window))
-            .and_then(|(el, _)| ax::copy_string_attr(*el, "AXDocument"))
+            .find(|el| ax::ax_get_window_id(**el) == Some(window))
+            .and_then(|el| ax::copy_string_attr(*el, "AXDocument"))
     }
-}
-
-/// Refuse a press on a named control that is scrolled out of view, unless the driver presses it by
-/// name: a press by position would land on whatever covers that spot.
-fn in_view(tool: &str, args: &Value, body: &Value, found: Option<&Value>) -> Result<(), &'static str> {
-    let presses = matches!(tool, "click" | "double_click" | "right_click") || activation_key(tool, args).is_some();
-    if !presses || !args["element_token"].is_string() {
-        return Ok(());
-    }
-    let element = found.ok_or_else(|| unfound(&body["structuredContent"]))?;
-    let named = tool == "press_key"
-        || (tool == "click" && args["delivery_mode"] != "foreground" && aim::pressable(element));
-    if named || aim::visible(body, element) { Ok(()) } else { Err(HIDDEN) }
 }
 
 /// The arguments a window check reads with. The driver finds a token only in the session that read
@@ -700,11 +683,6 @@ fn located_row(body: &Value) -> Option<&Value> {
         .find(|row| row["walk_order"].as_u64() == Some(order))
 }
 
-/// Why a read did not find the element it asked for.
-fn unfound(tree: &Value) -> &'static str {
-    if tree["elements"].is_array() && !complete(tree) { TARGET_READ_INCOMPLETE } else { "target_unverified" }
-}
-
 /// Every element token in the arguments, however deep.
 fn tokens<'a>(args: &'a Value, found: &mut Vec<&'a Value>) {
     match args {
@@ -745,8 +723,9 @@ fn clear(body: &Value, args: &Value, shown: &Value, tokens: &[&Value]) -> bool {
         })
 }
 
-/// Refuse an input when any element it names is a secure field or is not in the window. Text or a
-/// key that names none goes to the focused control, which a read must show is not one.
+/// Refuse an input when any element it names is a secure field, or when it names none and the
+/// focused control is one. An element a whole read misses is the driver's to find or refuse; one a
+/// cut read misses could be a secure field.
 pub(super) async fn no_secure_field(channel: &mut Channel, tool: &str, args: &Value, shown: &Value, share: bool, by: Instant) -> Result<(), &'static str> {
     let mut found = Vec::new();
     tokens(args, &mut found);
@@ -767,11 +746,19 @@ pub(super) async fn no_secure_field(channel: &mut Channel, tool: &str, args: &Va
             widen(&mut lookup);
             body = read(channel, lookup, by).await?;
         }
-        let tree = &body["structuredContent"];
-        return match &focus(&body) {
-            Some(element) if secure(element) => Err("secure_field"),
-            None if !complete(tree) => Err("target_unverified"),
-            _ => Ok(()),
+        let guarded = match focus(&body) {
+            Some(element) => Some(secure(&element)),
+            None if body["isError"] != true && complete(&body["structuredContent"]) => Some(false),
+            None => {
+                let args = args.clone();
+                let asked = tokio::task::spawn_blocking(move || focused_secure(&args));
+                timeout_at(by, asked).await.ok().and_then(Result::ok).flatten()
+            }
+        };
+        return match guarded {
+            Some(true) => Err("secure_field"),
+            Some(false) => Ok(()),
+            None => Err(TARGET_READ_INCOMPLETE),
         };
     }
     // One token needs only its own look-up.
@@ -786,8 +773,10 @@ pub(super) async fn no_secure_field(channel: &mut Channel, tool: &str, args: &Va
         if whole && clear(&body, args, shown, &found) {
             return Ok(());
         }
-        if secure(located_row(&body).ok_or("target_unverified")?) {
-            return Err("secure_field");
+        match located_row(&body) {
+            Some(row) if secure(row) => return Err("secure_field"),
+            None if body["isError"] == true || !complete(&body["structuredContent"]) => return Err(TARGET_READ_INCOMPLETE),
+            _ => {}
         }
     }
     Ok(())

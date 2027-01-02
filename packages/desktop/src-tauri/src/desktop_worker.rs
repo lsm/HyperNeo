@@ -18,6 +18,10 @@ mod host;
 mod action_guard;
 
 // Missing platform evidence must never confirm a step, default button or point.
+fn focused_secure(_: &serde_json::Value) -> Option<bool> {
+    None
+}
+
 fn document(_: i32, _: u32) -> Option<String> {
     None
 }
