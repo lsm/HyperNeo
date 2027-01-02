@@ -39,10 +39,19 @@ writeFileSync(join(run, 'bin/claude'), "#!/bin/sh\necho '[]'\n", { mode: 0o700 }
 
 const app = await createDaemonApp({ config: { ...getConfig({ host: '127.0.0.1', port: 0,
   dbPath: join(run, 'data/daemon.db'), workspaceRoot: source }), disableGoalProcessing: true }, verbose: false });
-const cases = ['untracked', 'ignored', 'custom', 'whitespace', 'tracked', 'dirty', 'unpushed',
+const rpc = async (method: string, input: object) => {
+  const child = Bun.spawn([process.execPath, join(import.meta.dir, 'rpc.ts'), method, JSON.stringify(input)], {
+    env: { ...process.env, VERIFY_PORT: String(app.server.port) }, stdout: 'pipe', stderr: 'inherit',
+  });
+  const [output, status] = await Promise.all([new Response(child.stdout).text(), child.exited]);
+  assert.equal(status, 0, output);
+  return JSON.parse(output).reply;
+};
+const cases = ['archive', 'untracked', 'ignored', 'custom', 'whitespace', 'tracked', 'dirty', 'unpushed',
   'open', 'in-use', 'human-input', 'unknown-identity'] as const;
 const root = await lookupWorktreeBaseDir(source);
 let held: Awaited<ReturnType<typeof open>> | undefined;
+let removedOnArchive = false;
 try {
   await app.spaceRuntimeService.ready();
   await app.jobProcessor.stop();
@@ -90,13 +99,14 @@ try {
     const identity = await createdCheckoutIdentity(directory, true);
     assert(identity, name);
     const ref = { adapter: 'hyperneo', id: crypto.randomUUID() } as const;
+    const archived = name !== 'archive';
     await app.db.createSession({
-      id: ref.id, title: name, workspacePath: directory, status: 'archived', sdkSessionId: nativeIds[0],
-      archivedAt: now, createdAt: now, lastActiveAt: now,
+      id: ref.id, title: name, workspacePath: directory, status: archived ? 'archived' : 'active', sdkSessionId: nativeIds[0],
+      ...(archived ? { archivedAt: now } : {}), createdAt: now, lastActiveAt: now,
       worktree: { worktreePath: directory, mainRepoPath: source, branch: 'detached', isWorktree: true },
       config: { model: 'claude-sonnet-4-5-20250929', maxTokens: 8192, temperature: 1 },
       metadata: {
-        pastSdkSessionIds: nativeIds.slice(1), workerResourcesReleasedAt: now,
+        pastSdkSessionIds: nativeIds.slice(1), ...(archived ? { workerResourcesReleasedAt: now } : {}),
         ...(name === 'unknown-identity' ? {} : { workerCheckoutIdentity: identity }),
         messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0,
       },
@@ -117,21 +127,27 @@ try {
     await app.db.gateway.call(workStartedSessionWrites, 'recordStarted', ref, directory, {
       startedBy: 'proof', machine: hostname(), folder: directory, checkout: directory, harness: 'hyperneo', todoId: todo.id,
     });
-    await app.db.gateway.call(workStartedSessionWrites, 'recordArchived', ref, 'proof');
+    if (archived) {
+      await app.db.gateway.call(workStartedSessionWrites, 'recordArchived', ref, 'proof');
+      if (['untracked', 'custom', 'human-input'].includes(name))
+        raw.prepare('INSERT INTO work_cleanup_gone (key, gone_at) VALUES (?, ?)').run(`keep:${directory}`, at);
+    } else {
+      const result = await rpc('neo.session.archive', { ref });
+      console.log(JSON.stringify({ initialArchive: result, checkoutExists: existsSync(directory) }));
+      assert.equal(app.db.getSession(ref.id)?.status, 'archived');
+      removedOnArchive = result.ok && result.value.worktree?.removed === true && !existsSync(directory);
+    }
   }
-  const child = Bun.spawn([process.execPath, join(import.meta.dir, 'rpc.ts'), 'work.cleanup.sweep', '{}'], {
-    env: { ...process.env, VERIFY_PORT: String(app.server.port) }, stdout: 'pipe', stderr: 'inherit',
-  });
-  const [output, status] = await Promise.all([new Response(child.stdout).text(), child.exited]);
-  assert.equal(status, 0, output);
-  const { reply } = JSON.parse(output);
+  const reply = await rpc('work.cleanup.sweep', {});
   const removed = reply.removed.map(({ directory }: { directory: string }) => directory).sort();
   const kept = Object.values(reply.kept).flat();
-  assert(reply.kept['The archived session has human input; kept.']?.includes(join(root, 'human-input')));
   console.log(JSON.stringify({ removed: removed.length, kept: kept.length, archivedSdkTranscripts: 2, reply }));
+  assert(removedOnArchive, 'Initial archive must remove the checkout');
+  assert(reply.kept['The archived session has human input; kept.']?.includes(join(root, 'human-input')));
   assert(reply.kept['The worktree has tracked Claude settings; kept.']?.includes(join(root, 'tracked')));
   assert.deepEqual(removed, ['ignored', 'untracked'].map((name) => join(root, name)));
   for (const name of cases) {
+    if (name === 'archive') continue;
     const directory = join(root, name);
     assert.equal(existsSync(directory), !removed.includes(directory), name);
     if (!removed.includes(directory)) assert(kept.includes(directory), name);
