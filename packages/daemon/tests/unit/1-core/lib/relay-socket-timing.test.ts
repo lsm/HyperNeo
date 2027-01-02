@@ -36,15 +36,14 @@ describe('openMeasuredRelaySocket', () => {
     vi.useRealTimers();
   });
 
-  function open(binaryType: string, answers = true) {
-    const socket = openMeasuredRelaySocket('wss://relay.example') as unknown as PingingSocket;
+  function open(socket: WebSocket, binaryType: string, answers = true) {
     Object.assign(socket, { binaryType, answers });
     socket.dispatchEvent(new Event('open'));
-    return socket;
   }
 
   it.each(['arraybuffer', 'nodebuffer'])('times a pong delivered as %s', (binaryType) => {
-    const socket = open(binaryType);
+    const socket = openMeasuredRelaySocket('wss://relay.example');
+    open(socket, binaryType);
     vi.advanceTimersByTime(6_000);
     socket.dispatchEvent(new Event('close'));
 
@@ -55,7 +54,8 @@ describe('openMeasuredRelaySocket', () => {
   });
 
   it('reports a pong that never arrives', () => {
-    const socket = open('arraybuffer', false);
+    const socket = openMeasuredRelaySocket('wss://relay.example');
+    open(socket, 'arraybuffer', false);
     vi.advanceTimersByTime(6_000);
     socket.dispatchEvent(new Event('close'));
 
