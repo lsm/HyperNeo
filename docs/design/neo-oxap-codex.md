@@ -15,11 +15,16 @@ See [admission](https://github.com/lsm/HyperNeo/pull/10136),
 
 - Add a session-open instruction field and capability. Send the single
   developer instruction string through `developerInstructions` on
-  `thread/start` and `thread/resume`, including adapter reattachments.
-  Keep `run.instructions` unavailable. An explicit reopen supplies the
-  current instructions. An internal reattach carries forward those already
-  accepted for the thread. Keep instruction text out of public descriptors
-  and diagnostics. See the [pinned Codex resume schema](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/app-server-protocol/schema/json/v2/ThreadResumeParams.json).
+  `thread/start`. Keep `run.instructions` unavailable. In the pinned Codex
+  release, `thread/resume` preserves the existing context baseline and
+  sends context changes. Ordinary developer instructions enter the baseline
+  when Codex builds the initial context. The loopback fixture observed the
+  original instructions on explicit reopen and idle reattach even when
+  resume supplied updated text.
+- Accept the instruction field only for a fresh open, which returns a new
+  native thread. Refuse the field on explicit reopen before any turn. Reopen
+  and internal reattach use `thread/resume` with the thread's accepted
+  context. Keep instruction text out of public descriptors and diagnostics.
 - Reuse `session.open.tool_sources` and the daemon-issued operations grant.
   Require the single bound operations source to initialize before accepting
   a turn. Preserve source identity and approval policy on reattach and
@@ -57,8 +62,9 @@ See [admission](https://github.com/lsm/HyperNeo/pull/10136),
 
 Do this on the shipped stdio route first. The Go adapter should advertise
 only what it implements. The HyperNeo step requires a released native
-proof that developer instructions reach the model and the allowed MCP
-tools work on start, resume, and reattach for every admitted model.
+proof that developer instructions reach the model on both initial and
+replacement starts, that unchanged instructions survive resume and reattach,
+and that the allowed MCP tools work in each case for every admitted model.
 
 The loopback fixture used OXAP 0.2.2, Codex 0.180.0, and the
 [matching model catalog](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/models-manager/models.json).
@@ -97,13 +103,25 @@ Ordinary opens retain their existing behavior.
   Claude-specific tools such as Bash, direct file reads, and general
   connector tools are outside it. Use the current operation handler's caller
   identity and authorization checks, including approval and todo gates.
-- Pass the prompt, strict tool policy, and existing operations grant through
-  the same OXAP open plan. Require both capabilities and a usable operations
-  grant before the first turn and on reopen. A prompt change takes effect by
-  reopening the same Codex thread with the updated instruction at the next
-  idle turn boundary. Missing capabilities, a legacy binding without the
-  source, or a failed restricted reopen produce a visible refusal. The
-  ordinary legacy-resume path does not apply to Neo.
+- Use the same OXAP open plan for the strict tool policy and operations grant.
+  Include the rendered prompt on a fresh open. Require both capabilities and
+  a usable operations grant before the first turn and on reopen. Before
+  submitting a turn, compare a fingerprint of the exact rendered developer
+  instruction bytes with the fingerprint saved with the active Codex thread.
+  Save the fingerprint with the thread binding so the comparison survives
+  daemon restart. A missing fingerprint cannot establish a match.
+- At the next idle turn boundary after a change, open a fresh restricted
+  Codex thread with the current prompt and a fresh operations grant. Let any
+  in-flight turn finish on its current thread. Once the replacement is ready,
+  save the new thread and fingerprint together, then submit the waiting turn
+  once. An unchanged prompt keeps the same thread across turns and restarts.
+  The Neo binding and saved HyperNeo transcript stay visible in the same chat.
+  The replacement starts with the current prompt and the next turn's input.
+  No prior messages, summaries, or tool results are replayed into it.
+- Missing capabilities, an unavailable required source, or a failed restricted
+  open or reopen produce a visible refusal before a turn is submitted. If a
+  required replacement fails, the old binding stays recorded and the waiting
+  turn is refused. The ordinary legacy-resume path does not apply to Neo.
 - Admit only this daemon-derived profile for the bound Neo coordinator.
   Keep refusing Space or other scoped sessions, worker operations, runtime
   and configured tool guards, named agents, custom tool lists and MCP
