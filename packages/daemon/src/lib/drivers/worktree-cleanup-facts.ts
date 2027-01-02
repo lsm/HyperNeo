@@ -4,10 +4,12 @@ import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isDeepStrictEqual, promisify } from 'node:util';
 import { z } from 'zod';
+import { getDataDir } from '../data-dir.ts';
 import type { GitReader } from '../read-git.ts';
 import {
   skippedDirectories,
   workerTemporaryEnvironment,
+  workerWorkKey,
   workerWorkEnvironment,
 } from '../work-locations.ts';
 
@@ -130,7 +132,9 @@ function isFinderMetadata(bytes: Buffer): boolean {
 async function matchesTrackedClaudeOverlay(
   git: GitReader,
   bytes: Buffer,
-  candidates: readonly Record<string, string | undefined>[]
+  candidates: readonly Record<string, string | undefined>[],
+  workerDirectory: string,
+  mode: number
 ) {
   const fromHead = 'HEAD:' + CLAUDE_SETTINGS;
   const schema = z.object({ env: z.record(z.string(), z.unknown()).optional() }).loose();
@@ -143,13 +147,28 @@ async function matchesTrackedClaudeOverlay(
     const matches = (env: Record<string, unknown>) =>
       working === JSON.stringify({ ...baseline, env }) ||
       working === JSON.stringify({ ...(original as typeof baseline), env });
-    return candidates.some((env) => {
-      const patch = { ...baseline.env, ...env };
-      if (matches(patch)) return true;
-      if (!('HYPERNEO_EVIDENCE' in env)) return false;
-      delete patch.HYPERNEO_EVIDENCE;
-      return matches(patch);
-    });
+    if (
+      candidates.some((env) => {
+        const patch = { ...baseline.env, ...env };
+        if (matches(patch)) return true;
+        if (!('HYPERNEO_EVIDENCE' in env)) return false;
+        delete patch.HYPERNEO_EVIDENCE;
+        return matches(patch);
+      })
+    )
+      return true;
+    if ((mode & 0o7777) !== 0o600) return false;
+    const data = getDataDir();
+    const env: Record<string, unknown> = {
+      ...baseline.env,
+      HYPERNEO_WORKTREES: join(data, 'worktrees'),
+      HYPERNEO_BUILDS: join(data, 'work', 'builds', workerWorkKey(workerDirectory)),
+    };
+    delete env.HYPERNEO_EVIDENCE;
+    return (
+      bytes.equals(Buffer.from(JSON.stringify({ ...(original as typeof baseline), env }))) &&
+      (await git.raw(['ls-tree', 'HEAD', '--', CLAUDE_SETTINGS])).startsWith('100644 blob ')
+    );
   } catch {
     return false;
   }
@@ -196,7 +215,8 @@ export async function readGeneratedPaths(
         return null;
     }
     if (exclusive) {
-      if ((await lstat(absolute)).size > 2 * 1024 * 1024) return null;
+      const { size, mode } = await lstat(absolute);
+      if (size > 2 * 1024 * 1024) return null;
       const bytes = await readFile(absolute);
       if (
         path === CLAUDE_SETTINGS &&
@@ -250,7 +270,7 @@ export async function readGeneratedPaths(
           path === CLAUDE_SETTINGS &&
           recoverTracked &&
           status.split('\0').some(legacyTrackedClaudeSettings) &&
-          (await matchesTrackedClaudeOverlay(git, bytes, candidates))
+          (await matchesTrackedClaudeOverlay(git, bytes, candidates, workerDirectory, mode))
         )
       )
         return null;

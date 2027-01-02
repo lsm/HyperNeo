@@ -10,7 +10,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
-import { createClaudeDesktopAdapter } from '../../../packages/daemon/src/lib/drivers/claude-desktop-adapter.ts';
+import { claudeTranscriptPath, createClaudeDesktopAdapter } from '../../../packages/daemon/src/lib/drivers/claude-desktop-adapter.ts';
 import { CodexRequestError } from '../../../packages/daemon/src/lib/drivers/codex-app-server.ts';
 import { createCodexDesktopAdapter } from '../../../packages/daemon/src/lib/drivers/codex-desktop-adapter.ts';
 import {
@@ -246,6 +246,16 @@ const evidence: Array<{
   wrongProject: unknown;
   exists: boolean;
 }> = [];
+
+function recordArchivedClaudeTranscript(cwd: string, cliSessionId: string) {
+  const path = claudeTranscriptPath(projectsDir, { cwd, cliSessionId })!;
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, JSON.stringify({
+    type: 'user', timestamp: new Date(Date.now() - 1_000).toISOString(),
+    message: { role: 'user', content: 'Synthetic input before release' },
+  }) + '\n');
+}
+
 async function verifyTrackedSettingsOverlay() {
   const adapters = () => [codex, claude];
   const archive = createNeoSessionArchiveOperation({
@@ -280,9 +290,11 @@ async function verifyTrackedSettingsOverlay() {
     }, null, variant === 'formatted-edit' ? 2 : undefined);
     writeFileSync(settingFile, changed);
     const id = 'local_settings_fixture_' + variant;
+    const cliSessionId = 'settings-fixture-' + variant;
     const ref = { adapter: claude.id, id };
+    recordArchivedClaudeTranscript(checkout, cliSessionId);
     writeFileSync(join(scope, id + '.json'), JSON.stringify({
-      sessionId: id, cliSessionId: 'settings-fixture-' + variant, title: variant,
+      sessionId: id, cliSessionId, title: variant,
       lastActivityAt: Date.now(), cwd: checkout, originCwd: source, isArchived: true,
     }));
     await app.db.gateway.call(workStartedSessionWrites, 'recordStarted', ref, checkout, {
@@ -503,10 +515,12 @@ async function verifyClaudeTrackedRecovery() {
     git(checkout, 'add', '.gitignore');
     writeFileSync(join(checkout, '.gitignore'), 'claude working\n');
     const id = `local_claude-recovery-${layout}`;
+    const cliSessionId = `claude-recovery-${layout}`;
     const ref = { adapter: claude.id, id };
+    recordArchivedClaudeTranscript(checkout, cliSessionId);
     writeFileSync(join(scope, `${id}.json`), JSON.stringify({
       sessionId: id,
-      cliSessionId: `claude-recovery-${layout}`,
+      cliSessionId,
       title: 'Tracked Claude recovery',
       lastActivityAt: Date.now(),
       cwd: checkout,

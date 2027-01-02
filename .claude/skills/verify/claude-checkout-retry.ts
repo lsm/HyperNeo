@@ -1,7 +1,7 @@
 import { hostname } from 'node:os';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
@@ -43,6 +43,8 @@ try {
   const records = join(run, 'home/Library/Application Support/Claude/claude-code-sessions/account/scope');
   mkdirSync(records, { recursive: true });
   const tree = (key: string) => join(source, '.claude/worktrees', key);
+  const draft = join(run, 'draft.txt');
+  writeFileSync(draft, 'keep');
   for (const key of ['saved', 'parent', 'legacy', 'locked', 'conflict', 'occupied', 'removed', 'reused', 'dirty', 'peer']) {
     const cliSessionId = crypto.randomUUID();
     const adapter = key === 'peer' ? 'claude-code' : 'claude-desktop';
@@ -59,12 +61,20 @@ try {
       todos.updateTodo(todo, { state: 'blocked' }, Date.now());
       continue;
     }
-    todos.updateTodo(todo, { state: 'done', finishedAt: Date.now() }, Date.now());
     const cwd = tree(key);
     git(source, 'worktree', 'add', '-q', '--detach', cwd, 'HEAD');
+    const finishedAt = Date.now();
+    const transcript = claudeTranscriptPath(join(run, 'home/.claude/projects'), { cliSessionId, cwd })!;
+    mkdirSync(dirname(transcript), { recursive: true });
+    writeFileSync(transcript, `${JSON.stringify({
+      type: 'user', uuid: crypto.randomUUID(), sessionId: cliSessionId, cwd,
+      timestamp: new Date(finishedAt - 1).toISOString(),
+      message: { role: 'user', content: 'Synthetic input' },
+    })}\n`);
+    todos.updateTodo(todo, { state: 'done', finishedAt }, finishedAt);
     if (key === 'locked') git(source, 'worktree', 'lock', cwd);
     writeFileSync(join(records, ref.id + '.json'), JSON.stringify({ sessionId: ref.id, cliSessionId, cwd, originCwd: source, title: key, isArchived: true }));
-    if (key === 'dirty') writeFileSync(join(cwd, 'draft'), 'keep');
+    if (key === 'dirty') symlinkSync(draft, join(cwd, 'draft'));
     if (key === 'saved') raw.prepare('INSERT INTO work_cleanup_gone (key, gone_at) VALUES (?, ?)').run(`keep:${cwd}`, Date.now());
     if (key === 'legacy' || key === 'removed' || key === 'dirty') {
       recordStartedWork(raw, ref, Date.now(), false, true);
@@ -95,12 +105,13 @@ try {
   assert(reply.kept.checkout_mismatch.includes(tree('removed')));
   assert(reply.kept.checkout_mismatch.includes(tree('reused')));
   assert(reply.kept['live_todo_claude-code'].includes(tree('occupied')));
-  assert(existsSync(join(tree('dirty'), 'draft')));
+  assert.equal(readFileSync(join(tree('dirty'), 'draft'), 'utf8'), 'keep');
   assert(reply.kept['The worktree is locked; kept.'].includes(tree('locked')));
   renameSync(join(tree('dirty'), 'draft'), join(run, 'saved-draft'));
   const retry = await sweep('retry.json');
   assert.deepEqual(retry.removed.map(({ directory }: { directory: string }) => directory), [tree('dirty')]);
   assert(!existsSync(tree('dirty')));
+  assert.equal(readFileSync(join(run, 'saved-draft'), 'utf8'), 'keep');
   assert.equal(git(source, 'rev-parse', 'dev'), git(source, 'rev-parse', 'origin/dev'));
 } finally {
   await app.cleanup();

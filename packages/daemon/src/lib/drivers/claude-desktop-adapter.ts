@@ -2411,6 +2411,8 @@ async function archiveClaudeSession(
         )
       : Promise.resolve(undefined);
   if (record.isArchived) {
+    const refused = await checkInput?.();
+    if (refused) return refused;
     const worktree = await cleanup();
     return { ok: true, value: { archived: false, ...(worktree ? { worktree } : {}) } };
   }
