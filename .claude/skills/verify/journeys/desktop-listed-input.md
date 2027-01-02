@@ -5,8 +5,9 @@ desktop workers and sends a listed call to the driver whole. First it finds ever
 `element_token` in the arguments, nested ones too, and reads the window once. That
 read is enough when it shows the whole window, no secure field, and every token is
 from the snapshot the worker was last shown. Otherwise the app looks up each token.
-One secure field refuses the whole call with `secure_field`; a token the
-read misses is the driver's to find or refuse. A call that names no `session`
+One secure field refuses the whole call with `secure_field`; a token that a
+whole read misses is the driver's to find or refuse, and one that a cut read
+misses gets `target_read_incomplete`. A call that names no `session`
 is checked in the session of the window's last read. A tool that is not listed is
 refused with `tool_not_allowed`.
 
