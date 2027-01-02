@@ -40,7 +40,8 @@ const original = new Map(
   ])
 );
 for (const [sessionId, content] of original) writeFileSync(transcript(sessionId), content);
-writeFileSync(jobs, JSON.stringify([{ id: id.slice(0, 8), sessionId: id, cwd, kind: 'background', state: 'stopped' }]));
+const backgroundJob = { id: id.slice(0, 8), sessionId: id, cwd, kind: 'background', state: 'stopped' };
+writeFileSync(jobs, JSON.stringify([backgroundJob]));
 writeFileSync(join(run, 'bin/claude'), `#!/bin/sh
 set -eu
 base=$(dirname "$0")/..
@@ -69,17 +70,23 @@ hub.registerTransport(transport);
 try {
   assert(app.server.port > 0 && app.server.port !== 8399);
   await app.jobProcessor.stop();
-  for (const sessionId of [id, retryId]) {
-    recordWorkerStarted(app.db.getDatabase(), { ...ref, id: sessionId }, {
-      startedBy: 'neo', machine: hostname(), folder: cwd, harness: 'claude-code',
-    });
-  }
+  recordWorkerStarted(app.db.getDatabase(), { ...ref, id: retryId }, {
+    startedBy: 'neo', machine: hostname(), folder: cwd, harness: 'claude-code',
+  });
   await transport.initialize();
   const archive = (sessionId: string) =>
     hub.request<Result<WorkArchived>>('operation.invoke', {
       name: 'neo.session.archive',
       input: { ref: { ...ref, id: sessionId } },
     });
+  mkdirSync(marker(id), { recursive: true });
+  const failedWrite = await archive(id);
+  const retainedJobs = JSON.parse(readFileSync(jobs, 'utf8'));
+  writeFileSync(join(evidence, 'archive.json'), JSON.stringify({ failedWrite, retainedJobs }));
+  assert.equal(failedWrite.ok, false);
+  assert.deepEqual(retainedJobs, [backgroundJob]);
+  rmdirSync(marker(id));
+  rmdirSync(cwd);
   const first = await archive(id);
   const firstMarker = existsSync(marker(id));
   writeFileSync(join(evidence, 'archive.json'), JSON.stringify({ first, firstMarker }));
@@ -91,10 +98,6 @@ try {
   assert.equal(resumed.ok, false);
   assert.equal(existsSync(marker(retryId)), false);
   writeFileSync(jobs, '[]');
-  mkdirSync(marker(retryId), { recursive: true });
-  const failedWrite = await archive(retryId);
-  assert.equal(failedWrite.ok, false);
-  rmdirSync(marker(retryId));
   const retry = await archive(retryId);
   assert.deepEqual(retry, { ok: true, value: { archived: true } });
   for (const sessionId of [id, retryId]) {
@@ -106,7 +109,8 @@ try {
   for (const [sessionId, content] of original) {
     assert.equal(readFileSync(transcript(sessionId), 'utf8'), content);
   }
-  writeFileSync(join(evidence, 'archive.json'), JSON.stringify({ first, firstMarker, resumed, failedWrite, retry, unrelated, preserved: original.size }));
+  assert.equal(existsSync(cwd), false);
+  writeFileSync(join(evidence, 'archive.json'), JSON.stringify({ first, firstMarker, resumed, failedWrite, retainedJobs, retry, unrelated, preserved: original.size, workspaceExists: false }));
   console.log('Archived 2 transcripts, preserved all 3, and refused 3 unsafe or incomplete attempts.');
 } finally {
   await transport.close();
