@@ -766,6 +766,7 @@ export class SessionLifecycle {
           protect(folder, project, recheckArchived || recheckKept),
         exclusive,
         createdIdentity,
+        allowUntrackedEmptySettings: session.status === 'archived',
       }
     );
     await recordWorktreeKeep(this.db, receipt);

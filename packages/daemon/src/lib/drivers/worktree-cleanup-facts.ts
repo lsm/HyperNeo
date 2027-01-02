@@ -48,6 +48,7 @@ export async function fetchVerificationTips(git: GitReader, remote: string, tips
 }
 
 const CLAUDE_SETTINGS = '.claude/settings.local.json';
+export const WORKTREE_TRACKED_SETTINGS = 'The worktree has tracked Claude settings; kept.';
 export const legacyTrackedClaudeSettings = (entry: string) => entry === ` M ${CLAUDE_SETTINGS}`;
 export const untrackedClaudeSettings = (entry: string) => entry === `?? ${CLAUDE_SETTINGS}`;
 
@@ -161,7 +162,8 @@ export async function readGeneratedPaths(
   exclusive = false,
   job?: string,
   recoverTracked = false,
-  workerDirectory = directory
+  workerDirectory = directory,
+  allowUntrackedEmptySettings = false
 ) {
   const generatedStatus = recoverTracked
     ? status
@@ -199,7 +201,11 @@ export async function readGeneratedPaths(
         bytes.toString('utf8') === '{}' &&
         status
           .split('\0')
-          .some((entry) => untrackedClaudeSettings(entry) || entry === `!! ${CLAUDE_SETTINGS}`)
+          .some(
+            (entry) =>
+              entry === `!! ${CLAUDE_SETTINGS}` ||
+              (allowUntrackedEmptySettings && untrackedClaudeSettings(entry))
+          )
       )
         continue;
       const env = workerWorkEnvironment(workerDirectory, job);
@@ -367,7 +373,8 @@ export async function readExpandedWorktreeHistory(
   const paths = await git.raw(['ls-files', '-v', '-z']);
   for (const entry of paths.split('\0')) {
     if (!entry) continue;
-    if (historyMode === 'exclusive' && entry.slice(2) === CLAUDE_SETTINGS) return null;
+    if (historyMode === 'exclusive' && entry.slice(2) === CLAUDE_SETTINGS)
+      return WORKTREE_TRACKED_SETTINGS;
     const excluded = skipped.find((path) => entry.startsWith(path, 2));
     if (!entry.startsWith(excluded && absent.has(excluded) ? 'S ' : 'H ')) return null;
   }
@@ -483,7 +490,7 @@ export async function canRemoveExpandedWorktree(
   if (!(await hasOnlyWorktreeFiles(directory))) return false;
   const history = await readExpandedWorktreeHistory(git, own, head);
   return (
-    history !== null &&
+    history instanceof Set &&
     !(
       await git.raw(['rev-list', '--max-count=1', ...history, '--not', '--branches', '--tags'])
     ).trim()

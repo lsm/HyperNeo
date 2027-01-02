@@ -18,5 +18,7 @@ folder scan.
 
 Check for nine retained checkouts covering nonempty settings, different
 bytes, tracked settings, local changes, an unpublished commit, an open
-session, an open file, human input, and missing checkout identity.
+session, an open file, human input, and missing checkout identity. The sweep
+must report tracked Claude settings as the reason for keeping the published
+checkout that tracks the settings file.
 Require both proof wrappers to exit 0.
