@@ -103,7 +103,7 @@ export class ContextFetcher {
     const catalogIsCurrent = captureContextCatalogGuard(cacheKey);
     let request: Promise<SDKControlGetContextUsageResponse>;
     try {
-      request = query.getContextUsage();
+      request = query.getContextUsage({ detail: 'summary' });
     } catch (error) {
       this.logger.warn('query.getContextUsage() failed:', error);
       return null;
