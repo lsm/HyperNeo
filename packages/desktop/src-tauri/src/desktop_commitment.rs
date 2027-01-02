@@ -279,6 +279,11 @@ fn submits(field: &Value) -> bool {
     has(field, FIELDS) && field["in_web_content"] == true && field["subrole"] != "AXSearchField"
 }
 
+/// Whether the rest of the page decides if this control pays, so a cut read cannot answer.
+pub(super) fn page_decides(row: &Value, returns: bool) -> bool {
+    finishes(row) || (returns && submits(row))
+}
+
 /// Whether pressing some control in the window would need a card.
 pub(super) fn commits(read: &Value) -> bool {
     payment_page(read) || rows(read).into_iter().any(|row| {
@@ -442,6 +447,19 @@ mod tests {
             }
         }
         assert_eq!(gate(&Input::Press(&button("Confirm")), None, None), None);
+    }
+
+    #[test]
+    fn only_a_finishing_control_or_a_form_needs_the_rest_of_the_page() {
+        for (label, needs) in [("Zimbabwe", false), ("Next", false), ("Pay", false), ("Confirm email", false),
+                               ("Confirm", true), ("Submit", true), ("完成", true)] {
+            assert_eq!(page_decides(&button(label), false), needs, "{label}");
+        }
+        let mut typed = json!({"role":"AXTextField","in_web_content":true});
+        assert!(page_decides(&typed, true));
+        assert!(!page_decides(&typed, false));
+        typed["subrole"] = json!("AXSearchField");
+        assert!(!page_decides(&typed, true));
     }
 
     #[test]

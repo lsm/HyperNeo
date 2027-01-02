@@ -2,7 +2,7 @@ use super::{
     aim::{self, Frame},
     channel::Channel,
     host::CardCompare,
-    commitment::{commits, gate, label, payment_facts, Effect, Input, Judged},
+    commitment::{commits, gate, label, page_decides, payment_facts, payment_page, Effect, Input, Judged},
 };
 #[cfg(target_os = "macos")]
 use core_foundation::{
@@ -15,7 +15,7 @@ use platform_macos::{
     capture, windows,
 };
 #[cfg(not(target_os = "macos"))]
-use super::{document, native};
+use super::{document, focused_secure, native};
 use serde_json::{json, Value};
 use tokio::time::{timeout_at, Instant};
 
@@ -505,8 +505,14 @@ pub(super) async fn commitment(
             break;
         }
         let missed = token && tree.as_ref().is_none_or(|tree| tree["located"].is_null());
+        // Whether a finishing button pays can depend on rows past the usual limit.
+        let undecided = held && tree.as_ref().is_some_and(|tree| {
+            !payment_page(tree) && tree["elements"].as_array().into_iter().flatten().any(|row| {
+                (!token || row["walk_order"] == tree["located"]) && page_decides(row, returns)
+            })
+        });
         let capped = tree.as_ref().is_some_and(|tree| tree["truncation_reason"] == "node_budget");
-        if missed && lookup["max_elements"] != WHOLE_WINDOW {
+        if (missed || undecided) && lookup["max_elements"] != WHOLE_WINDOW {
             widen(&mut lookup);
         } else if !again || capped {
             break;
@@ -560,10 +566,15 @@ pub(super) async fn commitment(
     }
     let none = json!({});
     let target = found.unwrap_or(&none);
-    // The driver finds or refuses a target this read misses. Only on a page that pays could the
-    // input be a payment nobody approved.
-    if held && found.is_none() && (token || key.is_some() || returns || unread || cut) && commits(&tree) {
-        return Err(if cut { TARGET_READ_INCOMPLETE } else { "target_unverified" });
+    // The driver finds or refuses a target this read misses. Only on a page that pays, or one not
+    // read to its end, could the input be a payment nobody approved.
+    if held && found.is_none() {
+        if cut && !system["hit"].is_object() {
+            return Err(TARGET_READ_INCOMPLETE);
+        }
+        if (token || key.is_some() || returns || unread) && commits(&tree) {
+            return Err("target_unverified");
+        }
     }
     let judge = |input: &Input| gate(input, effect, Some(&tree)).filter(|_| held);
     let default = Some(&system["default"]).filter(|row| row.is_object());
@@ -578,7 +589,30 @@ pub(super) async fn commitment(
             judge(&Input::Press(row)).map(|card| (Some(card), row))
         }))
         .unwrap_or((None, target));
+    if cut && card.is_none() && [Some(target), default, hit].into_iter().flatten().any(|row| page_decides(row, returns)) {
+        return Err(TARGET_READ_INCOMPLETE);
+    }
     Ok(Some(Judged { card, label: label(target), read: whole, aim }))
+}
+
+/// Whether macOS says the window's focused element is a secure field, or `None` when it cannot tell.
+#[cfg(target_os = "macos")]
+fn focused_secure(args: &Value) -> Option<bool> {
+    #[cfg(test)]
+    if !super::delivery::live_proof() {
+        return args["fixture_focus"].as_str().map(|role| role == "AXSecureTextField");
+    }
+    let pid = i32::try_from(args["pid"].as_i64()?).ok()?;
+    let window = u32::try_from(args["window_id"].as_u64()?).ok()?;
+    let element = exact_target::focused_element_in_window(pid, window)?;
+    unsafe {
+        let role = ax::copy_string_attr(*element, "AXRole")?;
+        let subrole = ax::copy_string_attr(*element, "AXSubrole");
+        if subrole.is_none() && !ax::attr_is_absent(*element, "AXSubrole") {
+            return None;
+        }
+        Some(secure(&json!({"role": role, "subrole": subrole})))
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -686,7 +720,8 @@ fn clear(body: &Value, args: &Value, shown: &Value, tokens: &[&Value]) -> bool {
 }
 
 /// Refuse an input when any element it names is a secure field, or when it names none and the
-/// focused control is one. An element the read misses is the driver's to find or refuse.
+/// focused control is one. An element a whole read misses is the driver's to find or refuse; one a
+/// cut read misses could be a secure field.
 pub(super) async fn no_secure_field(channel: &mut Channel, tool: &str, args: &Value, shown: &Value, share: bool, by: Instant) -> Result<(), &'static str> {
     let mut found = Vec::new();
     tokens(args, &mut found);
@@ -707,7 +742,20 @@ pub(super) async fn no_secure_field(channel: &mut Channel, tool: &str, args: &Va
             widen(&mut lookup);
             body = read(channel, lookup, by).await?;
         }
-        return if focus(&body).as_ref().is_some_and(secure) { Err("secure_field") } else { Ok(()) };
+        let guarded = match focus(&body) {
+            Some(element) => Some(secure(&element)),
+            None if body["isError"] != true && complete(&body["structuredContent"]) => Some(false),
+            None => {
+                let args = args.clone();
+                let asked = tokio::task::spawn_blocking(move || focused_secure(&args));
+                timeout_at(by, asked).await.ok().and_then(Result::ok).flatten()
+            }
+        };
+        return match guarded {
+            Some(true) => Err("secure_field"),
+            Some(false) => Ok(()),
+            None => Err(TARGET_READ_INCOMPLETE),
+        };
     }
     // One token needs only its own look-up.
     let several = share && found.len() > 1;
@@ -721,8 +769,10 @@ pub(super) async fn no_secure_field(channel: &mut Channel, tool: &str, args: &Va
         if whole && clear(&body, args, shown, &found) {
             return Ok(());
         }
-        if located_row(&body).is_some_and(secure) {
-            return Err("secure_field");
+        match located_row(&body) {
+            Some(row) if secure(row) => return Err("secure_field"),
+            None if body["isError"] == true || !complete(&body["structuredContent"]) => return Err(TARGET_READ_INCOMPLETE),
+            _ => {}
         }
     }
     Ok(())

@@ -3365,7 +3365,11 @@ if CommandLine.arguments.count == 2 {
         focus({'role': 'AXSecureTextField', 'focused': True})
         self.assertEqual(send(), ('secure_field', False))
         focus({'role': 'AXTextField'}, truncated=True)
-        self.assertEqual(send(), (None, True))
+        self.assertEqual([send(), send({'fixture_focus': 'AXSecureTextField'}), send({'fixture_focus': 'AXTextField'})],
+                         [('target_read_incomplete', False), ('secure_field', False), (None, True)])
+        (self.work / 'read-fails').touch()
+        self.assertEqual(send(), ('target_read_incomplete', False))
+        (self.work / 'read-fails').unlink()
         focus(ordinary, truncated=True)
         self.assertEqual(send(), (None, True))
         focus({'role': 'AXTextField'})
@@ -3378,7 +3382,7 @@ if CommandLine.arguments.count == 2 {
         sent = [json.loads(line.split(' ', 2)[2]) for log in self.work.glob('log-*')
                 for line in log.read_text().splitlines() if line.startswith('call type_text ')]
         self.assertEqual([call['delivery_mode'] for call in sent], ['background'] * 6)
-        print('secure_refused=4 sent=6 retried_into_secure=0')
+        print('secure_refused=5 unread_refused=2 sent=6 retried_into_secure=0')
 
     def test_a_key_press_is_refused_for_a_secure_field(self):
         pid = finder()
@@ -3406,7 +3410,9 @@ if CommandLine.arguments.count == 2 {
         self.assertEqual([send(), send('Tab'), send('BackSpace'), send(approvedCard='test-approval')],
                          [('secure_field', False)] * 4)
         focus({'role': 'AXTextField'}, truncated=True)
-        self.assertEqual(send(), (None, True))
+        self.assertEqual([send(), send(given={'fixture_focus': 'AXSecureTextField'}),
+                          send(given={'fixture_focus': 'AXTextField'})],
+                         [('target_read_incomplete', False), ('secure_field', False), (None, True)])
         focus({'role': 'AXTextField'}, past=600)
         self.assertEqual(send('w', given={'modifiers': ['cmd']}), (None, True))
         focus(secure, past=600)
@@ -3420,7 +3426,7 @@ if CommandLine.arguments.count == 2 {
         sent = [json.loads(line.split(' ', 2)[2]) for log in self.work.glob('log-*')
                 for line in log.read_text().splitlines() if line.startswith('call press_key ')]
         self.assertEqual([call['delivery_mode'] for call in sent], ['background'] * 6)
-        print('secure_refused=6 long_page_sent=1 sent=6 retried_into_secure=0')
+        print('secure_refused=7 unread_refused=1 long_page_sent=1 sent=6 retried_into_secure=0')
 
     def form_window(self, fields):
         pid = finder()
@@ -3511,11 +3517,35 @@ if CommandLine.arguments.count == 2 {
         self.assertEqual((reply['reason'], reply['dispatched'], lost.exists()), (None, True, False), reply)
         (self.work / 'form.json.cut').touch()
         for tool, row, extra, reason in (('click', 827, {}, None), ('click', 829, {}, 'action_needs_card'),
-                                         ('click', 830, {}, None), ('click', 1, {}, None)):
+                                         ('click', 830, {}, 'target_read_incomplete'), ('click', 1, {}, None)):
             with self.subTest(cut=tool, row=row):
                 reply = send(tool, element_token=f's00000001:{row}', **extra)
                 self.assertEqual((reply['reason'], reply['dispatched']), (reason, reason is None), reply)
-        print(f'deep=sent pay=card secure=refused cut=sent confirm=sent reads_deep={deep} reads_near={near}')
+        print(f'deep=sent pay=card secure=refused cut=sent confirm=refused reads_deep={deep} reads_near={near}')
+
+    def test_a_finishing_button_near_the_top_of_a_long_page_is_judged_on_all_of_it(self):
+        send = self.form_window([{'role': 'AXButton', 'label': 'Confirm'}])
+        rows = json.loads((self.work / 'form.json').read_text())
+        rows['s00000001:827'] = {'walk_order': 827, 'role': 'AXStaticText', 'label': 'Amount due $4.00'}
+        (self.work / 'form.json').write_text(json.dumps(rows))
+        send('get_window_state', session='worker')
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        reply = send('click', element_token='s00000001:1')
+        self.assertEqual((reply['reason'], reply['dispatched']), ('action_needs_card', False), reply)
+        rows['s00000001:827']['label'] = 'Thank you'
+        (self.work / 'form.json').write_text(json.dumps(rows))
+        reply = send('click', element_token='s00000001:1')
+        self.assertEqual((reply['reason'], reply['dispatched']), (None, True), reply)
+        print('amount_past_limit=card no_amount=sent')
+
+    def test_a_field_missing_from_a_cut_read_is_not_filled(self):
+        send = self.form_window([{}])
+        send('get_window_state')
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        (self.work / 'form.json.cut').touch()
+        reply = send('set_value', element_token='s00000001:9', value='a')
+        self.assertEqual((reply['reason'], reply['dispatched']), ('target_read_incomplete', False), reply)
+        print('cut_missing=refused')
 
     def test_a_click_whose_target_a_read_misses_is_refused_only_on_a_page_that_pays(self):
         send = self.form_window([{'role': 'AXButton', 'label': 'Continue'}])

@@ -1,11 +1,13 @@
 # Write beside a password field
 
 `set_value` must fill an ordinary field and refuse a password field with
-`secure_field` before anything reaches the driver. A token the host's read misses
-is the driver's to find or refuse.
+`secure_field` before anything reaches the driver. A token that a whole read misses
+is the driver's to find or refuse; one that a cut read misses gets
+`target_read_incomplete`.
 
-`type_text` follows the same rule, for a named field and for the focused one. Text
-with no token is sent when no read finds the focused control.
+`type_text` follows the same rule, for a named field and for the focused one. When
+a cut read does not show the focused control, macOS is asked for it, and text with no
+token is refused only when macOS cannot tell either.
 
 `press_key` follows it too, for every key: Return and Tab on a password field are
 refused as well, so a form is submitted with its button.
