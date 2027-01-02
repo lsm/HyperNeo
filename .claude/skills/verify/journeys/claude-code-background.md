@@ -3,7 +3,7 @@
 ## Isolated daemon with a fake CLI
 
 ```sh
-TMPDIR=/private/tmp bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence \
+bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence \
   .claude/skills/verify/claude-code-background.ts
 ```
 
@@ -16,8 +16,9 @@ to `claude.log`. Through the operations it checks:
   in the requested folder and returns the full session id, not the short id.
 - `work.stop` runs `claude stop <short id>`; a second stop is `stopped: false`
   and does not run the CLI again.
-- `neo.session.archive` runs `claude rm <short id>`; after that the session is
-  not a background session and `work.stop` is `unsupported`.
+- `neo.session.archive` archives the fixture transcript through the Agent SDK
+  and verifies its marker and original bytes. The CLI job is removed and
+  `work.stop` returns `unsupported`.
 
 Evidence is `claude-code-background.json`, `claude.log` and `proof.log`.
 
