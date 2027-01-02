@@ -54,8 +54,8 @@ export function openMeasuredRelaySocket(url: string): WebSocket {
     { once: true }
   );
   socket.addEventListener('pong', (event) => {
-    const echo = (event as MessageEvent<unknown>).data;
-    if (!pending || !Buffer.isBuffer(echo) || echo.toString() !== pending.token) return;
+    const echo = Buffer.from((event as MessageEvent<ArrayBuffer>).data);
+    if (!pending || echo.toString() !== pending.token) return;
     const elapsed = performance.now() - pending.sentAt;
     clearTimeout(pending.deadline);
     pending = undefined;
