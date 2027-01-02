@@ -4,6 +4,15 @@ All notable changes to HyperNeo will be documented in this file.
 
 ## [Unreleased]
 
+## [0.82.2] - 2027-01-02
+
+### Workers and sessions
+- A Claude Desktop worker that refuses its first task message is kept on record, so it can be archived (#15435).
+- Worker checkouts no longer gain an empty settings file (#15421), and archived checkouts with older Claude Desktop settings are cleaned up (#15425).
+
+### Performance
+- Automatic context updates use summaries, so slow token counting no longer holds up the chat (#15423).
+
 ## [0.82.1] - 2027-01-01
 
 ### Desktop and sessions
