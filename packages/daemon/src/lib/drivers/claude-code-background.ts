@@ -1,13 +1,15 @@
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename } from 'node:path';
+import { basename, dirname, isAbsolute, join } from 'node:path';
+import { archiveSession, getSessionInfo } from '@anthropic-ai/claude-agent-sdk';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import { NEO_WORKER_PERMISSION_MODES } from '@hyperneo/shared/types/settings';
 import type { SpawnFn } from '../runtime-spawn/types.ts';
 import { prepareWorkerOutputs } from '../work-cleanup/output-ownership.ts';
 import { workerWorkEnvironment } from '../work-locations.ts';
-import { CLAUDE_START_INPUT, runToExit } from './claude-desktop-adapter.ts';
+import { CLAUDE_START_INPUT, locateClaudeTranscript, runToExit } from './claude-desktop-adapter.ts';
+import { claudeProjectsRoot, claudeTranscriptCwd } from './claude-feed.ts';
 import { autoModeRefusal, claudeModelArgs } from './claude-runtime-identity.ts';
 import { selectLocalStartFolder, workerOpeningMessage } from './start-folder.ts';
 import type {
@@ -20,11 +22,13 @@ import type {
   WorkStarted,
 } from './types.ts';
 import { reject } from './work-operations.ts';
+import { readFeedPrefix } from './work-feed.ts';
 import { fileExists } from './file-presence.ts';
 
 export interface ClaudeBackgroundDeps {
   spawn: SpawnFn;
   machine: string;
+  startedByUs?: (ref: WorkRef) => Promise<boolean>;
 }
 
 type Gate<T> = { value: T } | { reason: Rejected };
@@ -34,6 +38,7 @@ const BackgroundSessionSchema = z.object({
   id: z.string().regex(/^[\w-]+$/),
   kind: z.literal('background'),
   sessionId: z.string(),
+  cwd: z.string().optional(),
   state: z.string().optional(),
 });
 type BackgroundSession = z.infer<typeof BackgroundSessionSchema>;
@@ -48,9 +53,9 @@ const run = (deps: Pick<ClaudeBackgroundDeps, 'spawn'>, args: string[], cwd = ho
 
 const said = (ran: Ran) => ran.stderr || ran.stdout || `claude exited with ${ran.code}.`;
 
-export async function readBackgroundSessions(
+async function readClaudeAgents(
   deps: Pick<ClaudeBackgroundDeps, 'spawn'>
-): Promise<Gate<BackgroundSession[]>> {
+): Promise<Gate<unknown[]>> {
   const ran = await run(deps, ['agents', '--json', '--all']);
   let output: unknown;
   try {
@@ -60,8 +65,16 @@ export async function readBackgroundSessions(
   }
   const listed = z.array(z.unknown()).safeParse(output);
   if (!listed.success) return { reason: reject('unreachable', said(ran)) };
+  return { value: listed.data };
+}
+
+export async function readBackgroundSessions(
+  deps: Pick<ClaudeBackgroundDeps, 'spawn'>
+): Promise<Gate<BackgroundSession[]>> {
+  const listed = await readClaudeAgents(deps);
+  if ('reason' in listed) return listed;
   return {
-    value: listed.data.flatMap((entry) => {
+    value: listed.value.flatMap((entry) => {
       const session = BackgroundSessionSchema.safeParse(entry);
       return session.success ? [session.data] : [];
     }),
@@ -197,6 +210,58 @@ const stopClaudeBackground = (superpipe({})('claude-code-stop') as PipelineAPI)
   deps: ClaudeBackgroundDeps
 ) => Promise<Result<{ stopped: boolean }>>;
 
+const AgentIdentity = z.object({ sessionId: z.string() });
+const ArchiveMarker = z.object({ archived: z.literal(true) });
+
+async function archiveBackgroundTranscript(
+  agents: unknown[],
+  ref: WorkRef,
+  deps: ClaudeBackgroundDeps
+): Promise<Result<WorkArchived>> {
+  const matches = agents.filter(
+    (agent) => AgentIdentity.safeParse(agent).data?.sessionId === ref.id
+  );
+  const job = BackgroundSessionSchema.safeParse(matches[0]).data;
+  if (matches.length > 1 || (matches.length === 1 && !job))
+    return reject('unsupported', NOT_BACKGROUND);
+  if (!job && !(await deps.startedByUs?.(ref))) return reject('unsupported', NOT_BACKGROUND);
+  if (!z.uuid().safeParse(ref.id).success)
+    return reject('not_found', 'Claude Code needs a full session ID to archive its transcript.');
+
+  try {
+    const path = await locateClaudeTranscript(claudeProjectsRoot(), {
+      cliSessionId: ref.id,
+      cwd: job?.cwd,
+    });
+    if (!path) return reject('not_found', 'No saved Claude Code transcript.');
+    const cwd = claudeTranscriptCwd(await readFeedPrefix(path), ref.id);
+    if (!isAbsolute(cwd))
+      return reject('invalid_place', 'The Claude Code transcript folder could not be verified.');
+    const dir = await realpath(cwd);
+    if (job?.cwd && (await realpath(job.cwd)) !== dir)
+      return reject('invalid_place', 'The Claude Code job folder did not match the transcript.');
+    const options = { dir };
+    const info = await getSessionInfo(ref.id, options);
+    if (info?.sessionId !== ref.id || !info.cwd || (await realpath(info.cwd)) !== dir)
+      return reject('invalid_place', 'The Claude Code SDK could not verify the session folder.');
+
+    if (job) {
+      const removed = ranOk(await run(deps, ['rm', job.id]));
+      if ('reason' in removed) return removed.reason;
+    }
+    if (info.archived !== true) await archiveSession(ref.id, options);
+    const marker = await readFile(join(dirname(path), ref.id, 'archived.json'), 'utf8');
+    if (
+      !ArchiveMarker.safeParse(JSON.parse(marker)).success ||
+      (await getSessionInfo(ref.id, options))?.archived !== true
+    )
+      return reject('unreachable', 'Claude Code did not confirm the transcript archive.');
+    return { ok: true, value: { archived: true } };
+  } catch (error) {
+    return reject('unreachable', error instanceof Error ? error.message : String(error));
+  }
+}
+
 const archiveClaudeBackground = (superpipe({})('claude-code-archive') as PipelineAPI)
   .input(['ref', 'admit', 'deps'])
   .pipe(
@@ -207,15 +272,8 @@ const archiveClaudeBackground = (superpipe({})('claude-code-archive') as Pipelin
     'admit',
     'result:outcome'
   )
-  .pipe(readBackgroundSessions, 'deps', 'result:outcome')
-  .pipe(findBackground, ['outcome', 'ref'], 'result:outcome')
-  .pipe(
-    async (session: BackgroundSession, deps: ClaudeBackgroundDeps) =>
-      ranOk(await run(deps, ['rm', session.id])),
-    ['outcome', 'deps'],
-    'result:outcome'
-  )
-  .pipe((): Result<WorkArchived> => ({ ok: true, value: { archived: true } }), 'outcome', 'outcome')
+  .pipe(readClaudeAgents, 'deps', 'result:outcome')
+  .pipe(archiveBackgroundTranscript, ['outcome', 'ref', 'deps'], 'outcome')
   .endAsync('outcome') as (
   ref: WorkRef,
   admit: ArchiveAdmission,

@@ -62,6 +62,7 @@ export interface ClaudeCodeAdapterDeps {
   searchChats: (text: string) => Promise<readonly WorkChatMatch[]>;
   desktopSessions: () => Promise<ReadonlySet<string>>;
   ownedSessions?: () => Promise<ReadonlySet<string>>;
+  startedByUs?: (ref: WorkRef) => Promise<boolean>;
   sessionInfo?: (sessionId: string, dir: string) => Promise<SDKSessionInfo | undefined>;
   unarchiveSession?: (sessionId: string, dir: string) => Promise<void>;
 }
@@ -520,7 +521,11 @@ export function createClaudeCodeAdapter(deps: ClaudeCodeAdapterDeps): WorkAdapte
       ? (ref) => unarchiveClaudeCode(ref, deps, projectsDir)
       : undefined;
   const background = deps.spawn
-    ? claudeBackgroundVerbs({ spawn: deps.spawn, machine: deps.machine })
+    ? claudeBackgroundVerbs({
+        spawn: deps.spawn,
+        machine: deps.machine,
+        startedByUs: deps.startedByUs,
+      })
     : undefined;
   return {
     id: 'claude-code',

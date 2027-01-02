@@ -256,27 +256,16 @@ describe('Claude Code background sessions', () => {
     expect(stopped).toMatchObject({ ok: false, reason: 'unreachable', detail: 'Error: not JSON' });
   });
 
-  test('stop and archive drive claude stop and claude rm by the short id', async () => {
+  test('stop drives claude stop once by the short id', async () => {
     const listed = [{ id: 'ea644d62', kind: 'background', sessionId: SESSION, state: 'blocked' }];
     const claude = fakeClaude({ listed });
     const adapter = adapterFor(claude.spawn);
     const ref = { adapter: 'claude-code', id: SESSION };
     expect(await adapter.stop!(ref, context)).toEqual({ ok: true, value: { stopped: true } });
     expect(await adapter.stop!(ref, context)).toEqual({ ok: true, value: { stopped: false } });
-    expect(await adapter.archive!(ref, () => null)).toEqual({
-      ok: true,
-      value: { archived: true },
-    });
     expect(
       claude.calls.filter((call) => call.args[1] !== 'agents').map((call) => call.args)
-    ).toEqual([
-      ['claude', 'stop', 'ea644d62'],
-      ['claude', 'rm', 'ea644d62'],
-    ]);
-    expect(await adapter.archive!(ref, () => null)).toMatchObject({
-      ok: false,
-      reason: 'unsupported',
-    });
+    ).toEqual([['claude', 'stop', 'ea644d62']]);
   });
 
   test('a session in its own terminal cannot be stopped or archived from outside', async () => {
@@ -290,6 +279,19 @@ describe('Claude Code background sessions', () => {
       reason: 'unsupported',
     });
     expect(claude.calls.every((call) => call.args[1] === 'agents')).toBe(true);
+  });
+
+  test('archive keeps the job when its transcript cannot be verified', async () => {
+    const id = crypto.randomUUID();
+    const listed = [{ id: id.slice(0, 8), kind: 'background', sessionId: id, state: 'stopped' }];
+    const claude = fakeClaude({ listed });
+    expect(
+      await adapterFor(claude.spawn).archive!({ adapter: 'claude-code', id }, () => null)
+    ).toMatchObject({
+      ok: false,
+      reason: 'not_found',
+    });
+    expect(claude.calls.map((call) => call.args[1])).toEqual(['agents']);
   });
 
   test('archive honours the admission gate before touching the CLI', async () => {

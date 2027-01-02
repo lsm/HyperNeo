@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmdirSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Result, WorkArchived } from '../../../packages/daemon/src/lib/drivers/types.ts';
@@ -86,6 +86,15 @@ try {
   assert.deepEqual(first, { ok: true, value: { archived: true } });
   assert.equal(firstMarker, true, 'the saved transcript must have an archive marker');
   assert.deepEqual(JSON.parse(readFileSync(jobs, 'utf8')), []);
+  writeFileSync(jobs, JSON.stringify([{ kind: 'interactive', sessionId: retryId }]));
+  const resumed = await archive(retryId);
+  assert.equal(resumed.ok, false);
+  assert.equal(existsSync(marker(retryId)), false);
+  writeFileSync(jobs, '[]');
+  mkdirSync(marker(retryId), { recursive: true });
+  const failedWrite = await archive(retryId);
+  assert.equal(failedWrite.ok, false);
+  rmdirSync(marker(retryId));
   const retry = await archive(retryId);
   assert.deepEqual(retry, { ok: true, value: { archived: true } });
   for (const sessionId of [id, retryId]) {
@@ -97,8 +106,8 @@ try {
   for (const [sessionId, content] of original) {
     assert.equal(readFileSync(transcript(sessionId), 'utf8'), content);
   }
-  writeFileSync(join(evidence, 'archive.json'), JSON.stringify({ first, firstMarker, retry, unrelated, preserved: original.size }));
-  console.log('Archived 2 transcripts, preserved all 3, and refused 1 unrelated session.');
+  writeFileSync(join(evidence, 'archive.json'), JSON.stringify({ first, firstMarker, resumed, failedWrite, retry, unrelated, preserved: original.size }));
+  console.log('Archived 2 transcripts, preserved all 3, and refused 3 unsafe or incomplete attempts.');
 } finally {
   await transport.close();
   hub.cleanup();
