@@ -2,9 +2,9 @@
 
 Use the isolated daemon and pinned Bun from [Verify HyperNeo](../SKILL.md).
 Run the coordinator journey and the
-[restricted tools fixture](oxap-codex-restricted-tools.md) with released
-OXAP 0.2.2, Codex 0.180.0, and its pinned model catalog. Use disposable
-sessions, a fresh database, and no provider keys.
+[restricted tools fixture](oxap-codex-restricted-tools.md) with the released
+OXAP hub containing the new open contract, Codex 0.180.0, and its pinned
+model catalog. Use disposable sessions, a fresh database, and no provider keys.
 
 The [released attachment proof](oxap-operation-transport.md) is a separate
 transport regression for Codex 0.171.0 on a daemon revision pinned to
@@ -20,10 +20,25 @@ OXAP 0.2.1.
    `apply_patch`. Check that the bound service's write reaches its handler
    without a native approval prompt. A write that requires human approval
    must still stop at the daemon's existing gate.
-3. Change a standing rule and restart the isolated daemon and hub. Send
-   again. Check the new instruction, the same native thread ID, a fresh
-   operations grant, and the same restriction. Check a live reattach too.
-4. Try the same entry point with an unsupported model, a pin or setting
+3. Seed a transcript canary in a user message. With the prompt unchanged,
+   send again after parking and again after restarting the isolated daemon
+   and hub. Check the same thread ID and original instruction in the model
+   requests. Check the fresh operations grant on explicit reopen.
+4. Hold a turn open in the loopback fixture, change a standing rule, and
+   queue a turn. Check that the held turn completes on its original thread.
+   Check that the queued turn is submitted once on a new thread with the
+   new instruction, a fresh grant, and the same tool policy. The existing
+   Neo chat still shows the earlier transcript. Inspect the new thread's
+   first model request for the new instruction and queued input, and check
+   that neither the old instruction nor the transcript canary appears.
+   Restart with the new prompt unchanged and check that it resumes the
+   replacement thread. Repeat the prompt change while the daemon is stopped
+   and verify a fresh thread on the first turn after restart.
+5. Make the required fresh open fail after a prompt change. Check the
+   visible refusal, the saved transcript, and zero submitted model turns.
+   Restore the open path and verify that the next turn uses the new prompt
+   on a fresh thread.
+6. Try the same entry point with an unsupported model, a pin or setting
    mismatch, a missing capability, and an unavailable operations source.
    Check the visible refusal and zero submitted model turns. Confirm that
    scoped sessions, workers, and guarded sessions are still refused and an

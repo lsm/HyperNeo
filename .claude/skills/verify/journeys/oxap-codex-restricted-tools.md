@@ -7,11 +7,19 @@ as the starting point. Direct the model and MCP endpoints to loopback and
 use no provider keys. Give the fixture the same tool schemas and annotations
 as the operations source.
 
-1. For each candidate model, open, explicitly reopen with a fresh grant,
-   and reattach after parking. Record directly declared tools and deferred
-   tools returned by `tool_search`. Check the allowed surface in the
-   [design](../../../../docs/design/neo-oxap-codex.md). Search for an excluded
-   tool and an ambient source and check that neither is returned.
+1. For each candidate model, open with a synthetic developer instruction,
+   explicitly reopen with a fresh grant and no instruction field, and
+   reattach after parking. Check the same thread ID and instruction in all
+   three phases. Attempt an explicit reopen with a different instruction
+   and check refusal before any model request. Open fresh with the different
+   instruction and a fresh grant. Check a new thread ID and that the first
+   model request contains the new instruction and omits the original
+   instruction and earlier turn input. Park and reattach the replacement
+   and check the new instruction is still present. Record directly declared
+   tools and deferred tools returned by `tool_search` in each phase. Check
+   the allowed surface in the [design](../../../../docs/design/neo-oxap-codex.md).
+   Search for an excluded tool and an ambient source and check that neither
+   is returned.
 2. With global approval `never`, put `tool_approval: "approve"` on the
    trusted grant for the bound operations service. Return a scripted call
    for the discovered, unannotated `invoke` tool to update a disposable
@@ -29,5 +37,6 @@ as the operations source.
    out of admission until then. A scripted call supplying the name only
    checks dispatch.
 
-Record the binary and catalog digests, exit codes, declared and discovered
-tool names, and call, result, and refusal counts for each model and phase.
+Record the binary and catalog digests, exit codes, instruction presence,
+thread reuse or replacement, declared and discovered tool names, and call,
+result, and refusal counts for each model and phase.

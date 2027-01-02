@@ -373,6 +373,7 @@ For queued Relay hub messages and redial after a network change, check [hub wait
 For a refused recovery submission, check [failed claim restoration](journeys/oxap-recovery-refusal.md).
 
 For OXAP interruptions, check [disconnect during cancellation](journeys/oxap-cancel-disconnect.md).
+For Neo prompt changes on OXAP Codex, check [thread replacement and transcript continuity](journeys/neo-oxap-codex.md).
 
 ## Launch
 
