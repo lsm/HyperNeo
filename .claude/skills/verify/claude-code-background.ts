@@ -119,6 +119,20 @@ try {
     /^--bg -n TEST background worker --remote-control TEST background worker --model claude-opus-5-5 --effort medium\b/
   );
   assert(launch[1].endsWith('Synthetic first message'));
+  const project = join(home, '.claude', 'projects', workspace.replace(/[^a-zA-Z0-9-]/g, '-'));
+  const transcript = join(project, `${session}.jsonl`);
+  const saved = JSON.stringify({
+    type: 'user',
+    uuid: crypto.randomUUID(),
+    sessionId: session,
+    parentUuid: null,
+    cwd: workspace,
+    isSidechain: false,
+    timestamp: new Date().toISOString(),
+    message: { role: 'user', content: 'Synthetic first message' },
+  }) + '\n';
+  mkdirSync(project, { recursive: true });
+  writeFileSync(transcript, saved);
   const cargoBuildDir = workerWorkEnvironment(workspace, todoId).CARGO_BUILD_BUILD_DIR;
   assert.equal(
     readFileSync(shellOutput, 'utf8').trim(),
@@ -133,6 +147,9 @@ try {
   assert.deepEqual(again, { ok: true, value: { stopped: false } });
   const archived = await invoke<Result<{ archived: boolean }>>('neo.session.archive', { ref });
   assert(archived.ok && archived.value.archived, JSON.stringify(archived));
+  const marker = JSON.parse(readFileSync(join(project, session, 'archived.json'), 'utf8'));
+  assert.equal(marker.archived, true);
+  assert.equal(readFileSync(transcript, 'utf8'), saved);
   assert(!existsSync(state), 'claude rm did not remove the background session');
   const gone = await stop();
   assert(!gone.ok && gone.reason === 'unsupported', JSON.stringify(gone));
@@ -145,6 +162,7 @@ try {
     stopped: stopped.value,
     stoppedAgain: again.value,
     archived: archived.value,
+    transcriptPreserved: true,
     afterArchive: { reason: gone.ok ? null : gone.reason, detail: gone.ok ? null : gone.detail },
     commands,
   };

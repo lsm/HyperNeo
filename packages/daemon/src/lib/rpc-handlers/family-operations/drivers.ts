@@ -508,6 +508,7 @@ export async function ownClaudeSessions(
 function claudeCodeAdapters(
   searchChats: (text: string, kinds: readonly WorkChatKind[]) => Promise<readonly WorkChatMatch[]>,
   ownedSessions: () => Promise<ReadonlySet<string>>,
+  startedByUs: (ref: WorkRef) => Promise<boolean>,
   inbox: FamilyOperationContext['claudeInbox'],
   desktop: WorkAdapter | undefined,
   usageLimited: DriverLimitRecorder
@@ -529,6 +530,7 @@ function claudeCodeAdapters(
       liveSessionsListed: sharedLiveSessions(spawnInWorker).listed,
       runningLink: claudeRunningLink,
       ownedSessions,
+      startedByUs,
       machine: hostname(),
       spawn: spawnInWorker,
       sessionInfo: (sessionId, dir) => getSessionInfo(sessionId, { dir }),
@@ -1013,6 +1015,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     ...claudeCodeAdapters(
       searchChats,
       () => context.deps.db.gateway.call(sessionNativeIdReads, 'claude'),
+      (ref) => context.deps.db.gateway.call(workStartedSessionReads, 'startedByUs', ref),
       context.claudeInbox,
       desktop[0],
       usageLimited
