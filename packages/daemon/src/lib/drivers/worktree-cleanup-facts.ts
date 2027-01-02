@@ -48,12 +48,14 @@ export async function fetchVerificationTips(git: GitReader, remote: string, tips
 }
 
 const CLAUDE_SETTINGS = '.claude/settings.local.json';
+export const WORKTREE_TRACKED_SETTINGS = 'The worktree has tracked Claude settings; kept.';
 export const legacyTrackedClaudeSettings = (entry: string) => entry === ` M ${CLAUDE_SETTINGS}`;
+export const untrackedClaudeSettings = (entry: string) => entry === `?? ${CLAUDE_SETTINGS}`;
 
 export const statusWithoutClaudeSettings = (status: string): string =>
   status
     .split('\0')
-    .filter((entry) => entry !== `?? ${CLAUDE_SETTINGS}` && entry !== `!! ${CLAUDE_SETTINGS}`)
+    .filter((entry) => !untrackedClaudeSettings(entry) && entry !== `!! ${CLAUDE_SETTINGS}`)
     .join('\0');
 
 export function generatedWorktreePaths(
@@ -160,8 +162,11 @@ export async function readGeneratedPaths(
   exclusive = false,
   job?: string,
   recoverTracked = false,
-  workerDirectory = directory
+  workerDirectory = directory,
+  untrackedEmptySettings: 'keep' | 'allow' | 'require' = 'keep'
 ) {
+  if (untrackedEmptySettings === 'require' && !untrackedClaudeSettings(status.replace(/\0$/, '')))
+    return null;
   const generatedStatus = recoverTracked
     ? status
         .split('\0')
@@ -196,9 +201,16 @@ export async function readGeneratedPaths(
       if (
         path === CLAUDE_SETTINGS &&
         bytes.toString('utf8') === '{}' &&
-        status.split('\0').includes(`!! ${CLAUDE_SETTINGS}`)
+        status
+          .split('\0')
+          .some(
+            (entry) =>
+              entry === `!! ${CLAUDE_SETTINGS}` ||
+              (untrackedEmptySettings !== 'keep' && untrackedClaudeSettings(entry))
+          )
       )
         continue;
+      if (untrackedEmptySettings === 'require') return null;
       const env = workerWorkEnvironment(workerDirectory, job);
       const temporary = workerTemporaryEnvironment('');
       const beforeScopedTemp = Object.fromEntries(
@@ -364,6 +376,8 @@ export async function readExpandedWorktreeHistory(
   const paths = await git.raw(['ls-files', '-v', '-z']);
   for (const entry of paths.split('\0')) {
     if (!entry) continue;
+    if (historyMode === 'exclusive' && entry.slice(2) === CLAUDE_SETTINGS)
+      return WORKTREE_TRACKED_SETTINGS;
     const excluded = skipped.find((path) => entry.startsWith(path, 2));
     if (!entry.startsWith(excluded && absent.has(excluded) ? 'S ' : 'H ')) return null;
   }
@@ -479,7 +493,7 @@ export async function canRemoveExpandedWorktree(
   if (!(await hasOnlyWorktreeFiles(directory))) return false;
   const history = await readExpandedWorktreeHistory(git, own, head);
   return (
-    history !== null &&
+    history instanceof Set &&
     !(
       await git.raw(['rev-list', '--max-count=1', ...history, '--not', '--branches', '--tags'])
     ).trim()

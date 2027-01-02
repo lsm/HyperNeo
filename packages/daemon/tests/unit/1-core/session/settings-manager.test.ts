@@ -109,16 +109,17 @@ describe('SettingsManager', () => {
       expect(result).toBeUndefined();
     });
 
-    it('creates .claude directory if it does not exist', async () => {
+    it('leaves an absent settings directory alone when there are no file-only settings', async () => {
       await settingsManager.prepareSDKOptions();
 
       const settingsDir = join(workspacePath, '.claude');
-      expect(existsSync(settingsDir)).toBe(true);
+      expect(existsSync(settingsDir)).toBe(false);
     });
 
     it('does NOT write legacy MCP enablement keys (M5)', async () => {
       (mockDb.getGlobalSettings as ReturnType<typeof mock>).mockReturnValue({
         ...DEFAULT_GLOBAL_SETTINGS,
+        outputStyle: 'concise',
       } as GlobalSettings);
 
       await settingsManager.prepareSDKOptions();
@@ -376,11 +377,14 @@ describe('SettingsManager', () => {
       expect(content.anotherSetting).toBe(123);
     });
 
-    it('should create .claude directory if it does not exist', async () => {
+    it('preserves an existing empty settings file', async () => {
+      const settingsDir = join(workspacePath, '.claude');
+      mkdirSync(settingsDir);
+      const path = join(settingsDir, 'settings.local.json');
+      writeFileSync(path, '{}');
       await settingsManager.prepareSDKOptions();
 
-      const settingsDir = join(workspacePath, '.claude');
-      expect(existsSync(settingsDir)).toBe(true);
+      expect(readFileSync(path, 'utf8')).toBe('{}');
     });
   });
 });

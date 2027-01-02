@@ -48,6 +48,7 @@ export const protectWorktree =
     if (protection === 'unowned') return 'The daemon does not own this worktree; kept.';
     if (protection === 'referenced') return WORKTREE_REFERENCED;
     if (protection === 'marked') return WORKTREE_MARKED;
+    if (protection === 'human_input') return 'The archived session has human input; kept.';
   };
 
 export async function recordWorktreeKeep(db: Database, worktree?: WorkArchived['worktree']) {

@@ -42,6 +42,8 @@ import {
   readGeneratedPaths,
   readWorkerBranchHistory,
   statusWithoutClaudeSettings,
+  untrackedClaudeSettings,
+  WORKTREE_TRACKED_SETTINGS,
 } from './worktree-cleanup-facts.ts';
 
 import {
@@ -323,6 +325,7 @@ export const worktreeUnverified = (error: unknown) =>
   `${WORKTREE_UNVERIFIED}: ${error instanceof Error ? error.message : String(error)}`;
 export const worktreeKeepMarker = (reason: string) =>
   (WORKTREE_UNSAVED as readonly string[]).includes(reason) ||
+  reason === WORKTREE_TRACKED_SETTINGS ||
   reason === WORKTREE_SUBMODULES ||
   reason === WORKTREE_MARKED;
 export const WORKER_FOLDER_DIRTY = 'worker_folder_dirty';
@@ -727,6 +730,7 @@ type CleanupOptions = {
   protection?: WorktreeProtection;
   exclusive?: ExclusiveWorkspace;
   createdIdentity?: string;
+  allowUntrackedEmptySettings?: boolean;
   archiveLock?: WorktreeArchiveLock;
   confirmRetainedArchive?: () => Promise<boolean>;
 };
@@ -898,7 +902,8 @@ async function readExclusiveCleanup(
   claim: ExclusiveWorkspace | CreatedWorkspace | DesktopCheckout,
   protection: WorktreeProtection,
   project: string | undefined,
-  { archiveLock, confirmRetainedArchive }: CleanupOptions
+  { archiveLock, confirmRetainedArchive, allowUntrackedEmptySettings = false }: CleanupOptions,
+  retryMarked: boolean
 ): Promise<{ value: VerifiedCleanupFacts } | { reason: Cleanup }> {
   if (
     ('folder' in claim && claim.identity === unverifiedWorkerIdentity) ||
@@ -953,6 +958,11 @@ async function readExclusiveCleanup(
   if (await workerWorktreeHasSubmodules(canonical))
     return { reason: kept(directory, WORKTREE_SUBMODULES) };
   const head = (await git.raw(['rev-parse', 'HEAD'])).trim();
+  const untrackedEmptySettings = retryMarked
+    ? 'require'
+    : allowUntrackedEmptySettings
+      ? 'allow'
+      : 'keep';
   const readSafeStatus = async (checkout = canonical, reader = git) => {
     const status = await linkedCleanupStatus(checkout);
     const recoveryPaths: string[] = [];
@@ -975,7 +985,8 @@ async function readExclusiveCleanup(
         true,
         desktop ? claim.job : undefined,
         desktop && claim.recoverTracked,
-        canonical
+        canonical,
+        untrackedEmptySettings
       )) === null
     )
       return undefined;
@@ -992,10 +1003,16 @@ async function readExclusiveCleanup(
       directory
     );
   const hasOnlyFiles = () => hasOnlyWorktreeFiles(canonical, true);
-  if (!(await readSafeStatus()) || !(await hasOnlyFiles()))
-    return { reason: kept(directory, WORKTREE_UNSAVED[0]) };
+  const initialStatus = await readSafeStatus();
+  if (!initialStatus || !(await hasOnlyFiles()))
+    return { reason: kept(directory, retryMarked ? WORKTREE_MARKED : WORKTREE_UNSAVED[0]) };
+  if (retryMarked) {
+    const reason = await protection(directory, project, true);
+    if (typeof reason === 'string') return { reason: kept(directory, reason) };
+  }
   const history = await readHistory();
   if (!history) return { reason: kept(directory, WORKTREE_UNSAVED[0]) };
+  if (history === WORKTREE_TRACKED_SETTINGS) return { reason: kept(directory, history) };
   const branchRef = `refs/heads/session/${basename(canonical)}`;
   const branch = verifyPublished
     ? undefined
@@ -1005,23 +1022,28 @@ async function readExclusiveCleanup(
     [...commits].some((commit) => !history.has(commit));
   const sameBranch = (current: typeof branch) =>
     !!current && current.tip === branch?.tip && !hasNewHistory(current.commits);
-  const historyUnchanged = async (reader = git) => {
+  const historyChange = async (reader = git) => {
     const current = await readHistory(reader);
-    return (
-      !!current &&
-      !hasNewHistory(current) &&
-      (!branch || sameBranch(await readWorkerBranchHistory(git, common, branchRef, canonical)))
-    );
+    if (current === WORKTREE_TRACKED_SETTINGS) return current;
+    return !current ||
+      hasNewHistory(current) ||
+      (branch && !sameBranch(await readWorkerBranchHistory(git, common, branchRef, canonical)))
+      ? WORKTREE_UNSAVED[1]
+      : undefined;
   };
 
-  const commits = confirmRetainedArchive || created ? [...history] : [head];
+  const hasUntrackedSettings = (status: string) =>
+    allowUntrackedEmptySettings && status.split('\0').some(untrackedClaudeSettings);
+  const untrackedSettings = hasUntrackedSettings(initialStatus.status);
+  const requirePublished = verifyPublished || untrackedSettings;
+  const commits = confirmRetainedArchive || created || untrackedSettings ? [...history] : [head];
   const published =
     !!confirmRetainedArchive ||
     (await commitsArePushed(canonical, ...commits).catch((error: unknown) => {
-      if (verifyPublished) throw error;
+      if (requirePublished) throw error;
       return false;
     }));
-  if (verifyPublished && !published) return { reason: kept(directory, WORKTREE_UNSAVED[1]) };
+  if (requirePublished && !published) return { reason: kept(directory, WORKTREE_UNSAVED[1]) };
   const historyType = desktop ? 'object' : 'commit';
   const pinOwner = desktop ? `desktop-${workerWorkKey(canonical)}` : basename(canonical);
   const pins =
@@ -1045,16 +1067,22 @@ async function readExclusiveCleanup(
       otherCloneState: false,
       inUse: false,
       remove: async () => {
-        if (verifyPublished && !(await commitsArePushed(canonical, ...commits)))
+        if (requirePublished && !(await commitsArePushed(canonical, ...commits)))
           return kept(directory, WORKTREE_UNSAVED[1]);
         if (await inUse()) return kept(directory, WORKTREE_IN_USE);
-        const protectedReason = await protection(directory, project, !!confirmRetainedArchive);
+        const protectedReason = await protection(
+          directory,
+          project,
+          retryMarked || !!confirmRetainedArchive
+        );
         if (typeof protectedReason === 'string') return kept(directory, protectedReason);
         if (!(await hasOnlyFiles()) || (await git.raw(['rev-parse', 'HEAD'])).trim() !== head)
           return kept(directory, WORKTREE_UNSAVED[0]);
         const safe = await readSafeStatus();
-        if (!safe) return kept(directory, WORKTREE_UNSAVED[0]);
-        if (!(await historyUnchanged())) return kept(directory, WORKTREE_UNSAVED[1]);
+        if (!safe || (!untrackedSettings && hasUntrackedSettings(safe.status)))
+          return kept(directory, WORKTREE_UNSAVED[0]);
+        const changedHistory = await historyChange();
+        if (changedHistory) return kept(directory, changedHistory);
         if (confirmRetainedArchive && !(await confirmRetainedArchive()))
           return kept(directory, WORKTREE_REFERENCED);
         if (!(await matchesIdentity())) return kept(directory, WORKTREE_EXCLUSIVITY_UNPROVEN);
@@ -1083,7 +1111,7 @@ async function readExclusiveCleanup(
             relocate &&
             ((await readSafeStatus())?.status !== safe.status ||
               (await git.raw(['rev-parse', 'HEAD'])).trim() !== head ||
-              !(await historyUnchanged()) ||
+              (await historyChange()) ||
               !(await matchesIdentity()) ||
               (await inUse()) ||
               (confirmRetainedArchive && !(await confirmRetainedArchive())) ||
@@ -1122,7 +1150,7 @@ async function readExclusiveCleanup(
                     typeof (await protection(directory, project, true, relocation)) !== 'string' &&
                     !(await folderInUse(moved, true)) &&
                     !(await folderInUse(own, true)) &&
-                    (await historyUnchanged(reader)) &&
+                    !(await historyChange(reader)) &&
                     (await hasOnlyWorktreeFiles(moved, true)) &&
                     (await readSafeStatus(moved, reader))?.status === safe.status &&
                     (!confirmRetainedArchive || (await confirmRetainedArchive())) &&
@@ -1146,7 +1174,7 @@ async function readExclusiveCleanup(
                   !(await folderInUse(checkout, true)) &&
                   !(await folderInUse(own, true)) &&
                   (await movedGit.raw(['rev-parse', 'HEAD'])).trim() === head &&
-                  (await historyUnchanged(movedGit)) &&
+                  !(await historyChange(movedGit)) &&
                   (await hasOnlyWorktreeFiles(checkout, true)) &&
                   (await readGeneratedPaths(
                     movedGit,
@@ -1234,11 +1262,16 @@ async function readCleanupFacts(
     project,
     !!options.confirmRetainedArchive
   );
-  if (typeof protectedReason === 'string') return { reason: kept(directory, protectedReason) };
+  const retryMarked = protectedReason === WORKTREE_MARKED && !!options.allowUntrackedEmptySettings;
+  const protectionRefused = typeof protectedReason === 'string';
   const claim =
     options.exclusive ??
-    (options.createdIdentity ? { createdIdentity: options.createdIdentity } : protectedReason);
-  if (claim && options.protection && !clone)
+    (options.createdIdentity
+      ? { createdIdentity: options.createdIdentity }
+      : protectionRefused
+        ? undefined
+        : protectedReason);
+  if (claim && options.protection && !clone && (!protectionRefused || retryMarked))
     return readExclusiveCleanup(
       directory,
       canonical,
@@ -1248,8 +1281,10 @@ async function readCleanupFacts(
       claim,
       options.protection,
       project,
-      options
+      options,
+      retryMarked
     );
+  if (protectionRefused) return { reason: kept(directory, protectedReason) };
   const head = (await git.raw(['rev-parse', 'HEAD'])).trim();
   const branch = (await git.raw(['branch', '--show-current'])).trim();
   if (cloneSource !== undefined)
