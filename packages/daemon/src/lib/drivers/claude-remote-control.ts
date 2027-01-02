@@ -1408,6 +1408,7 @@ export function withClaudeRemoteControl(
         if (!delivery.ok)
           return {
             ...delivery,
+            prepared: started.value,
             detail: `${delivery.detail} Retained imported session ${JSON.stringify(started.value.ref)}. Open ${started.value.link ?? started.value.ref.id} and inspect work.status before sending again; native delivery may still arrive.`,
           };
         const status = await adapter.status?.(started.value.ref);

@@ -228,6 +228,7 @@ For phone Open on a Claude Desktop session, check [direct remote links](journeys
 For explicit Remote Control starting a stopped helper through a running Desktop starter, check [the starter live check](journeys/claude-open-through-starter.md).
 
 For archive choosing a saved helper whose folder is gone, check [the folderless helper check](journeys/claude-archive-folderless-helper.md).
+For an imported Desktop worker whose first task message is refused, check [archive after refused delivery](journeys/claude-desktop-refused-opening.md).
 
 For Codex archive with retained checkouts or missing Git metadata, check [the worktree retention journey](journeys/codex-archive-retention.md).
 For retrying retained Codex worktrees on a later sweep, check [retained worktree cleanup](journeys/retained-codex-worktree-sweep.md).
