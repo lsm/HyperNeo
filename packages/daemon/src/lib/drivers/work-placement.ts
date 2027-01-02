@@ -42,6 +42,7 @@ import {
   readGeneratedPaths,
   readWorkerBranchHistory,
   statusWithoutClaudeSettings,
+  untrackedClaudeSettings,
 } from './worktree-cleanup-facts.ts';
 
 import {
@@ -992,7 +993,8 @@ async function readExclusiveCleanup(
       directory
     );
   const hasOnlyFiles = () => hasOnlyWorktreeFiles(canonical, true);
-  if (!(await readSafeStatus()) || !(await hasOnlyFiles()))
+  const initialStatus = await readSafeStatus();
+  if (!initialStatus || !(await hasOnlyFiles()))
     return { reason: kept(directory, WORKTREE_UNSAVED[0]) };
   const history = await readHistory();
   if (!history) return { reason: kept(directory, WORKTREE_UNSAVED[0]) };
@@ -1014,14 +1016,16 @@ async function readExclusiveCleanup(
     );
   };
 
-  const commits = confirmRetainedArchive || created ? [...history] : [head];
+  const untrackedSettings = initialStatus.status.split('\0').some(untrackedClaudeSettings);
+  const requirePublished = verifyPublished || untrackedSettings;
+  const commits = confirmRetainedArchive || created || untrackedSettings ? [...history] : [head];
   const published =
     !!confirmRetainedArchive ||
     (await commitsArePushed(canonical, ...commits).catch((error: unknown) => {
-      if (verifyPublished) throw error;
+      if (requirePublished) throw error;
       return false;
     }));
-  if (verifyPublished && !published) return { reason: kept(directory, WORKTREE_UNSAVED[1]) };
+  if (requirePublished && !published) return { reason: kept(directory, WORKTREE_UNSAVED[1]) };
   const historyType = desktop ? 'object' : 'commit';
   const pinOwner = desktop ? `desktop-${workerWorkKey(canonical)}` : basename(canonical);
   const pins =
@@ -1045,7 +1049,7 @@ async function readExclusiveCleanup(
       otherCloneState: false,
       inUse: false,
       remove: async () => {
-        if (verifyPublished && !(await commitsArePushed(canonical, ...commits)))
+        if (requirePublished && !(await commitsArePushed(canonical, ...commits)))
           return kept(directory, WORKTREE_UNSAVED[1]);
         if (await inUse()) return kept(directory, WORKTREE_IN_USE);
         const protectedReason = await protection(directory, project, !!confirmRetainedArchive);
@@ -1053,7 +1057,8 @@ async function readExclusiveCleanup(
         if (!(await hasOnlyFiles()) || (await git.raw(['rev-parse', 'HEAD'])).trim() !== head)
           return kept(directory, WORKTREE_UNSAVED[0]);
         const safe = await readSafeStatus();
-        if (!safe) return kept(directory, WORKTREE_UNSAVED[0]);
+        if (!safe || (!untrackedSettings && safe.status.split('\0').some(untrackedClaudeSettings)))
+          return kept(directory, WORKTREE_UNSAVED[0]);
         if (!(await historyUnchanged())) return kept(directory, WORKTREE_UNSAVED[1]);
         if (confirmRetainedArchive && !(await confirmRetainedArchive()))
           return kept(directory, WORKTREE_REFERENCED);

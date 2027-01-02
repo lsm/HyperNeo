@@ -49,11 +49,12 @@ export async function fetchVerificationTips(git: GitReader, remote: string, tips
 
 const CLAUDE_SETTINGS = '.claude/settings.local.json';
 export const legacyTrackedClaudeSettings = (entry: string) => entry === ` M ${CLAUDE_SETTINGS}`;
+export const untrackedClaudeSettings = (entry: string) => entry === `?? ${CLAUDE_SETTINGS}`;
 
 export const statusWithoutClaudeSettings = (status: string): string =>
   status
     .split('\0')
-    .filter((entry) => entry !== `?? ${CLAUDE_SETTINGS}` && entry !== `!! ${CLAUDE_SETTINGS}`)
+    .filter((entry) => !untrackedClaudeSettings(entry) && entry !== `!! ${CLAUDE_SETTINGS}`)
     .join('\0');
 
 export function generatedWorktreePaths(
@@ -196,7 +197,9 @@ export async function readGeneratedPaths(
       if (
         path === CLAUDE_SETTINGS &&
         bytes.toString('utf8') === '{}' &&
-        status.split('\0').includes(`!! ${CLAUDE_SETTINGS}`)
+        status
+          .split('\0')
+          .some((entry) => untrackedClaudeSettings(entry) || entry === `!! ${CLAUDE_SETTINGS}`)
       )
         continue;
       const env = workerWorkEnvironment(workerDirectory, job);
@@ -364,6 +367,7 @@ export async function readExpandedWorktreeHistory(
   const paths = await git.raw(['ls-files', '-v', '-z']);
   for (const entry of paths.split('\0')) {
     if (!entry) continue;
+    if (historyMode === 'exclusive' && entry.slice(2) === CLAUDE_SETTINGS) return null;
     const excluded = skipped.find((path) => entry.startsWith(path, 2));
     if (!entry.startsWith(excluded && absent.has(excluded) ? 'S ' : 'H ')) return null;
   }

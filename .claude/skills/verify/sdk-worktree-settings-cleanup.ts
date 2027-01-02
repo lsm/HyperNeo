@@ -127,6 +127,7 @@ try {
   const { reply } = JSON.parse(output);
   const removed = reply.removed.map(({ directory }: { directory: string }) => directory).sort();
   const kept = Object.values(reply.kept).flat();
+  assert(reply.kept['The archived session has human input; kept.']?.includes(join(root, 'human-input')));
   console.log(JSON.stringify({ removed: removed.length, kept: kept.length, archivedSdkTranscripts: 2, reply }));
   assert.deepEqual(removed, ['ignored', 'untracked'].map((name) => join(root, name)));
   for (const name of cases) {
