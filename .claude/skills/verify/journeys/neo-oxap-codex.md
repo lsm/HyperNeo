@@ -1,10 +1,14 @@
 # Verify Neo coordination through OXAP Codex
 
 Use the isolated daemon and pinned Bun from [Verify HyperNeo](../SKILL.md).
-Use the [released attachment proof](oxap-operation-transport.md) with the
-released OXAP archive, pinned native Codex and model catalog, and the
-[restricted tools fixture](oxap-codex-restricted-tools.md). Use disposable
+Run the coordinator journey and the
+[restricted tools fixture](oxap-codex-restricted-tools.md) with released
+OXAP 0.2.2, Codex 0.180.0, and its pinned model catalog. Use disposable
 sessions, a fresh database, and no provider keys.
+
+The [released attachment proof](oxap-operation-transport.md) is a separate
+transport regression for Codex 0.171.0 on a daemon revision pinned to
+OXAP 0.2.1.
 
 1. Use the coordinator's model controls to choose Codex and start a fresh
    context. Send a coordination request in Neo. Check that a canary from
