@@ -1,16 +1,19 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { desktopHelperTitle } from '../../../packages/daemon/src/lib/drivers/claude-remote-control.ts';
 import type { Result, WorkStarted } from '../../../packages/daemon/src/lib/drivers/types.ts';
 import { releaseNeoTodoWorkers } from '../../../packages/daemon/src/lib/neo/todo-release.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
+import { CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF } from '../../../packages/prompts/src/mod.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
 const run = process.argv.at(-1)!;
@@ -41,6 +44,25 @@ for (const [name, setup] of [
   );
 }
 writeFileSync(join(run, 'bin', 'gh'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
+const helper = crypto.randomUUID();
+execFileSync(
+  'claude',
+  [
+    '-p',
+    '--session-id',
+    helper,
+    '-n',
+    desktopHelperTitle(helper),
+    '--permission-mode',
+    'auto',
+    '--',
+    CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF,
+  ],
+  { cwd: home }
+);
+execFileSync('script', ['-q', '/dev/null', 'claude', '--desktop', '--resume', helper], {
+  cwd: home,
+});
 const fault = join(evidence, 'fault');
 writeFileSync(fault, 'refused');
 const app = await createDaemonApp({
