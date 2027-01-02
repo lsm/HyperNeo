@@ -166,6 +166,7 @@ For the nightly Desktop sweep, check [the sweep line in review delivery](journey
 For handoffs on slow storage, check [publication and reading](journeys/handoff-slow-storage.md).
 
 For Claude SDK queries on slow storage, check [resuming while settings are written](journeys/sdk-query-settings-lag.md).
+For slow Claude token counting, check [the chat context refresh](journeys/sdk-context-summary.md).
 For empty Claude SDK settings in archived checkouts, check [settings cleanup](journeys/sdk-worktree-settings-cleanup.md).
 For Neo session setup on slow storage, check [directory creation](journeys/neo-session-directory-lag.md).
 For SDK transcript edits on slow storage, check [output removal and maintenance](journeys/sdk-transcript-edit-lag.md).
