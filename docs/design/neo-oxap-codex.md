@@ -19,28 +19,51 @@ See [admission](https://github.com/lsm/HyperNeo/pull/10136),
   Keep `run.instructions` unavailable. An explicit reopen supplies the
   current instructions. An internal reattach carries forward those already
   accepted for the thread. Keep instruction text out of public descriptors
-  and diagnostics. See the [pinned Codex resume schema](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/app-server-protocol/schema/json/v2/ThreadResumeParams.json).
+  and diagnostics. See the [pinned Codex resume schema](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/app-server-protocol/schema/json/v2/ThreadResumeParams.json).
 - Reuse `session.open.tool_sources` and the trusted credential reference.
   For the restricted open, require the declared MCP sources to initialize
   before accepting a turn. Preserve source identity on reopen and require
   fresh credentials when the caller reopens.
-- Add one session-open tool restriction for **only the attached MCP
-  sources**, with an optional allowlist of their tools. Use Codex's native
-  settings to suppress built-ins and ambient sources from user or project
-  configuration. Filter MCP tools before the first turn and preserve the
-  restriction on resume and subsequent turns. A restricted turn cannot
-  widen this ceiling through per-run tool selection. The existing degraded
-  `run.tool_selection` filters MCP tools and leaves built-ins available, so
-  it cannot satisfy this request. Keep native approval and deny any request
-  for escalation. Advertise the restriction only for the adapter path and
-  native version that enforce it. Refuse the open if the policy or a
-  required source cannot be enforced.
+- Add one session-open tool restriction for declared MCP sources, with an
+  optional allowlist of their tools. Exclude ambient sources and filter MCP
+  tools before registration so `tool_search` can discover only registered
+  tools. Preserve the restriction on resume and reattach. Per-run tool
+  selection cannot widen it.
+- Allow the declared MCP tools plus `list_mcp_resources`,
+  `list_mcp_resource_templates`, `read_mcp_resource`, `apply_patch`, and
+  `tool_search`. The restricted MCP source exposes no resources or resource
+  templates. Keep the previously accepted `create_goal`, `get_goal`,
+  `update_goal`, and `request_user_input` disabled under the pinned settings.
+  Automatically refuse any native user-input request. Keep the read-only
+  sandbox to deny writes through `apply_patch`, preserve native approval
+  policy, and deny escalation. Keep shell, images, web search, apps,
+  plugins, multi-agent tools, and Code Mode disabled.
+- Pin both Codex and the model catalog. Check the exact pin, admitted model,
+  and effective native settings at open, including reopen and reattach.
+  Refuse an unsupported model or a policy, pin, or required source mismatch
+  before submitting a turn. App-server cannot report the full model-facing
+  registry. Check the actual requests and tool results through the
+  [loopback release fixture](../../.claude/skills/verify/journeys/oxap-codex-restricted-tools.md)
+  before each release and when either pin changes.
 
 Do this on the shipped stdio route first. The Go adapter should advertise
-only what it implements. Require a released native start and resume proof
-that the developer text reaches the model and only the permitted source
-tools are visible and callable. If Codex cannot enforce the restricted
-catalog on both paths, the HyperNeo step stays blocked.
+only what it implements. The HyperNeo step requires a released native
+proof that developer instructions reach the model and the allowed MCP
+tools work on start, resume, and reattach for every admitted model.
+
+The loopback fixture used OXAP 0.2.2, Codex 0.180.0, and the
+[matching model catalog](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/models-manager/models.json).
+Start, resume, and reattach showed the same behavior for each model.
+
+| Model | First Responses request | Attached MCP call |
+| --- | --- | --- |
+| `gpt-5.5` | All five allowed built-ins. `tool_search` discovers the attached tool. | The current operations tool shape requires native approval and is refused under `never`. A genuinely read-only fixture tool completes the round trip. |
+| `gpt-6.2-sol` | No `tools` field and no tool discovery path with Code Mode disabled. | A scripted call that supplies the name can reach the read-only fixture tool. The current operations tool shape is refused under `never`. |
+
+The Neo admission list is empty for this pin. Admit a model only when the
+release fixture can discover and invoke the existing operations catalog
+under the approved settings. Refuse all other models before opening the
+thread. Any change to the native approval rules requires separate approval.
 
 Estimate: 6 files, 180 production lines, 150 test lines. The slice covers
 the open contract, hub wiring, adapter capability and native encoding.
@@ -55,11 +78,11 @@ Ordinary opens retain their existing behavior.
   current admission and routing.
 - Use the existing Neo configuration builder for its prompt, including
   pack guidance and standing rules. For this mode, configure the
-  coordinator's operations MCP catalog as its entire tool surface. This
-  first slice covers coordination through Neo operations. Claude-specific
-  tools such as Bash, direct file reads, and general connector tools are
-  outside it. Use the current operation handler's caller identity and
-  authorization checks, including approval and todo gates.
+  coordinator's operations MCP catalog within the restricted profile
+  above. This first slice covers coordination through Neo operations.
+  Claude-specific tools such as Bash, direct file reads, and general
+  connector tools are outside it. Use the current operation handler's caller
+  identity and authorization checks, including approval and todo gates.
 - Pass the prompt, strict tool policy, and existing operations grant through
   the same OXAP open plan. Require both capabilities and a usable operations
   grant before the first turn and on reopen. A prompt change takes effect by
@@ -73,8 +96,8 @@ Ordinary opens retain their existing behavior.
   sources, incompatible permission or sandbox settings, additional
   directories, and unsupported turn, budget, and thinking limits. Admission
   uses the stored binding and effective settings before opening the thread.
-  The OXAP adapter enforces the tool surface. Daemon operation handlers
-  still decide which actions the caller may take.
+  The OXAP adapter enforces the restricted open profile. Daemon operation
+  handlers still decide which actions the caller may take.
 
 Estimate: 8 files, 190 production lines, 180 test lines. The slice covers
 coordinator configuration and activation, admission, the existing open
