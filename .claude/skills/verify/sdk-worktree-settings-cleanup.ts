@@ -129,7 +129,7 @@ try {
     });
     if (archived) {
       await app.db.gateway.call(workStartedSessionWrites, 'recordArchived', ref, 'proof');
-      if (['untracked', 'custom', 'human-input'].includes(name))
+      if (['untracked', 'custom', 'dirty', 'unpushed', 'open', 'human-input'].includes(name))
         raw.prepare('INSERT INTO work_cleanup_gone (key, gone_at) VALUES (?, ?)').run(`keep:${directory}`, at);
     } else {
       const result = await rpc('neo.session.archive', { ref });

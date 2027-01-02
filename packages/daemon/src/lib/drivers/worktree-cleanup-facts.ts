@@ -163,8 +163,10 @@ export async function readGeneratedPaths(
   job?: string,
   recoverTracked = false,
   workerDirectory = directory,
-  allowUntrackedEmptySettings = false
+  untrackedEmptySettings: 'keep' | 'allow' | 'require' = 'keep'
 ) {
+  if (untrackedEmptySettings === 'require' && !untrackedClaudeSettings(status.replace(/\0$/, '')))
+    return null;
   const generatedStatus = recoverTracked
     ? status
         .split('\0')
@@ -204,10 +206,11 @@ export async function readGeneratedPaths(
           .some(
             (entry) =>
               entry === `!! ${CLAUDE_SETTINGS}` ||
-              (allowUntrackedEmptySettings && untrackedClaudeSettings(entry))
+              (untrackedEmptySettings !== 'keep' && untrackedClaudeSettings(entry))
           )
       )
         continue;
+      if (untrackedEmptySettings === 'require') return null;
       const env = workerWorkEnvironment(workerDirectory, job);
       const temporary = workerTemporaryEnvironment('');
       const beforeScopedTemp = Object.fromEntries(

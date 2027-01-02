@@ -748,7 +748,8 @@ export class SessionLifecycle {
         removed: false,
         reason: 'The exclusive workspace release is incomplete; kept.',
       };
-    const recheckArchived = !!exclusive && released && session.status === 'archived';
+    const archived = released && this.db.getSession(session.id)?.status === 'archived';
+    const recheckArchived = !!exclusive && archived;
     const createdIdentity =
       released && protection ? session.metadata.workerCheckoutIdentity : undefined;
     const protect =
@@ -766,7 +767,7 @@ export class SessionLifecycle {
           protect(folder, project, recheckArchived || recheckKept),
         exclusive,
         createdIdentity,
-        allowUntrackedEmptySettings: session.status === 'archived',
+        allowUntrackedEmptySettings: archived,
       }
     );
     await recordWorktreeKeep(this.db, receipt);
