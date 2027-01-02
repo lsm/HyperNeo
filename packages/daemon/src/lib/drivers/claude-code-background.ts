@@ -213,6 +213,16 @@ const stopClaudeBackground = (superpipe({})('claude-code-stop') as PipelineAPI)
 const AgentIdentity = z.object({ sessionId: z.string() });
 const ArchiveMarker = z.object({ archived: z.literal(true) });
 
+async function archiveFolder(cwd: string): Promise<string | null> {
+  if (!isAbsolute(cwd)) return null;
+  try {
+    return await realpath(cwd);
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return cwd;
+    throw error;
+  }
+}
+
 async function archiveBackgroundTranscript(
   agents: unknown[],
   ref: WorkRef,
@@ -235,20 +245,16 @@ async function archiveBackgroundTranscript(
     });
     if (!path) return reject('not_found', 'No saved Claude Code transcript.');
     const cwd = claudeTranscriptCwd(await readFeedPrefix(path), ref.id);
-    if (!isAbsolute(cwd))
+    const dir = await archiveFolder(cwd);
+    if (!dir)
       return reject('invalid_place', 'The Claude Code transcript folder could not be verified.');
-    const dir = await realpath(cwd);
-    if (job?.cwd && (await realpath(job.cwd)) !== dir)
+    if (job?.cwd && (await archiveFolder(job.cwd)) !== dir)
       return reject('invalid_place', 'The Claude Code job folder did not match the transcript.');
     const options = { dir };
     const info = await getSessionInfo(ref.id, options);
-    if (info?.sessionId !== ref.id || !info.cwd || (await realpath(info.cwd)) !== dir)
+    if (info?.sessionId !== ref.id || !info.cwd || (await archiveFolder(info.cwd)) !== dir)
       return reject('invalid_place', 'The Claude Code SDK could not verify the session folder.');
 
-    if (job) {
-      const removed = ranOk(await run(deps, ['rm', job.id]));
-      if ('reason' in removed) return removed.reason;
-    }
     if (info.archived !== true) await archiveSession(ref.id, options);
     const marker = await readFile(join(dirname(path), ref.id, 'archived.json'), 'utf8');
     if (
@@ -256,6 +262,10 @@ async function archiveBackgroundTranscript(
       (await getSessionInfo(ref.id, options))?.archived !== true
     )
       return reject('unreachable', 'Claude Code did not confirm the transcript archive.');
+    if (job) {
+      const removed = ranOk(await run(deps, ['rm', job.id]));
+      if ('reason' in removed) return removed.reason;
+    }
     return { ok: true, value: { archived: true } };
   } catch (error) {
     return reject('unreachable', error instanceof Error ? error.message : String(error));
