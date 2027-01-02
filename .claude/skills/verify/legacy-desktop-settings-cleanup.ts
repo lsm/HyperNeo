@@ -67,7 +67,7 @@ try {
     }, ...(name === 'edited' && { permissions: { allow: ['Write'] } }) };
     const bytes = JSON.stringify(overlay, null, name === 'formatted' ? 2 : undefined);
     writeFileSync(join(directory, settings), bytes);
-    chmodSync(join(directory, settings), name === 'mode' ? 0o700 : 0o600);
+    chmodSync(join(directory, settings), name === 'mode' ? 0o644 : 0o600);
     if (name === 'binary') writeFileSync(join(directory, 'build.bin'), Buffer.from([0, 1, 255]));
     checkouts.set(name, { directory, bytes });
 
@@ -103,6 +103,12 @@ try {
   const kept = Object.values(reply.kept).flat();
   console.log(JSON.stringify({ removed: removed.length, kept: kept.length, reply }));
   assert.deepEqual(removed, [checkouts.get('generated')!.directory]);
+  for (const [name, reason] of [
+    ['human-input', 'The session has human input since the todo finished.'],
+    ['missing-transcript', 'The session transcript could not be checked since the todo finished.'],
+    ['unpublished', 'The worktree has unpushed commits or cannot be verified; kept.'],
+    ['binary', 'worker_folder_dirty: 1 file left: build.bin'],
+  ]) assert(reply.kept[reason]?.includes(checkouts.get(name)!.directory), name);
   assert.equal(existsSync(checkouts.get('generated')!.directory), false);
   assert.equal(git(source, 'show', `origin/dev:${settings}`), committed);
   for (const [name, { directory, bytes }] of checkouts) {
