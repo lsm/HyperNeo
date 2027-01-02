@@ -311,7 +311,7 @@ class WorkCleanupRepository {
     project?: string,
     recheckKept = false,
     prior?: { root: string; marked: boolean }
-  ): 'unowned' | 'referenced' | 'marked' | undefined {
+  ): 'unowned' | 'referenced' | 'marked' | 'human_input' | undefined {
     const canonical = (path: string) => {
       try {
         return realpathSync(path);
@@ -366,6 +366,15 @@ class WorkCleanupRepository {
       )
         return 'marked';
     }
+    if (
+      ref.adapter === 'hyperneo' &&
+      this.db
+        .prepare(`SELECT 1 FROM sdk_messages m JOIN sessions s ON s.id = m.session_id
+          WHERE s.id = ? AND s.status = 'archived'
+            AND m.message_type = 'user' AND m.input_kind = 'human' LIMIT 1`)
+        .get(ref.id)
+    )
+      return 'human_input';
     const sessions = this.db
       .prepare(`SELECT id, workspace_path AS workspace, worktree_path AS tree
       FROM sessions WHERE status != 'archived'`)

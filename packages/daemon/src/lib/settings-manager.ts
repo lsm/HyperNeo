@@ -3,7 +3,7 @@ import {
   type GlobalSettingsCommit,
   type GlobalSettingsRollback,
 } from '../storage/repositories/global-settings-writes.ts';
-import { readFile, mkdir, stat, open, rename, unlink } from 'node:fs/promises';
+import { readFile, mkdir, stat, open, rename, unlink, realpath } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
@@ -13,6 +13,10 @@ import type { Database } from '../storage/database.ts';
 import { Logger } from './logger.ts';
 import { queueSettingsWrite, resolveSettingsTarget } from './settings-target.ts';
 import { runLagPhase } from './event-loop-activity.ts';
+
+const missing = (error: NodeJS.ErrnoException) => {
+  if (error.code !== 'ENOENT') throw error;
+};
 
 export class SettingsManager {
   private logger = new Logger('SettingsManager');
@@ -48,9 +52,12 @@ export class SettingsManager {
   async prepareSDKOptions(): Promise<void> {
     await runLagPhase('sdk:settings_prepare', async () => {
       if (!this.workspacePath) return;
-      const directory = join(this.workspacePath, '.claude');
-      await mkdir(directory, { recursive: true });
-      const path = await resolveSettingsTarget(join(directory, 'settings.local.json'));
+      const workspace = (await realpath(this.workspacePath).catch(missing)) ?? this.workspacePath;
+      const directory = join(workspace, '.claude');
+      const candidate = join(directory, 'settings.local.json');
+      const path = (await stat(directory).catch(missing))
+        ? await resolveSettingsTarget(candidate)
+        : candidate;
       await queueSettingsWrite(path, () =>
         this.writeFileOnlySettings(path, this.getGlobalSettings())
       );
@@ -131,10 +138,9 @@ export class SettingsManager {
       localSettings.attribution = userAttribution;
     }
 
-    const existing = await stat(path).catch((error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT') return undefined;
-      throw error;
-    });
+    const existing = await stat(path).catch(missing);
+    if (!existing && Object.keys(localSettings).length === 0) return;
+    if (!existing) await mkdir(dirname(path), { recursive: true });
     const temporary = join(dirname(path), `.settings-${randomUUID()}.tmp`);
     const file = await open(temporary, 'wx', existing?.mode);
     try {

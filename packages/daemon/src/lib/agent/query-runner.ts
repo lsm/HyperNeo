@@ -1294,7 +1294,7 @@ export class QueryRunner {
 
       if (neoCoordinatorBinding(this.ctx.db, session.id)) {
         void queryObject
-          .getContextUsage?.()
+          .getContextUsage?.({ detail: 'summary' })
           .then((context) => {
             if (this.ctx.queryObject !== queryObject) return;
             logger.info(

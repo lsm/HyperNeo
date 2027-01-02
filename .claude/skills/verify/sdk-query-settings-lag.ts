@@ -63,6 +63,7 @@ mock.module('@anthropic-ai/claude-agent-sdk', () => ({
   query({ options }: { options: Options }) {
     launches++;
     assert.equal(options.resume, sdkSessionId);
+    assert(!fs.existsSync(join(workspacePath, '.claude')), 'SDK preparation left project settings');
     const settings = options.settings;
     assert(typeof settings === 'string' && settings.startsWith(root));
     assert.equal(JSON.parse(fs.readFileSync(settings, 'utf8')).env.HYPERNEO_PROOF_SETTING, 'kept');

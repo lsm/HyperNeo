@@ -4,6 +4,17 @@ All notable changes to HyperNeo will be documented in this file.
 
 ## [Unreleased]
 
+## [0.82.1] - 2027-01-01
+
+### Desktop and sessions
+- Desktop workers no longer see windows that were closed (#15417).
+- Neo recovers in the same tab after a daemon restart (#15407).
+- Open on a Claude permission card works in the desktop app (#15406).
+- Replies to queued Codex Desktop messages are recognized (#15411).
+
+### Performance
+- Saving a draft reads only the session metadata (#15409). Idle sweep readers release memory sooner (#15413).
+
 ## [0.82.0] - 2027-01-01
 
 ### API compatibility

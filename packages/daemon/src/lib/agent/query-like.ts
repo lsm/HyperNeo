@@ -3,7 +3,6 @@ import type {
   Query,
   McpSetServersResult,
   ModelInfo as SDKModelInfo,
-  SDKControlGetContextUsageResponse,
   SDKControlInterruptResponse,
   SDKControlSetPermissionModeResponse,
   SDKMessage,
@@ -22,7 +21,7 @@ export type QueryLike = AsyncIterable<SDKMessage> & {
   sessionId?: string;
   supportedCommands?(): Promise<SlashCommand[]>;
   supportedModels?(): Promise<SDKModelInfo[]>;
-  getContextUsage?(): Promise<SDKControlGetContextUsageResponse>;
+  getContextUsage?: Query['getContextUsage'];
   setMaxThinkingTokens?(tokens: number | null): Promise<void>;
   setModel?(model?: string): Promise<void>;
   applyFlagSettings?(settings: Parameters<Query['applyFlagSettings']>[0]): Promise<void>;
