@@ -129,6 +129,7 @@ try {
   const kept = Object.values(reply.kept).flat();
   assert(reply.kept['The archived session has human input; kept.']?.includes(join(root, 'human-input')));
   console.log(JSON.stringify({ removed: removed.length, kept: kept.length, archivedSdkTranscripts: 2, reply }));
+  assert(reply.kept['The worktree has tracked Claude settings; kept.']?.includes(join(root, 'tracked')));
   assert.deepEqual(removed, ['ignored', 'untracked'].map((name) => join(root, name)));
   for (const name of cases) {
     const directory = join(root, name);
