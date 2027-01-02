@@ -20,10 +20,19 @@ See [admission](https://github.com/lsm/HyperNeo/pull/10136),
   current instructions. An internal reattach carries forward those already
   accepted for the thread. Keep instruction text out of public descriptors
   and diagnostics. See the [pinned Codex resume schema](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/app-server-protocol/schema/json/v2/ThreadResumeParams.json).
-- Reuse `session.open.tool_sources` and the trusted credential reference.
-  For the restricted open, require the declared MCP sources to initialize
-  before accepting a turn. Preserve source identity on reopen and require
-  fresh credentials when the caller reopens.
+- Reuse `session.open.tool_sources` and the daemon-issued operations grant.
+  Require the single bound operations source to initialize before accepting
+  a turn. Preserve source identity and approval policy on reattach and
+  require a fresh grant on explicit reopen.
+- Codex automatically approves calls to the bound operations service,
+  including writes. The released OXAP adapter maps the trusted grant's
+  `tool_approval: "approve"` to
+  `mcp_servers.<source>.default_tools_approval_mode = "approve"` for that
+  service. Keep the global approval policy `never`. Session input and
+  ambient configuration cannot grant this approval. The daemon's existing
+  operation authorization and human approval gates still apply. See the
+  [OXAP mapping](https://github.com/lsm/oxap/blob/v0.2.2/zig/src/adapter/codex/adapter.zig#L844-L859)
+  and [Codex approval rules](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/mcp_tool_call.rs#L3203-L3214).
 - Add one session-open tool restriction for declared MCP sources, with an
   optional allowlist of their tools. Exclude ambient sources and filter MCP
   tools before registration so `tool_search` can discover only registered
@@ -35,9 +44,9 @@ See [admission](https://github.com/lsm/HyperNeo/pull/10136),
   templates. Keep the previously accepted `create_goal`, `get_goal`,
   `update_goal`, and `request_user_input` disabled under the pinned settings.
   Automatically refuse any native user-input request. Keep the read-only
-  sandbox to deny writes through `apply_patch`, preserve native approval
-  policy, and deny escalation. Keep shell, images, web search, apps,
-  plugins, multi-agent tools, and Code Mode disabled.
+  sandbox to deny writes through `apply_patch` and deny escalation. Keep
+  shell, images, web search, apps, plugins, multi-agent tools, and Code
+  Mode disabled.
 - Pin both Codex and the model catalog. Check the exact pin, admitted model,
   and effective native settings at open, including reopen and reattach.
   Refuse an unsupported model or a policy, pin, or required source mismatch
@@ -57,13 +66,18 @@ Start, resume, and reattach showed the same behavior for each model.
 
 | Model | First Responses request | Attached MCP call |
 | --- | --- | --- |
-| `gpt-5.5` | All five allowed built-ins. `tool_search` discovers the attached tool. | The current operations tool shape requires native approval and is refused under `never`. A genuinely read-only fixture tool completes the round trip. |
-| `gpt-6.2-sol` | No `tools` field and no tool discovery path with Code Mode disabled. | A scripted call that supplies the name can reach the read-only fixture tool. The current operations tool shape is refused under `never`. |
+| `gpt-5.5` | All five allowed built-ins. `tool_search` discovers the attached tool. | An unannotated `invoke` write reached the bound source and returned its result in every phase. The native policy refused the same call without the trusted approval grant. |
+| `gpt-6.2-sol` | No `tools` field with Code Mode disabled, even with the approved grant. | Tool discovery by the model is unverified. |
 
-The Neo admission list is empty for this pin. Admit a model only when the
-release fixture can discover and invoke the existing operations catalog
-under the approved settings. Refuse all other models before opening the
-thread. Any change to the native approval rules requires separate approval.
+The `gpt-5.5` control fixture exposed a second MCP service with the same
+tool and no approval grant. Codex refused its calls before dispatch and
+the read-only sandbox blocked `apply_patch` writes in every phase.
+
+Admit only `gpt-5.5` for this pin after the coordinator verification passes.
+Refuse every other model before opening the thread. A model whose request
+has no `tools` field requires evidence that the real model can discover
+the tool name itself under this profile. A scripted call supplying the
+name is insufficient.
 
 Estimate: 6 files, 180 production lines, 150 test lines. The slice covers
 the open contract, hub wiring, adapter capability and native encoding.
