@@ -1,9 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 
-tag=hyperneo-cua-driver-v0.84.1-11
-commit=ffb0de03c8a06c0fdbc19a4cd23165895f2a0f96
-name=hyperneo-cua-driver-0.84.1-11-darwin-universal
+tag=hyperneo-cua-driver-v0.91.1-2
+commit=0f1f9b5476ab7127c57b257c3391c074499d90c6
+name=hyperneo-cua-driver-0.91.1-2-darwin-universal
 requirement='identifier "io.hyperneo.app" and anchor apple generic and certificate leaf[subject.OU] = "P5R65T296V" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists'
 output="$(mkdir -p "${1:?Usage: build-cua-driver.sh <output-dir>}" && cd "$1" && pwd)"
 
@@ -29,9 +29,11 @@ for target in aarch64-apple-darwin x86_64-apple-darwin; do
         cargo build --locked -p cua-driver --release --target "$target")
 done
 mkdir "$work/$name"
-lipo -create -output "$work/$name/cua-driver" \
-    "$rust/target/aarch64-apple-darwin/release/cua-driver" \
-    "$rust/target/x86_64-apple-darwin/release/cua-driver"
+for binary in cua-driver cua-launch-helper; do
+    lipo -create -output "$work/$name/$binary" \
+        "$rust/target/aarch64-apple-darwin/release/$binary" \
+        "$rust/target/x86_64-apple-darwin/release/$binary"
+done
 install -m 644 "$work/src/LICENSE.md" "$work/$name/LICENSE"
 install -m 644 "$rust/THIRD_PARTY_NOTICES.md" "$work/$name/THIRD_PARTY_NOTICES.md"
 COPYFILE_DISABLE=1 tar --uid 0 --gid 0 --uname root --gname wheel \

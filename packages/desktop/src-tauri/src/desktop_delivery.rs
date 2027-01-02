@@ -62,9 +62,6 @@ pub(super) fn wants_foreground(body: &Value, pixel_click: bool) -> bool {
     let code = structured.get("code").unwrap_or(&structured["error"]["code"]);
     structured["effect"] == "refused"
         && (escalates(structured)
-            || (*code == "target_occluded"
-                && !structured["pid"].is_null()
-                && structured["covering_pid"] == structured["pid"])
             || (pixel_click
                 && *code == "background_unavailable"
                 && structured["escalation"].is_null()))
@@ -80,68 +77,35 @@ pub(super) fn focus_matches(tool: &str, args: &Value) -> bool {
     focused_window(pid as i32).is_some_and(|focus| focus["window_id"] == args["window_id"])
 }
 
-pub(super) async fn raise_receipt(body: &mut Value, target: &Value, deadline: tokio::time::Instant) {
-    let result = &body["structuredContent"];
-    let observed = &result["observed"];
-    let cover = &observed["occluding_window"];
-    let menu = result["code"] == "bring_to_front_exact_window_unverified"
-        && cover["pid"] == target["instance"]["pid"]
-        && cover["window_id"] != target["window_id"]
-        && cover["window_id"] == observed["process_front_window_on_display"]
-        && menu_matches(target, &cover["window_id"], deadline).await;
-    record_raise(body, target, menu);
+/// Whether the app came to the front, by the driver's reply to `bring_to_front`.
+fn came_forward(result: &Value) -> bool {
+    result["activated"] == true
+        || result["failing_predicates"]
+            .as_array()
+            .is_some_and(|unmet| !unmet.contains(&json!("process_activated")))
 }
 
-async fn menu_matches(target: &Value, cover: &Value, deadline: tokio::time::Instant) -> bool {
-    let (Some(pid), Some(window), Some(id)) = (
-        target["instance"]["pid"].as_i64().and_then(|n| i32::try_from(n).ok()),
-        target["window_id"].as_u64().and_then(|n| u32::try_from(n).ok()),
-        cover.as_u64().and_then(|n| u32::try_from(n).ok()),
-    ) else {
-        return false;
-    };
-    let by = deadline.min(tokio::time::Instant::now() + std::time::Duration::from_millis(300));
-    let check = tokio::task::spawn_blocking(move || super::action_guard::focused_menu(pid, window, id));
-    matches!(tokio::time::timeout_at(by, check).await, Ok(Ok(true)))
-}
-
-fn record_raise(body: &mut Value, target: &Value, menu: bool) {
+pub(super) fn raise_receipt(body: &mut Value, target: &Value) {
     let result = &body["structuredContent"];
     let pid = &target["instance"]["pid"];
     let window = &target["window_id"];
-    let observed = &result["observed"];
-    let focused = &observed["focused_window_id"];
-    let frontmost = (observed["frontmost_pid"] == *pid
-        && focused.as_u64().is_some_and(|id| id > 0))
-    .then(|| json!({"pid": pid, "window_id": focused}));
-    let effect = &result["exact_window_effect"];
-    let raised = body["isError"] != true && result["activated"] == true && effect["verified"] == true;
-    // A menu the window reopens lies over it, which the driver counts as another window in front.
-    let under_menu = menu
-        && result["process_activated"] == true
-        && effect["focused"] == true
-        && effect["target_visible_ordinary"] == true;
-    let verified = (raised || under_menu)
-        && result["pid"] == *pid
-        && result["window_id"] == *window
-        && frontmost.is_some()
-        && focused == window;
+    let raised = body["isError"] != true
+        && result["activated"] == true
+        && result["exact_window_effect"]["verified"] == true;
+    // A menu the window reopens is the app's first window, and the window is still the first ordinary one.
+    let under_menu = result["failing_predicates"] == json!(["front_in_process_on_display"])
+        && result["front_window_id"] == *window;
+    let verified =
+        (raised || under_menu) && result["pid"] == *pid && result["window_id"] == *window;
     let code = match result["code"].as_str() {
         _ if verified => "bring_to_front_exact_window_verified",
         Some("screen_locked") => "screen_locked",
-        Some(code)
-            if code.starts_with("bring_to_front_")
-                && code != "bring_to_front_exact_window_verified"
-                && result["activated"] == false =>
-        {
-            code
-        }
         _ if result["activated"].is_boolean() => "bring_to_front_exact_window_unverified",
         _ => "bring_to_front_unavailable",
     };
+    let frontmost = verified.then(|| json!({"pid": pid, "window_id": window}));
     *body = json!({"isError": !verified, "structuredContent": {
         "code": code, "activated": verified, "frontmost": frontmost,
-        "unobstructed": result["exact_window_effect"]["unobstructed"],
     }, "content": [{"type": "text", "text": code}]});
 }
 
@@ -230,7 +194,7 @@ pub(super) async fn prepare_key(
     ready()?;
     // A menu over its own window also fails the raise, but then the app did come forward.
     if raised["isError"] == true
-        && raised["structuredContent"]["process_activated"] != true
+        && !came_forward(&raised["structuredContent"])
         && drives_menu(args)
     {
         let listing = timeout_at(by, channel.call("list_windows", Some(json!({}))))
@@ -565,38 +529,37 @@ mod tests {
     }
 
     #[test]
-    fn a_raised_window_under_its_own_menu_is_in_front() {
+    fn a_raised_window_is_judged_by_the_drivers_reply() {
         let target = json!({"instance": {"pid": 42}, "window_id": 7});
-        let reply = |focused: u64, active: bool| {
-            json!({"isError": true, "structuredContent": {
-                "code": "bring_to_front_exact_window_unverified", "pid": 42, "window_id": 7,
-                "activated": false, "process_activated": active,
-                "exact_window_effect": {"verified": false, "focused": focused == 7,
-                    "front_in_process_on_display": false, "target_visible_ordinary": true,
-                    "unobstructed": false},
-                "observed": {"frontmost_pid": if active { json!(42) } else { Value::Null },
-                    "focused_window_id": focused, "process_front_window_on_display": 8}}})
+        let receipt = |landed: bool, unmet: Value, front: u64, window: u64| {
+            let mut body = json!({"structuredContent": {
+                "activated": landed, "pid": 42, "window_id": window, "front_window_id": front,
+                "exact_window_effect": {"verified": landed}}});
+            if !landed {
+                body["isError"] = json!(true);
+                body["structuredContent"]["code"] = json!("foreground_unavailable");
+                body["structuredContent"]["failing_predicates"] = unmet;
+            }
+            raise_receipt(&mut body, &target);
+            (body["isError"] == false, body["structuredContent"]["frontmost"].clone())
         };
-        let mut raised = reply(7, true);
-        let mut unknown = raised.clone();
-        record_raise(&mut unknown, &target, false);
-        assert_eq!(unknown["isError"], true);
-        record_raise(&mut raised, &target, true);
-        assert_eq!(raised["isError"], false, "{raised}");
-        assert_eq!(raised["structuredContent"]["activated"], true);
-        assert_eq!(raised["structuredContent"]["unobstructed"], false);
-        for mut behind in [reply(8, true), reply(7, false)] {
-            record_raise(&mut behind, &target, true);
-            assert_eq!(behind["isError"], true, "{behind}");
+        let front = json!({"pid": 42, "window_id": 7});
+        assert_eq!(receipt(true, Value::Null, 7, 7), (true, front.clone()));
+        let covered = json!(["front_in_process_on_display"]);
+        assert_eq!(receipt(false, covered.clone(), 7, 7), (true, front), "under its own menu");
+        assert_eq!(receipt(false, covered, 8, 7), (false, Value::Null), "under a sibling");
+        for unmet in ["process_activated", "focused", "stability_confirmed"] {
+            assert_eq!(receipt(false, json!([unmet]), 7, 7), (false, Value::Null), "{unmet}");
         }
+        assert_eq!(receipt(true, Value::Null, 7, 9), (false, Value::Null), "another window");
     }
 
     #[test]
     fn a_point_under_the_apps_own_menu_wants_the_front() {
-        let covered = |by: u64| json!({"structuredContent": {"effect": "refused",
-            "code": "target_occluded", "pid": 42, "covering_pid": by}});
-        assert!(wants_foreground(&covered(42), true));
-        assert!(!wants_foreground(&covered(43), true));
+        let covered = |escalation: Value| json!({"structuredContent": {"effect": "refused",
+            "code": "target_occluded", "pid": 42, "escalation": escalation}});
+        assert!(wants_foreground(&covered(json!({"target": "foreground"})), true));
+        assert!(!wants_foreground(&covered(Value::Null), true));
     }
 
     #[test]

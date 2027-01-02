@@ -1,12 +1,11 @@
 # Write beside a password field
 
 `set_value` must fill an ordinary field and refuse a password field with
-`secure_field` before anything reaches the driver. A token that is not in the
-window is refused with `target_unverified`.
+`secure_field` before anything reaches the driver. A token the host's read misses
+is the driver's to find or refuse.
 
 `type_text` follows the same rule, for a named field and for the focused one. Text
-with no token is also refused with `target_unverified` when the focused control
-cannot be found in a partial read.
+with no token is sent when no read finds the focused control.
 
 `press_key` follows it too, for every key: Return and Tab on a password field are
 refused as well, so a form is submitted with its button.

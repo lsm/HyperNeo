@@ -123,7 +123,8 @@ fn starts(label: &str, verbs: &'static str) -> bool {
     list(verbs).any(|verb| first == verb || (!verb.is_ascii() && label.starts_with(verb)))
 }
 
-/// Whether a control's own name pays. A link that names a payment only opens a page.
+/// Whether a control's own name pays. A link that names a payment only opens a page. A
+/// page or window named after paying is what a click beside every control lands on.
 fn pays(row: &Value, label: &str) -> bool {
     let mut words = words(label);
     words.retain(|word| !one_of(FILLERS, word));
@@ -134,7 +135,7 @@ fn pays(row: &Value, label: &str) -> bool {
                 || (row["role"] == "AXCheckBox" && phrase.contains(&format!(" {start}")))
         })
         || (any(PAYS_ZH, label) && !any(PAYS_NOT_ZH, label));
-    named && row["role"] != "AXLink"
+    named && !has(row, "AXLink|AXWebArea|AXWindow")
 }
 
 fn rows(read: &Value) -> Vec<&Value> {
@@ -278,16 +279,6 @@ fn submits(field: &Value) -> bool {
     has(field, FIELDS) && field["in_web_content"] == true && field["subrole"] != "AXSearchField"
 }
 
-/// Whether the rest of the page decides if an input pays, so a cut read cannot answer.
-pub(super) fn page_decides(input: &Input) -> bool {
-    match input {
-        Input::Press(row) => finishes(row),
-        Input::Return { field, default } => {
-            default.is_some_and(finishes) || submits(field) || finishes(field)
-        }
-    }
-}
-
 /// Whether pressing some control in the window would need a card.
 pub(super) fn commits(read: &Value) -> bool {
     payment_page(read) || rows(read).into_iter().any(|row| {
@@ -321,8 +312,6 @@ pub(super) struct Judged {
     pub read: bool,
     /// How the host sends a click at a point, chosen from the read that was judged.
     pub aim: Option<super::aim::Aim>,
-    /// Whether the control a press names was found where the press can reach it.
-    pub view: Result<(), &'static str>,
 }
 
 /// Whether a judged input may go. An approved input goes only when its card is of the kind the
@@ -413,6 +402,16 @@ mod tests {
     }
 
     #[test]
+    fn a_page_named_after_paying_is_not_a_control_that_pays() {
+        for role in ["AXWebArea", "AXWindow"] {
+            let page = json!({"role":role,"label":"Review & Pay | Theatre","walk_order":1});
+            assert_eq!(press(&page, Effect::Continue, &due()), None, "{role}");
+        }
+        let text = json!({"role":"AXStaticText","value":"","label":"Pay $42.00","walk_order":2});
+        assert_eq!(press(&text, Effect::Continue, &due()), Some(Card::Payment));
+    }
+
+    #[test]
     fn a_stated_payment_needs_a_card() {
         assert_eq!(press(&button("Next"), Effect::Payment, &plain()), Some(Card::Payment));
         for effect in ["send", "delete", "account"] {
@@ -443,20 +442,6 @@ mod tests {
             }
         }
         assert_eq!(gate(&Input::Press(&button("Confirm")), None, None), None);
-    }
-
-    #[test]
-    fn only_a_finishing_control_or_a_form_needs_the_rest_of_the_page() {
-        for (label, needs) in [("Zimbabwe", false), ("Next", false), ("Pay", false), ("Confirm email", false),
-                               ("Confirm", true), ("Submit", true), ("完成", true)] {
-            let row = button(label);
-            assert_eq!(page_decides(&Input::Press(&row)), needs, "{label}");
-            assert_eq!(page_decides(&Input::Return { field: &json!({}), default: Some(&row) }), needs, "{label}");
-        }
-        let mut typed = json!({"role":"AXTextField","in_web_content":true});
-        assert!(page_decides(&Input::Return { field: &typed, default: None }));
-        typed["subrole"] = json!("AXSearchField");
-        assert!(!page_decides(&Input::Return { field: &typed, default: None }));
     }
 
     #[test]
@@ -630,7 +615,7 @@ mod tests {
 
     #[test]
     fn an_input_goes_only_with_a_card_of_its_own_kind() {
-        let judged = |card, read| Judged { card, label: String::new(), read, aim: None, view: Ok(()) };
+        let judged = |card, read| Judged { card, label: String::new(), read, aim: None };
         assert_eq!(admit(&judged(None, true), None), Ok(()));
         assert_eq!(admit(&judged(None, false), None), Ok(()));
         assert_eq!(admit(&judged(Some(Card::Payment), true), None), Err("action_needs_card"));

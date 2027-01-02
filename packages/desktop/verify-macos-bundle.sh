@@ -43,6 +43,10 @@ done
 
 if [[ "${2:-}" == --driver-only ]]; then exit 0; fi
 
+if ! verify_signature "$app/Contents/Helpers/cua-launch-helper" ' and identifier "cua-launch-helper"'; then
+    echo "cua-launch-helper signature verification failed" >&2
+    exit 1
+fi
 if ! verify_signature "$app/Contents/Helpers/HyperNeo Locked Use.app" ' and identifier "io.hyperneo.locked-use"'; then
     echo "HyperNeo Locked Use signature verification failed" >&2
     exit 1

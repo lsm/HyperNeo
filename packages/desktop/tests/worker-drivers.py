@@ -38,6 +38,7 @@ if '/slow/' in home:
 log = open(os.path.join(os.path.dirname(home), 'log-' + os.path.basename(home)), 'a', buffering=1)
 revision = 0
 reader = None
+given = {}
 with channel.makefile('rb') as stream:
     for line in stream:
         request = json.loads(line)
@@ -47,7 +48,7 @@ with channel.makefile('rb') as stream:
             entry += ' ' + name + ' ' + json.dumps(request.get('arguments'))
         log.write(entry + '\\n')
         result = {'ready': True, 'pid': os.getpid(), 'metadata': {
-            'driver_version': '0.84.1', 'contract_version': '0.9.0'},
+            'driver_version': '0.91.1', 'contract_version': '0.9.0'},
             'name': request.get('name'), 'arguments': request.get('arguments')}
         if name is not None and request.get('arguments', {}).get('fixture_error'):
             result = {'isError': True, 'content': [{'type': 'text', 'text': 'Call get_window_state first'}],
@@ -94,15 +95,14 @@ with channel.makefile('rb') as stream:
                 os.replace(focus, os.path.join(os.path.dirname(home), 'approval.json'))
                 if os.path.exists(os.path.join(os.path.dirname(home), 'ui-stable')):
                     os.remove(os.path.join(os.path.dirname(home), 'ui-stable'))
-            result = {'structuredContent': {'pid': pid, 'window_id': window, 'activated': True,
-                      'exact_window_effect': {'verified': True},
-                      'observed': {'frontmost_pid': pid, 'focused_window_id': window + int(bool(arguments.get('fixture_sibling'))),
-                                   'occluding_window': {'pid': 99, 'window_id': 9}}}}
-            if arguments.get('fixture_obstructed'):
+            unmet = (['front_in_process_on_display'] if arguments.get('fixture_sibling')
+                     else ['stability_confirmed'] if arguments.get('fixture_obstructed') else [])
+            result = {'structuredContent': {'pid': pid, 'window_id': window, 'activated': not unmet,
+                      'front_window_id': window + int(bool(arguments.get('fixture_sibling'))),
+                      'exact_window_effect': {'verified': not unmet}}}
+            if unmet:
                 result['isError'] = True
-                result['structuredContent'].update(activated=False, process_activated=True,
-                    code='bring_to_front_exact_window_unverified',
-                    exact_window_effect={'verified': False, 'focused': True, 'target_visible_ordinary': True})
+                result['structuredContent'].update(code='foreground_unavailable', failing_predicates=unmet)
             if arguments.get('fixture_unavailable'):
                 result = {'isError': True, 'structuredContent': {'code': 'unknown_tool', 'hint': 'Try bring_to_front.'}}
         escalated = arguments.get('fixture_effect') and arguments.get('delivery_mode') != 'foreground'
@@ -135,6 +135,8 @@ with channel.makefile('rb') as stream:
         scenario = os.path.join(os.path.dirname(home), 'click-revision')
         if name == 'get_window_state' and os.path.exists(scenario):
             revision += 1
+            # Like the real driver, each session has its own revision of a window.
+            given[arguments.get('session')] = revision
             change = open(scenario).read() if arguments.get('session') == 'hyperneo-revision-check' else ''
             named = os.path.join(os.path.dirname(home), 'button-label')
             button = {'role': 'AXButton', 'walk_order': 1, 'depth': 2, 'element_index': 0,
@@ -202,7 +204,7 @@ with channel.makefile('rb') as stream:
                     'text': '~ [5] AXStaticText = "Runs in the foreground"'}}}
         if name in ('click', 'type_text', 'set_value') and os.path.exists(scenario) and not escalated:
             result = {'structuredContent': {'effect': 'confirmed' if selected is not None
-                                            or arguments.get('ui_tree_revision', revision) == revision else 'refused'}}
+                                            or arguments.get('ui_tree_revision') in (None, given.get(arguments.get('session'))) else 'refused'}}
         if name == 'get_window_state' and arguments.get('fixture_frame'):
             result = {'content': [{'type': 'text', 'text': 'tree'}], 'structuredContent': {
                 'window_id': arguments['window_id'], 'ui_tree_revision': 7, 'screenshot_frame_valid': True,
@@ -920,7 +922,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertEqual(self.call('status')['result']['state'], 'stopped')
 
     def test_refuses_version_mismatch_before_start(self):
-        self.binary.write_text(FAKE.replace("'driver_version': '0.84.1'", "'driver_version': '0.0.0'"))
+        self.binary.write_text(FAKE.replace("'driver_version': '0.91.1'", "'driver_version': '0.0.0'"))
         result = self.call('start', workDir=str(self.work))
         self.assertFalse(result['ok'], result)
         self.assertIn('version', result['error'])
@@ -1215,7 +1217,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertEqual(self.call('fixture-slots')['result']['count'], 0)
 
     def test_failed_start_releases_worker_slot(self):
-        incompatible = FAKE.replace("'driver_version': '0.84.1'", "'driver_version': '0.43.0'")
+        incompatible = FAKE.replace("'driver_version': '0.91.1'", "'driver_version': '0.43.0'")
         for signature, binary in (('#!/bin/bash\nexit 1\n', FAKE), (CODESIGN, incompatible)):
             with self.subTest(signature=signature == CODESIGN):
                 self.codesign.write_text(signature)
@@ -2582,7 +2584,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         calls = [json.loads(line[len('call click '):]) for line in next(self.work.glob('log-*')).read_text().splitlines()
                  if line.startswith('call click ')]
         self.assertEqual(len(calls), 2)
-        self.assertEqual(calls[0]['element_token'], f"s{calls[0]['ui_tree_revision'] - 2:08x}:0")
+        self.assertEqual(calls[0]['element_token'], f"s{calls[0]['ui_tree_revision']:08x}:0")
         self.assertEqual((calls[1]['x'], calls[1]['y']), (60, 60))
 
     def test_approved_card_compares_only_what_the_card_showed(self):
@@ -3281,7 +3283,7 @@ if CommandLine.arguments.count == 2 {
         self.assertEqual([json.loads(line.split(' ', 2)[2]) for line in sent], [given])
         print('listed=sent unlisted=refused other_window=refused payment=needs_card')
 
-    def test_a_listed_input_is_refused_whole_for_one_secure_or_missing_field(self):
+    def test_a_listed_input_is_refused_whole_for_one_secure_or_malformed_field(self):
         pid = finder()
         target = {'pid': pid, 'window_id': owned_window(pid)}
         self.call('fixture-admit', tool='set_value', arguments=target)
@@ -3302,19 +3304,19 @@ if CommandLine.arguments.count == 2 {
             ([first, field('s00000001:3')], 'secure_field'),
             ([field('s00000001:3'), first], 'secure_field'),
             ([first, {'group': {'fields': [second, field('s00000001:4')]}}], 'secure_field'),
-            ([first, field('s00000001:9')], 'target_unverified'),
             ([first, field(4)], 'target_unverified'),
             ([first, field({'element_token': 's00000001:1'})], 'target_unverified'),
         ):
             reply = send(rows)
             self.assertEqual((reply['reason'], reply['dispatched']), (reason, False), rows)
         self.assertTrue(send([first, {'group': [second]}])['dispatched'])
+        self.assertTrue(send([first, field('s00000001:9')])['dispatched'])
         self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
         sent = [line for log in self.work.glob('log-*') for line in log.read_text().splitlines() if 'listed_input' in line]
-        self.assertEqual(len(sent), 1, sent)
-        print('secure_refused=3 missing_refused=3 sent=1')
+        self.assertEqual(len(sent), 2, sent)
+        print('secure_refused=3 malformed_refused=2 sent=2')
 
-    def test_setting_a_value_is_refused_for_a_secure_or_missing_field(self):
+    def test_setting_a_value_is_refused_only_for_a_secure_field(self):
         pid = finder()
         target = {'pid': pid, 'window_id': owned_window(pid)}
         self.call('fixture-admit', tool='set_value', arguments=target)
@@ -3331,11 +3333,11 @@ if CommandLine.arguments.count == 2 {
         self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
         self.assertEqual([(reply['reason'], reply['dispatched']) for reply in replies], [
             ('secure_field', False), ('secure_field', False), ('secure_field', False),
-            ('target_unverified', False), (None, True)])
+            (None, True), (None, True)])
         sent = [json.loads(line.split(' ', 2)[2]) for log in self.work.glob('log-*')
                 for line in log.read_text().splitlines() if line.startswith('call set_value ')]
-        self.assertEqual([call['element_token'] for call in sent], ['s00000001:1'])
-        print('secure_refused=3 missing_refused=1 sent=1')
+        self.assertEqual([call['element_token'] for call in sent], ['s00000001:9', 's00000001:1'])
+        print('secure_refused=3 sent=2')
 
     def test_typing_is_refused_for_a_secure_field(self):
         pid = finder()
@@ -3357,13 +3359,13 @@ if CommandLine.arguments.count == 2 {
 
         named = [send({'element_token': f's00000001:{row}'}) for row in (2, 9, 1)]
         self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
-        self.assertEqual(named, [('secure_field', False), ('target_unverified', False), (None, True)])
+        self.assertEqual(named, [('secure_field', False), (None, True), (None, True)])
         focus(secure)
         self.assertEqual([send(), send(approvedCard='test-approval')], [('secure_field', False)] * 2)
         focus({'role': 'AXSecureTextField', 'focused': True})
         self.assertEqual(send(), ('secure_field', False))
         focus({'role': 'AXTextField'}, truncated=True)
-        self.assertEqual(send(), ('target_unverified', False))
+        self.assertEqual(send(), (None, True))
         focus(ordinary, truncated=True)
         self.assertEqual(send(), (None, True))
         focus({'role': 'AXTextField'})
@@ -3375,8 +3377,8 @@ if CommandLine.arguments.count == 2 {
               'fixture_focus_moves': str(self.work / 'moved.json')})
         sent = [json.loads(line.split(' ', 2)[2]) for log in self.work.glob('log-*')
                 for line in log.read_text().splitlines() if line.startswith('call type_text ')]
-        self.assertEqual([call['delivery_mode'] for call in sent], ['background'] * 4)
-        print('secure_refused=4 unread_refused=2 sent=4 retried_into_secure=0')
+        self.assertEqual([call['delivery_mode'] for call in sent], ['background'] * 6)
+        print('secure_refused=4 sent=6 retried_into_secure=0')
 
     def test_a_key_press_is_refused_for_a_secure_field(self):
         pid = finder()
@@ -3399,12 +3401,12 @@ if CommandLine.arguments.count == 2 {
 
         named = [send(row=row) for row in (2, 9, 1)]
         self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
-        self.assertEqual(named, [('secure_field', False), ('target_unverified', False), (None, True)])
+        self.assertEqual(named, [('secure_field', False), (None, True), (None, True)])
         focus(secure)
         self.assertEqual([send(), send('Tab'), send('BackSpace'), send(approvedCard='test-approval')],
                          [('secure_field', False)] * 4)
         focus({'role': 'AXTextField'}, truncated=True)
-        self.assertEqual(send(), ('target_unverified', False))
+        self.assertEqual(send(), (None, True))
         focus({'role': 'AXTextField'}, past=600)
         self.assertEqual(send('w', given={'modifiers': ['cmd']}), (None, True))
         focus(secure, past=600)
@@ -3417,8 +3419,8 @@ if CommandLine.arguments.count == 2 {
                     'fixture_focus_moves': str(self.work / 'moved.json')})
         sent = [json.loads(line.split(' ', 2)[2]) for log in self.work.glob('log-*')
                 for line in log.read_text().splitlines() if line.startswith('call press_key ')]
-        self.assertEqual([call['delivery_mode'] for call in sent], ['background'] * 4)
-        print('secure_refused=6 unread_refused=1 long_page_sent=1 sent=4 retried_into_secure=0')
+        self.assertEqual([call['delivery_mode'] for call in sent], ['background'] * 6)
+        print('secure_refused=6 long_page_sent=1 sent=6 retried_into_secure=0')
 
     def form_window(self, fields):
         pid = finder()
@@ -3454,10 +3456,10 @@ if CommandLine.arguments.count == 2 {
         marker.unlink()
         self.assertEqual(reads_to_send(rows), (None, True, 1))
         unshown = rows[:1] + [{'element_token': 's00000002:1', 'value': 'a'}]
-        self.assertEqual(reads_to_send(unshown), ('target_unverified', False, 2))
+        self.assertEqual(reads_to_send(unshown), (None, True, 2))
         missing = {'element_token': 's00000001:999', 'value': 'a'}
-        self.assertEqual(reads_to_send([missing] + rows[:1]), ('target_unverified', False, 1))
-        self.assertEqual(reads_to_send(rows[:1] + [missing]), ('target_unverified', False, 2))
+        self.assertEqual(reads_to_send([missing] + rows[:1]), (None, True, 2))
+        self.assertEqual(reads_to_send(rows[:1] + [missing]), (None, True, 2))
         (self.work / 'form.json.cut').touch()
         self.assertEqual(reads_to_send(rows), (None, True, 20))
         looks = [json.loads(line.split(' ', 2)[2])
@@ -3465,7 +3467,7 @@ if CommandLine.arguments.count == 2 {
                  if line.startswith('call get_window_state ') and 'locate' in line]
         self.assertEqual([(look['max_elements'], look.get('timeout_ms')) for look in looks[-20:]],
                          [(50000, 3000)] + [(600, None)] * 19)
-        print('shown_fields=1_read unshown=refused missing_row=refused truncated_read=20_reads later_reads_capped=600')
+        print('shown_fields=1_read unshown=sent missing_row=sent truncated_read=20_reads later_reads_capped=600')
 
     def test_an_input_that_names_no_session_is_checked_in_the_session_that_read_the_window(self):
         send = self.form_window([{}, {'subrole': 'AXSecureTextField'}])
@@ -3509,24 +3511,28 @@ if CommandLine.arguments.count == 2 {
         self.assertEqual((reply['reason'], reply['dispatched'], lost.exists()), (None, True, False), reply)
         (self.work / 'form.json.cut').touch()
         for tool, row, extra, reason in (('click', 827, {}, None), ('click', 829, {}, 'action_needs_card'),
-                                         ('click', 830, {}, 'target_read_incomplete'), ('click', 1, {}, None)):
+                                         ('click', 830, {}, None), ('click', 1, {}, None)):
             with self.subTest(cut=tool, row=row):
                 reply = send(tool, element_token=f's00000001:{row}', **extra)
                 self.assertEqual((reply['reason'], reply['dispatched']), (reason, reason is None), reply)
-        print(f'deep=sent pay=card secure=refused cut=sent confirm=refused reads_deep={deep} reads_near={near}')
+        print(f'deep=sent pay=card secure=refused cut=sent confirm=sent reads_deep={deep} reads_near={near}')
 
-    def test_a_click_whose_target_is_missing_from_a_truncated_read_explains_the_refusal(self):
+    def test_a_click_whose_target_a_read_misses_is_refused_only_on_a_page_that_pays(self):
         send = self.form_window([{'role': 'AXButton', 'label': 'Continue'}])
         shown = send('get_window_state', session='worker')
         self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
         token = shown['structuredContent']['elements'][0]['element_token']
         (self.work / 'form.json').write_text('{}')
+        ordinary = send('click', element_token=token)
+        (self.work / 'form.json').write_text(json.dumps({
+            's00000001:7': {'walk_order': 7, 'role': 'AXButton', 'label': 'Pay $4.00'}}))
         limit = self.work / 'form.json.cut'
         limit.touch()
 
         incomplete = send('click', element_token=token)
         limit.unlink()
         missing = send('click', element_token=token)
+        self.assertEqual((ordinary['reason'], ordinary['dispatched']), (None, True), ordinary)
         self.assertEqual((missing['reason'], missing['dispatched']), ('target_unverified', False))
         self.assertEqual((incomplete['reason'], incomplete['dispatched']), ('target_read_incomplete', False))
         notice = incomplete['content'][0]['text']
@@ -3534,8 +3540,8 @@ if CommandLine.arguments.count == 2 {
         self.assertIn('ask the human', notice)
         clicks = sum(line.startswith('call click ') for log in self.work.glob('log-*')
                      for line in log.read_text().splitlines())
-        self.assertEqual(clicks, 0)
-        print('incomplete=explained missing=refused driver_clicks=0')
+        self.assertEqual(clicks, 1)
+        print('ordinary=sent pays_incomplete=explained pays_missing=refused')
 
     def test_a_click_binds_the_first_checked_control_before_a_swap(self):
         pid = finder()
@@ -3631,15 +3637,16 @@ if CommandLine.arguments.count == 2 {
         focus({'role': 'AXGroup'})
         for tool, args in [('press_key', {'key': 'Return', 'fixture_key': {'default': 'unreadable'}}),
                            ('double_click', {'x': 900, 'y': 520, 'fixture_point': 'unreadable'})]:
-            unread = send(tool, args)
-            self.assertEqual((unread['reason'], unread['dispatched']), ('target_unverified', False), unread)
+            self.assertTrue(send(tool, args)['dispatched'], (tool, args))
+        unread = send('double_click', {'x': 20, 'y': 20, 'fixture_point': 'unreadable'})
+        self.assertEqual((unread['reason'], unread['dispatched']), ('target_unverified', False), unread)
         (self.work / 'read-fails').touch()
         for tool, args in [('press_key', {'key': 'Return'}), ('double_click', {'x': 900, 'y': 520})]:
             unread = send(tool, args)
             self.assertEqual((unread['reason'], unread['dispatched']), ('target_unverified', False), unread)
-        print('paying_inputs_refused=7 worker_pays_dispatched=5 ordinary_inputs_dispatched=8 approved_inputs_dispatched=1 unread_inputs_refused=4 unfocused_keys_refused=3 stated_code=card')
+        print('paying_inputs_refused=7 worker_pays_dispatched=5 ordinary_inputs_dispatched=8 approved_inputs_dispatched=1 unread_inputs_refused=3 unfocused_keys_refused=3 stated_code=card')
 
-    def test_a_suggestion_clipped_by_its_popup_is_not_pressed(self):
+    def test_a_suggestion_clipped_by_its_popup_is_not_pressed_from_its_point(self):
         pid = finder()
         window = owned_window(pid)
         target = {'pid': pid, 'window_id': window}
@@ -3666,21 +3673,19 @@ if CommandLine.arguments.count == 2 {
         aimed = click({'x': 600, 'y': 470})
         self.assertTrue(shown['dispatched'], shown)
         for result in (hidden, aimed):
-            self.assertEqual((result['reason'], result['dispatched']), ('target_not_visible', False), result)
+            self.assertTrue(result['dispatched'], result)
         home = next(self.work.glob('d-*'))
         clicks = lambda: [line for line in (home.parent / f'log-{home.name}').read_text().splitlines()
                           if line.startswith('call click ') and ':3"' in line]
-        self.assertEqual(clicks(), [])
+        self.assertEqual(len(clicks()), 1)
         tree = json.loads((self.work / 'approval.json').read_text())
         tree['elements'][2]['actions'] = ['AXPress']
         (self.work / 'approval.json').write_text(json.dumps(tree))
         for args in ({'element_token': 's00000001:3'}, {'x': 600, 'y': 470}):
             result = click(args)
             self.assertTrue(result['dispatched'], result)
-        self.assertEqual(len(clicks()), 2)
-        front = click({'x': 600, 'y': 470, 'delivery_mode': 'foreground'})
-        self.assertEqual((front['reason'], front['dispatched']), ('target_not_visible', False), front)
-        print('visible=sent clipped_by_position=refused clipped_by_name=sent')
+        self.assertEqual(len(clicks()), 3)
+        print('visible=sent clipped_by_name=sent clipped_at_point=clicked_at_point')
 
     def test_a_click_binds_controls_and_preserves_field_coordinates(self):
         pid = finder()
@@ -3749,9 +3754,9 @@ if CommandLine.arguments.count == 2 {
             listing.write_text(json.dumps(windows))
             check(twice)
             check(twice, away=False)
-        miss['structuredContent'].update(code='target_occluded', pid=pid, covering_pid=pid)
+        miss['structuredContent'].update(code='target_occluded', pid=pid, escalation={'target': 'foreground'})
         check(twice, away=False)
-        miss['structuredContent']['covering_pid'] = pid + 1
+        del miss['structuredContent']['escalation']
         check(once)
         miss['structuredContent'].update(code='background_unavailable', effect='unverifiable')
         check(once)
@@ -3804,14 +3809,13 @@ if CommandLine.arguments.count == 2 {
             return self.dispatch('click', dict(target, x=x, y=440, delivery_mode='foreground'),
                                  workDir=str(self.work))['result']
 
-        covered = click(800)
-        self.assertEqual((covered['reason'], covered['dispatched']), ('target_not_visible', False), covered)
+        self.assertTrue(click(800)['dispatched'])
         self.assertTrue(click(680)['dispatched'])
         home = next(self.work.glob('d-*'))
         calls = [json.loads(line[len('call click '):])
                  for line in (home.parent / f'log-{home.name}').read_text().splitlines()
                  if line.startswith('call click ')]
-        self.assertEqual([(c['x'], c['delivery_mode']) for c in calls], [(680, 'foreground')])
+        self.assertEqual([(c['x'], c['delivery_mode']) for c in calls], [(800, 'background'), (680, 'foreground')])
 
     def test_a_foreground_click_checks_the_menu_it_lands_on(self):
         pid = finder()
@@ -3873,9 +3877,10 @@ if CommandLine.arguments.count == 2 {
         self.dispatch('double_click', {'pid': pid, 'window_id': window, 'x': 1230, 'y': 50,
                                        'fixture_effect': 'refused', 'fixture_away': True}, workDir=str(self.work))
         home = next(self.work.glob('d-*'))
-        doubles = [line for line in (home.parent / f'log-{home.name}').read_text().splitlines()
-                   if line.startswith('call double_click ')]
-        self.assertEqual([json.loads(line[len('call double_click '):])['delivery_mode'] for line in doubles],
+        presses = [json.loads(line[len('call click '):])
+                   for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                   if line.startswith('call click ')]
+        self.assertEqual([press['delivery_mode'] for press in presses if press.get('count') == 2],
                          ['background'])
         self.dispatch('drag', {'pid': pid, 'window_id': window, 'from_x': 200, 'from_y': 700, 'to_x': 1230,
                                'to_y': 50, 'fixture_effect': 'refused', 'fixture_away': True}, workDir=str(self.work))
@@ -3884,10 +3889,31 @@ if CommandLine.arguments.count == 2 {
         self.assertEqual([json.loads(line[len('call drag '):])['delivery_mode'] for line in drags], ['background'])
         cover['bounds']['x'] = 750
         (self.work / 'windows.json').write_text(json.dumps([cover, safari]))
-        before = len(calls)
+        before = len(presses)
         reply, calls = click(1230, 50, fixture_effect='refused')
         self.assertEqual([call['delivery_mode'] for call in calls[before:]], ['background', 'foreground'], calls)
         print('pressless_toolbar_button=clicked covered=kept_behind uncovered=foreground')
+
+    def test_right_click_and_zoom_reach_the_driver_as_a_click_and_a_cropped_read(self):
+        pid = finder()
+        target = {'pid': pid, 'window_id': owned_window(pid)}
+        corners = {'x1': 100, 'y1': 100, 'x2': 200, 'y2': 150}
+        self.call('fixture-admit', tool='click', arguments=target)
+        early = self.dispatch('zoom', dict(target, **corners), workDir=str(self.work))['result']
+        self.assertEqual((early['reason'], early['dispatched']), ('screenshot_context_missing', False), early)
+        self.dispatch('get_window_state', dict(target, fixture_frame=True), workDir=str(self.work))
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        self.assertTrue(self.dispatch('right_click', dict(target, x=400, y=230), workDir=str(self.work))['result']['dispatched'])
+        zoomed = self.dispatch('zoom', dict(target, **corners), workDir=str(self.work))['result']
+        self.assertEqual((zoomed['dispatched'], zoomed['content'], zoomed.get('structuredContent')), (True, [], None), zoomed)
+        home = next(self.work.glob('d-*'))
+        log = (home.parent / f'log-{home.name}').read_text().splitlines()
+        calls = [line.split(' ', 2) for line in log if line.startswith('call ')]
+        self.assertFalse([name for _, name, _ in calls if name in ('right_click', 'zoom')])
+        self.assertEqual([json.loads(args).get('button') for _, name, args in calls if name == 'click'], ['right'])
+        reads = [json.loads(args) for _, name, args in calls if name == 'get_window_state']
+        self.assertEqual([read['region'] for read in reads if read.get('session') == 'hyperneo-zoom'],
+                         [{'x': 80.0, 'y': 90.0, 'width': 140.0, 'height': 70.0}])
 
     def test_raise_requires_a_granted_window_and_reports_exact_focus(self):
         pid = finder()
@@ -3911,11 +3937,10 @@ if CommandLine.arguments.count == 2 {
         self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
         self.assertTrue(reply['structuredContent']['activated'])
         self.assertEqual(reply['structuredContent']['frontmost'], target)
-        self.assertNotIn('occluding_window', json.dumps(reply))
         sibling = send(dict(args, fixture_sibling=True))
         self.assertEqual(sibling['reason'], 'driver_error')
         self.assertFalse(sibling['structuredContent']['activated'])
-        self.assertEqual(sibling['structuredContent']['frontmost'], dict(target, window_id=window + 1))
+        self.assertIsNone(sibling['structuredContent']['frontmost'])
         obstructed = send(dict(args, fixture_obstructed=True))
         self.assertFalse(obstructed['structuredContent']['activated'], obstructed)
         missing = send(dict(args, fixture_unavailable=True))
@@ -4118,9 +4143,9 @@ if CommandLine.arguments.count == 2 {
                                        'fixture_effect': 'refused', 'fixture_away': True}, workDir=str(self.work))
         self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
         home = next(self.work.glob('d-*'))
-        modes = [json.loads(line[len('call double_click '):])['delivery_mode']
+        modes = [json.loads(line[len('call click '):])['delivery_mode']
                  for line in (home.parent / f'log-{home.name}').read_text().splitlines()
-                 if line.startswith('call double_click ')]
+                 if line.startswith('call click ')]
         self.assertEqual(modes, ['background'], modes)
         print('no_screenshot_frame=no_foreground_retry')
 

@@ -1,9 +1,9 @@
 # Desktop delivery mode
 
 A worker may ask for a click with `delivery_mode:"foreground"`. The host raises
-the window, repeats its payment and visibility checks, then sends a real click at
-the point. It refuses with `target_not_visible` when another app's window still
-covers the point. Any other tool or value gets `invalid_arguments` before dispatch:
+the window, repeats its payment check, then sends a real click at the point. When
+another app's window still covers the point, it sends the click to the window in
+the background instead. Any other tool or value gets `invalid_arguments` before dispatch:
 
 ```bash
 cd packages/daemon && bunx vitest run tests/unit/1-core/desktop/mcp-proxy.test.ts
