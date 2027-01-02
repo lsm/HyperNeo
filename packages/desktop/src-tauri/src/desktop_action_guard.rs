@@ -576,6 +576,10 @@ pub(super) async fn commitment(
             return Err("target_unverified");
         }
     }
+    // The focused row does not say what Return presses when the default button is unreadable.
+    if held && returns && unread && commits(&tree) {
+        return Err("target_unverified");
+    }
     let judge = |input: &Input| gate(input, effect, Some(&tree)).filter(|_| held);
     let default = Some(&system["default"]).filter(|row| row.is_object());
     let hit = Some(&system["hit"]).filter(|row| row.is_object());

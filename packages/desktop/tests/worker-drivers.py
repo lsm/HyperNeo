@@ -77,6 +77,8 @@ with channel.makefile('rb') as stream:
             else:
                 result = {'isError': True, 'structuredContent': {'code': 'screen_locked', 'effect': 'refused'}}
         arguments = request.get('arguments') or {}
+        if arguments.get('session') == 'hyperneo-zoom' and os.path.exists(os.path.join(os.path.dirname(home), 'lock-zoom')):
+            result = {'structuredContent': {'degraded_reason': 'screen_locked: window is hidden'}}
         terms_file = os.path.join(os.path.dirname(home), 'payment-terms.json')
         terms = json.load(open(terms_file)) if os.path.exists(terms_file) else []
         token = arguments.get('element_token') or (arguments.get('locate') or {}).get('element_token') or ''
@@ -3665,16 +3667,16 @@ if CommandLine.arguments.count == 2 {
             unknown = send(tool, args)
             self.assertEqual((unknown['reason'], unknown['dispatched']), ('target_unverified', False), unknown)
         focus({'role': 'AXGroup'})
+        self.assertTrue(send('double_click', {'x': 900, 'y': 520, 'fixture_point': 'unreadable'})['dispatched'])
         for tool, args in [('press_key', {'key': 'Return', 'fixture_key': {'default': 'unreadable'}}),
-                           ('double_click', {'x': 900, 'y': 520, 'fixture_point': 'unreadable'})]:
-            self.assertTrue(send(tool, args)['dispatched'], (tool, args))
-        unread = send('double_click', {'x': 20, 'y': 20, 'fixture_point': 'unreadable'})
-        self.assertEqual((unread['reason'], unread['dispatched']), ('target_unverified', False), unread)
+                           ('double_click', {'x': 20, 'y': 20, 'fixture_point': 'unreadable'})]:
+            unread = send(tool, args)
+            self.assertEqual((unread['reason'], unread['dispatched']), ('target_unverified', False), unread)
         (self.work / 'read-fails').touch()
         for tool, args in [('press_key', {'key': 'Return'}), ('double_click', {'x': 900, 'y': 520})]:
             unread = send(tool, args)
             self.assertEqual((unread['reason'], unread['dispatched']), ('target_unverified', False), unread)
-        print('paying_inputs_refused=7 worker_pays_dispatched=5 ordinary_inputs_dispatched=8 approved_inputs_dispatched=1 unread_inputs_refused=3 unfocused_keys_refused=3 stated_code=card')
+        print('paying_inputs_refused=7 worker_pays_dispatched=5 ordinary_inputs_dispatched=7 approved_inputs_dispatched=1 unread_inputs_refused=4 unfocused_keys_refused=3 stated_code=card')
 
     def test_a_suggestion_clipped_by_its_popup_is_not_pressed_from_its_point(self):
         pid = finder()
@@ -3944,6 +3946,9 @@ if CommandLine.arguments.count == 2 {
         reads = [json.loads(args) for _, name, args in calls if name == 'get_window_state']
         self.assertEqual([read['region'] for read in reads if read.get('session') == 'hyperneo-zoom'],
                          [{'x': 80.0, 'y': 90.0, 'width': 140.0, 'height': 70.0}])
+        (self.work / 'lock-zoom').touch()
+        locked = self.dispatch('zoom', dict(target, **corners), workDir=str(self.work))['result']
+        self.assertEqual(locked['reason'], 'screen_locked', locked)
 
     def test_raise_requires_a_granted_window_and_reports_exact_focus(self):
         pid = finder()

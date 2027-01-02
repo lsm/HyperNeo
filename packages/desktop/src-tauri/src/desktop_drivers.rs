@@ -1660,9 +1660,6 @@ impl Drivers {
                             Err(error) => reason = json!(error.to_string()),
                         }
                     }
-                    if tool == "zoom" && body["isError"] != true {
-                        body = aim::picture(&body);
-                    }
                     if let (Some(active), true) = (worker.as_mut(), tool == "get_window_state") {
                         let tree = &body["structuredContent"];
                         active.approval = arguments.as_ref()
@@ -1709,7 +1706,7 @@ impl Drivers {
                     // The driver reports tool failures in its result, not on the channel.
                     let structured = &body["structuredContent"];
                     if (body["isError"] == true && structured["code"] == "screen_locked")
-                        || (request.tool.as_deref() == Some("get_window_state")
+                        || (matches!(tool, "get_window_state" | "zoom")
                             && structured["degraded_reason"]
                                 .as_str()
                                 .is_some_and(|reason| reason.starts_with("screen_locked:")))
@@ -1719,6 +1716,9 @@ impl Drivers {
                         reason = structured["code"].clone();
                     } else if body["isError"] == true && reason.is_null() {
                         reason = json!("driver_error");
+                    }
+                    if tool == "zoom" && body["isError"] != true {
+                        body = aim::picture(&body);
                     }
                     if launch_chrome && chrome.is_none() && reason.is_null()
                         && profile::verified(&body["structuredContent"]["pid"], &observed["requirement"]).is_none()
